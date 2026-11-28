@@ -44,11 +44,11 @@ public class ShareConsumerBufferedTelemetryBenchmarks
             return;
         }
 
-        var consumer = typeof(ShareConsumerPollBufferBenchmarks)
+        object consumer = typeof(ShareConsumerPollBufferBenchmarks)
             .GetField("_consumer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_poll)!;
-        var collector = consumer.GetType().GetField("_telemetryMetricCollector",
+        object collector = consumer.GetType().GetField("_telemetryMetricCollector",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
-        var metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
+        object? metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
             BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(collector);
         if (metrics is null)
         {

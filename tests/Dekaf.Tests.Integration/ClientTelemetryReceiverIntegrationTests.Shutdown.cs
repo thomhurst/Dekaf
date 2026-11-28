@@ -14,7 +14,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
     [Test]
     public async Task AdminDisposeAsync_DuringTelemetrySubscription_CancelsStartup(CancellationToken cancellationToken)
     {
-        var clientId = $"telemetry-stop-{Guid.NewGuid():N}";
+        string clientId = $"telemetry-stop-{Guid.NewGuid():N}";
         var options = new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(30) };
         var subscriptionSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSubscription = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -36,7 +36,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             .GetField("_telemetryManager", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(admin)!;
 
-        var startTask = manager.StartAsync(CancellationToken.None).AsTask();
+        Task startTask = manager.StartAsync(CancellationToken.None).AsTask();
         try
         {
             // The broker has answered; hold delivery of that response until shutdown cancels it.
@@ -70,7 +70,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
         {
-            var response = await inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            TResponse response = await inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
             if (request is GetTelemetrySubscriptionsRequest)
             {
                 subscriptionSeen.TrySetResult();

@@ -47,11 +47,11 @@ public sealed class DescribeUserScramCredentialsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var results = reader.ReadCompactArray(
+        DescribeUserScramCredentialsResult[] results = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => DescribeUserScramCredentialsResult.Read(ref r, v),
             version,
             minElementSize: 6,
@@ -108,11 +108,11 @@ public sealed class DescribeUserScramCredentialsResult
 
     public static DescribeUserScramCredentialsResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var user = reader.ReadCompactString() ?? string.Empty;
+        string user = reader.ReadCompactString() ?? string.Empty;
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var credentialInfos = reader.ReadCompactArray(
+        CredentialInfo[] credentialInfos = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => CredentialInfo.Read(ref r, v),
             version,
             minElementSize: 6,
@@ -153,8 +153,8 @@ public sealed class CredentialInfo
 
     public static CredentialInfo Read(ref KafkaProtocolReader reader, short version)
     {
-        var mechanism = reader.ReadUInt8();
-        var iterations = reader.ReadInt32();
+        byte mechanism = reader.ReadUInt8();
+        int iterations = reader.ReadInt32();
 
         reader.SkipTaggedFields();
 

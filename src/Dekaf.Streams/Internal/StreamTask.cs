@@ -131,7 +131,7 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
 
     public bool TryGetBuilt<T>(GraphNode node, out T built) where T : class
     {
-        if (_built.TryGetValue(node, out var value))
+        if (_built.TryGetValue(node, out object? value))
         {
             built = (T)value;
             return true;
@@ -155,7 +155,7 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
         string? changelogTopic,
         string? restoreTopic)
     {
-        var bytes = engine.CreateKeyValueStore(StoreContext(name));
+        IKeyValueBytesStore bytes = engine.CreateKeyValueStore(StoreContext(name));
         var store = new KeyValueStore<TKey, TValue>(name, bytes, keySerde, valueSerde, Context, changelogTopic, restoreTopic);
         Register(name, store, bytes, restoreTopic);
         return store;
@@ -167,7 +167,7 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
         ISerde<TValue> valueSerde,
         string changelogTopic)
     {
-        var bytes = engine.CreateWindowStore(StoreContext(name));
+        IWindowBytesStore bytes = engine.CreateWindowStore(StoreContext(name));
         var store = new WindowStore<TKey, TValue>(bytes, keySerde, valueSerde, Context, changelogTopic);
         Register(name, store, bytes, changelogTopic);
         return store;
@@ -175,7 +175,7 @@ internal sealed class TaskBuilder(TaskContext context, IStateStoreEngine engine,
 
     public KeyValueStore<TKey, TValue> GetKeyValueStore<TKey, TValue>(string name)
     {
-        if (!Stores.TryGetValue(name, out var store))
+        if (!Stores.TryGetValue(name, out object? store))
         {
             throw new StreamsException($"State store '{name}' does not exist in subtopology {Context.SubtopologyId}.");
         }
@@ -226,22 +226,22 @@ internal sealed class StreamTask : IDisposable
         IStateStoreEngine? engine = null,
         string? stateDirectory = null)
     {
-        var description = topology.Subtopologies[subtopology];
+        SubtopologyDescription description = topology.Subtopologies[subtopology];
         _context = new TaskContext(topology.ApplicationId, description.Id, partition, collector);
         _errorHandler = topology.ErrorHandler;
 
         var builder = new TaskBuilder(_context, engine ?? InMemoryStateStoreEngine.Instance, stateDirectory);
-        var nodes = topology.NodesBySubtopology[subtopology];
+        IReadOnlyList<GraphNode> nodes = topology.NodesBySubtopology[subtopology];
 
         try
         {
             // Stores first: a join reads the store of a table node that may be built after it.
-            foreach (var node in nodes)
+            foreach (GraphNode node in nodes)
             {
                 node.CreateStores(builder);
             }
 
-            foreach (var node in nodes)
+            foreach (GraphNode node in nodes)
             {
                 if (node is ISourceNode source)
                 {
@@ -252,7 +252,7 @@ internal sealed class StreamTask : IDisposable
         catch
         {
             // A store engine or a processor's Init failed: close what was opened, or its files stay locked.
-            foreach (var disposable in builder.Disposables)
+            foreach (IDisposable disposable in builder.Disposables)
             {
                 disposable.Dispose();
             }
@@ -275,7 +275,7 @@ internal sealed class StreamTask : IDisposable
 
     public void Process(string topic, in RawRecord record)
     {
-        if (!_sources.TryGetValue(topic, out var source))
+        if (!_sources.TryGetValue(topic, out ISourceProcessor? source))
         {
             throw new StreamsException($"Subtopology {_context.SubtopologyId} does not read topic '{topic}'.");
         }
@@ -294,7 +294,7 @@ internal sealed class StreamTask : IDisposable
     /// <summary>Applies one changelog record to the store it belongs to, without logging it again.</summary>
     public void Restore(string changelogTopic, ReadOnlySpan<byte> key, ReadOnlySpan<byte> value, bool valueIsNull)
     {
-        if (!_restoreTargets.TryGetValue(changelogTopic, out var store))
+        if (!_restoreTargets.TryGetValue(changelogTopic, out IRestorableStore? store))
         {
             throw new StreamsException($"No state store of subtopology {_context.SubtopologyId} restores from '{changelogTopic}'.");
         }
@@ -309,7 +309,7 @@ internal sealed class StreamTask : IDisposable
 
     public void Dispose()
     {
-        foreach (var disposable in _disposables)
+        foreach (IDisposable disposable in _disposables)
         {
             disposable.Dispose();
         }
@@ -317,7 +317,7 @@ internal sealed class StreamTask : IDisposable
 
     private void HandleError(Exception exception, string topic, in RawRecord record)
     {
-        var response = _errorHandler is null
+        ErrorResponse response = _errorHandler is null
             ? ErrorResponse.Fail
             : _errorHandler(new ProcessingError(exception, topic, _context.Partition, record.Offset));
 

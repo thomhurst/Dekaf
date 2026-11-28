@@ -16,9 +16,9 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new AlterConfigsOptions();
+        AlterConfigsOptions opts = options ?? new AlterConfigsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var items = SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
+        List<ConfigMutation> items = SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
         return ExecuteConfigMutationsAsync<AlterConfigsRequest, AlterConfigsResponse>(items,
             new(ApiKey.AlterConfigs, AlterConfigsRequest.LowestSupportedVersion, AlterConfigsRequest.HighestSupportedVersion, nameof(AlterConfigsAsync)),
             opts.TimeoutMs,
@@ -43,9 +43,9 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new IncrementalAlterConfigsOptions();
+        IncrementalAlterConfigsOptions opts = options ?? new IncrementalAlterConfigsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var items = SnapshotDetailedConfigs(configs, static change => new ConfigAlter
+        List<ConfigMutation> items = SnapshotDetailedConfigs(configs, static change => new ConfigAlter
         { Name = change.Name, Value = change.Value, Operation = change.Operation });
         return ExecuteConfigMutationsAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(items,
             new(ApiKey.IncrementalAlterConfigs, IncrementalAlterConfigsRequest.LowestSupportedVersion,
@@ -93,13 +93,13 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         }
 
         var groups = new Dictionary<int, List<ConfigMutation>>();
-        foreach (var item in items)
+        foreach (ConfigMutation item in items)
         {
-            var resource = item.Resource;
-            var targetsPhysicalNode = resource.Type == ConfigResourceType.BrokerLogger ||
+            ConfigResource resource = item.Resource;
+            bool targetsPhysicalNode = resource.Type == ConfigResourceType.BrokerLogger ||
                 (_controllerMetadataManager is null && resource.Type == ConfigResourceType.Broker && resource.Name.Length != 0);
-            var endpoint = targetsPhysicalNode ? int.Parse(resource.Name, CultureInfo.InvariantCulture) : -1;
-            if (!groups.TryGetValue(endpoint, out var group))
+            int endpoint = targetsPhysicalNode ? int.Parse(resource.Name, CultureInfo.InvariantCulture) : -1;
+            if (!groups.TryGetValue(endpoint, out List<ConfigMutation>? group))
             {
                 groups.Add(endpoint, group = new());
             }
@@ -107,13 +107,13 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
             group.Add(item);
         }
 
-        foreach (var group in groups)
+        foreach (KeyValuePair<int, List<ConfigMutation>> group in groups)
         {
             // One total budget includes earlier endpoint batches and their retries.
-            var outcomes = await ExecuteDetailedMutationAsync<ConfigResource, ConfigMutation, TRequest, TResponse>(
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> outcomes = await ExecuteDetailedMutationAsync<ConfigResource, ConfigMutation, TRequest, TResponse>(
                 group.Value, static item => item.Resource, protocol, timeoutMs, createRequest, readResponse, cancellationToken,
                 token => LeaseDetailedConfigEndpointAsync(group.Key, protocol.ApiKey, token), deadline).ConfigureAwait(false);
-            foreach (var outcome in outcomes)
+            foreach (KeyValuePair<ConfigResource, AdminMutationResult> outcome in outcomes)
             {
                 results.Add(outcome.Key, outcome.Value);
             }
@@ -138,9 +138,9 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         ArgumentNullException.ThrowIfNull(configs);
         var items = new List<ConfigMutation>(configs.Count);
         var resources = new HashSet<ConfigResource>();
-        foreach (var pair in configs)
+        foreach (KeyValuePair<ConfigResource, IReadOnlyList<TEntry>> pair in configs)
         {
-            var resource = pair.Key;
+            ConfigResource resource = pair.Key;
             ArgumentNullException.ThrowIfNull(resource);
             ArgumentNullException.ThrowIfNull(resource.Name);
             if (resource.Type is not (ConfigResourceType.Topic or ConfigResourceType.Broker or ConfigResourceType.BrokerLogger
@@ -156,7 +156,7 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
 
             if (resource.Type == ConfigResourceType.BrokerLogger || (resource.Type == ConfigResourceType.Broker && resource.Name.Length != 0))
             {
-                if (!int.TryParse(resource.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id < 0)
+                if (!int.TryParse(resource.Name, NumberStyles.None, CultureInfo.InvariantCulture, out int id) || id < 0)
                 {
                     throw new ArgumentException("Broker and logger resource names must be nonnegative node IDs.", nameof(configs));
                 }
@@ -170,11 +170,11 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
             ArgumentNullException.ThrowIfNull(pair.Value);
             var names = new HashSet<string>(StringComparer.Ordinal);
             var changes = new ConfigAlter[pair.Value.Count];
-            for (var i = 0; i < changes.Length; i++)
+            for (int i = 0; i < changes.Length; i++)
             {
-                var entry = pair.Value[i];
+                TEntry entry = pair.Value[i];
                 ArgumentNullException.ThrowIfNull(entry);
-                var change = copy(entry);
+                ConfigAlter change = copy(entry);
                 ArgumentException.ThrowIfNullOrWhiteSpace(change.Name, nameof(configs));
                 if ((byte)change.Operation > (byte)ConfigAlterOperation.Subtract)
                 {

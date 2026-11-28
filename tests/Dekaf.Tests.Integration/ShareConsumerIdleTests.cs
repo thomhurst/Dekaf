@@ -12,19 +12,19 @@ public sealed class ShareConsumerIdleTests(KafkaTestContainer kafka) : KafkaInte
     [Arguments(true)]
     public async Task TopicRevocation_UnsubscribeWakesIdlePoll(bool batch)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"share-idle-{Guid.NewGuid():N}")
             .WithFetchMaxWaitMs(10_000)
             .BuildAsync();
-        await using var admin = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         consumer.Subscribe(topic);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(75));
-        await using var records = consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         try
         {
             // Keep the first fetch active: cancelling a priming request would change

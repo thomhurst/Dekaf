@@ -36,7 +36,7 @@ public class ConsumerBatchResumeBenchmarks
     public async Task Setup()
     {
         _records = [new Record[RecordsPerFetch]];
-        for (var i = 0; i < RecordsPerFetch; i++)
+        for (int i = 0; i < RecordsPerFetch; i++)
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
@@ -64,7 +64,7 @@ public class ConsumerBatchResumeBenchmarks
     private void Seed()
     {
         BufferedConsumerHarness.DrainPendingFetches(_consumer);
-        for (var fetch = 0; fetch < FetchCount; fetch++)
+        for (int fetch = 0; fetch < FetchCount; fetch++)
         {
             BufferedConsumerHarness.AppendPendingFetch(
                 _consumer, Topic, 0, _records, 1, RecordsPerFetch, (long)fetch * RecordsPerFetch);
@@ -75,9 +75,9 @@ public class ConsumerBatchResumeBenchmarks
     {
         Seed();
         long next = 0;
-        await foreach (var batch in _consumer.ConsumeBatchAsync())
+        await foreach (ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch in _consumer.ConsumeBatchAsync())
         {
-            foreach (var record in batch)
+            foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in batch)
             {
                 if (record.Offset != next)
                 {
@@ -100,9 +100,9 @@ public class ConsumerBatchResumeBenchmarks
     {
         Seed();
         long next = 0;
-        await foreach (var batch in _consumer.ConsumeRawBatchAsync())
+        await foreach (ConsumeRawBatch batch in _consumer.ConsumeRawBatchAsync())
         {
-            foreach (var record in batch)
+            foreach (ConsumeRawRecord record in batch)
             {
                 if (record.Offset != next)
                 {

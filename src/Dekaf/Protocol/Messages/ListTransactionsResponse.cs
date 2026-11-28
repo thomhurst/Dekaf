@@ -32,13 +32,13 @@ public sealed class ListTransactionsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var unknownStateFilters = reader.ReadCompactArray(
+        string[] unknownStateFilters = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadCompactNonNullableString(),
             minElementSize: 1,
             maxCount: MaxUnknownStateFilterCount);
-        var transactionStates = reader.ReadCompactArray(
+        ListTransactionsResponseState[] transactionStates = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ListTransactionsResponseState.Read(ref r),
             minElementSize: 11,
             maxCount: MaxTransactionCount);
@@ -75,9 +75,9 @@ public sealed class ListTransactionsResponseState
 
     public static ListTransactionsResponseState Read(ref KafkaProtocolReader reader)
     {
-        var transactionalId = reader.ReadCompactNonNullableString();
-        var producerId = reader.ReadInt64();
-        var transactionState = reader.ReadCompactNonNullableString();
+        string transactionalId = reader.ReadCompactNonNullableString();
+        long producerId = reader.ReadInt64();
+        string transactionState = reader.ReadCompactNonNullableString();
 
         reader.SkipTaggedFields();
 

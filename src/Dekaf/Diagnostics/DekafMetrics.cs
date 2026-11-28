@@ -57,7 +57,7 @@ internal static class DekafMetrics
     {
         try
         {
-            var tags = DekafDiagnostics.ClientMetricTags(DekafDiagnostics.OperationNameSend, topic);
+            System.Diagnostics.TagList tags = DekafDiagnostics.ClientMetricTags(DekafDiagnostics.OperationNameSend, topic);
             MessagesSent.Add(recordCount, tags);
             BytesSent.Add(encodedBytes, tags);
         }
@@ -277,7 +277,7 @@ internal static class DekafMetrics
 
     private static IEnumerable<Measurement<long>> ObserveAllConsumerLag()
     {
-        foreach (var (callback, _) in ConsumerLagCallbacks)
+        foreach ((Func<IEnumerable<Measurement<long>>>? callback, _) in ConsumerLagCallbacks)
         {
             IEnumerable<Measurement<long>> measurements;
             try
@@ -290,7 +290,7 @@ internal static class DekafMetrics
                 continue;
             }
 
-            foreach (var measurement in measurements)
+            foreach (Measurement<long> measurement in measurements)
             {
                 yield return measurement;
             }
@@ -301,7 +301,7 @@ internal static class DekafMetrics
         Func<ConsumerFetchBufferStateSource, Measurement<T>> selector)
         where T : struct
     {
-        foreach (var (source, _) in ConsumerFetchBufferStateSources)
+        foreach ((ConsumerFetchBufferStateSource? source, _) in ConsumerFetchBufferStateSources)
         {
             Measurement<T> measurement;
             try
@@ -460,7 +460,7 @@ internal static class DekafMetrics
         Func<ProducerStateSource, IEnumerable<Measurement<T>>> selector)
         where T : struct
     {
-        foreach (var (source, _) in ProducerStateSources)
+        foreach ((ProducerStateSource? source, _) in ProducerStateSources)
         {
             Measurement<T>[] measurements;
             try
@@ -472,7 +472,7 @@ internal static class DekafMetrics
                 continue;
             }
 
-            foreach (var measurement in measurements)
+            foreach (Measurement<T> measurement in measurements)
             {
                 yield return measurement;
             }
@@ -482,7 +482,7 @@ internal static class DekafMetrics
     private static IEnumerable<Measurement<long>> ObserveProducers(
         Func<ProducerStateSource, Measurement<long>> selector)
     {
-        foreach (var (source, _) in ProducerStateSources)
+        foreach ((ProducerStateSource? source, _) in ProducerStateSources)
         {
             Measurement<long> measurement;
             try

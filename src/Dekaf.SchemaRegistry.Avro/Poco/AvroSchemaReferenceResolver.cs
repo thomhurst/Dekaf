@@ -19,7 +19,7 @@ internal static class AvroSchemaReferenceResolver
             return AvroSchema.Parse(schema.SchemaString);
         }
 
-        var names = await ResolveAsync(schemaRegistry, schema, cancellationToken).ConfigureAwait(false);
+        AvroSchemaNames names = await ResolveAsync(schemaRegistry, schema, cancellationToken).ConfigureAwait(false);
         return AvroSchema.Parse(schema.SchemaString, names);
     }
 
@@ -90,9 +90,9 @@ internal static class AvroSchemaReferenceResolver
             throw new InvalidOperationException($"Avro schema reference depth exceeds {MaxReferenceDepth}.");
         }
 
-        for (var index = 0; index < references.Count; index++)
+        for (int index = 0; index < references.Count; index++)
         {
-            var reference = references[index];
+            SchemaReference reference = references[index];
             var key = new ReferenceKey(reference.Subject, reference.Version);
             if (resolved.Contains(key))
             {
@@ -104,7 +104,7 @@ internal static class AvroSchemaReferenceResolver
                 throw new InvalidOperationException("Cyclic Avro schema references are not supported.");
             }
 
-            var registered = await schemaRegistry.GetSchemaBySubjectAsync(
+            RegisteredSchema registered = await schemaRegistry.GetSchemaBySubjectAsync(
                     reference.Subject,
                     reference.Version.ToString(CultureInfo.InvariantCulture),
                     cancellationToken)

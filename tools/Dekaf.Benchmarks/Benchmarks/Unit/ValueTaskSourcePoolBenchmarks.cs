@@ -48,12 +48,12 @@ public class ValueTaskSourcePoolBenchmarks
     [Benchmark(OperationsPerInvoke = SourcesPerInvoke)]
     public void RentReturnSameThread()
     {
-        for (var i = 0; i < SourcesPerInvoke; i++)
+        for (int i = 0; i < SourcesPerInvoke; i++)
         {
             _ring[i] = _pool.Rent();
         }
 
-        for (var i = 0; i < SourcesPerInvoke; i++)
+        for (int i = 0; i < SourcesPerInvoke; i++)
         {
             CompleteAndReturn(_ring[i], i);
         }
@@ -66,15 +66,15 @@ public class ValueTaskSourcePoolBenchmarks
     [Benchmark(OperationsPerInvoke = SourcesPerInvoke)]
     public void RentRegisterCancellationReturnSameThread()
     {
-        var token = _liveTokenSource.Token;
-        for (var i = 0; i < SourcesPerInvoke; i++)
+        CancellationToken token = _liveTokenSource.Token;
+        for (int i = 0; i < SourcesPerInvoke; i++)
         {
-            var source = _pool.Rent();
+            PooledValueTaskSource<int> source = _pool.Rent();
             source.RegisterCancellation(token);
             _ring[i] = source;
         }
 
-        for (var i = 0; i < SourcesPerInvoke; i++)
+        for (int i = 0; i < SourcesPerInvoke; i++)
         {
             CompleteAndReturn(_ring[i], i);
         }
@@ -88,8 +88,8 @@ public class ValueTaskSourcePoolBenchmarks
     [Benchmark(OperationsPerInvoke = SourcesPerInvoke)]
     public void RentReturnCrossThread()
     {
-        var published = _published;
-        for (var i = 0; i < SourcesPerInvoke; i++)
+        long published = _published;
+        for (int i = 0; i < SourcesPerInvoke; i++)
         {
             _ring[i] = _pool.Rent();
             Volatile.Write(ref _published, ++published);
@@ -105,7 +105,7 @@ public class ValueTaskSourcePoolBenchmarks
     private void ReturnLoop()
     {
         var spinner = new SpinWait();
-        var consumed = 0L;
+        long consumed = 0L;
         while (!_stop)
         {
             if (consumed == Volatile.Read(ref _published))

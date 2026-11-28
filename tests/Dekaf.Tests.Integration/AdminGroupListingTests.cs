@@ -14,25 +14,25 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
     [Test]
     public async Task MixedInventory_PreservesTypesAndFiltersEveryConvenience()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var prefix = $"inventory-{Guid.NewGuid():N}-";
-        await using var client = Kafka.Connect(KafkaContainer.BootstrapServers);
-        await using var admin = client.CreateAdminClient().Build();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string prefix = $"inventory-{Guid.NewGuid():N}-";
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers);
+        await using IAdminClient admin = client.CreateAdminClient().Build();
         await admin.AlterConsumerGroupOffsetsAsync(prefix + "simple", [new TopicPartitionOffset(topic, 0, 0)]);
-        await using var producer = await client.CreateProducer<string, string>().BuildAsync();
+        await using Producer.IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>().BuildAsync();
         await producer.ProduceAsync(topic, "key", "value");
-        await using var consumer = await client.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await client.CreateConsumer<string, string>()
             .WithGroupId(prefix + "consumer").WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(consumed).IsNotNull();
 
-        await using var share = await Kafka.CreateShareConsumer<string, string>()
+        await using ShareConsumer.IKafkaShareConsumer<string, string> share = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(prefix + "share").BuildAsync();
         share.Subscribe(topic);
         await ShareConsumerTestHelper.PrimeShareConsumerAsync(share);
-        await using var streams = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions { GroupId = prefix + "streams" });
+        await using IStreamsGroupMember streams = client.CreateStreamsGroupMember(new StreamsGroupMemberOptions { GroupId = prefix + "streams" });
         await streams.InitializeAsync();
         await streams.JoinAsync(new StreamsGroupMemberUpdate
         {
@@ -59,17 +59,17 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
 
         await using var pool = new ConnectionPool("connect-listing-test",
             new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(30) }, loggerFactory: null);
-        var endpoint = BootstrapServerList.Parse(KafkaContainer.BootstrapServers);
-        var bootstrap = await pool.GetConnectionAsync(endpoint.Host, endpoint.Port, timeout.Token);
-        var findVersion = ((IKafkaCapabilityProvider)bootstrap).Capabilities.NegotiateVersion(ApiKey.FindCoordinator,
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(KafkaContainer.BootstrapServers);
+        IKafkaConnection bootstrap = await pool.GetConnectionAsync(endpoint.Host, endpoint.Port, timeout.Token);
+        short findVersion = ((IKafkaCapabilityProvider)bootstrap).Capabilities.NegotiateVersion(ApiKey.FindCoordinator,
             FindCoordinatorRequest.LowestSupportedVersion, FindCoordinatorRequest.HighestSupportedVersion);
-        var found = await bootstrap.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+        FindCoordinatorResponse found = await bootstrap.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
             new() { Key = prefix + "connect", KeyType = CoordinatorType.Group }, findVersion, timeout.Token);
-        var coordinator = found.Coordinators.Single();
+        Coordinator coordinator = found.Coordinators.Single();
         await Assert.That(coordinator.ErrorCode).IsEqualTo(ErrorCode.None);
         pool.RegisterBroker(coordinator.NodeId, coordinator.Host, coordinator.Port);
-        var connection = await pool.GetConnectionAsync(coordinator.NodeId, timeout.Token);
-        var joined = await connection.SendAsync<TestJoinGroupRequest, TestJoinGroupResponse>(
+        IKafkaConnection connection = await pool.GetConnectionAsync(coordinator.NodeId, timeout.Token);
+        TestJoinGroupResponse joined = await connection.SendAsync<TestJoinGroupRequest, TestJoinGroupResponse>(
             new(prefix + "connect", ""), 5, timeout.Token);
         if (joined.ErrorCode == ErrorCode.MemberIdRequired)
         {
@@ -80,20 +80,20 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
         await Assert.That(joined.ErrorCode).IsEqualTo(ErrorCode.None);
         try
         {
-            var descriptions = await admin.DescribeClassicGroupsAsync(
+            IReadOnlyDictionary<string, ClassicGroupDescriptionResult> descriptions = await admin.DescribeClassicGroupsAsync(
                 [prefix + "simple", prefix + "connect"],
                 new DescribeClassicGroupsOptions { IncludeAuthorizedOperations = true }, timeout.Token);
             await Assert.That(descriptions[prefix + "simple"].ErrorCode).IsEqualTo(ErrorCode.None);
             await Assert.That(descriptions[prefix + "simple"].Description!.ProtocolType).IsEqualTo("");
             await Assert.That(descriptions[prefix + "simple"].Description!.Members).IsEmpty();
-            var connect = descriptions[prefix + "connect"];
+            ClassicGroupDescriptionResult connect = descriptions[prefix + "connect"];
             await Assert.That(connect.ErrorCode).IsEqualTo(ErrorCode.None);
             await Assert.That(connect.Description!.ProtocolType).IsEqualTo("connect");
             await Assert.That(connect.Description.CoordinatorId).IsEqualTo(coordinator.NodeId);
             await Assert.That(connect.Description.Members.Select(static member => member.MemberId))
                 .IsEquivalentTo([joined.MemberId]);
             await Assert.That(connect.Description.Members.All(static member => member.Assignment is null)).IsTrue();
-            var all = (await admin.ListGroupsAsync(cancellationToken: timeout.Token))
+            GroupListing[] all = (await admin.ListGroupsAsync(cancellationToken: timeout.Token))
                 .Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
             await Assert.That(all.Select(group => (group.GroupId[prefix.Length..], group.GroupType, group.ProtocolType)))
                 .IsEquivalentTo(new (string, string?, string?)[]
@@ -101,7 +101,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
                     ("simple", "classic", ""), ("consumer", "consumer", "consumer"),
                     ("share", "share", "share"), ("streams", "streams", "streams"), ("connect", "classic", "connect")
                 });
-            var classic = await admin.ListGroupsAsync(new ListGroupsOptions
+            IReadOnlyList<GroupListing> classic = await admin.ListGroupsAsync(new ListGroupsOptions
             {
                 Types = ["classic"],
                 ProtocolTypes = ["connect"],
@@ -109,19 +109,19 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
             }, timeout.Token);
             await Assert.That(classic.Any(group => group.GroupId == prefix + "connect")).IsTrue();
             await Assert.That(classic.All(static group => group.ProtocolType == "connect" && group.GroupType == "classic")).IsTrue();
-            var consumers = await admin.ListConsumerGroupsAsync(cancellationToken: timeout.Token);
+            IReadOnlyList<GroupListing> consumers = await admin.ListConsumerGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(consumers.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["consumer", "simple"]);
-            var shares = await admin.ListShareGroupsAsync(cancellationToken: timeout.Token);
+            IReadOnlyList<GroupListing> shares = await admin.ListShareGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(shares.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["share"]);
-            var streamGroups = await admin.ListStreamsGroupsAsync(cancellationToken: timeout.Token);
+            IReadOnlyList<GroupListing> streamGroups = await admin.ListStreamsGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(streamGroups.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["streams"]);
         }
         finally
         {
-            var left = await connection.SendAsync<TestLeaveGroupRequest, TestLeaveGroupResponse>(
+            TestLeaveGroupResponse left = await connection.SendAsync<TestLeaveGroupRequest, TestLeaveGroupResponse>(
                 new(prefix + "connect", joined.MemberId), 3, CancellationToken.None);
             await Assert.That(left.ErrorCode).IsEqualTo(ErrorCode.None);
         }
@@ -180,9 +180,9 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
             _ = reader.ReadInt32();
             _ = reader.ReadString();
             _ = reader.ReadString();
-            var memberId = reader.ReadString()!;
-            var members = reader.ReadInt32();
-            for (var i = 0; i < members; i++)
+            string memberId = reader.ReadString()!;
+            int members = reader.ReadInt32();
+            for (int i = 0; i < members; i++)
             {
                 _ = reader.ReadString();
                 _ = reader.ReadString();
@@ -232,8 +232,8 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
         {
             _ = reader.ReadInt32();
             var error = (ErrorCode)reader.ReadInt16();
-            var members = reader.ReadInt32();
-            for (var i = 0; i < members; i++)
+            int members = reader.ReadInt32();
+            for (int i = 0; i < members; i++)
             {
                 _ = reader.ReadString();
                 _ = reader.ReadString();

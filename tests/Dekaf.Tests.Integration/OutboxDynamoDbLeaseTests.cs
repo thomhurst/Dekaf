@@ -17,9 +17,9 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task SingleRelay_TakesEveryBucket_AndRenewsQuietly()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
 
-        for (var round = 0; round < 5; round++)
+        for (int round = 0; round < 5; round++)
         {
             await fleet.RoundAsync("relay-a");
             await Assert.That(Join(fleet.Owned("relay-a"))).IsEqualTo("0,1,2,3,4,5,6,7");
@@ -31,7 +31,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task JoiningRelay_IsHandedItsAssignedRange_WithoutARefusedWrite()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-a");
 
         // Nothing is free yet, so the joiner writes no lease at all.
@@ -43,7 +43,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         await Assert.That(Join(fleet.Owned("relay-a"))).IsEqualTo("0,1,2,3");
         await Assert.That(Join(fleet.Owned("relay-b"))).IsEqualTo("4,5,6,7");
 
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
             await fleet.RoundAsync("relay-b", "relay-a");
         }
@@ -56,10 +56,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task JoinerRankedBeforeTheIncumbent_GetsTheLowerRange()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-m");
 
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
             await fleet.RoundAsync("relay-m", "relay-b");
         }
@@ -74,10 +74,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ThirdRelay_Joins_WithoutMovingBucketsThePeersKeep()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var beforeA = fleet.Owned("relay-a");
-        var beforeB = fleet.Owned("relay-b");
+        IReadOnlyList<int> beforeA = fleet.Owned("relay-a");
+        IReadOnlyList<int> beforeB = fleet.Owned("relay-b");
 
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c");
 
@@ -91,13 +91,13 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task CrashedRelay_KeepsItsBucketsUntilItsLeaseExpires_ThenSurvivorsSplitThem()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c");
-        var crashed = fleet.Owned("relay-c");
+        IReadOnlyList<int> crashed = fleet.Owned("relay-c");
         // The crashed relay's last round started one interval ago, so its lease has two left.
         fleet.Forget("relay-c");
 
-        for (var round = 0; round < 2; round++)
+        for (int round = 0; round < 2; round++)
         {
             await fleet.RoundAsync("relay-a", "relay-b");
             // Still leased and still counted: the survivors neither claim nor probe.
@@ -113,7 +113,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task WholeFleetCrashes_ReplacementsTakeOverOnceTheLeasesExpire()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "old-a", "old-b");
         fleet.Forget("old-a");
         fleet.Forget("old-b");
@@ -132,9 +132,9 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RestartedRelayWithAStableId_ResumesItsBucketsAtOnce()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "pod-0", "pod-1");
-        var before = Join(fleet.Owned("pod-1"));
+        string before = Join(fleet.Owned("pod-1"));
 
         // A StatefulSet pod crashes and comes back under the same relay id: a new process
         // with a new store. Its leases still name it, so it need not wait for them to expire.
@@ -148,7 +148,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task GracefulRelease_HandsBucketsOverOnThePeersNextRound_NotAfterExpiry()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
 
         await fleet.ReleaseAsync("relay-b");
@@ -163,9 +163,9 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Release_IsNotUndoneByTheHeartbeatOfTheRoundTheStopCancelled()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
+        DateTimeOffset cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
 
         fleet.Clock.Advance(TimeSpan.FromSeconds(1));
         await fleet.ReleaseAsync("relay-b");
@@ -181,16 +181,16 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Release_IsNotUndoneByAClaimOfTheRoundTheStopCancelled()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
-        var bucket = fleet.Owned("relay-b")[0];
+        DateTimeOffset cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
+        int bucket = fleet.Owned("relay-b")[0];
         fleet.Clock.Advance(TimeSpan.FromSeconds(1));
 
         // The stop cancelled a round mid-claim, and the claim reaches DynamoDB after the
         // release freed the lease it names: between the pass that hands the leases back and
         // the read that confirms it. No condition can refuse a claim of a free lease.
-        var reads = 0;
+        int reads = 0;
         bool? landed = null;
         fleet.BeforeStoreCall = async request =>
         {
@@ -212,11 +212,11 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Release_IsNotUndoneByARenewalOfTheRoundTheStopCancelled()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
-        var bucket = fleet.Owned("relay-b")[0];
-        var seenExpiry = (await fleet.ReadLeaseExpiriesAsync())[bucket];
+        DateTimeOffset cancelledRoundStartedAt = fleet.Clock.GetUtcNow();
+        int bucket = fleet.Owned("relay-b")[0];
+        DateTimeOffset seenExpiry = (await fleet.ReadLeaseExpiriesAsync())[bucket];
 
         fleet.Clock.Advance(TimeSpan.FromSeconds(1));
         await fleet.ReleaseAsync("relay-b");
@@ -232,7 +232,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Fleet_SkewedClocks_WithinSlack_NeverShareABucket()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         // Sixteen seconds apart at the most. The documented tolerance is the renewal slack,
         // LeaseDuration - LeaseRenewInterval, which is twenty.
         fleet.SetClockOffset("relay-a", TimeSpan.FromSeconds(8));
@@ -242,8 +242,8 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         // two relays that were told they own it.
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c");
         await AssertBalancedAsync(fleet, "relay-a", "relay-b", "relay-c");
-        var settled = fleet.Describe("relay-a", "relay-b", "relay-c");
-        for (var round = 0; round < 6; round++)
+        string settled = fleet.Describe("relay-a", "relay-b", "relay-c");
+        for (int round = 0; round < 6; round++)
         {
             await fleet.RoundAsync(round % 2 == 0 ? ["relay-c", "relay-b", "relay-a"] : ["relay-a", "relay-c", "relay-b"]);
         }
@@ -271,14 +271,14 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ClockStepsBackwards_KeepDoesNotShortenLease()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-a");
-        var written = await fleet.ReadLeaseExpiriesAsync();
+        Dictionary<int, DateTimeOffset> written = await fleet.ReadLeaseExpiriesAsync();
 
         // The host's clock is set back by more than a renew interval, so the expiry this round
         // computes lies before the one the last round wrote.
         fleet.SetClockOffset("relay-a", TimeSpan.FromSeconds(-25));
-        var owned = await fleet.AcquireAsync("relay-a");
+        IReadOnlyList<int> owned = await fleet.AcquireAsync("relay-a");
 
         // Peers may have planned around the later expiry, so it stays. The relay is told it
         // owns nothing: it trusts what it is told for a whole lease duration from now, which
@@ -298,7 +298,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task StoppedRecord_IsPrunedOnceItCouldNoLongerCountAsActive_NotTenLeasesLater()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
         await fleet.ReleaseAsync("relay-b");
 
@@ -306,7 +306,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         // Keeping it for a crashed relay's ten lease durations would leave one item per pod
         // of every rolling update in the partition that every relay reads each round.
         fleet.Clock.Advance(OutboxDynamoDbFleet.LeaseDuration * 2);
-        for (var round = 0; round < 10; round++)
+        for (int round = 0; round < 10; round++)
         {
             await fleet.RoundAsync("relay-a");
         }
@@ -318,7 +318,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RelayThatStartsAgainAfterAGracefulStop_IsNotHeldBackByItsOwnStoppedRecord()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
         await fleet.ReleaseAsync("relay-b");
         fleet.Clock.Advance(OutboxDynamoDbFleet.RenewInterval);
@@ -334,7 +334,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Release_FreesEveryLeaseOfTheRelay_WhateverTheHintSays()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-a");
 
         // The relay's hint is empty after an acquisition that failed after claiming.
@@ -349,9 +349,9 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Release_LeavesALeaseAloneThatAPeerTookOver()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-a");
-        var stalled = fleet.Store("relay-a");
+        DynamoDbOutboxStore stalled = fleet.Store("relay-a");
         fleet.Forget("relay-a");
         fleet.Clock.Advance(OutboxDynamoDbFleet.LeaseDuration);
         await fleet.RoundAsync("relay-b");
@@ -366,15 +366,15 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RollingUpdate_ReplacesEveryRelay_WithoutARefusedWrite()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         string[] relays = ["v1-a", "v1-b", "v1-c"];
         await ConvergeAsync(fleet, relays);
 
-        for (var index = 0; index < relays.Length; index++)
+        for (int index = 0; index < relays.Length; index++)
         {
             // Kubernetes starts the replacement, then stops the old pod gracefully.
-            var replacement = $"v2-{(char)('a' + index)}";
-            var surge = relays.Append(replacement).ToArray();
+            string replacement = $"v2-{(char)('a' + index)}";
+            string[] surge = relays.Append(replacement).ToArray();
             await fleet.RoundAsync(surge);
             await fleet.ReleaseAsync(relays[index]);
             relays[index] = replacement;
@@ -388,7 +388,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ScaleDown_SurvivorEndsUpWithEveryBucket()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c");
 
         await fleet.ReleaseAsync("relay-a");
@@ -402,7 +402,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task MoreRelaysThanBuckets_TheSurplusRelayWaitsQuietly_AndStepsInOnARelease()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c");
         await Assert.That(Join(fleet.Owned("relay-a"))).IsEqualTo("0");
         await Assert.That(Join(fleet.Owned("relay-b"))).IsEqualTo("1");
@@ -418,13 +418,13 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task JoinerIntoAFleetWithMoreRelaysThanBuckets_TakesNothing_WhateverItsId()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
         await ConvergeAsync(fleet, "pod-m", "pod-n");
-        var incumbents = fleet.Describe("pod-m", "pod-n");
+        string incumbents = fleet.Describe("pod-m", "pod-n");
 
         // Pod names decide the rank, and "pod-a" sorts first. Ranked by id alone it would be
         // given a bucket, and "pod-n" would hand over one that it is publishing.
-        for (var round = 0; round < 4; round++)
+        for (int round = 0; round < 4; round++)
         {
             await fleet.RoundAsync("pod-a", "pod-m", "pod-n");
             await Assert.That(fleet.Owned("pod-a")).IsEmpty();
@@ -437,23 +437,23 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RollingUpdate_OfMoreRelaysThanBuckets_MovesABucketOnlyWhenItsOwnerStops()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 2);
         // The new ReplicaSet sorts before the old one: every surge pod would displace an owner.
         var live = new List<string> { "rs-z-1", "rs-z-2", "rs-z-3", "rs-z-4" };
         await ConvergeAsync(fleet, [.. live]);
 
-        for (var index = 1; index <= 4; index++)
+        for (int index = 1; index <= 4; index++)
         {
-            var owners = fleet.Describe([.. live]);
+            string owners = fleet.Describe([.. live]);
             live.Add($"rs-a-{index}");
-            for (var round = 0; round < 3; round++)
+            for (int round = 0; round < 3; round++)
             {
                 await fleet.RoundAsync([.. live]);
             }
 
             await Assert.That(fleet.Describe([.. live.SkipLast(1)])).IsEqualTo(owners);
 
-            var stopped = $"rs-z-{index}";
+            string stopped = $"rs-z-{index}";
             await fleet.ReleaseAsync(stopped);
             live.Remove(stopped);
             await ConvergeAsync(fleet, [.. live]);
@@ -466,8 +466,8 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task DistantStandby_SendsNothingEveryOtherRound_WhileTheNextInLineKeepsItsCadence()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 1);
-        var requests = 0;
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 1);
+        int requests = 0;
         fleet.BeforeStoreCall = _ =>
         {
             Interlocked.Increment(ref requests);
@@ -476,7 +476,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
 
         async Task<int> RequestsOfARoundAsync(string relayId)
         {
-            var before = Volatile.Read(ref requests);
+            int before = Volatile.Read(ref requests);
             await fleet.AcquireAsync(relayId);
             return Volatile.Read(ref requests) - before;
         }
@@ -504,7 +504,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
 
         // And once everybody ahead of it is gone, the distant standby moves up and takes over.
         await fleet.ReleaseAsync("relay-b");
-        for (var round = 0; round < 3 && fleet.Owned("relay-c").Count == 0; round++)
+        for (int round = 0; round < 3 && fleet.Owned("relay-c").Count == 0; round++)
         {
             await fleet.RoundAsync("relay-c");
         }
@@ -519,32 +519,32 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Arguments(3)]
     public async Task FleetWithMoreRelaysThanBuckets_ThroughRandomChurn_NeverSharesABucket_AndRefusesNothing(int seed)
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 3);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 3);
         var random = new Random(seed);
         var live = new List<string>();
-        var nextPod = 0;
+        int nextPod = 0;
 
         string NewPod()
         {
             return $"pod-{random.Next(100):D2}-{nextPod++}";
         }
 
-        for (var index = 0; index < 9; index++)
+        for (int index = 0; index < 9; index++)
         {
             live.Add(NewPod());
         }
 
         await SettleAsync(fleet, live);
 
-        for (var step = 0; step < 16; step++)
+        for (int step = 0; step < 16; step++)
         {
             var owners = live.Where(pod => fleet.Owned(pod).Count > 0).ToList();
-            var victim = live[random.Next(live.Count)];
+            string victim = live[random.Next(live.Count)];
             switch (random.Next(4))
             {
                 case 0:
                     // Scale out, or the surge pod of a rolling update: no owner may move.
-                    var before = fleet.Describe([.. owners]);
+                    string before = fleet.Describe([.. owners]);
                     live.Add(NewPod());
                     await SettleAsync(fleet, live);
                     await Assert.That(fleet.Describe([.. owners])).IsEqualTo(before);
@@ -557,7 +557,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                     // Killed: leases and heartbeat stay behind until they lapse.
                     fleet.Forget(victim);
                     live.Remove(victim);
-                    for (var round = 0; round < 3; round++)
+                    for (int round = 0; round < 3; round++)
                     {
                         await fleet.RoundAsync([.. live]);
                     }
@@ -581,10 +581,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     /// </summary>
     private static async Task SettleAsync(OutboxDynamoDbFleet fleet, List<string> live)
     {
-        var quiet = 0;
-        for (var round = 0; round < 24 && quiet < 3; round++)
+        int quiet = 0;
+        for (int round = 0; round < 24 && quiet < 3; round++)
         {
-            var before = fleet.Describe([.. live]);
+            string before = fleet.Describe([.. live]);
             await fleet.RoundAsync([.. live]);
             quiet = fleet.Describe([.. live]) == before ? quiet + 1 : 0;
         }
@@ -598,12 +598,12 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task StalledRelay_LosesItsBucketsAtExpiry_AndNeverStealsThemBack()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var stalledBuckets = fleet.Owned("relay-b");
+        IReadOnlyList<int> stalledBuckets = fleet.Owned("relay-b");
 
         // relay-b freezes (a long pause, a suspended VM) while relay-a keeps its cadence.
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
             await fleet.RoundAsync("relay-a");
         }
@@ -613,7 +613,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
 
         // It wakes up mid-publish and tries to extend leases that a peer now holds. These
         // refusals are the one legitimate kind: the relay really did lose the buckets.
-        var renewed = await fleet.Store("relay-b").RenewBucketLeasesAsync(fleet.Request("relay-b"), stalledBuckets);
+        bool renewed = await fleet.Store("relay-b").RenewBucketLeasesAsync(fleet.Request("relay-b"), stalledBuckets);
         await Assert.That(renewed).IsFalse();
         await Assert.That(fleet.RefusedWrites).IsEqualTo(stalledBuckets.Count);
 
@@ -629,7 +629,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Renewal_NeverRevivesAnExpiredLease_ButAcquisitionRetakesAnUnclaimedOne()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-a");
         fleet.Clock.Advance(OutboxDynamoDbFleet.LeaseDuration);
 
@@ -644,7 +644,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Renewal_ExtendsLeasesAndHeartbeat_SoAJoinerNeitherClaimsNorMiscounts()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.AcquireAsync("relay-a");
 
         // A long publish: only in-flight renewal runs, no acquisition.
@@ -661,10 +661,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Renewal_OfABucketOutsideTheRange_IsRefusedWithoutARequest()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.AcquireAsync("relay-a");
 
-        var renewed = await fleet.Store("relay-a").RenewBucketLeasesAsync(fleet.Request("relay-a"), [0, 8]);
+        bool renewed = await fleet.Store("relay-a").RenewBucketLeasesAsync(fleet.Request("relay-a"), [0, 8]);
 
         await Assert.That(renewed).IsFalse();
         await Assert.That(fleet.RefusedWrites).IsEqualTo(0);
@@ -673,12 +673,12 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task SteadyState_ConcurrentRounds_RefuseNothingAndMoveNothing()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
         string[] relays = ["relay-a", "relay-b", "relay-c"];
         await ConvergeAsync(fleet, relays);
-        var before = fleet.Describe(relays);
+        string before = fleet.Describe(relays);
 
-        for (var round = 0; round < 5; round++)
+        for (int round = 0; round < 5; round++)
         {
             await fleet.ConcurrentRoundAsync(relays);
         }
@@ -690,7 +690,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ConcurrentClaimsAfterARelease_AreDisjoint_SoNothingIsRefused()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
         await ConvergeAsync(fleet, "relay-a", "relay-b", "relay-c", "relay-d");
         await fleet.ReleaseAsync("relay-b");
 
@@ -705,22 +705,22 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ColdStart_OfManyRelaysAtOnce_NeverSharesABucket_AndConverges()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 16);
         string[] relays = ["relay-a", "relay-b", "relay-c", "relay-d"];
 
         // The one real race: heartbeats land while peers are already planning, so plans can
         // overlap and the conditional write has to pick the winner. AcquireAsync asserts
         // after every acquisition that no bucket has two owners.
         await fleet.ConcurrentRoundAsync(relays);
-        var racing = fleet.RefusedWrites;
+        int racing = fleet.RefusedWrites;
         await Assert.That(racing).IsLessThanOrEqualTo(fleet.Options.BucketCount * (relays.Length - 1));
 
         await ConvergeAsync(fleet, relays);
         await AssertBalancedAsync(fleet, relays);
 
         // Once membership is agreed the noise stops for good.
-        var settled = fleet.RefusedWrites;
-        for (var round = 0; round < 3; round++)
+        int settled = fleet.RefusedWrites;
+        for (int round = 0; round < 3; round++)
         {
             await fleet.ConcurrentRoundAsync(relays);
         }
@@ -731,7 +731,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ShrunkBucketCount_IgnoresLeaseItemsBeyondTheRange()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.AcquireAsync("relay-a");
         var shrunkOptions = new DynamoDbOutboxOptions { TableName = fleet.Options.TableName, BucketCount = 4 };
         var shrunk = new DynamoDbOutboxStore(fleet.Client, shrunkOptions, fleet.Clock);
@@ -742,7 +742,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
             LeaseDuration = OutboxDynamoDbFleet.LeaseDuration
         };
 
-        var owned = await shrunk.AcquireBucketLeasesAsync(request);
+        IReadOnlyList<int> owned = await shrunk.AcquireBucketLeasesAsync(request);
 
         // Buckets 4 to 7 no longer exist: they must not fill the relay's share.
         await Assert.That(Join(owned)).IsEqualTo("0,1,2,3");
@@ -751,7 +751,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RelayAndStoreBucketCountsThatDiffer_FaultTheRelay()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         var request = new OutboxLeaseRequest
         {
             RelayId = "relay-a",
@@ -766,7 +766,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task DeadHeartbeats_ArePruned_ByEveryRelayWithoutARefusedWrite()
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-dead");
         fleet.Forget("relay-dead");
         fleet.Clock.Advance(OutboxDynamoDbFleet.LeaseDuration * 11);
@@ -774,8 +774,8 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         // Both survivors reach their pruning round together, with the same dead record in
         // view. Whoever deletes second must not be refused for finding it gone.
         await ConvergeAsync(fleet, "relay-a", "relay-b");
-        var settled = fleet.RefusedWrites;
-        for (var round = 0; round < 10; round++)
+        int settled = fleet.RefusedWrites;
+        for (int round = 0; round < 10; round++)
         {
             await fleet.ConcurrentRoundAsync("relay-a", "relay-b");
         }
@@ -790,26 +790,26 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     [Arguments(3)]
     public async Task LargeFleet_ThroughRandomChurn_NeverSharesABucket_AlwaysResettles_AndRefusesNothing(int seed)
     {
-        using var fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 64);
+        using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb, bucketCount: 64);
         var random = new Random(seed);
         var live = new List<string>();
-        var nextPod = 0;
+        int nextPod = 0;
 
         string NewPod()
         {
             return $"pod-{random.Next(100):D2}-{nextPod++}";
         }
 
-        for (var index = 0; index < 5; index++)
+        for (int index = 0; index < 5; index++)
         {
             live.Add(NewPod());
         }
 
         await ConvergeAsync(fleet, [.. live]);
 
-        for (var step = 0; step < 24; step++)
+        for (int step = 0; step < 24; step++)
         {
-            var victim = live[random.Next(live.Count)];
+            string victim = live[random.Next(live.Count)];
             switch (random.Next(6))
             {
                 case 0 or 1:
@@ -825,7 +825,7 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                     // rounds after the victim's last one.
                     fleet.Forget(victim);
                     live.Remove(victim);
-                    for (var round = 0; round < 3; round++)
+                    for (int round = 0; round < 3; round++)
                     {
                         await fleet.RoundAsync([.. live]);
                     }
@@ -834,8 +834,8 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
                 case 4 when live.Count > 2:
                     // Frozen for longer than its lease while its peers keep their cadence.
                     // It wakes up in the rounds below, still believing in its old buckets.
-                    var awake = live.Where(pod => pod != victim).ToArray();
-                    for (var round = 0; round < 4; round++)
+                    string[] awake = live.Where(pod => pod != victim).ToArray();
+                    for (int round = 0; round < 4; round++)
                     {
                         await fleet.RoundAsync(awake);
                     }
@@ -861,9 +861,9 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     /// <summary>Runs rounds until a full round changes nothing.</summary>
     private static async Task ConvergeAsync(OutboxDynamoDbFleet fleet, params string[] relayIds)
     {
-        for (var round = 0; round < 12; round++)
+        for (int round = 0; round < 12; round++)
         {
-            var before = fleet.Describe(relayIds);
+            string before = fleet.Describe(relayIds);
             await fleet.RoundAsync(relayIds);
             if (round > 0 && fleet.Describe(relayIds) == before)
             {
@@ -877,16 +877,16 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     /// <summary>Every bucket has exactly one owner and no relay is more than one bucket ahead.</summary>
     private static async Task AssertBalancedAsync(OutboxDynamoDbFleet fleet, params string[] relayIds)
     {
-        var all = relayIds.SelectMany(fleet.Owned).Order().ToArray();
+        int[] all = relayIds.SelectMany(fleet.Owned).Order().ToArray();
         await Assert.That(Join(all)).IsEqualTo(Join(Enumerable.Range(0, fleet.Options.BucketCount)));
 
-        var counts = relayIds.Select(relayId => fleet.Owned(relayId).Count).ToArray();
+        int[] counts = relayIds.Select(relayId => fleet.Owned(relayId).Count).ToArray();
         await Assert.That(counts.Max() - counts.Min()).IsLessThanOrEqualTo(1);
     }
 
     private static async Task<int> CountHeartbeatsAsync(OutboxDynamoDbFleet fleet)
     {
-        var response = await fleet.Client.QueryAsync(new Amazon.DynamoDBv2.Model.QueryRequest
+        Amazon.DynamoDBv2.Model.QueryResponse response = await fleet.Client.QueryAsync(new Amazon.DynamoDBv2.Model.QueryRequest
         {
             TableName = fleet.Options.TableName,
             KeyConditionExpression = "PK = :pk AND begins_with(SK, :relay)",

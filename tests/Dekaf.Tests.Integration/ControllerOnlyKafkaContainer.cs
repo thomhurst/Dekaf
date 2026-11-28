@@ -33,7 +33,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
     {
         // Kafka 4.0's Docker launcher rejects KAFKA_ADVERTISED_LISTENERS on controllers.
         // Configure Kafka directly so discovery returns the endpoint reachable from the host.
-        var config = $"""
+        string config = $"""
             process.roles=controller
             node.id=1
             controller.quorum.voters=1@localhost:{_hostPort}

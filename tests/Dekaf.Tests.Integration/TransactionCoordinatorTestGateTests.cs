@@ -9,9 +9,9 @@ public sealed class TransactionCoordinatorTestGateTests
         await using var firstFixture = new StubKafkaTestContainer("first");
         await using var secondFixture = new StubKafkaTestContainer("second");
 
-        var firstGate = TransactionCoordinatorTestGate.Get(firstFixture);
-        var sameFixtureGate = TransactionCoordinatorTestGate.Get(firstFixture);
-        var secondFixtureGate = TransactionCoordinatorTestGate.Get(secondFixture);
+        SemaphoreSlim firstGate = TransactionCoordinatorTestGate.Get(firstFixture);
+        SemaphoreSlim sameFixtureGate = TransactionCoordinatorTestGate.Get(firstFixture);
+        SemaphoreSlim secondFixtureGate = TransactionCoordinatorTestGate.Get(secondFixture);
 
         await Assert.That(firstGate.CurrentCount)
             .IsEqualTo(TransactionCoordinatorTestGate.MaximumConcurrencyPerFixture);

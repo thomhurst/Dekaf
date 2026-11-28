@@ -41,7 +41,7 @@ public sealed partial class InMemoryKafkaCluster
 
         lock (_gate)
         {
-            var isDefault = !_shareIsolationLevels.ContainsKey(resource.Name);
+            bool isDefault = !_shareIsolationLevels.ContainsKey(resource.Name);
             return [new ConfigEntry
             {
                 Name = ShareIsolationConfig,
@@ -64,8 +64,8 @@ public sealed partial class InMemoryKafkaCluster
         lock (_gate)
         {
             IsolationLevel? isolation = null;
-            var changed = replace;
-            foreach (var change in changes)
+            bool changed = replace;
+            foreach (ConfigAlter change in changes)
             {
                 if (change.Name != ShareIsolationConfig)
                 {

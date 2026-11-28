@@ -44,13 +44,13 @@ internal sealed class AcknowledgementTracker
 
     internal void ReturnPollBatches(Dictionary<TopicPartition, List<AcknowledgementBatchData>>? batches)
     {
-        var pool = _pollBatchPool;
+        PollBatchPool? pool = _pollBatchPool;
         if (pool is not { InUse: true } || !ReferenceEquals(batches, pool.Batches))
         {
             return;
         }
 
-        foreach (var list in batches!.Values)
+        foreach (List<AcknowledgementBatchData> list in batches!.Values)
         {
             list.Clear();
             pool.Spare.Add(list);
@@ -93,8 +93,8 @@ internal sealed class AcknowledgementTracker
     /// <returns>Whether the acknowledgement started tracking a partition that had nothing pending.</returns>
     internal bool Acknowledge(TopicPartition tp, long offset, AcknowledgeType type, bool requireTracked = true)
     {
-        var added = false;
-        if (!_pendingAcks.TryGetValue(tp, out var partitionAcks))
+        bool added = false;
+        if (!_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements? partitionAcks))
         {
             if (requireTracked)
             {
@@ -124,7 +124,7 @@ internal sealed class AcknowledgementTracker
     // Called after discarded acquisitions or assignment changes, not on ordinary poll windows.
     internal bool HasPendingOutsideAssignment(TopicPartitionSet assignment)
     {
-        foreach (var partition in _pendingAcks)
+        foreach (KeyValuePair<TopicPartition, PartitionAcknowledgements> partition in _pendingAcks)
         {
             if (!assignment.Contains(partition.Key))
             {
@@ -144,9 +144,9 @@ internal sealed class AcknowledgementTracker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Dictionary<TopicPartition, List<AcknowledgementBatchData>> Flush(bool releaseImplicit = false)
     {
-        var pending = _pendingAcks;
-        var count = pending.Count;
-        var reusePending = count >= _peakPendingPartitions / 4;
+        Dictionary<TopicPartition, PartitionAcknowledgements> pending = _pendingAcks;
+        int count = pending.Count;
+        bool reusePending = count >= _peakPendingPartitions / 4;
         if (!reusePending)
         {
             // A smaller assignment must not keep clearing the old peak dictionary
@@ -167,9 +167,9 @@ internal sealed class AcknowledgementTracker
         try
         {
             var result = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
-            foreach (var (tp, partitionAcks) in pending)
+            foreach ((TopicPartition tp, PartitionAcknowledgements? partitionAcks) in pending)
             {
-                var batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
+                List<AcknowledgementBatchData> batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
                 if (batches.Count > 0)
                 {
                     result[tp] = batches;
@@ -195,9 +195,9 @@ internal sealed class AcknowledgementTracker
 
     private Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushCore(bool releaseImplicit, bool reuseForPoll)
     {
-        var pending = _pendingAcks;
-        var count = pending.Count;
-        var reusePending = count >= _peakPendingPartitions / 4;
+        Dictionary<TopicPartition, PartitionAcknowledgements> pending = _pendingAcks;
+        int count = pending.Count;
+        bool reusePending = count >= _peakPendingPartitions / 4;
         if (!reusePending)
         {
             // A smaller assignment must not keep clearing the old peak dictionary
@@ -225,18 +225,18 @@ internal sealed class AcknowledgementTracker
                 pool.InUse = true;
             }
 
-            var result = pool?.Batches ?? new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
-            foreach (var (tp, partitionAcks) in pending)
+            Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = pool?.Batches ?? new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
+            foreach ((TopicPartition tp, PartitionAcknowledgements? partitionAcks) in pending)
             {
                 List<AcknowledgementBatchData>? scratch = null;
                 if (pool is not null && pool.Spare.Count != 0)
                 {
-                    var last = pool.Spare.Count - 1;
+                    int last = pool.Spare.Count - 1;
                     scratch = pool.Spare[last];
                     pool.Spare.RemoveAt(last);
                 }
 
-                var batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept, scratch);
+                List<AcknowledgementBatchData> batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept, scratch);
                 if (batches.Count > 0)
                 {
                     result[tp] = batches;
@@ -279,11 +279,11 @@ internal sealed class AcknowledgementTracker
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acks,
         bool dropRenewals = false)
     {
-        foreach (var (tp, batches) in acks)
+        foreach ((TopicPartition tp, List<AcknowledgementBatchData>? batches) in acks)
         {
-            var partitionAcks = GetOrAddPartition(tp);
+            PartitionAcknowledgements partitionAcks = GetOrAddPartition(tp);
 
-            foreach (var batch in batches)
+            foreach (AcknowledgementBatchData batch in batches)
             {
                 // A gap batch can cover a large compacted hole. Gap tracking merges with any
                 // gap queued since the flush, so it needs no per-offset walk.
@@ -295,11 +295,11 @@ internal sealed class AcknowledgementTracker
 
                 long? runStart = null;
                 long runEnd = 0;
-                var runType = AcknowledgeType.Accept;
+                AcknowledgeType runType = AcknowledgeType.Accept;
 
-                for (var i = 0; i < batch.OffsetCount; i++)
+                for (int i = 0; i < batch.OffsetCount; i++)
                 {
-                    var offset = batch.FirstOffset + i;
+                    long offset = batch.FirstOffset + i;
                     // Preserve any acknowledgement tracked after the flush. A newer
                     // Acknowledge() call takes priority over stale re-queued acks
                     // from a failed CommitAsync.
@@ -353,10 +353,10 @@ internal sealed class AcknowledgementTracker
     private PartitionAcknowledgements GetOrAddPartition(TopicPartition tp)
     {
 #if NET6_0_OR_GREATER
-        ref var partitionAcks = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, tp, out _);
+        ref PartitionAcknowledgements? partitionAcks = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, tp, out _);
         return partitionAcks ??= RentPartition();
 #else
-        if (_pendingAcks.TryGetValue(tp, out var partitionAcks))
+        if (_pendingAcks.TryGetValue(tp, out PartitionAcknowledgements partitionAcks))
         {
             return partitionAcks;
         }
@@ -369,7 +369,7 @@ internal sealed class AcknowledgementTracker
 
     private PartitionAcknowledgements RentPartition()
     {
-        var partition = _freePartitions;
+        PartitionAcknowledgements? partition = _freePartitions;
         if (partition is null)
         {
             return new PartitionAcknowledgements();
@@ -420,7 +420,7 @@ internal sealed class AcknowledgementTracker
                 return;
             }
 
-            var last = _ranges[^1];
+            AckRange last = _ranges[^1];
             if (last.AcknowledgeType == type && TouchesOrOverlaps(last, incoming))
             {
                 _ranges[^1] = Merge(last, incoming);
@@ -445,8 +445,8 @@ internal sealed class AcknowledgementTracker
                 return;
             }
 
-            var next = firstOffset;
-            foreach (var gap in _gaps)
+            long next = firstOffset;
+            foreach (AckRange gap in _gaps)
             {
                 if (gap.LastOffset < next)
                 {
@@ -483,7 +483,7 @@ internal sealed class AcknowledgementTracker
                 RemoveFromRanges(incoming);
             }
 
-            var gaps = _gaps ??= [];
+            List<AckRange> gaps = _gaps ??= [];
             // The parser walks offsets upwards, so gaps normally append.
             if (gaps.Count == 0 || incoming.FirstOffset > gaps[^1].LastOffset)
             {
@@ -501,7 +501,7 @@ internal sealed class AcknowledgementTracker
 
             // Re-queued gaps after a failed commit can arrive out of order; merge every
             // range they touch.
-            var index = 0;
+            int index = 0;
             while (index < gaps.Count && EndsBeforeWithGap(gaps[index].LastOffset, incoming.FirstOffset))
             {
                 index++;
@@ -518,10 +518,10 @@ internal sealed class AcknowledgementTracker
 
         private void RemoveFromRanges(AckRange removed)
         {
-            var index = 0;
+            int index = 0;
             while (index < _ranges.Count)
             {
-                var current = _ranges[index];
+                AckRange current = _ranges[index];
                 if (!Overlaps(current, removed))
                 {
                     if (current.FirstOffset > removed.LastOffset)
@@ -548,10 +548,10 @@ internal sealed class AcknowledgementTracker
 
         private void InsertRange(AckRange incoming)
         {
-            var index = 0;
+            int index = 0;
             while (index < _ranges.Count)
             {
-                var current = _ranges[index];
+                AckRange current = _ranges[index];
                 if (current.AcknowledgeType == incoming.AcknowledgeType && TouchesOrOverlaps(current, incoming))
                 {
                     incoming = Merge(current, incoming);
@@ -637,12 +637,12 @@ internal sealed class AcknowledgementTracker
         // Delivery and gap ranges are each ordered and disjoint, so a lookup is a binary search.
         private static int IndexOf(List<AckRange> ranges, long offset)
         {
-            var low = 0;
-            var high = ranges.Count - 1;
+            int low = 0;
+            int high = ranges.Count - 1;
             while (low <= high)
             {
-                var mid = low + ((high - low) >> 1);
-                var range = ranges[mid];
+                int mid = low + ((high - low) >> 1);
+                AckRange range = ranges[mid];
                 if (offset < range.FirstOffset)
                 {
                     high = mid - 1;
@@ -668,7 +668,7 @@ internal sealed class AcknowledgementTracker
 
         internal List<AcknowledgementBatchData> BuildBatches(AcknowledgeType implicitDisposition, List<AcknowledgementBatchData>? scratch = null)
         {
-            var batches = scratch ?? new List<AcknowledgementBatchData>(_ranges.Count + (_gaps?.Count ?? 0));
+            List<AcknowledgementBatchData> batches = scratch ?? new List<AcknowledgementBatchData>(_ranges.Count + (_gaps?.Count ?? 0));
 
             // Explicit outcomes are sorted once. Each range then reads only the outcomes
             // inside it, so a flush is O((N + R + G) log N) rather than O(N x (R + G)) when
@@ -683,7 +683,7 @@ internal sealed class AcknowledgementTracker
                 applied = new bool[explicitAcks.Length];
             }
 
-            foreach (var range in _ranges)
+            foreach (AckRange range in _ranges)
             {
                 batches.Add(BuildRangeBatch(range, implicitDisposition, explicitAcks, applied));
             }
@@ -691,7 +691,7 @@ internal sealed class AcknowledgementTracker
             // explicit outcome falls inside it.
             if (_gaps is not null)
             {
-                foreach (var gap in _gaps)
+                foreach (AckRange gap in _gaps)
                 {
                     batches.Add(explicitAcks is null || !HasExplicitAckIn(explicitAcks, gap)
                         ? new(gap.FirstOffset, gap.LastOffset, AcknowledgementBatchData.GapTypes)
@@ -719,7 +719,7 @@ internal sealed class AcknowledgementTracker
             KeyValuePair<long, AcknowledgeType>[]? explicitAcks,
             bool[]? applied)
         {
-            var length = checked((int)(range.LastOffset - range.FirstOffset + 1));
+            int length = checked((int)(range.LastOffset - range.FirstOffset + 1));
             // Kafka accepts one disposition for a whole range. Undisclosed acquisitions
             // need no per-offset storage; explicit outcomes still use the mixed path.
             if (range.AcknowledgeType == AcknowledgeType.Release && explicitAcks is null)
@@ -727,14 +727,14 @@ internal sealed class AcknowledgementTracker
                 return new(range.FirstOffset, range.LastOffset, AcknowledgementBatchData.ReleaseTypes);
             }
 
-            var acknowledgeTypes = new byte[length];
+            byte[] acknowledgeTypes = new byte[length];
             Array.Fill(acknowledgeTypes, (byte)(range.AcknowledgeType == ImplicitDelivery
                 ? implicitDisposition
                 : range.AcknowledgeType));
 
             if (explicitAcks is not null)
             {
-                for (var index = LowerBound(explicitAcks, range.FirstOffset);
+                for (int index = LowerBound(explicitAcks, range.FirstOffset);
                      index < explicitAcks.Length && explicitAcks[index].Key <= range.LastOffset;
                      index++)
                 {
@@ -753,16 +753,16 @@ internal sealed class AcknowledgementTracker
             bool[] applied)
         {
             List<byte>? runTypes = null;
-            var runStart = 0L;
-            var previousOffset = 0L;
-            for (var index = 0; index < explicitAcks.Length; index++)
+            long runStart = 0L;
+            long previousOffset = 0L;
+            for (int index = 0; index < explicitAcks.Length; index++)
             {
                 if (applied[index])
                 {
                     continue;
                 }
 
-                var (offset, type) = explicitAcks[index];
+                (long offset, AcknowledgeType type) = explicitAcks[index];
                 if (runTypes is not null && offset == previousOffset + 1)
                 {
                     runTypes.Add((byte)type);
@@ -789,18 +789,18 @@ internal sealed class AcknowledgementTracker
 
         private static bool HasExplicitAckIn(KeyValuePair<long, AcknowledgeType>[] explicitAcks, AckRange range)
         {
-            var index = LowerBound(explicitAcks, range.FirstOffset);
+            int index = LowerBound(explicitAcks, range.FirstOffset);
             return index < explicitAcks.Length && explicitAcks[index].Key <= range.LastOffset;
         }
 
         // First index whose offset is at least the given offset.
         private static int LowerBound(KeyValuePair<long, AcknowledgeType>[] explicitAcks, long offset)
         {
-            var low = 0;
-            var high = explicitAcks.Length;
+            int low = 0;
+            int high = explicitAcks.Length;
             while (low < high)
             {
-                var mid = low + ((high - low) >> 1);
+                int mid = low + ((high - low) >> 1);
                 if (explicitAcks[mid].Key < offset)
                 {
                     low = mid + 1;
@@ -819,15 +819,15 @@ internal sealed class AcknowledgementTracker
         // costs one byte. Other runs are copied once.
         private static List<AcknowledgementBatchData> MergeConsecutiveBatches(List<AcknowledgementBatchData> batches)
         {
-            var writeIndex = 0;
-            var index = 0;
+            int writeIndex = 0;
+            int index = 0;
             while (index < batches.Count)
             {
-                var first = batches[index];
-                var end = index + 1;
+                AcknowledgementBatchData first = batches[index];
+                int end = index + 1;
                 if (first.IsGapRange)
                 {
-                    var lastOffset = first.LastOffset;
+                    long lastOffset = first.LastOffset;
                     while (end < batches.Count
                            && batches[end].FirstOffset == lastOffset + 1
                            && batches[end].IsGapOnly)
@@ -843,7 +843,7 @@ internal sealed class AcknowledgementTracker
                     continue;
                 }
 
-                var offsetCount = first.OffsetCount;
+                int offsetCount = first.OffsetCount;
                 while (end < batches.Count
                        && batches[end].FirstOffset == batches[end - 1].LastOffset + 1
                        && !batches[end].IsGapRange)
@@ -858,11 +858,11 @@ internal sealed class AcknowledgementTracker
                 }
                 else
                 {
-                    var combinedTypes = new byte[offsetCount];
-                    var position = 0;
-                    for (var i = index; i < end; i++)
+                    byte[] combinedTypes = new byte[offsetCount];
+                    int position = 0;
+                    for (int i = index; i < end; i++)
                     {
-                        var count = batches[i].OffsetCount;
+                        int count = batches[i].OffsetCount;
                         batches[i].CopyTypesTo(combinedTypes.AsSpan(position, count));
                         position += count;
                     }

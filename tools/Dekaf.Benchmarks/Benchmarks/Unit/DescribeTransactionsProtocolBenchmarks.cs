@@ -22,8 +22,8 @@ public class DescribeTransactionsProtocolBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var transactionalIds = new string[128];
-        for (var index = 0; index < transactionalIds.Length; index++)
+        string[] transactionalIds = new string[128];
+        for (int index = 0; index < transactionalIds.Length; index++)
         {
             transactionalIds[index] = $"transaction-{index:D3}";
         }

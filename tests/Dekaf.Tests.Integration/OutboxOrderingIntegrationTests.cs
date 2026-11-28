@@ -19,8 +19,8 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
     [Timeout(90_000)]
     public async Task PartialFailure_Retry_CanReorderEvenAfterMessageIdDeduplication(bool localFailure, CancellationToken cancellationToken)
     {
-        var topic = $"outbox-order-{Guid.NewGuid():N}";
-        await using var admin = KafkaContainer.CreateAdminClient();
+        string topic = $"outbox-order-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         await admin.CreateTopicsAsync([new NewTopic
         {
             Name = topic,
@@ -29,7 +29,7 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
             Configs = new Dictionary<string, string> { ["max.message.bytes"] = localFailure ? "65536" : "512" }
         }], cancellationToken: cancellationToken);
 
-        var producer = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
+        IKafkaProducer<byte[]?, byte[]?> producer = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
             builder => builder.WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithBatchSize(256)
                 .WithMaxRequestSize(localFailure ? 1024 : 65536)
@@ -40,21 +40,21 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
         _ = await producer.GetPartitionsForAsync(topic, cancellationToken);
 
         OutboxMessage[] rows = [Row(topic, 1, 4096), Row(topic, 2, 1), Row(topic, 3, 1)];
-        var firstAttempt = await publisher.PublishAsync(rows, MessageIdHeader, cancellationToken);
+        OutboxPublishResult firstAttempt = await publisher.PublishAsync(rows, MessageIdHeader, cancellationToken);
         await Assert.That(firstAttempt.AckedCount).IsEqualTo(0);
         await Assert.That(firstAttempt.FirstError).IsAssignableTo<KafkaException>();
         await Assert.That(((KafkaException)firstAttempt.FirstError!).ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
-        var beforeRetry = await EndOffsetAsync(admin, topic, cancellationToken);
+        long beforeRetry = await EndOffsetAsync(admin, topic, cancellationToken);
 
         // Repair the invalid stored payload, preserving the stable deduplication identity.
         // No change to broker configuration and no delay-dependent config propagation.
         rows[0] = Row(topic, 1, 1, rows[0].MessageId);
-        var retry = await publisher.PublishAsync(rows, MessageIdHeader, cancellationToken);
+        OutboxPublishResult retry = await publisher.PublishAsync(rows, MessageIdHeader, cancellationToken);
         await Assert.That(retry.FirstError).IsNull();
         await Assert.That(retry.AckedCount).IsEqualTo(3);
-        var endOffset = await EndOffsetAsync(admin, topic, cancellationToken);
+        long endOffset = await EndOffsetAsync(admin, topic, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"outbox-order-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -63,10 +63,10 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
         var observed = new List<int>();
         var deduplicated = new List<int>();
         var seen = new HashSet<Guid>();
-        await foreach (var record in consumer.ConsumeAsync(cancellationToken))
+        await foreach (ConsumeResult<byte[], byte[]> record in consumer.ConsumeAsync(cancellationToken))
         {
             var messageId = Guid.Parse(record.Headers.Single(header => header.Key == MessageIdHeader).GetValueAsString()!);
-            var rowId = Array.FindIndex(rows, row => row.MessageId == messageId) + 1;
+            int rowId = Array.FindIndex(rows, row => row.MessageId == messageId) + 1;
             await Assert.That(rowId).IsGreaterThan(0);
             await Assert.That(record.Partition).IsEqualTo(0);
             await Assert.That(record.Key.SequenceEqual(new byte[] { 1 })).IsTrue();
@@ -108,7 +108,7 @@ public sealed class OutboxOrderingIntegrationTests(KafkaTestContainer kafka) : K
     private static async Task<long> EndOffsetAsync(IAdminClient admin, string topic, CancellationToken cancellationToken)
     {
         var partition = new TopicPartition(topic, 0);
-        var result = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> result = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Latest }
         ], cancellationToken: cancellationToken);
         return result[partition].Offset;

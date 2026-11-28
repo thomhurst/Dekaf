@@ -66,7 +66,7 @@ public static class AspireDekafAdminClientExtensions
         Action<DekafAdminClientSettings>? configureSettings,
         Action<IServiceProvider, AdminClientServiceBuilder>? configureBuilder)
     {
-        var (settings, native) = DekafAspireRegistration.ReadSettings(
+        (DekafAdminClientSettings settings, IConfiguration native) = DekafAspireRegistration.ReadSettings(
             builder, Role, connectionName, configureSettings, ConnectionPaths);
 
         if (settings.ConnectionString is not null)

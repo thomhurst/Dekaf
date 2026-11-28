@@ -15,9 +15,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_SingleMessage_RoundTripPreservesData()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -30,7 +30,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             Value = "snappy-compressed-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -39,7 +39,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("snappy-key");
@@ -49,10 +49,10 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_BatchOfMessages_AllPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 50;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLinger(TimeSpan.FromMilliseconds(10))
@@ -60,7 +60,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             .BuildAsync();
 
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -70,12 +70,12 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-batch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -86,7 +86,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -98,9 +98,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = $"batch-key-{i}";
+            string key = $"batch-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
             await Assert.That(messagesByKey[key]).StartsWith($"batch-compressed-value-{i}-");
         }
@@ -109,10 +109,10 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_LargeMessage_CompressesAndDecompresses()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var largeValue = new string('A', 100_000);
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string largeValue = new string('A', 100_000);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -125,7 +125,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             Value = largeValue
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-large-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -134,7 +134,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo(largeValue);
@@ -144,9 +144,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_MixedMessageSizes_AllDecompressCorrectly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLinger(TimeSpan.FromMilliseconds(50))
@@ -163,7 +163,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         };
 
         var tasks = new List<ValueTask<RecordMetadata>>();
-        foreach (var (key, value) in expectedMessages)
+        foreach ((string key, string value) in expectedMessages)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -173,12 +173,12 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             }, CancellationToken.None));
         }
 
-        foreach (var task in tasks)
+        foreach (ValueTask<RecordMetadata> task in tasks)
         {
             await task;
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-mixed-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -189,7 +189,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedMessages.Count)
@@ -200,7 +200,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
 
         await Assert.That(messages).Count().IsEqualTo(expectedMessages.Count);
 
-        foreach (var msg in messages)
+        foreach (ConsumeResult<string, string> msg in messages)
         {
             await Assert.That(expectedMessages.ContainsKey(msg.Key!)).IsTrue();
             await Assert.That(msg.Value).IsEqualTo(expectedMessages[msg.Key!]);
@@ -210,9 +210,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_NullKeyMessages_CompressAndDecompress()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -225,7 +225,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             Value = "null-key-compressed"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-null-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -234,7 +234,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsNull();
@@ -244,9 +244,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task Snappy_WithHeaders_HeadersPreservedWithCompression()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -267,7 +267,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-headers-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -276,22 +276,22 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(3);
 
-        var contentType = result.Value.Headers.First(h => h.Key == "content-type");
+        Header contentType = result.Value.Headers.First(h => h.Key == "content-type");
         await Assert.That(contentType.GetValueAsString()).IsEqualTo("application/json");
     }
 
     [Test]
     public async Task Snappy_CrossClient_ProduceAndConsumeCompatibility()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Producer explicitly uses Snappy compression
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .UseSnappyCompression()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -299,7 +299,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
 
         const int messageCount = 10;
         var pendingTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             pendingTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -309,13 +309,13 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
             }, CancellationToken.None));
         }
 
-        foreach (var task in pendingTasks)
+        foreach (ValueTask<RecordMetadata> task in pendingTasks)
         {
             await task;
         }
 
         // Consumer does not specify compression - should auto-detect and decompress
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"snappy-cross-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -326,7 +326,7 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -338,9 +338,9 @@ public sealed class SnappyCompressionRoundTripTests(KafkaTestContainer kafka) : 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         var messagesByKey = messages.ToDictionary(m => m.Key!, m => m.Value);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var key = $"cross-key-{i}";
+            string key = $"cross-key-{i}";
             await Assert.That(messagesByKey.ContainsKey(key)).IsTrue();
             await Assert.That(messagesByKey[key]).IsEqualTo($"cross-client-value-{i}");
         }

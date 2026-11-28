@@ -49,15 +49,15 @@ internal sealed class TopicLeaderIndex
 
     private Dictionary<string, int[]> InitializePartitionsByRack()
     {
-        var built = BuildPartitionsByRack(_topic, _brokers);
+        Dictionary<string, int[]> built = BuildPartitionsByRack(_topic, _brokers);
         return Interlocked.CompareExchange(ref _partitionsByRack, built, null) ?? built;
     }
 
     private static int[] BuildAvailablePartitions(TopicInfo topic, IReadOnlyDictionary<int, BrokerNode> brokers)
     {
-        var partitions = topic.Partitions;
-        var availableCount = 0;
-        for (var i = 0; i < partitions.Count; i++)
+        IReadOnlyList<PartitionInfo> partitions = topic.Partitions;
+        int availableCount = 0;
+        for (int i = 0; i < partitions.Count; i++)
         {
             if (HasKnownLeader(partitions[i], partitions.Count, brokers))
             {
@@ -70,9 +70,9 @@ internal sealed class TopicLeaderIndex
             return [];
         }
 
-        var available = new int[availableCount];
-        var index = 0;
-        for (var i = 0; i < partitions.Count; i++)
+        int[] available = new int[availableCount];
+        int index = 0;
+        for (int i = 0; i < partitions.Count; i++)
         {
             if (HasKnownLeader(partitions[i], partitions.Count, brokers))
             {
@@ -98,23 +98,23 @@ internal sealed class TopicLeaderIndex
         IReadOnlyDictionary<int, BrokerNode> brokers)
     {
         var builders = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        var partitions = topic.Partitions;
-        for (var i = 0; i < partitions.Count; i++)
+        IReadOnlyList<PartitionInfo> partitions = topic.Partitions;
+        for (int i = 0; i < partitions.Count; i++)
         {
-            var partition = partitions[i];
+            PartitionInfo partition = partitions[i];
             if ((uint)partition.PartitionIndex >= (uint)partitions.Count
-                || !brokers.TryGetValue(partition.LeaderId, out var leader))
+                || !brokers.TryGetValue(partition.LeaderId, out BrokerNode? leader))
             {
                 continue;
             }
 
-            var rack = leader.Rack;
+            string? rack = leader.Rack;
             if (rack is not { Length: > 0 })
             {
                 continue;
             }
 
-            if (!builders.TryGetValue(rack, out var rackPartitions))
+            if (!builders.TryGetValue(rack, out List<int>? rackPartitions))
             {
                 builders[rack] = rackPartitions = [];
             }
@@ -123,7 +123,7 @@ internal sealed class TopicLeaderIndex
         }
 
         var partitionsByRack = new Dictionary<string, int[]>(builders.Count, StringComparer.Ordinal);
-        foreach (var (rack, rackPartitions) in builders)
+        foreach ((string? rack, List<int>? rackPartitions) in builders)
         {
             partitionsByRack[rack] = rackPartitions.ToArray();
         }
@@ -216,13 +216,13 @@ internal sealed class ClusterMetadataSnapshot
     /// </summary>
     public TopicLeaderIndex? GetLeaderIndex(string topicName)
     {
-        var cache = Volatile.Read(ref _leaderIndexByTopic) ?? InitializeLeaderIndexCache();
-        if (cache.TryGetValue(topicName, out var index))
+        ConcurrentDictionary<string, TopicLeaderIndex> cache = Volatile.Read(ref _leaderIndexByTopic) ?? InitializeLeaderIndexCache();
+        if (cache.TryGetValue(topicName, out TopicLeaderIndex? index))
         {
             return index;
         }
 
-        return Topics.TryGetValue(topicName, out var topic)
+        return Topics.TryGetValue(topicName, out TopicInfo? topic)
             ? cache.GetOrAdd(topicName, new TopicLeaderIndex(topic, Brokers))
             : null;
     }
@@ -239,11 +239,11 @@ internal sealed class ClusterMetadataSnapshot
         Dictionary<string, TopicInfo> topics)
     {
         var builder = new Dictionary<int, List<TopicPartition>>();
-        foreach (var topic in topics.Values)
+        foreach (TopicInfo topic in topics.Values)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (PartitionInfo partition in topic.Partitions)
             {
-                if (!builder.TryGetValue(partition.LeaderId, out var list))
+                if (!builder.TryGetValue(partition.LeaderId, out List<TopicPartition>? list))
                 {
                     builder[partition.LeaderId] = list = [];
                 }
@@ -254,7 +254,7 @@ internal sealed class ClusterMetadataSnapshot
 
         // Freeze mutable lists into arrays for the immutable snapshot
         var result = new Dictionary<int, IReadOnlyList<TopicPartition>>(builder.Count);
-        foreach (var (key, list) in builder)
+        foreach ((int key, List<TopicPartition>? list) in builder)
         {
             result[key] = list.ToArray();
         }
@@ -266,10 +266,10 @@ internal sealed class ClusterMetadataSnapshot
         Dictionary<string, TopicInfo> topics)
     {
         var result = new Dictionary<string, PartitionInfo?[]>(topics.Count);
-        foreach (var topic in topics.Values)
+        foreach (TopicInfo topic in topics.Values)
         {
-            var maxPartitionIndex = -1;
-            foreach (var partition in topic.Partitions)
+            int maxPartitionIndex = -1;
+            foreach (PartitionInfo partition in topic.Partitions)
             {
                 if (partition.PartitionIndex > maxPartitionIndex)
                 {
@@ -284,7 +284,7 @@ internal sealed class ClusterMetadataSnapshot
             }
 
             var partitionsByIndex = new PartitionInfo?[maxPartitionIndex + 1];
-            foreach (var partition in topic.Partitions)
+            foreach (PartitionInfo partition in topic.Partitions)
             {
                 if ((uint)partition.PartitionIndex < (uint)partitionsByIndex.Length)
                 {
@@ -361,11 +361,11 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyList<BrokerNode> GetBrokers()
     {
-        var snapshot = _snapshot;
+        ClusterMetadataSnapshot snapshot = _snapshot;
         // Pre-allocate exact size to avoid list resizing allocations
         var result = new BrokerNode[snapshot.Brokers.Count];
-        var index = 0;
-        foreach (var broker in snapshot.Brokers.Values)
+        int index = 0;
+        foreach (BrokerNode broker in snapshot.Brokers.Values)
         {
             result[index++] = broker;
         }
@@ -379,7 +379,7 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BrokerNode? GetBroker(int brokerId)
     {
-        return _snapshot.Brokers.TryGetValue(brokerId, out var broker) ? broker : null;
+        return _snapshot.Brokers.TryGetValue(brokerId, out BrokerNode? broker) ? broker : null;
     }
 
     /// <summary>
@@ -389,7 +389,7 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IReadOnlyList<TopicPartition> GetPartitionsForBroker(int brokerId)
     {
-        return _snapshot.PartitionsByBroker.TryGetValue(brokerId, out var partitions)
+        return _snapshot.PartitionsByBroker.TryGetValue(brokerId, out IReadOnlyList<TopicPartition>? partitions)
             ? partitions
             : Array.Empty<TopicPartition>();
     }
@@ -399,10 +399,10 @@ public sealed class ClusterMetadata
     /// </summary>
     internal int[] GetPartitionsForRack(string topicName, string rack, int partitionCount)
     {
-        var leaderIndex = _snapshot.GetLeaderIndex(topicName);
+        TopicLeaderIndex? leaderIndex = _snapshot.GetLeaderIndex(topicName);
         return leaderIndex is not null
             && leaderIndex.PartitionCount == partitionCount
-            && leaderIndex.PartitionsByRack.TryGetValue(rack, out var partitions)
+            && leaderIndex.PartitionsByRack.TryGetValue(rack, out int[]? partitions)
                 ? partitions
                 : Array.Empty<int>();
     }
@@ -414,7 +414,7 @@ public sealed class ClusterMetadata
     /// </summary>
     internal int[] GetAvailablePartitions(string topicName, int partitionCount)
     {
-        var leaderIndex = _snapshot.GetLeaderIndex(topicName);
+        TopicLeaderIndex? leaderIndex = _snapshot.GetLeaderIndex(topicName);
         return leaderIndex is not null && leaderIndex.PartitionCount == partitionCount
             ? leaderIndex.AvailablePartitions
             : Array.Empty<int>();
@@ -435,11 +435,11 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyList<TopicInfo> GetTopics()
     {
-        var snapshot = _snapshot;
+        ClusterMetadataSnapshot snapshot = _snapshot;
         // Pre-allocate exact size to avoid list resizing allocations
         var result = new TopicInfo[snapshot.Topics.Count];
-        var index = 0;
-        foreach (var topic in snapshot.Topics.Values)
+        int index = 0;
+        foreach (TopicInfo topic in snapshot.Topics.Values)
         {
             result[index++] = topic;
         }
@@ -454,7 +454,7 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TopicInfo? GetTopic(string topicName)
     {
-        return _snapshot.Topics.TryGetValue(topicName, out var topic) ? topic : null;
+        return _snapshot.Topics.TryGetValue(topicName, out TopicInfo? topic) ? topic : null;
     }
 
     /// <summary>
@@ -463,7 +463,7 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TopicInfo? GetTopic(Guid topicId)
     {
-        return _snapshot.TopicsById.TryGetValue(topicId, out var topic) ? topic : null;
+        return _snapshot.TopicsById.TryGetValue(topicId, out TopicInfo? topic) ? topic : null;
     }
 
     /// <summary>
@@ -473,15 +473,15 @@ public sealed class ClusterMetadata
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BrokerNode? GetPartitionLeader(string topicName, int partition)
     {
-        var snapshot = _snapshot;
-        var partitionInfo = GetPartitionInfo(snapshot, topicName, partition);
+        ClusterMetadataSnapshot snapshot = _snapshot;
+        PartitionInfo? partitionInfo = GetPartitionInfo(snapshot, topicName, partition);
 
         if (partitionInfo is null)
         {
             return null;
         }
 
-        return snapshot.Brokers.TryGetValue(partitionInfo.LeaderId, out var broker) ? broker : null;
+        return snapshot.Brokers.TryGetValue(partitionInfo.LeaderId, out BrokerNode? broker) ? broker : null;
     }
 
     /// <summary>
@@ -502,13 +502,13 @@ public sealed class ClusterMetadata
 
         lock (_writeLock)
         {
-            var existing = _snapshot;
-            if (!existing.Topics.TryGetValue(topicName, out var topic))
+            ClusterMetadataSnapshot existing = _snapshot;
+            if (!existing.Topics.TryGetValue(topicName, out TopicInfo? topic))
             {
                 return false;
             }
 
-            var currentPartition = GetPartitionInfo(existing, topicName, partition);
+            PartitionInfo? currentPartition = GetPartitionInfo(existing, topicName, partition);
             if (currentPartition is null)
             {
                 return false;
@@ -535,10 +535,10 @@ public sealed class ClusterMetadata
             }
 
             var partitions = new PartitionInfo[topic.Partitions.Count];
-            var updated = false;
-            for (var i = 0; i < topic.Partitions.Count; i++)
+            bool updated = false;
+            for (int i = 0; i < topic.Partitions.Count; i++)
             {
-                var existingPartition = topic.Partitions[i];
+                PartitionInfo existingPartition = topic.Partitions[i];
                 if (existingPartition.PartitionIndex != partition)
                 {
                     partitions[i] = existingPartition;
@@ -598,7 +598,7 @@ public sealed class ClusterMetadata
         string topicName,
         int partition)
     {
-        if (!snapshot.PartitionsByTopicIndex.TryGetValue(topicName, out var partitionsByIndex))
+        if (!snapshot.PartitionsByTopicIndex.TryGetValue(topicName, out PartitionInfo?[]? partitionsByIndex))
         {
             return null;
         }
@@ -623,7 +623,7 @@ public sealed class ClusterMetadata
     {
         // Build broker dictionary outside the lock (pure transformation, no shared state)
         var brokers = new Dictionary<int, BrokerNode>(response.Brokers.Count);
-        foreach (var broker in response.Brokers)
+        foreach (BrokerMetadata broker in response.Brokers)
         {
             brokers[broker.NodeId] = new BrokerNode
             {
@@ -642,16 +642,16 @@ public sealed class ClusterMetadata
             // first call's topics.
             lock (_writeLock)
             {
-                var existing = _snapshot;
+                ClusterMetadataSnapshot existing = _snapshot;
                 var topics = new Dictionary<string, TopicInfo>(existing.Topics.Count + response.Topics.Count);
                 var topicsById = new Dictionary<Guid, TopicInfo>(existing.TopicsById.Count + response.Topics.Count);
 
-                foreach (var (name, info) in existing.Topics)
+                foreach ((string? name, TopicInfo? info) in existing.Topics)
                 {
                     topics[name] = info;
                 }
 
-                foreach (var (id, info) in existing.TopicsById)
+                foreach ((Guid id, TopicInfo? info) in existing.TopicsById)
                 {
                     topicsById[id] = info;
                 }
@@ -671,7 +671,7 @@ public sealed class ClusterMetadata
         {
             lock (_writeLock)
             {
-                var existing = _snapshot;
+                ClusterMetadataSnapshot existing = _snapshot;
                 var topics = new Dictionary<string, TopicInfo>(response.Topics.Count);
                 var topicsById = new Dictionary<Guid, TopicInfo>();
 
@@ -698,11 +698,11 @@ public sealed class ClusterMetadata
         ClusterMetadataSnapshot existing,
         Dictionary<int, BrokerNode> brokers)
     {
-        foreach (var topic in response.Topics)
+        foreach (TopicMetadata topic in response.Topics)
         {
-            var topicIdentityUnchanged = existing.Topics.TryGetValue(topic.Name, out var existingTopic)
+            bool topicIdentityUnchanged = existing.Topics.TryGetValue(topic.Name, out TopicInfo? existingTopic)
                 && existingTopic.TopicId == topic.TopicId;
-            if (topics.TryGetValue(topic.Name, out var replacedTopic)
+            if (topics.TryGetValue(topic.Name, out TopicInfo? replacedTopic)
                 && replacedTopic.TopicId != Guid.Empty
                 && replacedTopic.TopicId != topic.TopicId)
             {
@@ -711,9 +711,9 @@ public sealed class ClusterMetadata
 
             // Use explicit loop instead of LINQ Select to avoid enumerator allocation
             var partitions = new List<PartitionInfo>(topic.Partitions.Count);
-            foreach (var p in topic.Partitions)
+            foreach (PartitionMetadata p in topic.Partitions)
             {
-                var existingPartition = GetPartitionInfo(existing, topic.Name, p.PartitionIndex);
+                PartitionInfo? existingPartition = GetPartitionInfo(existing, topic.Name, p.PartitionIndex);
                 if (topicIdentityUnchanged
                     && existingPartition is not null
                     && ShouldPreserveExistingPartition(existingPartition, p))
@@ -775,7 +775,7 @@ public sealed class ClusterMetadata
     {
         if (leaderId >= 0
             && !brokers.ContainsKey(leaderId)
-            && existing.Brokers.TryGetValue(leaderId, out var broker))
+            && existing.Brokers.TryGetValue(leaderId, out BrokerNode? broker))
         {
             brokers[leaderId] = broker;
         }

@@ -96,7 +96,7 @@ public sealed class FetchResponse : IKafkaResponse
             return;
         }
 
-        for (var i = 0; i < _responses.Count; i++)
+        for (int i = 0; i < _responses.Count; i++)
         {
             _responses[i].ReturnToPool();
         }
@@ -112,19 +112,19 @@ public sealed class FetchResponse : IKafkaResponse
 
     internal static FetchResponse Rent()
     {
-        var item = s_pool.Rent();
+        FetchResponse item = s_pool.Rent();
         Volatile.Write(ref item._pooled, 0);
         return item;
     }
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
-        var errorCode = version >= 7 ? (ErrorCode)reader.ReadInt16() : ErrorCode.None;
-        var sessionId = version >= 7 ? reader.ReadInt32() : 0;
+        int throttleTimeMs = reader.ReadInt32();
+        ErrorCode errorCode = version >= 7 ? (ErrorCode)reader.ReadInt16() : ErrorCode.None;
+        int sessionId = version >= 7 ? reader.ReadInt32() : 0;
 
         // Use pooled list to avoid per-fetch array allocation
-        var responses = s_topicListPool.Rent();
+        List<FetchResponseTopic> responses = s_topicListPool.Rent();
         try
         {
             if (FetchRequest.IsFlexibleVersion(version))
@@ -142,11 +142,11 @@ public sealed class FetchResponse : IKafkaResponse
                     version);
             }
 
-            var nodeEndpoints = FetchRequest.IsFlexibleVersion(version)
+            NodeEndpoint[] nodeEndpoints = FetchRequest.IsFlexibleVersion(version)
                 ? ReadResponseTaggedFields(ref reader, version)
                 : [];
 
-            var response = Rent();
+            FetchResponse response = Rent();
             response.ThrottleTimeMs = throttleTimeMs;
             response.ErrorCode = errorCode;
             response.SessionId = sessionId;
@@ -156,7 +156,7 @@ public sealed class FetchResponse : IKafkaResponse
         }
         catch
         {
-            for (var i = 0; i < responses.Count; i++)
+            for (int i = 0; i < responses.Count; i++)
             {
                 responses[i].ReturnToPoolAfterFailedParse();
             }
@@ -169,12 +169,12 @@ public sealed class FetchResponse : IKafkaResponse
     private static NodeEndpoint[] ReadResponseTaggedFields(ref KafkaProtocolReader reader, short version)
     {
         NodeEndpoint[]? nodeEndpoints = null;
-        var numFields = reader.ReadUnsignedVarInt();
-        for (var i = 0; i < numFields; i++)
+        int numFields = reader.ReadUnsignedVarInt();
+        for (int i = 0; i < numFields; i++)
         {
-            var tag = reader.ReadUnsignedVarInt();
-            var size = reader.ReadUnsignedVarInt();
-            var start = reader.Consumed;
+            int tag = reader.ReadUnsignedVarInt();
+            int size = reader.ReadUnsignedVarInt();
+            long start = reader.Consumed;
 
             if (tag == 0 && version >= 16)
             {
@@ -282,7 +282,7 @@ public sealed class FetchResponseTopic
             return;
         }
 
-        for (var i = 0; i < _partitions.Count; i++)
+        for (int i = 0; i < _partitions.Count; i++)
         {
             _partitions[i].ReturnToPool();
         }
@@ -298,14 +298,14 @@ public sealed class FetchResponseTopic
 
     internal static FetchResponseTopic Rent()
     {
-        var item = s_pool.Rent();
+        FetchResponseTopic item = s_pool.Rent();
         Volatile.Write(ref item._pooled, 0);
         return item;
     }
 
     internal void ReturnToPoolAfterFailedParse()
     {
-        for (var i = 0; i < _partitions.Count; i++)
+        for (int i = 0; i < _partitions.Count; i++)
         {
             _partitions[i].ReturnToPoolAfterFailedParse();
         }
@@ -337,7 +337,7 @@ public sealed class FetchResponseTopic
         }
 
         // Use pooled list to avoid per-topic array allocation
-        var partitions = s_partitionListPool.Rent();
+        List<FetchResponsePartition> partitions = s_partitionListPool.Rent();
         try
         {
             if (FetchRequest.IsFlexibleVersion(version))
@@ -360,7 +360,7 @@ public sealed class FetchResponseTopic
                 reader.SkipTaggedFields();
             }
 
-            var result = Rent();
+            FetchResponseTopic result = Rent();
             result.Topic = topic;
             result.TopicId = topicId;
             result.Partitions = partitions;
@@ -368,7 +368,7 @@ public sealed class FetchResponseTopic
         }
         catch
         {
-            for (var i = 0; i < partitions.Count; i++)
+            for (int i = 0; i < partitions.Count; i++)
             {
                 partitions[i].ReturnToPoolAfterFailedParse();
             }
@@ -442,7 +442,7 @@ public sealed class FetchResponsePartition
             return;
         }
 
-        for (var i = 0; i < list.Count; i++)
+        for (int i = 0; i < list.Count; i++)
         {
             list[i].DisposeAndReturnUnownedConsumerBatch();
         }
@@ -603,19 +603,19 @@ public sealed class FetchResponsePartition
 
     internal static FetchResponsePartition Rent()
     {
-        var item = s_pool.Rent();
+        FetchResponsePartition item = s_pool.Rent();
         Volatile.Write(ref item._pooled, 0);
         return item;
     }
 
     public static FetchResponsePartition Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var highWatermark = reader.ReadInt64();
+        long highWatermark = reader.ReadInt64();
 
-        var lastStableOffset = version >= 4 ? reader.ReadInt64() : -1;
-        var logStartOffset = version >= 5 ? reader.ReadInt64() : -1;
+        long lastStableOffset = version >= 4 ? reader.ReadInt64() : -1;
+        long logStartOffset = version >= 5 ? reader.ReadInt64() : -1;
 
         EpochEndOffset? divergingEpoch = null;
         LeaderIdAndEpoch? currentLeader = null;
@@ -623,14 +623,14 @@ public sealed class FetchResponsePartition
 
         // Use pooled list to avoid per-partition array allocation for aborted transactions
         IReadOnlyList<AbortedTransaction>? abortedTransactions = null;
-        var abortedList = s_abortedTxListPool.Rent();
-        var abortedListReturned = false;
+        List<AbortedTransaction> abortedList = s_abortedTxListPool.Rent();
+        bool abortedListReturned = false;
         List<RecordBatch>? records = null;
         MalformedProtocolDataException? recordParseError = null;
 
         try
         {
-            var abortedCount = FetchRequest.IsFlexibleVersion(version)
+            int abortedCount = FetchRequest.IsFlexibleVersion(version)
                 ? reader.ReadCompactArrayInto(
                     abortedList,
                     static (ref KafkaProtocolReader r, short v) => AbortedTransaction.Read(ref r, v),
@@ -651,24 +651,24 @@ public sealed class FetchResponsePartition
                 abortedListReturned = true;
             }
 
-            var preferredReadReplica = version >= 11 ? reader.ReadInt32() : -1;
+            int preferredReadReplica = version >= 11 ? reader.ReadInt32() : -1;
 
             // Read record batches
             // COMPACT_RECORDS uses COMPACT_NULLABLE_BYTES encoding (length+1, 0 = null)
-            var recordsLength = FetchRequest.IsFlexibleVersion(version)
+            int recordsLength = FetchRequest.IsFlexibleVersion(version)
                 ? reader.ReadUnsignedVarInt() - 1
                 : reader.ReadInt32();
 
             if (recordsLength > 0)
             {
                 records = RentRecordBatchList();
-                var recordsEndPosition = reader.Consumed + recordsLength;
+                long recordsEndPosition = reader.Consumed + recordsLength;
 
                 while (reader.Consumed < recordsEndPosition && !reader.End)
                 {
                     try
                     {
-                        var availableBytes = (int)(recordsEndPosition - reader.Consumed);
+                        int availableBytes = (int)(recordsEndPosition - reader.Consumed);
                         records.Add(RecordBatch.Read(ref reader, availableBytes: availableBytes));
                     }
                     catch (InsufficientDataException)
@@ -689,7 +689,7 @@ public sealed class FetchResponsePartition
                 }
 
                 // Skip any remaining bytes
-                var remaining = (int)(recordsEndPosition - reader.Consumed);
+                int remaining = (int)(recordsEndPosition - reader.Consumed);
                 if (remaining > 0)
                 {
                     reader.Skip(remaining);
@@ -701,7 +701,7 @@ public sealed class FetchResponsePartition
                 ReadPartitionTaggedFields(ref reader, version, out divergingEpoch, out currentLeader, out snapshotId);
             }
 
-            var result = Rent();
+            FetchResponsePartition result = Rent();
             result.PartitionIndex = partitionIndex;
             result.ErrorCode = errorCode;
             result.HighWatermark = highWatermark;
@@ -739,12 +739,12 @@ public sealed class FetchResponsePartition
         currentLeader = null;
         snapshotId = null;
 
-        var numFields = reader.ReadUnsignedVarInt();
-        for (var i = 0; i < numFields; i++)
+        int numFields = reader.ReadUnsignedVarInt();
+        for (int i = 0; i < numFields; i++)
         {
-            var tag = reader.ReadUnsignedVarInt();
-            var size = reader.ReadUnsignedVarInt();
-            var start = reader.Consumed;
+            int tag = reader.ReadUnsignedVarInt();
+            int size = reader.ReadUnsignedVarInt();
+            long start = reader.Consumed;
 
             if (version >= 12)
             {
@@ -841,8 +841,8 @@ public readonly record struct AbortedTransaction
 
     public static AbortedTransaction Read(ref KafkaProtocolReader reader, short version)
     {
-        var producerId = reader.ReadInt64();
-        var firstOffset = reader.ReadInt64();
+        long producerId = reader.ReadInt64();
+        long firstOffset = reader.ReadInt64();
 
         if (FetchRequest.IsFlexibleVersion(version))
         {

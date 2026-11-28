@@ -123,23 +123,23 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
 
         // One timestamp for the whole round: a heartbeat and the leases written with it then
         // lapse on the same tick, so a dead relay's share and buckets free up together.
-        var now = _timeProvider.GetUtcNow().UtcTicks;
+        long now = _timeProvider.GetUtcNow().UtcTicks;
         if (IsRestingStandby(request, now))
         {
             return [];
         }
 
         // A round that fails proves nothing about the queue, so the next one runs in full.
-        var wasDistantStandby = _distantStandby?.RelayId == request.RelayId;
+        bool wasDistantStandby = _distantStandby?.RelayId == request.RelayId;
         _distantStandby = null;
-        var expiry = now + request.LeaseDuration.Ticks;
+        long expiry = now + request.LeaseDuration.Ticks;
 
         // Before the read, so peers see this relay as early as possible.
-        var heartbeatRecorded = await RecordHeartbeatAsync(request.RelayId, now, cancellationToken)
+        bool heartbeatRecorded = await RecordHeartbeatAsync(request.RelayId, now, cancellationToken)
             .ConfigureAwait(false);
 
-        var coordination = await ReadCoordinationAsync(request, now, cancellationToken).ConfigureAwait(false);
-        var plan = DynamoDbLeasePlanner.Plan(
+        Coordination coordination = await ReadCoordinationAsync(request, now, cancellationToken).ConfigureAwait(false);
+        DynamoDbLeasePlan plan = DynamoDbLeasePlanner.Plan(
             request.BucketCount, coordination.ActiveRelayIds, request.RelayId, coordination.Leases);
 
         var owned = new List<int>(plan.Keep.Count + plan.Claim.Count);
@@ -151,8 +151,8 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         }
 
         // Renew first: these leases are the ones being published and the closest to expiry.
-        var keep = LeasesThatMoveForward(plan.Keep, coordination.SeenExpiry, expiry, request.RelayId);
-        var kept = await WriteLeasesAsync(keep, KeepLeaseRequest, SeenExpiry, write, cancellationToken)
+        IReadOnlyList<int> keep = LeasesThatMoveForward(plan.Keep, coordination.SeenExpiry, expiry, request.RelayId);
+        bool[] kept = await WriteLeasesAsync(keep, KeepLeaseRequest, SeenExpiry, write, cancellationToken)
             .ConfigureAwait(false);
         Collect(keep, kept, owned, request.RelayId, claimed: false);
 
@@ -166,7 +166,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         // still counts a whole lease duration. Claim nothing until the clock has caught up.
         if (heartbeatRecorded)
         {
-            var claimed = await WriteLeasesAsync(plan.Claim, ClaimLeaseRequest, SeenExpiry, write, cancellationToken)
+            bool[] claimed = await WriteLeasesAsync(plan.Claim, ClaimLeaseRequest, SeenExpiry, write, cancellationToken)
                 .ConfigureAwait(false);
             Collect(plan.Claim, claimed, owned, request.RelayId, claimed: true);
         }
@@ -212,8 +212,8 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             return false;
         }
 
-        var rested = now - standby.Since;
-        var sinceLastCall = now - standby.LastCall;
+        long rested = now - standby.Since;
+        long sinceLastCall = now - standby.LastCall;
         standby.LastCall = now;
 
         // The relay calls at its own cadence, which the store is not told, so the time since
@@ -239,7 +239,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             return true;
         }
 
-        for (var index = 0; index < buckets.Count; index++)
+        for (int index = 0; index < buckets.Count; index++)
         {
             if ((uint)buckets[index] >= (uint)request.BucketCount)
             {
@@ -247,9 +247,9 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             }
         }
 
-        var now = _timeProvider.GetUtcNow().UtcTicks;
-        var expiry = now + request.LeaseDuration.Ticks;
-        var renewed = await WriteLeasesAsync(
+        long now = _timeProvider.GetUtcNow().UtcTicks;
+        long expiry = now + request.LeaseDuration.Ticks;
+        bool[] renewed = await WriteLeasesAsync(
             buckets, RenewLeaseRequest, static _ => 0, new LeaseWrite(request.RelayId, now, expiry), cancellationToken)
             .ConfigureAwait(false);
 
@@ -279,9 +279,9 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         // handover that already happened. No condition can refuse it, because the lease it
         // claims is one this release never writes, so the release reads again instead and
         // hands back whatever a straggler took, until a read comes back clean.
-        for (var attempt = 0; attempt < MaxReleaseAttempts; attempt++)
+        for (int attempt = 0; attempt < MaxReleaseAttempts; attempt++)
         {
-            var now = _timeProvider.GetUtcNow().UtcTicks;
+            long now = _timeProvider.GetUtcNow().UtcTicks;
 
             // Peers stop dividing the buckets by a relay count that still includes this one.
             // The record is stamped rather than deleted, because a heartbeat only moves its
@@ -302,10 +302,10 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             // acquisition claimed before it failed, and stale lease items beyond the bucket count.
             var owned = new List<int>();
             var seenExpiry = new Dictionary<int, long>();
-            await foreach (var item in QueryCoordinationAsync(DynamoDbOutboxSchema.LeaseSortKeyPrefix, cancellationToken)
+            await foreach (Dictionary<string, AttributeValue> item in QueryCoordinationAsync(DynamoDbOutboxSchema.LeaseSortKeyPrefix, cancellationToken)
                 .ConfigureAwait(false))
             {
-                if (TryReadLease(item, out var bucket, out var owner, out var expiresAt) && owner == request.RelayId)
+                if (TryReadLease(item, out int bucket, out string? owner, out long expiresAt) && owner == request.RelayId)
                 {
                     owned.Add(bucket);
                     seenExpiry[bucket] = expiresAt;
@@ -342,16 +342,16 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             return [];
         }
 
-        var hasPending = new bool[buckets.Count];
+        bool[] hasPending = new bool[buckets.Count];
         await BoundedConcurrency.ForAsync(buckets.Count, _options.MaxConcurrency, async (index, token) =>
         {
-            var response = await _client.QueryAsync(HeadQuery(buckets[index], _schema.SortKeyName), token)
+            QueryResponse response = await _client.QueryAsync(HeadQuery(buckets[index], _schema.SortKeyName), token)
                 .ConfigureAwait(false);
             hasPending[index] = response.Items is { Count: > 0 };
         }, cancellationToken).ConfigureAwait(false);
 
         var pending = new List<int>();
-        for (var index = 0; index < buckets.Count; index++)
+        for (int index = 0; index < buckets.Count; index++)
         {
             if (hasPending[index])
             {
@@ -372,8 +372,8 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         ArgumentOutOfRangeException.ThrowIfNegative(bucket);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
 
-        var messages = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
-        var (inOrder, lateArrival) = await CountInOrderAsync(bucket, messages, cancellationToken).ConfigureAwait(false);
+        List<OutboxMessage> messages = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
+        (int inOrder, bool lateArrival) = await CountInOrderAsync(bucket, messages, cancellationToken).ConfigureAwait(false);
         if (lateArrival)
         {
             // Read once more: the read that follows a committed write sees all of it. Another
@@ -401,7 +401,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         {
             // Strongly consistent: an eventually consistent read could return rows that
             // MarkPublishedAsync already deleted, and the relay would publish them again.
-            var response = await _client.QueryAsync(new QueryRequest
+            QueryResponse response = await _client.QueryAsync(new QueryRequest
             {
                 TableName = _schema.TableName,
                 KeyConditionExpression = "#pk = :pk",
@@ -416,7 +416,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
                 ExclusiveStartKey = startKey
             }, cancellationToken).ConfigureAwait(false);
 
-            foreach (var item in response.Items ?? [])
+            foreach (Dictionary<string, AttributeValue> item in response.Items ?? [])
             {
                 ThrowIfWriterBucketCountDiffers(bucket, item);
                 messages.Add(_schema.FromItem(bucket, item));
@@ -455,11 +455,11 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         // start or a handover it is not, and everything below the head is the gap: one probe
         // per fetch until the first batch is marked. A stale value from an earlier ownership
         // is merely a wider gap.
-        var expected = bucket < _lastSequence.Length && _lastSequence[bucket] > 0 ? _lastSequence[bucket] + 1 : 1;
-        var probes = 0;
-        for (var index = 0; index < messages.Count; index++)
+        long expected = bucket < _lastSequence.Length && _lastSequence[bucket] > 0 ? _lastSequence[bucket] + 1 : 1;
+        int probes = 0;
+        for (int index = 0; index < messages.Count; index++)
         {
-            var message = messages[index];
+            OutboxMessage message = messages[index];
             if (message.Id > expected)
             {
                 // The first gap is always within budget, so a batch keeps at least one row
@@ -483,7 +483,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
 
     private async Task<bool> ExistsBetweenAsync(int bucket, long first, long last, CancellationToken cancellationToken)
     {
-        var response = await _client.QueryAsync(new QueryRequest
+        QueryResponse response = await _client.QueryAsync(new QueryRequest
         {
             TableName = _schema.TableName,
             KeyConditionExpression = "#pk = :pk AND #sk BETWEEN :first AND :last",
@@ -515,11 +515,11 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
 
         // In ascending chunks, one after another: if a chunk fails, the rows that remain are
         // a suffix, so the retry republishes them in order.
-        for (var offset = 0; offset < publishedMessages.Count; offset += BatchWriteLimit)
+        for (int offset = 0; offset < publishedMessages.Count; offset += BatchWriteLimit)
         {
-            var count = Math.Min(BatchWriteLimit, publishedMessages.Count - offset);
+            int count = Math.Min(BatchWriteLimit, publishedMessages.Count - offset);
             var deletes = new List<WriteRequest>(count);
-            for (var index = offset; index < offset + count; index++)
+            for (int index = offset; index < offset + count; index++)
             {
                 deletes.Add(new WriteRequest
                 {
@@ -544,18 +544,18 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     /// </summary>
     public async ValueTask<OutboxPendingMetrics?> GetPendingMetricsAsync(CancellationToken cancellationToken = default)
     {
-        var counts = new long[_options.BucketCount];
-        var oldest = new long[_options.BucketCount];
+        long[] counts = new long[_options.BucketCount];
+        long[] oldest = new long[_options.BucketCount];
         await BoundedConcurrency.ForAsync(_options.BucketCount, _options.MaxConcurrency, async (bucket, token) =>
         {
-            var head = await _client.QueryAsync(HeadQuery(bucket, DynamoDbOutboxSchema.CreatedAtUtc), token)
+            QueryResponse head = await _client.QueryAsync(HeadQuery(bucket, DynamoDbOutboxSchema.CreatedAtUtc), token)
                 .ConfigureAwait(false);
             if (head.Items is not { Count: > 0 } items)
             {
                 return;
             }
 
-            if (DynamoDbOutboxSchema.TryReadNumber(items[0], DynamoDbOutboxSchema.CreatedAtUtc, out var createdAt))
+            if (DynamoDbOutboxSchema.TryReadNumber(items[0], DynamoDbOutboxSchema.CreatedAtUtc, out long createdAt))
             {
                 oldest[bucket] = createdAt;
             }
@@ -565,7 +565,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
 
         long pendingCount = 0;
         long oldestTicks = 0;
-        for (var bucket = 0; bucket < counts.Length; bucket++)
+        for (int bucket = 0; bucket < counts.Length; bucket++)
         {
             pendingCount += counts[bucket];
             if (oldest[bucket] != 0 && (oldestTicks == 0 || oldest[bucket] < oldestTicks))
@@ -584,7 +584,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         Dictionary<string, AttributeValue>? startKey = null;
         do
         {
-            var response = await _client.QueryAsync(new QueryRequest
+            QueryResponse response = await _client.QueryAsync(new QueryRequest
             {
                 TableName = _schema.TableName,
                 KeyConditionExpression = "#pk = :pk",
@@ -629,17 +629,17 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
 
     private async Task DeleteBatchAsync(List<WriteRequest> deletes, CancellationToken cancellationToken)
     {
-        var pending = deletes;
-        for (var attempt = 1; ; attempt++)
+        List<WriteRequest> pending = deletes;
+        for (int attempt = 1; ; attempt++)
         {
-            var response = await _client.BatchWriteItemAsync(new BatchWriteItemRequest
+            BatchWriteItemResponse response = await _client.BatchWriteItemAsync(new BatchWriteItemRequest
             {
                 RequestItems = new Dictionary<string, List<WriteRequest>> { [_schema.TableName] = pending }
             }, cancellationToken).ConfigureAwait(false);
 
             // DynamoDB returns what it throttled instead of failing the request.
             if (response.UnprocessedItems is null
-                || !response.UnprocessedItems.TryGetValue(_schema.TableName, out var unprocessed)
+                || !response.UnprocessedItems.TryGetValue(_schema.TableName, out List<WriteRequest>? unprocessed)
                 || unprocessed.Count == 0)
             {
                 return;
@@ -654,7 +654,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             }
 
             pending = unprocessed;
-            var ceiling = Math.Min(1000, 25 << attempt);
+            int ceiling = Math.Min(1000, 25 << attempt);
             await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(ceiling / 2, ceiling + 1)), _timeProvider,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -678,7 +678,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     /// </summary>
     private void ThrowIfWriterBucketCountDiffers(int bucket, Dictionary<string, AttributeValue> item)
     {
-        if (DynamoDbOutboxSchema.TryReadNumber(item, DynamoDbOutboxSchema.BucketCount, out var writerBucketCount)
+        if (DynamoDbOutboxSchema.TryReadNumber(item, DynamoDbOutboxSchema.BucketCount, out long writerBucketCount)
             && writerBucketCount != _options.BucketCount)
         {
             throw new OutboxMisconfigurationException(

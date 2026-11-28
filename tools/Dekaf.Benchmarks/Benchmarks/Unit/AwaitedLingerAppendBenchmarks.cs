@@ -53,9 +53,9 @@ public class AwaitedLingerAppendBenchmarks
         _value = new byte[MessageSize];
 
         // Warm the arena, batch, and ready-batch pools by sealing and draining whole batches.
-        var msgsPerBatch = options.BatchSize / (MessageSize + 20);
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var p = 0; p < PartitionCount; p++)
+        int msgsPerBatch = options.BatchSize / (MessageSize + 20);
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int p = 0; p < PartitionCount; p++)
         {
             FillAndDrain(p, batchCount: p == 0 ? 4 : 1, msgsPerBatch, ts);
         }
@@ -73,8 +73,8 @@ public class AwaitedLingerAppendBenchmarks
         _bulkScope.Dispose();
         await _accumulator.DisposeAsync().ConfigureAwait(false);
 
-        var appends = Volatile.Read(ref _appendThreadAppends);
-        var allocated = Volatile.Read(ref _appendThreadAllocatedBytes);
+        long appends = Volatile.Read(ref _appendThreadAppends);
+        long allocated = Volatile.Read(ref _appendThreadAllocatedBytes);
         Console.WriteLine(
             $"[alloc] appends={appends} appendThreadAllocatedBytes={allocated} " +
             $"bytesPerAppend={(appends == 0 ? 0 : (double)allocated / appends):F3}");
@@ -86,9 +86,9 @@ public class AwaitedLingerAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendAwaitedSinglePartition()
     {
-        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
             Append(partition: 0, ts);
         }
@@ -108,9 +108,9 @@ public class AwaitedLingerAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendAwaitedMultiPartition()
     {
-        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
             Append(i % PartitionCount, ts);
         }
@@ -136,8 +136,8 @@ public class AwaitedLingerAppendBenchmarks
 
     private void FillAndDrain(int partition, int batchCount, int msgsPerBatch, long ts)
     {
-        var totalMessages = msgsPerBatch * batchCount;
-        for (var i = 0; i < totalMessages; i++)
+        int totalMessages = msgsPerBatch * batchCount;
+        for (int i = 0; i < totalMessages; i++)
         {
             Append(partition, ts);
             if (i % msgsPerBatch == msgsPerBatch - 1)
@@ -151,7 +151,7 @@ public class AwaitedLingerAppendBenchmarks
 
     private void DrainAll()
     {
-        while (_accumulator.TryDrainBatch(out var batch))
+        while (_accumulator.TryDrainBatch(out ReadyBatch? batch))
         {
             Retire(batch);
         }
@@ -174,7 +174,7 @@ public class AwaitedLingerAppendBenchmarks
         var spinner = new SpinWait();
         while (!ct.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainBatch(out var batch))
+            if (_accumulator.TryDrainBatch(out ReadyBatch? batch))
             {
                 Retire(batch);
                 spinner.Reset();

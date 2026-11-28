@@ -72,7 +72,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         _certGenerator = new TestCertificateGenerator();
 
         Console.WriteLine("[TlsKafkaContainer] Starting TLS-enabled Kafka container...");
-        var stableHostPort = GetFreeTcpPort();
+        int stableHostPort = GetFreeTcpPort();
 
         // Container paths for certificate files
         const string containerCertDir = "/etc/kafka/secrets";
@@ -84,8 +84,8 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         const string clientKeyContainerPath = $"{containerCertDir}/client-key.pem";
 
         // Export server cert and key as PEM for mounting
-        var serverCertPemPath = Path.Combine(_certGenerator.CertificateDirectory, "server-cert.pem");
-        var serverKeyPemPath = Path.Combine(_certGenerator.CertificateDirectory, "server-key.pem");
+        string serverCertPemPath = Path.Combine(_certGenerator.CertificateDirectory, "server-cert.pem");
+        string serverKeyPemPath = Path.Combine(_certGenerator.CertificateDirectory, "server-key.pem");
         TestCertificateGenerator.ExportCertificateToPemFile(_certGenerator.ServerCertificate, serverCertPemPath);
         File.WriteAllText(serverKeyPemPath, _certGenerator.ServerPrivateKeyPem);
 
@@ -145,7 +145,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         X509Certificate2 serverCertificate,
         params X509Certificate2[] intermediateCertificates)
     {
-        var container = _container ?? throw new InvalidOperationException("Container not initialized");
+        KafkaContainer container = _container ?? throw new InvalidOperationException("Container not initialized");
         if (!serverCertificate.HasPrivateKey)
         {
             throw new ArgumentException("The server certificate must contain its private key.", nameof(serverCertificate));
@@ -153,7 +153,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
         // Public-only intermediates: a second key entry in the keystore would be ambiguous to Kafka.
         var keystore = new X509Certificate2Collection(serverCertificate);
-        foreach (var intermediate in intermediateCertificates)
+        foreach (X509Certificate2 intermediate in intermediateCertificates)
         {
             keystore.Add(TestCertificateGenerator.LoadCertificate(intermediate.RawData));
         }
@@ -165,7 +165,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         }
         finally
         {
-            for (var i = 1; i < keystore.Count; i++)
+            for (int i = 1; i < keystore.Count; i++)
             {
                 keystore[i].Dispose();
             }
@@ -186,7 +186,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
         }
         catch
         {
-            var (stdout, stderr) = await container.GetLogsAsync();
+            (string? stdout, string? stderr) = await container.GetLogsAsync();
             Console.WriteLine($"[TlsKafkaContainer] Kafka stdout after failed restart:{Environment.NewLine}{stdout}");
             Console.WriteLine($"[TlsKafkaContainer] Kafka stderr after failed restart:{Environment.NewLine}{stderr}");
             throw;
@@ -223,9 +223,9 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
     {
         Console.WriteLine("[TlsKafkaContainer] Waiting for Kafka SSL listener to be ready...");
 
-        var endpoint = BootstrapServerList.Parse(BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(BootstrapServers);
 
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
             try
             {
@@ -236,7 +236,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
                     // Perform an actual TLS handshake to verify the SSL listener is fully ready.
                     // We accept any certificate during this probe since we only care that the
                     // SSL listener is up and performing TLS handshakes.
-                    await using var networkStream = client.GetStream();
+                    await using NetworkStream networkStream = client.GetStream();
 #pragma warning disable CA5359 // Intentionally accepting any cert for SSL readiness probe
                     using var sslStream = new SslStream(
                         networkStream,
@@ -270,7 +270,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     public async Task<string> CreateTestTopicAsync(int partitions = 1)
     {
-        var topicName = $"test-tls-topic-{Guid.NewGuid():N}";
+        string topicName = $"test-tls-topic-{Guid.NewGuid():N}";
         await CreateTopicAsync(topicName, partitions);
         return topicName;
     }
@@ -288,7 +288,7 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
 
         Console.WriteLine($"[TlsKafkaContainer] Creating topic '{topicName}' with {partitions} partition(s)...");
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(BootstrapServers)
             .UseTls(DefaultTlsConfig)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -313,11 +313,11 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     internal static async Task WaitForTopicAsync(Dekaf.Admin.IAdminClient adminClient, string topicName, int timeoutSeconds = 30)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
 
         while (DateTime.UtcNow < deadline)
         {
-            var topics = await adminClient.ListTopicsAsync();
+            IReadOnlyList<Admin.TopicListing> topics = await adminClient.ListTopicsAsync();
             if (topics.Any(t => t.Name == topicName))
             {
                 return;

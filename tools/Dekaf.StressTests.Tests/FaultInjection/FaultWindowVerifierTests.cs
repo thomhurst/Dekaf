@@ -7,7 +7,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task Verify_ExactIdempotentDelivery_Passes()
     {
-        var result = FaultWindowVerifier.Verify(
+        FaultWindowVerification result = FaultWindowVerifier.Verify(
             acceptedMessageCount: 4,
             brokerDeliveredCount: 4,
             deliveryErrorIds: [],
@@ -24,7 +24,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task Verify_RecordedDeliveryError_DoesNotCountAsUnexplainedLoss()
     {
-        var result = FaultWindowVerifier.Verify(
+        FaultWindowVerification result = FaultWindowVerifier.Verify(
             acceptedMessageCount: 4,
             brokerDeliveredCount: 3,
             deliveryErrorIds: [2],
@@ -39,7 +39,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task Verify_UnexplainedMissingMessage_Fails()
     {
-        var result = FaultWindowVerifier.Verify(
+        FaultWindowVerification result = FaultWindowVerifier.Verify(
             acceptedMessageCount: 4,
             brokerDeliveredCount: 3,
             deliveryErrorIds: [],
@@ -54,7 +54,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task Verify_DuplicateIdempotentRecord_Fails()
     {
-        var result = FaultWindowVerifier.Verify(
+        FaultWindowVerification result = FaultWindowVerifier.Verify(
             acceptedMessageCount: 4,
             brokerDeliveredCount: 5,
             deliveryErrorIds: [],
@@ -69,7 +69,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task Verify_UnexpectedMessageId_Fails()
     {
-        var result = FaultWindowVerifier.Verify(
+        FaultWindowVerification result = FaultWindowVerifier.Verify(
             acceptedMessageCount: 4,
             brokerDeliveredCount: 5,
             deliveryErrorIds: [],
@@ -88,7 +88,7 @@ public class FaultWindowVerifierTests
     [Arguments("all", 3, 7)]
     public async Task BuildPlan_SelectsRequiredFaultWindows(string profile, int brokerCount, int expectedCount)
     {
-        var plan = FaultInjectionPlan.Build(profile, brokerCount);
+        IReadOnlyList<FaultWindowDefinition> plan = FaultInjectionPlan.Build(profile, brokerCount);
 
         await Assert.That(plan).Count().IsEqualTo(expectedCount);
     }
@@ -109,7 +109,7 @@ public class FaultWindowVerifierTests
 
         var allowedFailures = new HashSet<string>(["leader-election"], StringComparer.OrdinalIgnoreCase);
 
-        var exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
+        int exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
 
         await Assert.That(exitCode).IsEqualTo(0);
     }
@@ -129,7 +129,7 @@ public class FaultWindowVerifierTests
 
         var allowedFailures = new HashSet<string>(["leader-election"], StringComparer.OrdinalIgnoreCase);
 
-        var exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
+        int exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
 
         await Assert.That(exitCode).IsEqualTo(1);
     }
@@ -150,7 +150,7 @@ public class FaultWindowVerifierTests
 
         var allowedFailures = new HashSet<string>(["leader-election"], StringComparer.OrdinalIgnoreCase);
 
-        var exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
+        int exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
 
         await Assert.That(exitCode).IsEqualTo(1);
     }
@@ -158,7 +158,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task ClassifyLiveConsumerFailure_ShutdownAfterRecovery_RemainsHardFailure()
     {
-        var failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
+        LiveConsumerFailureKind failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
             recoveryFailure: null,
             shutdownFailure: new TimeoutException("consumer did not stop"),
             consumerExitedBeforeCancellation: false);
@@ -169,7 +169,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task ClassifyLiveConsumerFailure_RecoveryTimeoutAndShutdownHang_RemainsHardFailure()
     {
-        var failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
+        LiveConsumerFailureKind failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
             recoveryFailure: new TimeoutException("consumer did not recover"),
             shutdownFailure: new TimeoutException("consumer did not stop"),
             consumerExitedBeforeCancellation: false);
@@ -181,7 +181,7 @@ public class FaultWindowVerifierTests
     public async Task ClassifyLiveConsumerFailure_ConsumerFaultDuringRecovery_IsRecoveryFailure()
     {
         var consumerFailure = new InvalidOperationException("consumer failed");
-        var failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
+        LiveConsumerFailureKind failure = FaultInjectionRunner.ClassifyLiveConsumerFailure(
             recoveryFailure: consumerFailure,
             shutdownFailure: consumerFailure,
             consumerExitedBeforeCancellation: true);
@@ -205,7 +205,7 @@ public class FaultWindowVerifierTests
 
         var allowedFailures = new HashSet<string>(["leader-election"], StringComparer.OrdinalIgnoreCase);
 
-        var exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
+        int exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
 
         await Assert.That(exitCode).IsEqualTo(1);
     }
@@ -213,7 +213,7 @@ public class FaultWindowVerifierTests
     [Test]
     public async Task GetExpectedBrokerDeliveryCount_SubtractsDeliveryErrors()
     {
-        var expected = FaultInjectionRunner.GetExpectedBrokerDeliveryCount(
+        long expected = FaultInjectionRunner.GetExpectedBrokerDeliveryCount(
             acceptedMessages: 10,
             deliveryErrorCount: 2);
 
@@ -225,7 +225,7 @@ public class FaultWindowVerifierTests
     {
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var action = () => FaultInjectionRunner.AwaitProducerDisposalAsync(
+        Func<Task> action = () => FaultInjectionRunner.AwaitProducerDisposalAsync(
             new ValueTask(pending.Task),
             TimeSpan.Zero);
 
@@ -240,7 +240,7 @@ public class FaultWindowVerifierTests
         var flush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var readyForFault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var completion = FaultInjectionRunner.CompletePreFaultPhaseAsync(
+        Task<long> completion = FaultInjectionRunner.CompletePreFaultPhaseAsync(
             new ValueTask(flush.Task),
             acceptedMessages: 37,
             readyForFault,
@@ -249,7 +249,7 @@ public class FaultWindowVerifierTests
         await Assert.That(readyForFault.Task.IsCompleted).IsFalse();
 
         flush.SetResult();
-        var firstFaultMessageId = await completion;
+        long firstFaultMessageId = await completion;
 
         await Assert.That(firstFaultMessageId).IsEqualTo(37);
         await Assert.That(readyForFault.Task.IsCompletedSuccessfully).IsTrue();
@@ -262,7 +262,7 @@ public class FaultWindowVerifierTests
     [Arguments(5, false)]
     public async Task IsFaultWindowDeliveryError_OnlyMatchesActiveRange(long messageId, bool expected)
     {
-        var actual = FaultInjectionRunner.IsFaultWindowDeliveryError(
+        bool actual = FaultInjectionRunner.IsFaultWindowDeliveryError(
             messageId,
             firstFaultMessageId: 2,
             firstPostHealMessageId: 5);

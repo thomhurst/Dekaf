@@ -30,7 +30,7 @@ public class DeferredLingerSweepBenchmarks
         ExpireLinger(_accumulator);
 
         Append(_reactivationAccumulator, "first"u8);
-        if (!_reactivationAccumulator.TryDrainBatch(out var predecessor))
+        if (!_reactivationAccumulator.TryDrainBatch(out ReadyBatch? predecessor))
         {
             throw new InvalidOperationException("Expected a reactivation predecessor.");
         }
@@ -67,7 +67,7 @@ public class DeferredLingerSweepBenchmarks
         _reactivationAccumulator.OnBatchExitsPipeline(_predecessor);
         _reactivationAccumulator.ReturnReadyBatch(_predecessor);
         ExpireLinger(_reactivationAccumulator);
-        if (!_reactivationAccumulator.TryDrainBatch(out var successor))
+        if (!_reactivationAccumulator.TryDrainBatch(out ReadyBatch? successor))
         {
             throw new InvalidOperationException("Expected the reactivated batch to seal.");
         }
@@ -88,7 +88,7 @@ public class DeferredLingerSweepBenchmarks
 
     private static void Append(RecordAccumulator accumulator, ReadOnlySpan<byte> value)
     {
-        var append = accumulator.AppendFromSpansAsync(
+        ValueTask<bool> append = accumulator.AppendFromSpansAsync(
             "benchmark-topic",
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -110,7 +110,7 @@ public class DeferredLingerSweepBenchmarks
 
     private static void ExpireLinger(RecordAccumulator accumulator)
     {
-        var expire = accumulator.ExpireLingerAsync(CancellationToken.None);
+        ValueTask expire = accumulator.ExpireLingerAsync(CancellationToken.None);
         if (!expire.IsCompletedSuccessfully)
         {
             expire.GetAwaiter().GetResult();

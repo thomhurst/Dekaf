@@ -24,7 +24,7 @@ internal static class StressClientLogging
 
     internal static LogLevel ParseLevel(string? configuredLevel)
     {
-        return Enum.TryParse<LogLevel>(configuredLevel, ignoreCase: true, out var level)
+        return Enum.TryParse<LogLevel>(configuredLevel, ignoreCase: true, out LogLevel level)
             && Enum.IsDefined(level)
             ? level
             : LogLevel.Warning;

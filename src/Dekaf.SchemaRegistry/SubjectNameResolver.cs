@@ -16,7 +16,7 @@ internal static class SubjectNameResolver
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string GetTopicSubjectName(string topic, bool isKey)
     {
-        if (TopicSubjectsByIdentity.TryGetValue(topic, out var subjects))
+        if (TopicSubjectsByIdentity.TryGetValue(topic, out TopicSubjects? subjects))
         {
             return isKey ? subjects.Key : subjects.Value;
         }
@@ -27,7 +27,7 @@ internal static class SubjectNameResolver
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static string GetTopicSubjectNameSlow(string topic, bool isKey)
     {
-        if (!TopicSubjectNames.TryGetValue(topic, out var subjects) || subjects.ShouldPromoteIdentity(topic))
+        if (!TopicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects) || subjects.ShouldPromoteIdentity(topic))
         {
             subjects = TopicSubjectsByIdentity.GetValue(
                 topic,
@@ -39,7 +39,7 @@ internal static class SubjectNameResolver
 
     private static TopicSubjects GetOrAddTopicSubjects(string topic)
     {
-        if (TopicSubjectNames.TryGetValue(topic, out var subjects))
+        if (TopicSubjectNames.TryGetValue(topic, out TopicSubjects? subjects))
         {
             return subjects;
         }
@@ -53,7 +53,7 @@ internal static class SubjectNameResolver
 
             if (TopicSubjectOrder.Count >= MaxCachedTopicCount)
             {
-                var evictedTopic = TopicSubjectOrder.Dequeue();
+                string evictedTopic = TopicSubjectOrder.Dequeue();
                 TopicSubjectNames.TryRemove(evictedTopic, out _);
             }
 
@@ -71,7 +71,7 @@ internal static class SubjectNameResolver
         bool isKey,
         bool useLegacySubjectNames)
     {
-        var suffix = isKey ? "-key" : "-value";
+        string suffix = isKey ? "-key" : "-value";
         return strategy switch
         {
             SubjectNameStrategy.TopicName => topic + suffix,
@@ -97,14 +97,14 @@ internal static class SubjectNameResolver
         try
         {
             using var document = JsonDocument.Parse(schema.SchemaString);
-            var root = document.RootElement;
+            JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
                 return fallback;
             }
 
             if (schema.SchemaType == SchemaType.Json &&
-                root.TryGetProperty("title", out var title) &&
+                root.TryGetProperty("title", out JsonElement title) &&
                 title.ValueKind == JsonValueKind.String &&
                 !string.IsNullOrEmpty(title.GetString()))
             {
@@ -112,17 +112,17 @@ internal static class SubjectNameResolver
             }
 
             if (schema.SchemaType == SchemaType.Avro &&
-                root.TryGetProperty("name", out var name) &&
+                root.TryGetProperty("name", out JsonElement name) &&
                 name.ValueKind == JsonValueKind.String &&
                 !string.IsNullOrEmpty(name.GetString()))
             {
-                var recordName = name.GetString()!;
+                string recordName = name.GetString()!;
                 if (recordName.Contains('.'))
                 {
                     return recordName;
                 }
 
-                if (root.TryGetProperty("namespace", out var @namespace) &&
+                if (root.TryGetProperty("namespace", out JsonElement @namespace) &&
                     @namespace.ValueKind == JsonValueKind.String &&
                     !string.IsNullOrEmpty(@namespace.GetString()))
                 {
@@ -165,7 +165,7 @@ internal static class SubjectNameResolver
 
         internal bool ShouldPromoteIdentity(string topic)
         {
-            var candidate = Volatile.Read(ref _candidateIdentity);
+            string? candidate = Volatile.Read(ref _candidateIdentity);
             if (ReferenceEquals(candidate, topic))
             {
                 return true;

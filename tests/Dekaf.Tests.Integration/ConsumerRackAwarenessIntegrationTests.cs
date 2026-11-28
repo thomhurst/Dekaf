@@ -17,19 +17,19 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
     {
         const int partitions = 6;
         const int recordsPerPartition = 10_000;
-        var topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(partitions);
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(partitions);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await using (var producer = await Kafka.CreateProducer<string, byte[]>()
+        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All)
             .WithIdempotence(true)
             .WithBatchSize(1024 * 1024)
             .BuildAsync(timeout.Token))
         {
-            var value = new byte[1000];
-            for (var offset = 0; offset < recordsPerPartition; offset++)
+            byte[] value = new byte[1000];
+            for (int offset = 0; offset < recordsPerPartition; offset++)
             {
-                for (var partition = 0; partition < partitions; partition++)
+                for (int partition = 0; partition < partitions; partition++)
                 {
                     await producer.FireAsync(new ProducerMessage<string, byte[]>
                     {
@@ -63,12 +63,12 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
         await consumer.InitializeAsync(timeout.Token);
         consumer.IncrementalAssign(Enumerable.Range(0, partitions)
             .Select(partition => new TopicPartitionOffset(topic, partition, 0)).ToArray());
-        var nextOffsets = new long[partitions];
-        var consumed = 0;
+        long[] nextOffsets = new long[partitions];
+        int consumed = 0;
 
         void Verify(ConsumeResult<string, byte[]> record)
         {
-            var expected = nextOffsets[record.Partition];
+            long expected = nextOffsets[record.Partition];
             if (record.Offset != expected || expected >= recordsPerPartition)
             {
                 throw new InvalidOperationException($"Partition {record.Partition}: got {record.Offset}, expected {expected}.");
@@ -80,9 +80,9 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
 
         if (batch)
         {
-            await foreach (var records in consumer.ConsumeBatchAsync(timeout.Token))
+            await foreach (ConsumeBatch<string, byte[]> records in consumer.ConsumeBatchAsync(timeout.Token))
             {
-                foreach (var record in records)
+                foreach (ConsumeResult<string, byte[]> record in records)
                 {
                     Verify(record);
                 }
@@ -95,7 +95,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
         }
         else
         {
-            await foreach (var record in consumer.ConsumeAsync(timeout.Token))
+            await foreach (ConsumeResult<string, byte[]> record in consumer.ConsumeAsync(timeout.Token))
             {
                 Verify(record);
                 if (consumed == partitions * recordsPerPartition)
@@ -111,18 +111,18 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
     [Test]
     public async Task Consumer_WithClientRack_FetchesFromPreferredReadReplica()
     {
-        var topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync().ConfigureAwait(false);
 
         await ProduceAsync(kafka.BootstrapServers, topic, key: "first", value: "first").ConfigureAwait(false);
 
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(logs);
         });
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"rack-aware-consumer-{Guid.NewGuid():N}")
             .WithClientRack("rack-a")
@@ -134,13 +134,13 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Value).IsEqualTo("first");
 
         await ProduceAsync(kafka.BootstrapServers, topic, key: "second", value: "second").ConfigureAwait(false);
 
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
         await Assert.That(second).IsNotNull();
         await Assert.That(second!.Value.Value).IsEqualTo("second");
 
@@ -149,7 +149,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
 
     private static async Task ProduceAsync(string bootstrapServers, string topic, string key, string value)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId($"rack-aware-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -172,7 +172,7 @@ public sealed class ConsumerRackAwarenessIntegrationTests(RackAwareKafkaContaine
         CapturingLoggerProvider logs,
         string topic)
     {
-        for (var attempt = 0; attempt < 50; attempt++)
+        for (int attempt = 0; attempt < 50; attempt++)
         {
             if (logs.Entries.Any(entry =>
                 entry.Message.Contains($"Fetching {topic}-0 from preferred read replica 2 instead of leader 1",

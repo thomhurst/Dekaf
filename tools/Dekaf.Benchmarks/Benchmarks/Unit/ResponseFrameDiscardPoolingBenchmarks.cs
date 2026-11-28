@@ -24,10 +24,10 @@ public class ResponseFrameDiscardPoolingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var blob = new byte[FrameCount * (PayloadSize + 4)];
-        for (var i = 0; i < FrameCount; i++)
+        byte[] blob = new byte[FrameCount * (PayloadSize + 4)];
+        for (int i = 0; i < FrameCount; i++)
         {
-            var frame = blob.AsSpan(i * (PayloadSize + 4), PayloadSize + 4);
+            Span<byte> frame = blob.AsSpan(i * (PayloadSize + 4), PayloadSize + 4);
             BinaryPrimitives.WriteInt32BigEndian(frame, PayloadSize);
             BinaryPrimitives.WriteInt32BigEndian(frame[4..], i);
         }
@@ -47,9 +47,9 @@ public class ResponseFrameDiscardPoolingBenchmarks
     public async Task DiscardFrames()
     {
         _stream.Reset();
-        for (var i = 0; i < FrameCount; i++)
+        for (int i = 0; i < FrameCount; i++)
         {
-            var frame = await _reader.ReadBoundedFrameAsync(
+            BoundedResponseFrame frame = await _reader.ReadBoundedFrameAsync(
                 static _ => ResponseFrameAdmission.Discarded).ConfigureAwait(false);
             if (!frame.IsDiscarded)
             {
@@ -96,7 +96,7 @@ public class ResponseFrameDiscardPoolingBenchmarks
             CancellationToken cancellationToken = default)
         {
             await Task.Yield();
-            var count = Math.Min(Math.Min(buffer.Length, chunkSize), blob.Length - _position);
+            int count = Math.Min(Math.Min(buffer.Length, chunkSize), blob.Length - _position);
             blob.AsMemory(_position, count).CopyTo(buffer);
             _position += count;
             return count;

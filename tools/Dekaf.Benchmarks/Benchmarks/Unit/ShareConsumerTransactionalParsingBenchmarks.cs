@@ -41,10 +41,10 @@ public class ShareConsumerTransactionalParsingBenchmarks
     {
         var buffer = new ArrayBufferWriter<byte>();
         long offset = 0;
-        for (var index = 0; index < BatchCount; index++)
+        for (int index = 0; index < BatchCount; index++)
         {
             var records = new List<Record>(RecordsPerBatch);
-            for (var record = 0; record < RecordsPerBatch; record++)
+            for (int record = 0; record < RecordsPerBatch; record++)
             {
                 var key = new ArrayBufferWriter<byte>();
                 var value = new ArrayBufferWriter<byte>();
@@ -98,7 +98,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
                 GroupId = "transactional-benchmark",
                 MaxPollRecords = _maxRecords
             }, Serializers.Int32, Serializers.RawBytes);
-        var type = typeof(KafkaShareConsumer<int, ReadOnlyMemory<byte>>);
+        Type type = typeof(KafkaShareConsumer<int, ReadOnlyMemory<byte>>);
         _parse = type.GetMethod("ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<TopicInfo, ShareFetchResponsePartition, int, List<ShareConsumeResult<int, ReadOnlyMemory<byte>>>>>(_consumer);
         _release = type.GetMethod("ReleasePolledBatchOwners", BindingFlags.Instance | BindingFlags.NonPublic)?
@@ -160,7 +160,7 @@ public class ShareConsumerTransactionalParsingBenchmarks
         }
 
         long checksum = 0;
-        foreach (var record in records)
+        foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in records)
         {
             // Implicit PollAsync tracks each record as it is delivered.
             _tracker.TrackDeliveredRecords(_topicPartition, record.Offset, record.Offset);

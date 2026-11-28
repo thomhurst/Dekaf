@@ -15,18 +15,18 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task OffsetsForTimes_BeforeFirstMessage_ReturnsEarliestOffset()
     {
         // Arrange - record a timestamp well before producing any messages
-        var timestampBeforeMessages = DateTimeOffset.UtcNow.AddMinutes(-10);
+        DateTimeOffset timestampBeforeMessages = DateTimeOffset.UtcNow.AddMinutes(-10);
 
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-before-first")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce some messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -37,7 +37,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-before-first")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -45,7 +45,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         var tp = new TopicPartition(topic, 0);
         consumer.Assign(tp);
 
-        var offsets = await consumer.GetOffsetsForTimesAsync([
+        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([
             new TopicPartitionTimestamp(tp, timestampBeforeMessages)
         ]);
 
@@ -58,16 +58,16 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task OffsetsForTimes_AfterLastMessage_ReturnsEndOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-after-last")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce some messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -79,10 +79,10 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
 
         // Wait to ensure all messages have timestamps before our future timestamp
         await Task.Delay(100);
-        var timestampAfterMessages = DateTimeOffset.UtcNow.AddMinutes(10);
+        DateTimeOffset timestampAfterMessages = DateTimeOffset.UtcNow.AddMinutes(10);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-after-last")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -90,14 +90,14 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         var tp = new TopicPartition(topic, 0);
         consumer.Assign(tp);
 
-        var offsets = await consumer.GetOffsetsForTimesAsync([
+        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([
             new TopicPartitionTimestamp(tp, timestampAfterMessages)
         ]);
 
         // Assert - timestamp after all messages should return -1 (no message found)
         // or the high watermark offset, depending on Kafka implementation
         await Assert.That(offsets).ContainsKey(tp);
-        var offset = offsets[tp];
+        long offset = offsets[tp];
         // Kafka returns -1 when no message exists with timestamp >= target
         // Some versions may return the high watermark (5)
         await Assert.That(offset == -1 || offset == 5).IsTrue();
@@ -107,16 +107,16 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task OffsetsForTimes_ExactTimestamp_ReturnsCorrectOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-exact-ts")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages with delays to get distinct timestamps
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -132,7 +132,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Act - look up offset for the timestamp of the third message (index 2)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-exact-ts")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -145,7 +145,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -154,22 +154,22 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
             }
         }
 
-        var targetTimestamp = messages[2].Timestamp;
+        DateTimeOffset targetTimestamp = messages[2].Timestamp;
 
-        var offsets = await consumer.GetOffsetsForTimesAsync([
+        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([
             new TopicPartitionTimestamp(tp, targetTimestamp)
         ]);
 
         // Assert - using the exact timestamp of message at offset 2 should return offset <= 2
         // (the earliest offset whose timestamp is >= the target timestamp)
         await Assert.That(offsets).ContainsKey(tp);
-        var returnedOffset = offsets[tp];
+        long returnedOffset = offsets[tp];
         await Assert.That(returnedOffset).IsGreaterThanOrEqualTo(0);
         await Assert.That(returnedOffset).IsLessThanOrEqualTo(2);
 
         // Verify we can seek to this offset and consume the correct message
         consumer.Seek(new TopicPartitionOffset(topic, 0, returnedOffset));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Timestamp).IsGreaterThanOrEqualTo(targetTimestamp);
@@ -179,10 +179,10 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task CommitOffset_ForUnassignedPartition_HandlesGracefully()
     {
         // Arrange - create a topic with 1 partition
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-unassigned")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -195,7 +195,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-unassigned")
             .WithGroupId(groupId)
@@ -208,14 +208,14 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
 
         // Consume one message to join the group and get assignment
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
         await Assert.That(msg).IsNotNull();
 
         // Act - try to commit an offset for partition 99 (not assigned to this consumer)
         // Kafka allows committing offsets for any partition in the OffsetCommit API,
         // even for partitions not assigned to the consumer. The broker stores the offset.
         // This should either succeed silently or throw a meaningful exception.
-        var committed = false;
+        bool committed = false;
         Exception? caughtException = null;
 
         try
@@ -237,16 +237,16 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task ConcurrentOffsetCommits_LastWriterWins()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-concurrent")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -257,7 +257,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Consumer 1: consumes and commits offset 3
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-concurrent-1")
             .WithGroupId(groupId)
@@ -271,7 +271,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
             var messages = new List<ConsumeResult<string, string>>();
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var msg in consumer1.ConsumeAsync(cts1.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts1.Token))
             {
                 messages.Add(msg);
                 if (messages.Count >= 5)
@@ -285,7 +285,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Consumer 2 (same group): consumes at least one message and commits offset 7
-        await using (var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-concurrent-2")
             .WithGroupId(groupId)
@@ -305,7 +305,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Act - new consumer should start from the last committed offset (7)
-        await using var consumer3 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer3 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-concurrent-3")
             .WithGroupId(groupId)
@@ -317,7 +317,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         consumer3.Subscribe(topic);
 
         using var cts3 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer3.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts3.Token);
+        ConsumeResult<string, string>? result = await consumer3.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts3.Token);
 
         // Assert - the last committed offset (7) should win
         await Assert.That(result).IsNotNull();
@@ -329,16 +329,16 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task SeekBeyondHighWatermark_ConsumerHandlesGracefully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-seek-beyond")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 5 messages (offsets 0-4, high watermark = 5)
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -348,7 +348,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-seek-beyond")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -372,7 +372,7 @@ public sealed class OffsetEdgeCaseTests(KafkaTestContainer kafka) : KafkaIntegra
         // With AutoOffsetReset.Earliest, Kafka resets to the earliest available offset
         // when a fetch returns OffsetOutOfRange.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert - consumer should recover and return a message
         // The exact behavior depends on AutoOffsetReset: Earliest resets to beginning,

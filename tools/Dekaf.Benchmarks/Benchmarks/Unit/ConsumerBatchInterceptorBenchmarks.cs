@@ -34,15 +34,15 @@ public class ConsumerBatchInterceptorBenchmarks
     public async Task Setup()
     {
         _records = [new Record[MessageCount]];
-        for (var index = 0; index < MessageCount; index++)
+        for (int index = 0; index < MessageCount; index++)
         {
-            var value = new byte[ValueLength];
+            byte[] value = new byte[ValueLength];
             BinaryPrimitives.WriteInt32LittleEndian(value.AsSpan(ValueLength - sizeof(int)), index);
             _records[0][index] = new Record { OffsetDelta = index, Value = value, IsKeyNull = true };
         }
 
         var interceptors = new CountingInterceptor[InterceptorCount];
-        for (var index = 0; index < interceptors.Length; index++)
+        for (int index = 0; index < interceptors.Length; index++)
         {
             interceptors[index] = new CountingInterceptor(ReplaceResult);
         }
@@ -57,13 +57,13 @@ public class ConsumerBatchInterceptorBenchmarks
         }, Serializers.Ignore, Serializers.RawBytes);
         BufferedConsumerHarness.InitializeForBufferedFastPath(_consumer, Topic, 0);
         _baselineOnConsume = BufferedConsumerHarness.BindBaselineBatchInterceptors(_consumer, InterceptorCount > 0);
-        var expectedLength = ValueLength - (ReplaceResult ? InterceptorCount : 0);
+        int expectedLength = ValueLength - (ReplaceResult ? InterceptorCount : 0);
         if (await EnumerateCore(validate: true) != MessageCount * expectedLength)
         {
             throw new InvalidOperationException("Every record must contain the result of the complete interceptor chain.");
         }
 
-        foreach (var interceptor in interceptors)
+        foreach (CountingInterceptor interceptor in interceptors)
         {
             if (interceptor.Calls != MessageCount)
             {
@@ -83,13 +83,13 @@ public class ConsumerBatchInterceptorBenchmarks
         // Include one buffered fetch, the public batch iterator, delivery and disposal.
         // Fetch-array and iterator allocations are amortized per batch, not per message.
         BufferedConsumerHarness.ReseedPendingFetches(_consumer, Topic, 0, _records, 1, MessageCount);
-        var bytes = 0;
-        var index = 0;
-        await foreach (var batch in _consumer.ConsumeBatchAsync())
+        int bytes = 0;
+        int index = 0;
+        await foreach (ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch in _consumer.ConsumeBatchAsync())
         {
-            foreach (var record in batch)
+            foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in batch)
             {
-                var result = _baselineOnConsume is { } onConsume ? onConsume(record) : record;
+                ConsumeResult<Ignore, ReadOnlyMemory<byte>> result = _baselineOnConsume is { } onConsume ? onConsume(record) : record;
                 if (validate)
                 {
                     if (!ReplaceResult && !result.IsKeyNull)
@@ -97,7 +97,7 @@ public class ConsumerBatchInterceptorBenchmarks
                         throw new InvalidOperationException("Pass-through delivery must preserve the wire-null key flag.");
                     }
 
-                    var removedBytes = ReplaceResult ? InterceptorCount : 0;
+                    int removedBytes = ReplaceResult ? InterceptorCount : 0;
                     if (index >= MessageCount || result.Offset != index ||
                         !result.Value.Span.SequenceEqual(_records[0][index].Value.Span[removedBytes..]))
                     {

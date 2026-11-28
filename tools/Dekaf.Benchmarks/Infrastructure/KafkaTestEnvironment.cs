@@ -41,7 +41,7 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
 
     private async Task StartAsync()
     {
-        var externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
+        string? externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
         if (!string.IsNullOrEmpty(externalBootstrap))
         {
             BootstrapServers = externalBootstrap;
@@ -77,18 +77,18 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
     private async Task WaitForKafkaAsync()
     {
         Console.WriteLine("Waiting for Kafka to be ready...");
-        var maxAttempts = 30;
-        var attempt = 0;
+        int maxAttempts = 30;
+        int attempt = 0;
 
         while (attempt < maxAttempts)
         {
             try
             {
-                using var adminClient = new Confluent.Kafka.AdminClientBuilder(
+                using Confluent.Kafka.IAdminClient adminClient = new Confluent.Kafka.AdminClientBuilder(
                     new Confluent.Kafka.AdminClientConfig { BootstrapServers = BootstrapServers })
                     .Build();
 
-                var metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(5));
+                Confluent.Kafka.Metadata metadata = adminClient.GetMetadata(TimeSpan.FromSeconds(5));
                 if (metadata.Brokers.Count > 0)
                 {
                     Console.WriteLine($"Kafka is ready with {metadata.Brokers.Count} broker(s)");
@@ -109,7 +109,7 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
 
     public async Task CreateTopicAsync(string topic, int partitions = 1)
     {
-        using var adminClient = new Confluent.Kafka.AdminClientBuilder(
+        using Confluent.Kafka.IAdminClient adminClient = new Confluent.Kafka.AdminClientBuilder(
             new Confluent.Kafka.AdminClientConfig { BootstrapServers = BootstrapServers })
             .Build();
 

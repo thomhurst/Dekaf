@@ -54,7 +54,7 @@ public class PartitionedBatchRoutingBenchmarks
                 }, static (_, _) =>
                 {
                 });
-        var runtimeType = runtime.GetType();
+        Type runtimeType = runtime.GetType();
         var lanes = (Dictionary<TopicPartition, PartitionLane<Ignore, ReadOnlyMemory<byte>>>)runtimeType.GetField("_lanes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runtime)!;
         lanes.Add(partition, _lane);
         _route = runtimeType.GetMethod("RouteBatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -63,7 +63,7 @@ public class PartitionedBatchRoutingBenchmarks
         var value = new ArrayBufferWriter<byte>();
         Serializers.Int32.Serialize(42, ref value, default);
         _records = new Record[RecordCount];
-        for (var index = 0; index < _records.Length; index++)
+        for (int index = 0; index < _records.Length; index++)
         {
             _records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }
@@ -89,8 +89,8 @@ public class PartitionedBatchRoutingBenchmarks
         var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(pending, Serializers.Ignore, Serializers.RawBytes,
             recordFilter: FilterAll ? _filter : null);
         _route(batch, default).GetAwaiter().GetResult();
-        var delivered = 0;
-        while (_lane.TryReadMessage(out var record))
+        int delivered = 0;
+        while (_lane.TryReadMessage(out ConsumeResult<Ignore, ReadOnlyMemory<byte>> record))
         {
             _lane.MarkProcessed(record);
             record.ReleaseStorage();

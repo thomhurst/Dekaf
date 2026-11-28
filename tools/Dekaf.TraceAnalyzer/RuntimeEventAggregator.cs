@@ -37,8 +37,8 @@ public sealed class RuntimeEventAggregator
 
     public void AddAllocationTick(string typeName, long sampledBytes, bool isLargeObject)
     {
-        var key = string.IsNullOrEmpty(typeName) ? "(unknown)" : typeName;
-        if (!_allocationsByType.TryGetValue(key, out var stats))
+        string key = string.IsNullOrEmpty(typeName) ? "(unknown)" : typeName;
+        if (!_allocationsByType.TryGetValue(key, out AllocationStats? stats))
         {
             stats = new AllocationStats();
             _allocationsByType[key] = stats;
@@ -120,11 +120,11 @@ public sealed class RuntimeEventAggregator
 
         builder.AppendLine("| Type | Sampled bytes | Ticks | LOH ticks | Sampled rate |");
         builder.AppendLine("|---|---|---|---|---|");
-        foreach (var (type, stats) in _allocationsByType
+        foreach ((string? type, AllocationStats? stats) in _allocationsByType
                      .OrderByDescending(pair => pair.Value.SampledBytes)
                      .Take(TopAllocationTypes))
         {
-            var rate = _traceDurationSeconds > 0
+            string rate = _traceDurationSeconds > 0
                 ? FormatBytes((long)(stats.SampledBytes / _traceDurationSeconds)) + "/s"
                 : "-";
             builder.AppendLine(
@@ -150,7 +150,7 @@ public sealed class RuntimeEventAggregator
         }
         else
         {
-            var perSecond = _traceDurationSeconds > 0
+            string perSecond = _traceDurationSeconds > 0
                 ? $"{_contentionCount / _traceDurationSeconds:F1}/s"
                 : "-";
             builder.AppendLine(
@@ -171,12 +171,12 @@ public sealed class RuntimeEventAggregator
             return;
         }
 
-        foreach (var (generation, count) in _gcCountsByGeneration.OrderBy(pair => pair.Key))
+        foreach ((int generation, long count) in _gcCountsByGeneration.OrderBy(pair => pair.Key))
         {
             builder.AppendLine($"- Gen{generation}: {count}");
         }
 
-        foreach (var (reason, count) in _gcCountsByReason.OrderByDescending(pair => pair.Value))
+        foreach ((string? reason, long count) in _gcCountsByReason.OrderByDescending(pair => pair.Value))
         {
             builder.AppendLine($"- Reason {reason}: {count}");
         }
@@ -200,7 +200,7 @@ public sealed class RuntimeEventAggregator
         }
         else
         {
-            foreach (var (reason, count) in _threadPoolAdjustmentsByReason.OrderByDescending(pair => pair.Value))
+            foreach ((string? reason, long count) in _threadPoolAdjustmentsByReason.OrderByDescending(pair => pair.Value))
             {
                 builder.AppendLine($"- {reason}: {count}");
             }
@@ -219,7 +219,7 @@ public sealed class RuntimeEventAggregator
         }
         else
         {
-            foreach (var (type, count) in _exceptionsByType.OrderByDescending(pair => pair.Value))
+            foreach ((string? type, long count) in _exceptionsByType.OrderByDescending(pair => pair.Value))
             {
                 builder.AppendLine($"- `{type}`: {count}");
             }

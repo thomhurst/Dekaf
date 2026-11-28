@@ -14,16 +14,16 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task HighThroughputPreset_ConsumesLargeBatches()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMilliseconds(5))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 500;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -35,7 +35,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"ht-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -45,10 +45,10 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         consumer.Subscribe(topic);
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var count = 0;
+        int count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             count++;
             if (count >= messageCount)
@@ -67,16 +67,16 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task LowLatencyPreset_ReceivesMessagesQuickly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages first
         const int messageCount = 50;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -87,7 +87,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Use low-latency consumer with assign (no group coordination delay)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .ForLowLatency()
@@ -100,7 +100,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -119,16 +119,16 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task MaxPollRecords_LimitsMessagesPerPoll()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce many messages
         const int totalMessages = 100;
-        for (var i = 0; i < totalMessages; i++)
+        for (int i = 0; i < totalMessages; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -139,7 +139,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Consumer with max poll records of 10
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"poll-limit-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -152,7 +152,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= totalMessages)
@@ -167,18 +167,18 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task LargeMessages_FetchSizeHandledCorrectly()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages of varying sizes
-        var sizes = new[] { 100, 1000, 10_000, 100_000, 500_000 };
-        for (var i = 0; i < sizes.Length; i++)
+        int[] sizes = new[] { 100, 1000, 10_000, 100_000, 500_000 };
+        for (int i = 0; i < sizes.Length; i++)
         {
-            var value = new string('X', sizes[i]);
+            string value = new string('X', sizes[i]);
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -187,7 +187,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -198,7 +198,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= sizes.Length)
@@ -210,7 +210,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(messages).Count().IsEqualTo(sizes.Length);
 
         // Verify all message sizes round-tripped correctly
-        for (var i = 0; i < sizes.Length; i++)
+        for (int i = 0; i < sizes.Length; i++)
         {
             await Assert.That(messages[i].Value.Length).IsEqualTo(sizes[i]);
         }
@@ -219,9 +219,9 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task EmptyTopic_ConsumeReturnsNullWithinTimeout()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -230,7 +230,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         consumer.Assign(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token);
 
         await Assert.That(result).IsNull();
     }
@@ -238,17 +238,17 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task MultiPartitionFetch_AllPartitionsServed()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to each partition
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -260,7 +260,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"multi-fetch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -271,10 +271,10 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         var partitionCounts = new Dictionary<int, int>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             partitionCounts[msg.Partition] = partitionCounts.GetValueOrDefault(msg.Partition) + 1;
-            var total = partitionCounts.Values.Sum();
+            int total = partitionCounts.Values.Sum();
             if (total >= 40)
             {
                 break;
@@ -283,7 +283,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
 
         // All 4 partitions should have been served
         await Assert.That(partitionCounts.Count).IsEqualTo(4);
-        foreach (var count in partitionCounts.Values)
+        foreach (int count in partitionCounts.Values)
         {
             await Assert.That(count).IsEqualTo(10);
         }
@@ -292,16 +292,16 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task ReliabilityPreset_ProducerAcksAllAndConsumerCommitted()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .ForReliability()
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 20;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -311,7 +311,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"reliable-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -322,7 +322,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -334,7 +334,7 @@ public sealed class FetchBehaviorTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         // All messages should be present and ordered
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i}");
         }

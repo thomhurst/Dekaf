@@ -37,7 +37,7 @@ internal sealed class IncrementalBatchBuffer
 
     internal static void RatchetPoolSize(int liveBatchCount, int batchSize)
     {
-        var chunkPoolSize = ComputeChunkPoolSize(liveBatchCount, batchSize);
+        int chunkPoolSize = ComputeChunkPoolSize(liveBatchCount, batchSize);
         s_chunkArrays.RatchetBucketCapacity(chunkPoolSize);
         RatchetSegmentPoolSize(chunkPoolSize);
     }
@@ -46,22 +46,22 @@ internal sealed class IncrementalBatchBuffer
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(liveBatchCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        var chunkSize = GetChunkSize(batchSize);
-        var chunksPerBatch = Math.Max(1, ((long)batchSize + chunkSize - 1) / chunkSize);
+        int chunkSize = GetChunkSize(batchSize);
+        long chunksPerBatch = Math.Max(1, ((long)batchSize + chunkSize - 1) / chunkSize);
         return checked((int)Math.Min((long)liveBatchCount * chunksPerBatch, int.MaxValue));
     }
 
     internal static void PreWarm(int count, int batchSize)
     {
         count = Math.Min(BufferPoolSize, count);
-        var chunkSize = GetChunkSize(batchSize);
-        var arrays = new byte[count][];
-        for (var i = 0; i < count; i++)
+        int chunkSize = GetChunkSize(batchSize);
+        byte[][] arrays = new byte[count][];
+        for (int i = 0; i < count; i++)
         {
             arrays[i] = s_chunkArrays.Pool.Rent(chunkSize);
         }
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             s_chunkArrays.Pool.Return(arrays[i], clearArray: false);
         }
@@ -74,8 +74,8 @@ internal sealed class IncrementalBatchBuffer
     {
         get
         {
-            var capacity = 0;
-            for (var segment = _head; segment is not null; segment = segment.NextSegment)
+            int capacity = 0;
+            for (ChunkSegment? segment = _head; segment is not null; segment = segment.NextSegment)
             {
                 capacity = checked(capacity + segment.Buffer.Length);
             }
@@ -86,7 +86,7 @@ internal sealed class IncrementalBatchBuffer
 
     internal static IncrementalBatchBuffer Rent(int batchSize)
     {
-        var buffer = s_buffers.Rent();
+        IncrementalBatchBuffer buffer = s_buffers.Rent();
         buffer.Reset(batchSize);
         return buffer;
     }
@@ -105,7 +105,7 @@ internal sealed class IncrementalBatchBuffer
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
 
-        var segment = _tail;
+        ChunkSegment? segment = _tail;
         if (segment is null || segment.Capacity - segment.Used < length)
         {
             segment = RentSegment(Math.Max(_chunkSize, length));
@@ -134,7 +134,7 @@ internal sealed class IncrementalBatchBuffer
 
     internal bool TryRewindLastAllocation(int logicalOffset, int length)
     {
-        var segment = _lastAllocationSegment;
+        ChunkSegment? segment = _lastAllocationSegment;
         if (segment is null
             || logicalOffset != _length - length
             || length != _lastAllocationLength
@@ -151,7 +151,7 @@ internal sealed class IncrementalBatchBuffer
 
         if (segment.Used == 0)
         {
-            var previous = segment.Previous;
+            ChunkSegment? previous = segment.Previous;
             if (previous is null)
             {
                 _head = null;
@@ -175,7 +175,7 @@ internal sealed class IncrementalBatchBuffer
             return ReadOnlySequence<byte>.Empty;
         }
 
-        for (var segment = _head; segment is not null; segment = segment.NextSegment)
+        for (ChunkSegment? segment = _head; segment is not null; segment = segment.NextSegment)
         {
             segment.CommitMemory();
         }
@@ -204,24 +204,24 @@ internal sealed class IncrementalBatchBuffer
 
     private static ChunkSegment RentSegment(int capacity)
     {
-        var segment = s_segments.Rent();
+        ChunkSegment segment = s_segments.Rent();
         segment.Initialize(s_chunkArrays.Pool.Rent(capacity));
         return segment;
     }
 
     private static void ReturnSegment(ChunkSegment segment)
     {
-        var buffer = segment.Release();
+        byte[] buffer = segment.Release();
         s_chunkArrays.Pool.Return(buffer, clearArray: false);
         s_segments.Return(segment);
     }
 
     private void ReturnChunks()
     {
-        var segment = _head;
+        ChunkSegment? segment = _head;
         while (segment is not null)
         {
-            var next = segment.NextSegment;
+            ChunkSegment? next = segment.NextSegment;
             ReturnSegment(segment);
             segment = next;
         }
@@ -284,7 +284,7 @@ internal sealed class IncrementalBatchBuffer
 
         internal byte[] Release()
         {
-            var buffer = Buffer;
+            byte[] buffer = Buffer;
             Buffer = [];
             Used = 0;
             Previous = null;

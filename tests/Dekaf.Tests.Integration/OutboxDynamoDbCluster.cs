@@ -80,9 +80,9 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         DynamoDbLocalContainer dynamoDb, int bucketCount, TimeSpan leaseDuration, TimeSpan renewInterval,
         TimeSpan publishLatency = default, OutboxDynamoDbStoreFaults? storeFaults = null)
     {
-        var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client, bucketCount);
-        var storeClient = storeFaults is null ? client : dynamoDb.CreateClient(storeFaults.Decide);
+        AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client, bucketCount);
+        AmazonDynamoDBClient storeClient = storeFaults is null ? client : dynamoDb.CreateClient(storeFaults.Decide);
         return new OutboxDynamoDbCluster(client, storeClient, options, leaseDuration, renewInterval, publishLatency);
     }
 
@@ -113,11 +113,11 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         return Task.WhenAll(Enumerable.Range(0, writers).Select(writer => Task.Run(async () =>
         {
             var outbox = new DynamoDbOutboxWriter(_client, Options);
-            for (var sequence = 0; !stop.IsCancellationRequested && sequence != messagesPerKey; sequence++)
+            for (int sequence = 0; !stop.IsCancellationRequested && sequence != messagesPerKey; sequence++)
             {
-                for (var key = 0; key < keysPerWriter; key++)
+                for (int key = 0; key < keysPerWriter; key++)
                 {
-                    var name = $"w{writer}-k{key}";
+                    string name = $"w{writer}-k{key}";
                     var message = OutboxMessage.Create(
                         "orders", name, sequence.ToString(CultureInfo.InvariantCulture), Serializers.String,
                         Serializers.String, bucketCount: Options.BucketCount);
@@ -135,7 +135,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
     /// <summary>The unexpired owner of every bucket, read from the table.</summary>
     public async Task<Dictionary<int, string>> ReadOwnersAsync()
     {
-        var response = await _client.QueryAsync(new QueryRequest
+        QueryResponse response = await _client.QueryAsync(new QueryRequest
         {
             TableName = Options.TableName,
             KeyConditionExpression = "PK = :pk AND begins_with(SK, :lease)",
@@ -146,11 +146,11 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
             },
             ConsistentRead = true
         });
-        var now = DateTimeOffset.UtcNow.UtcTicks;
+        long now = DateTimeOffset.UtcNow.UtcTicks;
         var owners = new Dictionary<int, string>();
-        foreach (var item in response.Items ?? [])
+        foreach (Dictionary<string, AttributeValue> item in response.Items ?? [])
         {
-            if (item.TryGetValue("Owner", out var owner)
+            if (item.TryGetValue("Owner", out AttributeValue? owner)
                 && long.Parse(item["ExpiresAtUtc"].N, CultureInfo.InvariantCulture) > now)
             {
                 owners[int.Parse(item["SK"].S.AsSpan("LEASE#".Length), CultureInfo.InvariantCulture)] = owner.S;
@@ -167,18 +167,18 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
     /// <returns>How long the fleet took to get there.</returns>
     public async Task<TimeSpan> WaitForFairSplitAsync(TimeSpan timeout)
     {
-        var started = TimeProvider.System.GetTimestamp();
+        long started = TimeProvider.System.GetTimestamp();
         string? settled = null;
-        var settledAt = 0L;
+        long settledAt = 0L;
         while (true)
         {
-            var owners = await ReadOwnersAsync();
-            var live = LivePods;
+            Dictionary<int, string> owners = await ReadOwnersAsync();
+            IReadOnlyCollection<string> live = LivePods;
             var counts = live.ToDictionary(pod => pod, pod => owners.Count(owner => owner.Value == pod));
-            var fair = owners.Count == Options.BucketCount
+            bool fair = owners.Count == Options.BucketCount
                 && owners.Values.All(live.Contains)
                 && counts.Values.Max() - counts.Values.Min() <= 1;
-            var split = fair ? string.Join(';', owners.OrderBy(owner => owner.Key).Select(owner => $"{owner.Key}={owner.Value}")) : null;
+            string? split = fair ? string.Join(';', owners.OrderBy(owner => owner.Key).Select(owner => $"{owner.Key}={owner.Value}")) : null;
             if (split is null || split != settled)
             {
                 settled = split;
@@ -202,12 +202,12 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
     /// <summary>Waits until every enqueued message was published and the table holds none.</summary>
     public async Task WaitForDrainedAsync(TimeSpan timeout)
     {
-        var started = TimeProvider.System.GetTimestamp();
+        long started = TimeProvider.System.GetTimestamp();
         var store = new DynamoDbOutboxStore(_client, Options);
-        var buckets = Enumerable.Range(0, Options.BucketCount).ToArray();
+        int[] buckets = Enumerable.Range(0, Options.BucketCount).ToArray();
         while (true)
         {
-            var pending = await store.GetBucketsWithPendingAsync(buckets);
+            IReadOnlyList<int> pending = await store.GetBucketsWithPendingAsync(buckets);
             if (pending.Count == 0 && MissingMessages().Count == 0)
             {
                 return;
@@ -244,14 +244,14 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
 
         var lastSequence = new Dictionary<string, int>(StringComparer.Ordinal);
         var seen = new HashSet<Guid>();
-        foreach (var publication in ledger)
+        foreach (Publication publication in ledger)
         {
             if (!seen.Add(publication.MessageId))
             {
                 continue;
             }
 
-            if (lastSequence.TryGetValue(publication.Key, out var last) && publication.Sequence <= last)
+            if (lastSequence.TryGetValue(publication.Key, out int last) && publication.Sequence <= last)
             {
                 Assert.Fail($"Key {publication.Key}: sequence {publication.Sequence} was first published by "
                     + $"{publication.Pod} after sequence {last}.");
@@ -273,7 +273,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var pod in _pods.Values.ToArray())
+        foreach (Pod pod in _pods.Values.ToArray())
         {
             await pod.KillAsync();
         }
@@ -483,8 +483,8 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
                 // relay does next, which is why a stopping relay waits for its publisher.
                 await Task.Delay(
                     pod._cluster._publishLatency + TimeSpan.FromMilliseconds(_random.Next(0, 4)), CancellationToken.None);
-                var freezeTicks = Interlocked.Exchange(ref pod._freezeOnPublishTicks, 0);
-                var froze = freezeTicks > 0;
+                long freezeTicks = Interlocked.Exchange(ref pod._freezeOnPublishTicks, 0);
+                bool froze = freezeTicks > 0;
                 if (froze)
                 {
                     await pod.FreezeAsync(TimeSpan.FromTicks(freezeTicks));
@@ -495,12 +495,12 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
 
                 // The batch a pod froze on is always acknowledged in full: that is the case
                 // in which a takeover has to republish what the broker already has.
-                var acknowledged = !froze && _random.Next(20) == 0 ? _random.Next(messages.Count) : messages.Count;
+                int acknowledged = !froze && _random.Next(20) == 0 ? _random.Next(messages.Count) : messages.Count;
                 lock (pod._cluster._ledger)
                 {
-                    for (var index = 0; index < acknowledged; index++)
+                    for (int index = 0; index < acknowledged; index++)
                     {
-                        var message = messages[index];
+                        OutboxMessage message = messages[index];
                         pod._cluster._ledger.Add(new Publication(
                             pod.Name, message.Bucket, message.MessageId, Encoding.UTF8.GetString(message.Key!),
                             int.Parse(Encoding.UTF8.GetString(message.Value!), CultureInfo.InvariantCulture)));
@@ -518,7 +518,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
 
             private async Task AssertNoPeerOwnsAsync(int bucket)
             {
-                var response = await pod._cluster._client.GetItemAsync(new GetItemRequest
+                GetItemResponse response = await pod._cluster._client.GetItemAsync(new GetItemRequest
                 {
                     TableName = pod._cluster.Options.TableName,
                     Key = new Dictionary<string, AttributeValue>
@@ -529,7 +529,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
                     ConsistentRead = true
                 });
                 if (response.Item is { } lease
-                    && lease.TryGetValue("Owner", out var owner) && owner.S != pod.Name
+                    && lease.TryGetValue("Owner", out AttributeValue? owner) && owner.S != pod.Name
                     && long.Parse(lease["ExpiresAtUtc"].N, CultureInfo.InvariantCulture) > DateTimeOffset.UtcNow.UtcTicks)
                 {
                     pod._cluster._fencingViolations.Enqueue(

@@ -16,10 +16,10 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
     public async Task ReadUncommitted_SeesMessages_FromOpenTransactions()
     {
         // Arrange - produce messages in a transaction but do NOT commit or abort
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-open-ru-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-open-ru-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -29,7 +29,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await producer.InitTransactionsAsync();
 
         // Begin a transaction and produce messages but leave it open
-        var txn = producer.BeginTransaction();
+        ITransaction<string, string> txn = producer.BeginTransaction();
 
         await txn.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -46,7 +46,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }, CancellationToken.None);
 
         // Act - ReadUncommitted consumer should see these uncommitted messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-open-ru-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -58,7 +58,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -81,10 +81,10 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
     public async Task ReadCommitted_DoesNotSee_OpenTransactionMessages()
     {
         // Arrange - produce messages in a transaction but do NOT commit or abort
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-open-rc-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-open-rc-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -94,7 +94,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await producer.InitTransactionsAsync();
 
         // Begin a transaction and produce messages but leave it open
-        var txn = producer.BeginTransaction();
+        ITransaction<string, string> txn = producer.BeginTransaction();
 
         await txn.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -104,7 +104,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }, CancellationToken.None);
 
         // Act - ReadCommitted consumer should NOT see the uncommitted messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-open-rc-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -114,7 +114,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
 
         // Assert - ReadCommitted does not see messages from the open transaction
         await Assert.That(result).IsNull();
@@ -128,18 +128,18 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
     public async Task ConcurrentCommitAndAbort_ReadCommitted_SeesOnlyCommitted()
     {
         // Arrange - two separate transactional producers: one will commit, one will abort
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var commitTxnId = $"txn-commit-concurrent-{Guid.NewGuid():N}";
-        var abortTxnId = $"txn-abort-concurrent-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string commitTxnId = $"txn-commit-concurrent-{Guid.NewGuid():N}";
+        string abortTxnId = $"txn-abort-concurrent-{Guid.NewGuid():N}";
 
-        await using var commitProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> commitProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(commitTxnId)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await using var abortProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> abortProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(abortTxnId)
             .WithAcks(Acks.All)
@@ -150,11 +150,11 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await abortProducer.InitTransactionsAsync();
 
         // Act - start both transactions concurrently
-        await using var commitTxn = commitProducer.BeginTransaction();
-        await using var abortTxn = abortProducer.BeginTransaction();
+        await using ITransaction<string, string> commitTxn = commitProducer.BeginTransaction();
+        await using ITransaction<string, string> abortTxn = abortProducer.BeginTransaction();
 
         // Produce messages from both transactions
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await commitTxn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -176,7 +176,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await abortTxn.AbortAsync();
 
         // Assert - ReadCommitted consumer should only see committed messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-concurrent-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -190,7 +190,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
 
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
             }
@@ -212,10 +212,10 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
     public async Task ReadCommitted_SkipsAbortedTransactionMarkers()
     {
         // Arrange - create a topic, produce several aborted transactions, then one committed
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-abort-markers-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-abort-markers-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -225,9 +225,9 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await producer.InitTransactionsAsync();
 
         // Produce multiple aborted transactions to generate abort markers
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            await using var abortTxn = producer.BeginTransaction();
+            await using ITransaction<string, string> abortTxn = producer.BeginTransaction();
             await abortTxn.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -238,7 +238,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }
 
         // Now produce one committed transaction after all the abort markers
-        await using (var commitTxn = producer.BeginTransaction())
+        await using (ITransaction<string, string> commitTxn = producer.BeginTransaction())
         {
             await commitTxn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -250,7 +250,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }
 
         // Act - ReadCommitted consumer should skip all abort markers and see only the committed message
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-markers-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -264,7 +264,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
 
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
             }
@@ -287,18 +287,18 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         // then produce another committed message after the open transaction.
         // ReadCommitted should see the first committed message but NOT the second
         // because the open transaction's offset blocks progress (last stable offset).
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var longTxnId = $"txn-long-running-{Guid.NewGuid():N}";
-        var otherTxnId = $"txn-other-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string longTxnId = $"txn-long-running-{Guid.NewGuid():N}";
+        string otherTxnId = $"txn-other-{Guid.NewGuid():N}";
 
-        await using var longProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> longProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(longTxnId)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        await using var otherProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> otherProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(otherTxnId)
             .WithAcks(Acks.All)
@@ -309,7 +309,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         await otherProducer.InitTransactionsAsync();
 
         // Step 1: Produce and commit a message before the open transaction
-        await using (var earlyTxn = otherProducer.BeginTransaction())
+        await using (ITransaction<string, string> earlyTxn = otherProducer.BeginTransaction())
         {
             await earlyTxn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -321,7 +321,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }
 
         // Step 2: Start a long-running open transaction (do not commit or abort)
-        var longTxn = longProducer.BeginTransaction();
+        ITransaction<string, string> longTxn = longProducer.BeginTransaction();
         await longTxn.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -330,7 +330,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         }, CancellationToken.None);
 
         // Step 3: Produce and commit another message AFTER the open transaction's messages
-        await using (var laterTxn = otherProducer.BeginTransaction())
+        await using (ITransaction<string, string> laterTxn = otherProducer.BeginTransaction())
         {
             await laterTxn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -344,7 +344,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
         // Act - ReadCommitted consumer: the open transaction's offset (last stable offset)
         // should block the consumer from reading past it, so only the early committed
         // message (which is before the open transaction) should be visible.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-lso-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -358,7 +358,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : T
 
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
             }

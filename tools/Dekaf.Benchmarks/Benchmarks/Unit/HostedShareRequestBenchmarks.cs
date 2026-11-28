@@ -52,7 +52,7 @@ public class HostedShareRequestBenchmarks
         var metadataPartitions = new PartitionMetadata[PartitionCount];
         var fetchPartitions = new ShareFetchResponsePartition[PartitionCount];
         var acknowledgePartitions = new ShareAcknowledgeResponsePartition[PartitionCount];
-        for (var index = 0; index < PartitionCount; index++)
+        for (int index = 0; index < PartitionCount; index++)
         {
             var partition = new TopicPartition("topic", index);
             _partitions.Add(partition);
@@ -92,7 +92,7 @@ public class HostedShareRequestBenchmarks
             Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
             Topics = [new() { ErrorCode = ErrorCode.None, Name = "topic", TopicId = topicId, Partitions = metadataPartitions }]
         };
-        var connection = _connection = new Connection(
+        Connection connection = _connection = new Connection(
             new() { ErrorCode = ErrorCode.None, Responses = [new() { TopicId = topicId, Partitions = fetchPartitions }], NodeEndpoints = [] },
             new() { Responses = [new() { TopicId = topicId, Partitions = acknowledgePartitions }], NodeEndpoints = [] });
         var pool = new Pool(connection);
@@ -108,7 +108,7 @@ public class HostedShareRequestBenchmarks
             ShareAcknowledgementCommitCallback observer = static _ =>
             {
             };
-            var hostedOverload = typeof(IHostedShareConsumer).GetMethod("ObserveAcknowledgements",
+            MethodInfo? hostedOverload = typeof(IHostedShareConsumer).GetMethod("ObserveAcknowledgements",
                 [typeof(ShareAcknowledgementCommitCallback), typeof(CancellationToken)]);
             if (hostedOverload is null)
             {
@@ -129,7 +129,7 @@ public class HostedShareRequestBenchmarks
         }
 
         typeof(KafkaShareConsumer<string, string>).GetField("_initialized", flags)!.SetValue(_consumer, true);
-        var coordinator = typeof(KafkaShareConsumer<string, string>).GetField("_coordinator", flags)!.GetValue(_consumer)!;
+        object coordinator = typeof(KafkaShareConsumer<string, string>).GetField("_coordinator", flags)!.GetValue(_consumer)!;
         typeof(ShareConsumerCoordinator).GetField("_memberId", flags)!.SetValue(coordinator, "benchmark-member");
         _fetch = typeof(KafkaShareConsumer<string, string>).GetMethod("SendShareFetchForPartitionsAsync", flags)!
             .CreateDelegate<Func<int, List<TopicPartition>, Dictionary<TopicPartition, List<AcknowledgementBatchData>>, CancellationToken, Task>>(_consumer);
@@ -137,18 +137,18 @@ public class HostedShareRequestBenchmarks
             .CreateDelegate<Func<int, List<TopicPartition>, CancellationToken, Task>>(_consumer);
         // Older products have four parameters; later revisions add optional trailing flags.
         // Bind the same direct-call adapter on every revision outside measurement.
-        var acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", flags)!;
-        var broker = Expression.Parameter(typeof(int));
-        var acknowledgements = Expression.Parameter(typeof(Dictionary<TopicPartition, List<AcknowledgementBatchData>>));
-        var retry = Expression.Parameter(typeof(bool));
-        var cancellation = Expression.Parameter(typeof(CancellationToken));
-        var parameters = acknowledge.GetParameters();
+        MethodInfo acknowledge = typeof(KafkaShareConsumer<string, string>).GetMethod("SendAcknowledgeAsync", flags)!;
+        ParameterExpression broker = Expression.Parameter(typeof(int));
+        ParameterExpression acknowledgements = Expression.Parameter(typeof(Dictionary<TopicPartition, List<AcknowledgementBatchData>>));
+        ParameterExpression retry = Expression.Parameter(typeof(bool));
+        ParameterExpression cancellation = Expression.Parameter(typeof(CancellationToken));
+        ParameterInfo[] parameters = acknowledge.GetParameters();
         var arguments = new Expression[parameters.Length];
         arguments[0] = broker;
         arguments[1] = acknowledgements;
         arguments[2] = retry;
         arguments[3] = cancellation;
-        for (var index = 4; index < parameters.Length; index++)
+        for (int index = 4; index < parameters.Length; index++)
         {
             arguments[index] = Expression.Constant(parameters[index].DefaultValue, parameters[index].ParameterType);
         }
@@ -199,7 +199,7 @@ public class HostedShareRequestBenchmarks
     [Benchmark]
     public ValueTask Commit()
     {
-        for (var index = 0; index < _records.Count; index++)
+        for (int index = 0; index < _records.Count; index++)
         {
             _consumer.Acknowledge(_records[index], AcknowledgeType.Accept);
         }
@@ -212,7 +212,7 @@ public class HostedShareRequestBenchmarks
         _connection.DeferAcknowledgement = true;
         try
         {
-            var pending = Commit();
+            ValueTask pending = Commit();
             if (pending.IsCompleted)
             {
                 throw new InvalidOperationException("Commit must suspend until the broker reply is released.");
@@ -292,7 +292,7 @@ public class HostedShareRequestBenchmarks
 
         internal void CompleteAcknowledgement()
         {
-            var pending = _pendingAcknowledgement
+            TaskCompletionSource<ShareAcknowledgeResponse> pending = _pendingAcknowledgement
                 ?? throw new InvalidOperationException("No acknowledgement is awaiting its reply.");
             _pendingAcknowledgement = null;
             pending.SetResult(acknowledge);

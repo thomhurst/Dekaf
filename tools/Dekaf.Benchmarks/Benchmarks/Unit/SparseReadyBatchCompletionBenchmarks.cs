@@ -31,15 +31,15 @@ public class SparseReadyBatchCompletionBenchmarks
     [IterationSetup]
     public void PrepareBatches()
     {
-        for (var batchIndex = 0; batchIndex < _batches.Length; batchIndex++)
+        for (int batchIndex = 0; batchIndex < _batches.Length; batchIndex++)
         {
             var batch = new PartitionBatch(_topicPartition, _options);
-            for (var recordIndex = 0; recordIndex < RecordsPerBatch - 1; recordIndex++)
+            for (int recordIndex = 0; recordIndex < RecordsPerBatch - 1; recordIndex++)
             {
                 Append(batch, recordIndex, completionSource: null);
             }
 
-            var source = _sourcePool.Rent();
+            PooledValueTaskSource<RecordMetadata> source = _sourcePool.Rent();
             _tasks[batchIndex] = source.Task;
             Append(batch, RecordsPerBatch - 1, source);
             _batches[batchIndex] = batch.Complete()!;
@@ -49,8 +49,8 @@ public class SparseReadyBatchCompletionBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount)]
     public long CompleteSparseBatches()
     {
-        var offset = 0L;
-        for (var i = 0; i < _batches.Length; i++)
+        long offset = 0L;
+        for (int i = 0; i < _batches.Length; i++)
         {
             _batches[i].CompleteSend(offset, DateTimeOffset.UnixEpoch);
             offset += _tasks[i].GetAwaiter().GetResult().Offset;
@@ -113,7 +113,7 @@ public class DenseDeliveryIndexTrackingBenchmarks
     [IterationSetup]
     public void PrepareBatches()
     {
-        for (var i = 0; i < _batches.Length; i++)
+        for (int i = 0; i < _batches.Length; i++)
         {
             _batches[i] = new PartitionBatch(_topicPartition, _options);
         }
@@ -122,10 +122,10 @@ public class DenseDeliveryIndexTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount * RecordsPerBatch)]
     public int AppendDenseCompletions()
     {
-        for (var batchIndex = 0; batchIndex < _batches.Length; batchIndex++)
+        for (int batchIndex = 0; batchIndex < _batches.Length; batchIndex++)
         {
-            var batch = _batches[batchIndex];
-            for (var recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
+            PartitionBatch batch = _batches[batchIndex];
+            for (int recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
             {
                 if (!batch.TryAppendFromSpans(
                         recordIndex,
@@ -150,9 +150,9 @@ public class DenseDeliveryIndexTrackingBenchmarks
     [IterationCleanup]
     public void CleanupBatches()
     {
-        for (var i = 0; i < _batches.Length; i++)
+        for (int i = 0; i < _batches.Length; i++)
         {
-            var ready = _batches[i].Complete()!;
+            ReadyBatch ready = _batches[i].Complete()!;
             ready.TryAbandonForSplit(ready.Generation);
         }
     }

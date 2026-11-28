@@ -7,7 +7,7 @@ public sealed class SchemaRegistryStartupDeadlineTests
     public async Task ResolveStartupDeadline_OnCi_StaysBelowTheHangDumpWindow()
     {
         // MTP's hang dump fires after 5 minutes without progress; the fixture must fail first.
-        var deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(null, "true");
+        TimeSpan deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(null, "true");
 
         await Assert.That(deadline).IsEqualTo(TimeSpan.FromMinutes(3));
     }
@@ -15,7 +15,7 @@ public sealed class SchemaRegistryStartupDeadlineTests
     [Test]
     public async Task ResolveStartupDeadline_Locally_AllowsColdImagePulls()
     {
-        var deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(null, null);
+        TimeSpan deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(null, null);
 
         await Assert.That(deadline).IsEqualTo(TimeSpan.FromMinutes(15));
     }
@@ -25,7 +25,7 @@ public sealed class SchemaRegistryStartupDeadlineTests
     [Arguments("900", null, 900)]
     public async Task ResolveStartupDeadline_Override_Wins(string configured, string? ci, int expectedSeconds)
     {
-        var deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(configured, ci);
+        TimeSpan deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(configured, ci);
 
         await Assert.That(deadline).IsEqualTo(TimeSpan.FromSeconds(expectedSeconds));
     }
@@ -36,7 +36,7 @@ public sealed class SchemaRegistryStartupDeadlineTests
     [Arguments("soon")]
     public async Task ResolveStartupDeadline_InvalidOverride_UsesDefault(string configured)
     {
-        var deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(configured, "true");
+        TimeSpan deadline = KafkaWithSchemaRegistryContainer.ResolveStartupDeadline(configured, "true");
 
         await Assert.That(deadline).IsEqualTo(TimeSpan.FromMinutes(3));
     }

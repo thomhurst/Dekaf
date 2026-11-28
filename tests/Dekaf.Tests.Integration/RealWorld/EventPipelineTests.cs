@@ -17,17 +17,17 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_ConsumeTransformProduce_MessagesFlowThroughPipeline(CancellationToken cancellationToken)
     {
         // Simulate: OrderService -> order-events -> EnrichmentService -> enriched-orders -> AnalyticsService
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var sourceProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> sourceProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("order-service")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce source events
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await sourceProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -38,14 +38,14 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Pipeline worker: consume, transform, produce
-        await using var pipelineConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> pipelineConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"enrichment-service-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var pipelineProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> pipelineProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("enrichment-service")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -54,12 +54,12 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         pipelineConsumer.Subscribe(inputTopic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var processedCount = 0;
+        int processedCount = 0;
 
-        await foreach (var msg in pipelineConsumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in pipelineConsumer.ConsumeAsync(cts.Token))
         {
             // Transform: enrich with processing metadata
-            var enrichedValue = $"{{\"original\":{msg.Value},\"processedAt\":\"{DateTimeOffset.UtcNow:O}\"}}";
+            string enrichedValue = $"{{\"original\":{msg.Value},\"processedAt\":\"{DateTimeOffset.UtcNow:O}\"}}";
             var headers = new Headers { { "source-topic", inputTopic } };
 
             await pipelineProducer.ProduceAsync(new ProducerMessage<string, string>
@@ -79,7 +79,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Verify output topic has all transformed messages
-        await using var outputConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"analytics-service-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -90,7 +90,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var outputMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in outputConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in outputConsumer.ConsumeAsync(cts2.Token))
         {
             outputMessages.Add(msg);
             if (outputMessages.Count >= 5)
@@ -100,12 +100,12 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         await Assert.That(outputMessages).Count().IsEqualTo(5);
-        foreach (var msg in outputMessages)
+        foreach (ConsumeResult<string, string> msg in outputMessages)
         {
             await Assert.That(msg.Value).Contains("processedAt");
             await Assert.That(msg.Value).Contains("original");
 
-            var sourceHeader = msg.Headers.First(h => h.Key == "source-topic");
+            Header sourceHeader = msg.Headers.First(h => h.Key == "source-topic");
             await Assert.That(sourceHeader.GetValueAsString()).IsEqualTo(inputTopic);
         }
     }
@@ -114,19 +114,19 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_DeadLetterQueue_FailedMessagesRouteToDeadLetterTopic(CancellationToken cancellationToken)
     {
         // Simulate: process messages, route failures to DLQ
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var dlqTopic = await KafkaContainer.CreateTestTopicAsync();
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string dlqTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce mix of valid and "invalid" messages
-        var validMessages = new[] { "valid-1", "valid-2", "valid-3" };
-        var invalidMessages = new[] { "INVALID:bad-data-1", "INVALID:bad-data-2" };
+        string[] validMessages = new[] { "valid-1", "valid-2", "valid-3" };
+        string[] invalidMessages = new[] { "INVALID:bad-data-1", "INVALID:bad-data-2" };
 
-        foreach (var msg in validMessages.Concat(invalidMessages))
+        foreach (string msg in validMessages.Concat(invalidMessages))
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -137,25 +137,25 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Consumer with DLQ routing
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"processor-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var dlqProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> dlqProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         consumer.Subscribe(inputTopic);
 
-        var successCount = 0;
-        var dlqCount = 0;
+        int successCount = 0;
+        int dlqCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Value.StartsWith("INVALID", StringComparison.Ordinal))
             {
@@ -190,7 +190,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(dlqCount).IsEqualTo(2);
 
         // Verify DLQ messages
-        await using var dlqConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> dlqConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"dlq-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -201,7 +201,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var dlqMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in dlqConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in dlqConsumer.ConsumeAsync(cts2.Token))
         {
             dlqMessages.Add(msg);
             if (dlqMessages.Count >= 2)
@@ -211,11 +211,11 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         await Assert.That(dlqMessages).Count().IsEqualTo(2);
-        foreach (var msg in dlqMessages)
+        foreach (ConsumeResult<string, string> msg in dlqMessages)
         {
             await Assert.That(msg.Value).StartsWith("INVALID");
 
-            var errorReason = msg.Headers.First(h => h.Key == "error-reason");
+            Header errorReason = msg.Headers.First(h => h.Key == "error-reason");
             await Assert.That(errorReason.GetValueAsString()).IsEqualTo("Message failed validation");
         }
     }
@@ -224,11 +224,11 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_MessageEnrichment_HeadersAccumulateThroughStages(CancellationToken cancellationToken)
     {
         // Simulate multi-stage pipeline where each stage adds headers
-        var stage1Topic = await KafkaContainer.CreateTestTopicAsync();
-        var stage2Topic = await KafkaContainer.CreateTestTopicAsync();
-        var stage3Topic = await KafkaContainer.CreateTestTopicAsync();
+        string stage1Topic = await KafkaContainer.CreateTestTopicAsync();
+        string stage2Topic = await KafkaContainer.CreateTestTopicAsync();
+        string stage3Topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -247,7 +247,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }, CancellationToken.None);
 
         // Stage 2: Consume from stage 1, add enrichment headers, produce to stage 2
-        await using var stage1Consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> stage1Consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"stage2-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -256,7 +256,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         stage1Consumer.Subscribe(stage1Topic);
 
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var stage1Msg = await stage1Consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts1.Token);
+        ConsumeResult<string, string>? stage1Msg = await stage1Consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts1.Token);
         await Assert.That(stage1Msg).IsNotNull();
 
         // Forward with additional headers
@@ -273,7 +273,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }, CancellationToken.None);
 
         // Stage 3: Consume from stage 2, add final headers
-        await using var stage2Consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> stage2Consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"stage3-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -282,7 +282,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         stage2Consumer.Subscribe(stage2Topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var stage2Msg = await stage2Consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
+        ConsumeResult<string, string>? stage2Msg = await stage2Consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
         await Assert.That(stage2Msg).IsNotNull();
 
         var finalHeaders = new Headers(stage2Msg!.Value.Headers);
@@ -298,7 +298,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }, CancellationToken.None);
 
         // Verify final message has accumulated headers from all stages
-        await using var finalConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> finalConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -307,10 +307,10 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         finalConsumer.Subscribe(stage3Topic);
 
         using var cts3 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var finalMsg = await finalConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts3.Token);
+        ConsumeResult<string, string>? finalMsg = await finalConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts3.Token);
         await Assert.That(finalMsg).IsNotNull();
 
-        var headers = finalMsg!.Value.Headers;
+        IReadOnlyList<Header> headers = finalMsg!.Value.Headers;
         await Assert.That(headers.Where(h => h.Key == "stage").Count()).IsEqualTo(3);
         await Assert.That(headers.Where(h => h.Key == "processed-by").Count()).IsEqualTo(2);
         await Assert.That(headers.FirstOrDefault(h => h.Key == "correlation-id").Key).IsNotNull();
@@ -321,11 +321,11 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_MultiTopicAggregation_CombinesEventsFromMultipleSources(CancellationToken cancellationToken)
     {
         // Simulate: aggregate events from multiple source topics into a single stream
-        var orderTopic = await KafkaContainer.CreateTestTopicAsync();
-        var paymentTopic = await KafkaContainer.CreateTestTopicAsync();
-        var shipmentTopic = await KafkaContainer.CreateTestTopicAsync();
+        string orderTopic = await KafkaContainer.CreateTestTopicAsync();
+        string paymentTopic = await KafkaContainer.CreateTestTopicAsync();
+        string shipmentTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -353,7 +353,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }, CancellationToken.None);
 
         // Aggregating consumer subscribes to all three topics
-        await using var aggregator = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> aggregator = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"aggregator-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -364,7 +364,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var events = new List<(string Topic, string Key, string Value)>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in aggregator.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in aggregator.ConsumeAsync(cts.Token))
         {
             events.Add((msg.Topic, msg.Key!, msg.Value));
             if (events.Count >= 3)
@@ -385,11 +385,11 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_FilterAndRoute_MessagesRoutedByContent(CancellationToken cancellationToken)
     {
         // Simulate: consume events, route to different output topics based on content
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var highPriorityTopic = await KafkaContainer.CreateTestTopicAsync();
-        var lowPriorityTopic = await KafkaContainer.CreateTestTopicAsync();
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string highPriorityTopic = await KafkaContainer.CreateTestTopicAsync();
+        string lowPriorityTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -403,25 +403,25 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         await producer.FlushWithTimeoutAsync();
 
         // Router consumer
-        await using var router = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> router = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"router-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var routerProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> routerProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         router.Subscribe(inputTopic);
 
-        var routed = 0;
+        int routed = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in router.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in router.ConsumeAsync(cts.Token))
         {
-            var targetTopic = msg.Value.StartsWith("HIGH:", StringComparison.Ordinal) ? highPriorityTopic : lowPriorityTopic;
+            string targetTopic = msg.Value.StartsWith("HIGH:", StringComparison.Ordinal) ? highPriorityTopic : lowPriorityTopic;
             await routerProducer.FireAsync(targetTopic, msg.Key, msg.Value);
             routed++;
             if (routed >= 4)
@@ -433,7 +433,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         await routerProducer.FlushWithTimeoutAsync();
 
         // Verify high priority topic
-        await using var highConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> highConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"high-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -444,7 +444,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var highMessages = new List<string>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in highConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in highConsumer.ConsumeAsync(cts2.Token))
         {
             highMessages.Add(msg.Value);
             if (highMessages.Count >= 2)
@@ -454,13 +454,13 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         await Assert.That(highMessages).Count().IsEqualTo(2);
-        foreach (var msg in highMessages)
+        foreach (string msg in highMessages)
         {
             await Assert.That(msg).StartsWith("HIGH:");
         }
 
         // Verify low priority topic
-        await using var lowConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> lowConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"low-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -471,7 +471,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var lowMessages = new List<string>();
         using var cts3 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in lowConsumer.ConsumeAsync(cts3.Token))
+        await foreach (ConsumeResult<string, string> msg in lowConsumer.ConsumeAsync(cts3.Token))
         {
             lowMessages.Add(msg.Value);
             if (lowMessages.Count >= 2)
@@ -481,7 +481,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         await Assert.That(lowMessages).Count().IsEqualTo(2);
-        foreach (var msg in lowMessages)
+        foreach (string msg in lowMessages)
         {
             await Assert.That(msg).StartsWith("LOW:");
         }
@@ -491,16 +491,16 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task Pipeline_BatchCollectAndForward_AggregatesBeforeProducing(CancellationToken cancellationToken)
     {
         // Simulate: collect N messages, aggregate, then produce a single summary
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var summaryTopic = await KafkaContainer.CreateTestTopicAsync();
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string summaryTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce individual metric events
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -511,7 +511,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Batch aggregator
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"aggregator-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -522,16 +522,16 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         var batch = new List<int>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             batch.Add(int.Parse(msg.Value));
 
             if (batch.Count >= 10)
             {
                 // Produce aggregated summary
-                var avg = batch.Average();
-                var min = batch.Min();
-                var max = batch.Max();
+                double avg = batch.Average();
+                int min = batch.Min();
+                int max = batch.Max();
 
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -545,7 +545,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Verify summary
-        await using var summaryConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> summaryConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"summary-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -554,7 +554,7 @@ public sealed class EventPipelineTests(KafkaTestContainer kafka) : KafkaIntegrat
         summaryConsumer.Subscribe(summaryTopic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var summary = await summaryConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
+        ConsumeResult<string, string>? summary = await summaryConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
 
         await Assert.That(summary).IsNotNull();
         await Assert.That(summary!.Value.Key).IsEqualTo("sensor-1-summary");

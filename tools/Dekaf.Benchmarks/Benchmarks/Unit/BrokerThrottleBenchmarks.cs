@@ -39,7 +39,7 @@ public class BrokerThrottleBenchmarks
     [Benchmark]
     public bool SharedBrokerLookupFastPath()
     {
-        return _states.TryGetValue(1, out var state) &&
+        return _states.TryGetValue(1, out BrokerThrottleState? state) &&
         state.WaitAsync(CancellationToken.None, CancellationToken.None).IsCompletedSuccessfully;
     }
 
@@ -57,8 +57,8 @@ public class BrokerThrottleBenchmarks
 
     private int CountClientThrottled(ApiKey[] apiKeys)
     {
-        var count = 0;
-        foreach (var apiKey in apiKeys)
+        int count = 0;
+        foreach (ApiKey apiKey in apiKeys)
         {
             if (BrokerThrottlePolicy.ShouldClientThrottle(apiKey, _version))
             {

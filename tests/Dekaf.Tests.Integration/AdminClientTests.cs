@@ -27,20 +27,20 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeConfigsAsync_Topic_ReturnsConfiguration()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var configs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync(
             [ConfigResource.Topic(topic)]).ConfigureAwait(false);
 
         // Assert
         await Assert.That(configs).ContainsKey(ConfigResource.Topic(topic));
-        var topicConfigs = configs[ConfigResource.Topic(topic)];
+        IReadOnlyList<ConfigEntry> topicConfigs = configs[ConfigResource.Topic(topic)];
         await Assert.That(topicConfigs.Count).IsGreaterThan(0);
 
         // Check for common topic configs
-        var retentionMs = topicConfigs.FirstOrDefault(c => c.Name == "retention.ms");
+        ConfigEntry? retentionMs = topicConfigs.FirstOrDefault(c => c.Name == "retention.ms");
         await Assert.That(retentionMs).IsNotNull();
     }
 
@@ -48,19 +48,19 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeConfigsAsync_Broker_ReturnsConfiguration()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         // Get broker ID from cluster
-        var cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
-        var brokerId = cluster.Nodes[0].NodeId;
+        ClusterDescription cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
+        int brokerId = cluster.Nodes[0].NodeId;
 
         // Act
-        var configs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync(
             [ConfigResource.Broker(brokerId)]).ConfigureAwait(false);
 
         // Assert
         await Assert.That(configs).ContainsKey(ConfigResource.Broker(brokerId));
-        var brokerConfigs = configs[ConfigResource.Broker(brokerId)];
+        IReadOnlyList<ConfigEntry> brokerConfigs = configs[ConfigResource.Broker(brokerId)];
         await Assert.That(brokerConfigs.Count).IsGreaterThan(0);
     }
 
@@ -68,18 +68,18 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeConfigsAsync_WithSynonyms_ReturnsSynonymInfo()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var configs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync(
             [ConfigResource.Topic(topic)],
             new DescribeConfigsOptions { IncludeSynonyms = true }).ConfigureAwait(false);
 
         // Assert
-        var topicConfigs = configs[ConfigResource.Topic(topic)];
+        IReadOnlyList<ConfigEntry> topicConfigs = configs[ConfigResource.Topic(topic)];
         // Some configs should have synonyms
-        var configWithSynonyms = topicConfigs.FirstOrDefault(c => c.Synonyms is { Count: > 0 });
+        ConfigEntry? configWithSynonyms = topicConfigs.FirstOrDefault(c => c.Synonyms is { Count: > 0 });
         // Not all Kafka versions return synonyms, so just verify the request doesn't fail
         await Assert.That(topicConfigs.Count).IsGreaterThan(0);
     }
@@ -92,10 +92,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeLogDirsAsync_ReturnsReplicaInfoForTopicPartition()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
         var topicPartition = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-log-dirs-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -108,19 +108,19 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             Value = "value"
         }).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
-        var cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
-        var brokerIds = cluster.Nodes.Select(static n => n.NodeId).ToArray();
+        await using IAdminClient admin = CreateAdminClient();
+        ClusterDescription cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
+        int[] brokerIds = cluster.Nodes.Select(static n => n.NodeId).ToArray();
 
         // Act
-        var logDirs = await WaitForConditionAsync(
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>> logDirs = await WaitForConditionAsync(
             async () => await admin.DescribeLogDirsAsync(brokerIds, [topicPartition]).ConfigureAwait(false),
             result => FindReplicaInfo(result, topicPartition) is not null,
             maxRetries: 8).ConfigureAwait(false);
 
         // Assert
         await Assert.That(brokerIds.Length).IsGreaterThan(0);
-        var replicaInfo = FindReplicaInfo(logDirs, topicPartition);
+        ReplicaLogDirInfo? replicaInfo = FindReplicaInfo(logDirs, topicPartition);
         await Assert.That(replicaInfo).IsNotNull();
         await Assert.That(replicaInfo!.Size).IsGreaterThanOrEqualTo(0);
         await Assert.That(replicaInfo.OffsetLag).IsGreaterThanOrEqualTo(0);
@@ -130,9 +130,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task DescribeReplicaLogDirsAsync_ReturnsSelectedReplicaInfo()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-replica-log-dirs-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -144,14 +144,14 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             Value = "value"
         }).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
-        var descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
         var replica = new TopicPartitionReplica(
             topic,
             0,
             descriptions[topic].Partitions.Single(static partition => partition.PartitionIndex == 0).LeaderId);
 
-        var results = await WaitForConditionAsync(
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> results = await WaitForConditionAsync(
             async () => await admin.DescribeReplicaLogDirsAsync([replica]).ConfigureAwait(false),
             result => result[replica].CurrentReplicaLogDir is not null,
             maxRetries: 8).ConfigureAwait(false);
@@ -172,13 +172,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task AlterConfigsAsync_Topic_UpdatesConfiguration()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // First get current config
-        var currentConfigs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> currentConfigs = await admin.DescribeConfigsAsync(
             [ConfigResource.Topic(topic)]).ConfigureAwait(false);
-        var currentRetention = currentConfigs[ConfigResource.Topic(topic)]
+        ConfigEntry currentRetention = currentConfigs[ConfigResource.Topic(topic)]
             .First(c => c.Name == "retention.ms");
 
         // Act - set retention to 1 hour
@@ -193,10 +193,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await admin.AlterConfigsAsync(newConfigs).ConfigureAwait(false);
 
         // Assert - wait for config change to propagate
-        var updatedValue = await WaitForConditionAsync(
+        string? updatedValue = await WaitForConditionAsync(
             async () =>
             {
-                var configs = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
+                IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
                 return configs[ConfigResource.Topic(topic)].First(c => c.Name == "retention.ms").Value;
             },
             value => value == "3600000").ConfigureAwait(false);
@@ -208,13 +208,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task AlterConfigsAsync_ValidateOnly_DoesNotModify()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Get current config
-        var currentConfigs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> currentConfigs = await admin.DescribeConfigsAsync(
             [ConfigResource.Topic(topic)]).ConfigureAwait(false);
-        var originalRetention = currentConfigs[ConfigResource.Topic(topic)]
+        string? originalRetention = currentConfigs[ConfigResource.Topic(topic)]
             .First(c => c.Name == "retention.ms").Value;
 
         // Act - try to set with validate only
@@ -230,9 +230,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             .ConfigureAwait(false);
 
         // Assert - value should not have changed
-        var afterConfigs = await admin.DescribeConfigsAsync(
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> afterConfigs = await admin.DescribeConfigsAsync(
             [ConfigResource.Topic(topic)]).ConfigureAwait(false);
-        var afterRetention = afterConfigs[ConfigResource.Topic(topic)]
+        string? afterRetention = afterConfigs[ConfigResource.Topic(topic)]
             .First(c => c.Name == "retention.ms").Value;
 
         await Assert.That(afterRetention).IsEqualTo(originalRetention);
@@ -246,8 +246,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task IncrementalAlterConfigsAsync_SetOperation_UpdatesValue()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
         var alterations = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -261,10 +261,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await admin.IncrementalAlterConfigsAsync(alterations).ConfigureAwait(false);
 
         // Assert - wait for config change to propagate
-        var retentionValue = await WaitForConditionAsync(
+        string? retentionValue = await WaitForConditionAsync(
             async () =>
             {
-                var configs = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
+                IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
                 return configs[ConfigResource.Topic(topic)].First(c => c.Name == "retention.ms").Value;
             },
             value => value == "1800000").ConfigureAwait(false);
@@ -276,8 +276,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task IncrementalAlterConfigsAsync_DeleteOperation_ResetsToDefault()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Set a custom value that is clearly NOT the default (default is 604800000 = 7 days)
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -289,7 +289,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await WaitForConditionAsync(
             async () =>
             {
-                var c = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
+                IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> c = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
                 return c[ConfigResource.Topic(topic)].First(e => e.Name == "retention.ms").Value;
             },
             value => value == "3600000").ConfigureAwait(false);
@@ -301,10 +301,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         }).ConfigureAwait(false);
 
         // Assert - wait for the value to revert from our custom value
-        var retention = await WaitForConditionAsync(
+        ConfigEntry retention = await WaitForConditionAsync(
             async () =>
             {
-                var c = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
+                IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> c = await admin.DescribeConfigsAsync([ConfigResource.Topic(topic)]).ConfigureAwait(false);
                 return c[ConfigResource.Topic(topic)].First(e => e.Name == "retention.ms");
             },
             entry => entry.Value != "3600000").ConfigureAwait(false);
@@ -317,8 +317,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     {
         // A transport retry can send the same APPEND or SUBTRACT again after the broker applied
         // it. The controller treats list values as a set, so the replay must be a no-op.
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
         var resource = ConfigResource.Topic(topic);
 
         async Task AlterTwiceAndReadAsync(ConfigAlter alter, string retentionMarker, string expectedPolicy)
@@ -333,7 +333,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                 [resource] = [ConfigAlter.Set("retention.ms", retentionMarker)]
             }).ConfigureAwait(false);
 
-            var configs = await WaitForConditionAsync(
+            IReadOnlyList<ConfigEntry> configs = await WaitForConditionAsync(
                 async () => (await admin.DescribeConfigsAsync([resource]).ConfigureAwait(false))[resource],
                 entries => entries.First(e => e.Name == "retention.ms").Value == retentionMarker).ConfigureAwait(false);
 
@@ -354,8 +354,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task CreateAclsAsync_AndDescribeAclsAsync_WorksTogether()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         var aclBinding = AclBinding.Allow(
             ResourcePattern.Topic(topic),
@@ -369,10 +369,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
             // Assert - Describe ACLs
             var filter = AclBindingFilter.ForResource(ResourceType.Topic, topic);
-            var acls = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
+            IReadOnlyList<AclBinding> acls = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
 
             await Assert.That(acls.Count).IsGreaterThan(0);
-            var foundAcl = acls.FirstOrDefault(a =>
+            AclBinding? foundAcl = acls.FirstOrDefault(a =>
                 a.Pattern.Name == topic &&
                 a.Entry.Principal == "User:test-user" &&
                 a.Entry.Operation == AclOperation.Read);
@@ -390,8 +390,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DeleteAclsAsync_RemovesAcls()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         try
         {
@@ -410,16 +410,16 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                 ResourceName = topic,
                 Principal = "User:delete-test-user"
             };
-            var aclsBefore = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
+            IReadOnlyList<AclBinding> aclsBefore = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
             await Assert.That(aclsBefore.Count).IsGreaterThan(0);
 
             // Act - Delete the ACL
-            var deleted = await admin.DeleteAclsAsync([filter]).ConfigureAwait(false);
+            IReadOnlyList<AclBinding> deleted = await admin.DeleteAclsAsync([filter]).ConfigureAwait(false);
 
             // Assert
             await Assert.That(deleted.Count).IsGreaterThan(0);
 
-            var aclsAfter = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
+            IReadOnlyList<AclBinding> aclsAfter = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
             await Assert.That(aclsAfter.Count).IsEqualTo(0);
         }
         catch (KafkaException ex) when (ex.Message.Contains("No Authorizer is configured"))
@@ -434,13 +434,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeAclsAsync_MatchAll_ReturnsAllAcls()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         try
         {
             // Act
             var filter = AclBindingFilter.MatchAll();
-            var acls = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
+            IReadOnlyList<AclBinding> acls = await admin.DescribeAclsAsync(filter).ConfigureAwait(false);
 
             // Assert - just verify no exception is thrown
             // The count could be 0 if no ACLs are configured
@@ -462,17 +462,17 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [SupportsKafka(431)]
     public async Task StreamsGroupManagement_ListsAltersAndDeletesOffsetsAndGroup()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"streams-admin-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"streams-admin-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
-        var altered = await AlterStreamsGroupOffsetsWhenCoordinatorReadyAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> altered = await AlterStreamsGroupOffsetsWhenCoordinatorReadyAsync(
             admin,
             groupId,
             new TopicPartitionOffset(topic, 0, 42, 3) { Metadata = "checkpoint" })
             .ConfigureAwait(false);
-        var listed = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> listed = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [partition] }
@@ -484,9 +484,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await Assert.That(listed[groupId].Offsets[partition].LeaderEpoch).IsEqualTo(3);
         await Assert.That(listed[groupId].Offsets[partition].Metadata).IsEqualTo("checkpoint");
 
-        var deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition])
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition])
             .ConfigureAwait(false);
-        var afterOffsetDeletion = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> afterOffsetDeletion = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [partition] }
@@ -500,7 +500,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             admin,
             groupId,
             new TopicPartitionOffset(topic, 0, 84)).ConfigureAwait(false);
-        var deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]).ConfigureAwait(false);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]).ConfigureAwait(false);
 
         await Assert.That(deletedGroups[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
     }
@@ -514,11 +514,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         while (true)
         {
-            var results = await admin.AlterStreamsGroupOffsetsAsync(
+            IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> results = await admin.AlterStreamsGroupOffsetsAsync(
                 groupId,
                 [offset],
                 cancellationToken: timeout.Token).ConfigureAwait(false);
-            var errorCode = results[new TopicPartition(offset.Topic, offset.Partition)].ErrorCode;
+            ErrorCode errorCode = results[new TopicPartition(offset.Topic, offset.Partition)].ErrorCode;
             if (!errorCode.IsRetriable())
             {
                 return results;
@@ -534,13 +534,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DeleteConsumerGroupOffsetsAsync_DeletesCommittedOffsets()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         try
         {
             // Produce a message
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-producer")
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -554,7 +554,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }, CancellationToken.None).ConfigureAwait(false);
 
             // Consume and commit
-            await using (var consumer = await Kafka.CreateConsumer<string, string>()
+            await using (IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-consumer")
                 .WithGroupId(groupId)
@@ -565,7 +565,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                 consumer.Subscribe(topic);
 
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-                var msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token)
+                ConsumeResult<string, string>? msg = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token)
                     .ConfigureAwait(false);
                 await Assert.That(msg).IsNotNull();
 
@@ -577,11 +577,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await Task.Delay(3000).ConfigureAwait(false);
 
             // Verify offset is committed
-            await using var admin = CreateAdminClient();
+            await using IAdminClient admin = CreateAdminClient();
 
             // Retry offset lookup with longer timeout
             IReadOnlyDictionary<TopicPartition, long>? offsetsBefore = null;
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 try
                 {
@@ -599,7 +599,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await Assert.That(offsetsBefore!).ContainsKey(new TopicPartition(topic, 0));
 
             // Act - Delete the offset (retry if group is still considered subscribed after rebalance)
-            for (var i = 0; i < 15; i++)
+            for (int i = 0; i < 15; i++)
             {
                 try
                 {
@@ -614,7 +614,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }
 
             // Assert - Offset should be gone
-            var offsetsAfter = await admin.ListConsumerGroupOffsetsAsync(groupId)
+            IReadOnlyDictionary<TopicPartition, long> offsetsAfter = await admin.ListConsumerGroupOffsetsAsync(groupId)
                 .ConfigureAwait(false);
             await Assert.That(offsetsAfter).DoesNotContainKey(new TopicPartition(topic, 0));
         }
@@ -642,11 +642,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ListOffsetsAsync_Earliest_ReturnsZeroForEmptyTopic()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var specs = new[]
+        TopicPartitionOffsetSpec[] specs = new[]
         {
             new TopicPartitionOffsetSpec
             {
@@ -655,7 +655,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }
         };
 
-        var offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
 
         // Assert
         await Assert.That(offsets).ContainsKey(new TopicPartition(topic, 0));
@@ -666,17 +666,17 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ListOffsetsAsync_Latest_ReturnsEndOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Produce some messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -687,7 +687,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         }
 
         // Act
-        var specs = new[]
+        TopicPartitionOffsetSpec[] specs = new[]
         {
             new TopicPartitionOffsetSpec
             {
@@ -696,7 +696,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }
         };
 
-        var offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
 
         // Assert
         await Assert.That(offsets).ContainsKey(new TopicPartition(topic, 0));
@@ -707,22 +707,22 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ListOffsetsAsync_Timestamp_ReturnsCorrectOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Record timestamp before producing
-        var beforeTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long beforeTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await Task.Delay(100).ConfigureAwait(false); // Small delay to ensure timestamp difference
 
         // Produce messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -733,7 +733,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         }
 
         // Act - query by timestamp before messages
-        var specs = new[]
+        TopicPartitionOffsetSpec[] specs = new[]
         {
             new TopicPartitionOffsetSpec
             {
@@ -743,7 +743,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }
         };
 
-        var offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
 
         // Assert - should return offset 0 (first message after the timestamp)
         await Assert.That(offsets).ContainsKey(new TopicPartition(topic, 0));
@@ -754,11 +754,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ListOffsetsAsync_MultiplePartitions_ReturnsAllOffsets()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var specs = new[]
+        TopicPartitionOffsetSpec[] specs = new[]
         {
             new TopicPartitionOffsetSpec
             {
@@ -777,7 +777,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             }
         };
 
-        var offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(specs).ConfigureAwait(false);
 
         // Assert
         await Assert.That(offsets.Count).IsEqualTo(3);
@@ -793,11 +793,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         OffsetSpec spec,
         long expectedOffset)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
         var topicPartition = new TopicPartition(topic, 0);
 
-        var offsets = await admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
         [
             new TopicPartitionOffsetSpec
             {
@@ -827,19 +827,19 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ElectLeadersAsync_Preferred_SucceedsForTopic()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var results = await admin.ElectLeadersAsync(
+        IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo> results = await admin.ElectLeadersAsync(
             ElectionType.Preferred,
             [new TopicPartition(topic, 0)]).ConfigureAwait(false);
 
         // Assert
         await Assert.That(results).ContainsKey(new TopicPartition(topic, 0));
-        var result = results[new TopicPartition(topic, 0)];
+        ElectLeadersResultInfo result = results[new TopicPartition(topic, 0)];
         // ElectionNotNeeded is also acceptable - means preferred leader is already leader
-        var validErrorCodes = new[] { ErrorCode.None, ErrorCode.ElectionNotNeeded };
+        ErrorCode[] validErrorCodes = new[] { ErrorCode.None, ErrorCode.ElectionNotNeeded };
         await Assert.That(validErrorCodes.Contains(result.ErrorCode)).IsTrue();
     }
 
@@ -847,11 +847,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task ElectLeadersAsync_AllPartitions_ReturnsResults()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act - null partitions means all partitions
-        var results = await admin.ElectLeadersAsync(ElectionType.Preferred)
+        IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo> results = await admin.ElectLeadersAsync(ElectionType.Preferred)
             .ConfigureAwait(false);
 
         // Assert - should have results for our topic partitions
@@ -866,16 +866,16 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task PartitionReassignmentApis_RoundTripAgainstBroker()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
-        var reassignments = await admin.ListPartitionReassignmentsAsync([partition])
+        IReadOnlyDictionary<TopicPartition, PartitionReassignment> reassignments = await admin.ListPartitionReassignmentsAsync([partition])
             .ConfigureAwait(false);
 
         await Assert.That(reassignments).DoesNotContainKey(partition);
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.AlterPartitionReassignmentsAsync(
                 new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
                 {
@@ -892,9 +892,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task ClientQuotasAsync_AlterDescribeAndRemove_WorksTogether()
     {
-        await using var admin = CreateAdminClient();
-        var user = $"quota-user-{Guid.NewGuid():N}";
-        var clientId = $"quota-client-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        string user = $"quota-user-{Guid.NewGuid():N}";
+        string clientId = $"quota-client-{Guid.NewGuid():N}";
         var entity = ClientQuotaEntity.For(
             ClientQuotaEntityComponent.User(user),
             ClientQuotaEntityComponent.ClientId(clientId));
@@ -907,7 +907,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                 ClientQuotaAlteration.Set(entity, quotaKey, 4096)
             ]).ConfigureAwait(false);
 
-            var described = await WaitForConditionAsync(
+            IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> described = await WaitForConditionAsync(
                 () => admin.DescribeClientQuotasAsync(new ClientQuotaFilter
                 {
                     Components =
@@ -917,8 +917,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
                     ],
                     Strict = true
                 }).AsTask(),
-                result => result.TryGetValue(entity, out var values) &&
-                    values.TryGetValue(quotaKey, out var value) &&
+                result => result.TryGetValue(entity, out IReadOnlyDictionary<string, double>? values) &&
+                    values.TryGetValue(quotaKey, out double value) &&
                     value == 4096,
                 maxRetries: 8).ConfigureAwait(false);
 
@@ -948,14 +948,14 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeUserScramCredentialsAsync_AllUsers_DoesNotThrow()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act & Assert - just verify no exception is thrown
         // Without SCRAM configured, this may return empty results
         // If Kafka version doesn't support SCRAM, an UnsupportedVersion error is acceptable
         try
         {
-            var credentials = await admin.DescribeUserScramCredentialsAsync()
+            IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> credentials = await admin.DescribeUserScramCredentialsAsync()
                 .ConfigureAwait(false);
             await Assert.That(credentials).IsNotNull();
         }
@@ -970,8 +970,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task AlterUserScramCredentialsAsync_UpsertAndDelete_WorksTogether()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
-        var testUser = $"test-scram-user-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        string testUser = $"test-scram-user-{Guid.NewGuid():N}";
 
         try
         {
@@ -987,7 +987,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await admin.AlterUserScramCredentialsAsync([upsertion]).ConfigureAwait(false);
 
             // Wait for the acknowledged credential change to reach the broker metadata cache.
-            var credentials = await WaitForConditionAsync(
+            IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> credentials = await WaitForConditionAsync(
                 () => admin.DescribeUserScramCredentialsAsync([testUser]).AsTask(),
                 result => result.ContainsKey(testUser),
                 description: "SCRAM credential creation to propagate").ConfigureAwait(false);
@@ -1006,11 +1006,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await admin.AlterUserScramCredentialsAsync([deletion]).ConfigureAwait(false);
 
             // Verify it was deleted - wait for deletion to propagate
-            var deleted = await WaitForConditionAsync(
+            bool deleted = await WaitForConditionAsync(
                 async () =>
                 {
-                    var creds = await admin.DescribeUserScramCredentialsAsync([testUser]).ConfigureAwait(false);
-                    return !creds.TryGetValue(testUser, out var remaining) || remaining.Count == 0;
+                    IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> creds = await admin.DescribeUserScramCredentialsAsync([testUser]).ConfigureAwait(false);
+                    return !creds.TryGetValue(testUser, out IReadOnlyList<ScramCredentialInfo>? remaining) || remaining.Count == 0;
                 },
                 isDeleted => isDeleted).ConfigureAwait(false);
 
@@ -1026,9 +1026,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task DescribeUserScramCredentialsAsync_ExistingAndMissingUsers_ReturnsExistingCredentials()
     {
-        await using var admin = CreateAdminClient();
-        var existingUser = $"test-scram-existing-{Guid.NewGuid():N}";
-        var missingUser = $"test-scram-missing-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        string existingUser = $"test-scram-existing-{Guid.NewGuid():N}";
+        string missingUser = $"test-scram-missing-{Guid.NewGuid():N}";
 
         await admin.AlterUserScramCredentialsAsync(
         [
@@ -1043,7 +1043,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
 
         try
         {
-            var credentials = await WaitForConditionAsync(
+            IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> credentials = await WaitForConditionAsync(
                 () => admin.DescribeUserScramCredentialsAsync([missingUser, existingUser]).AsTask(),
                 result => result.ContainsKey(existingUser)).ConfigureAwait(false);
 
@@ -1054,7 +1054,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             await Assert.That(credentials[existingUser][0].Mechanism).IsEqualTo(ScramMechanism.ScramSha256);
             await Assert.That(credentials[existingUser][0].Iterations).IsEqualTo(4096);
 
-            var missingCredentials = await admin.DescribeUserScramCredentialsAsync([missingUser])
+            IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>> missingCredentials = await admin.DescribeUserScramCredentialsAsync([missingUser])
                 .ConfigureAwait(false);
             await Assert.That(missingCredentials).IsEmpty();
         }
@@ -1078,11 +1078,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task RemoveMembersFromConsumerGroupAsync_RemovesStaticMember()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"admin-remove-static-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"admin-remove-static-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
@@ -1093,7 +1093,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             Value = "value"
         }).ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithGroupInstanceId(instanceId)
@@ -1103,11 +1103,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             .BuildAsync().ConfigureAwait(false);
         consumer.Subscribe(topic);
 
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
         await Assert.That(consumed).IsNotNull();
 
-        await using var admin = CreateAdminClient();
-        var result = await admin.RemoveMembersFromConsumerGroupAsync(
+        await using IAdminClient admin = CreateAdminClient();
+        RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync(
             groupId,
             [new ConsumerGroupMemberToRemove { GroupInstanceId = instanceId }],
             new RemoveMembersFromConsumerGroupOptions { Reason = "integration test removal" })
@@ -1127,14 +1127,14 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Arguments(true, true)]
     public async Task RemoveMemberIdentities_EvictsDiscoveredOrExplicitMembers(bool removeAll, bool staticMember)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"admin-member-identity-{Guid.NewGuid():N}";
-        var instanceId = $"instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"admin-member-identity-{Guid.NewGuid():N}";
+        string instanceId = $"instance-{Guid.NewGuid():N}";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await producer.ProduceAsync(new ProducerMessage<string, string> { Topic = topic, Key = "key", Value = "value" }, deadline.Token);
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest);
         if (staticMember)
@@ -1142,13 +1142,13 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             builder.WithGroupInstanceId(instanceId);
         }
 
-        await using var consumer = await builder.BuildAsync();
+        await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
         consumer.Subscribe(topic);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), deadline.Token)).IsNotNull();
-        var memberId = consumer.MemberId;
+        string? memberId = consumer.MemberId;
         await Assert.That(memberId).IsNotNull();
-        await using var admin = CreateAdminClient();
-        var result = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
+        await using IAdminClient admin = CreateAdminClient();
+        RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
         {
             RemoveAll = removeAll,
             Members = removeAll ? [] :
@@ -1170,10 +1170,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task RemoveAllMembers_MissingGroupReportsNotFound()
     {
-        var groupId = $"missing-member-removal-{Guid.NewGuid():N}";
+        string groupId = $"missing-member-removal-{Guid.NewGuid():N}";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var admin = CreateAdminClient();
-        var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(groupId,
+        await using IAdminClient admin = CreateAdminClient();
+        GroupException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(groupId,
             new ConsumerGroupMemberRemovalOptions { RemoveAll = true }, deadline.Token)).Throws<GroupException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(exception.GroupId).IsEqualTo(groupId);
@@ -1187,8 +1187,8 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task CreateTopicsAsync_AndDeleteTopicsAsync_WorksTogether()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
-        var topicName = $"test-topic-{Guid.NewGuid():N}";
+        await using IAdminClient admin = CreateAdminClient();
+        string topicName = $"test-topic-{Guid.NewGuid():N}";
 
         // Act - Create
         await admin.CreateTopicsAsync([new NewTopic
@@ -1204,12 +1204,12 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         // Verify topic exists using DescribeTopics (more reliable than ListTopics for newly created topics)
         TopicDescription? created = null;
         Exception? lastException = null;
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             try
             {
-                var descriptions = await admin.DescribeTopicsAsync([topicName]).ConfigureAwait(false);
-                if (descriptions.TryGetValue(topicName, out var desc))
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topicName]).ConfigureAwait(false);
+                if (descriptions.TryGetValue(topicName, out TopicDescription? desc))
                 {
                     created = desc;
                     break;
@@ -1246,10 +1246,10 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeClusterAsync_ReturnsClusterInfo()
     {
         // Arrange
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
+        ClusterDescription cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
 
         // Assert
         await Assert.That(cluster.Nodes.Count).IsGreaterThan(0);
@@ -1260,9 +1260,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [SupportsKafka(270)]
     public async Task DescribeFeaturesAsync_ReturnsFeatureMetadata()
     {
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
-        var features = await admin.DescribeFeaturesAsync().ConfigureAwait(false);
+        FeatureMetadata features = await admin.DescribeFeaturesAsync().ConfigureAwait(false);
 
         await Assert.That(features.FinalizedFeaturesEpoch).IsGreaterThanOrEqualTo(0);
         await Assert.That(features.SupportedFeatures).IsNotEmpty();
@@ -1272,11 +1272,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task DescribeFeaturesAsync_QueriesEachBrokerAndRejectsUnknownNode()
     {
-        await using var admin = CreateAdminClient();
-        var cluster = await admin.DescribeClusterAsync();
-        foreach (var node in cluster.Nodes)
+        await using IAdminClient admin = CreateAdminClient();
+        ClusterDescription cluster = await admin.DescribeClusterAsync();
+        foreach (Metadata.BrokerNode node in cluster.Nodes)
         {
-            var features = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = node.NodeId });
+            FeatureMetadata features = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { NodeId = node.NodeId });
             await Assert.That(features.SupportedFeatures).ContainsKey("metadata.version");
             await Assert.That(features.FinalizedFeaturesEpoch).IsGreaterThanOrEqualTo(0);
         }
@@ -1289,9 +1289,9 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [SupportsKafka(270)]
     public async Task UpdateFeaturesAsync_ValidateOnlyEmptyUpdateSucceeds()
     {
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
-        var result = await admin.UpdateFeaturesAsync(
+        IReadOnlyDictionary<string, FeatureUpdateResultInfo> result = await admin.UpdateFeaturesAsync(
             new Dictionary<string, FeatureUpdate>(),
             new UpdateFeaturesOptions { ValidateOnly = true }).ConfigureAwait(false);
 
@@ -1302,15 +1302,15 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeTopicsAsync_ReturnsTopicDetails()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
 
         // Assert
         await Assert.That(descriptions).ContainsKey(topic);
-        var description = descriptions[topic];
+        TopicDescription description = descriptions[topic];
         await Assert.That(description.Name).IsEqualTo(topic);
         await Assert.That(description.Partitions.Count).IsEqualTo(3);
     }
@@ -1318,12 +1318,12 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     [Test]
     public async Task DescribeAndDeleteTopicsAsync_ByTopicId_WorksTogether()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
-        var byName = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
-        var topicId = byName[topic].TopicId;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
+        IReadOnlyDictionary<string, TopicDescription> byName = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
+        Guid topicId = byName[topic].TopicId;
 
-        var byId = await admin.DescribeTopicsAsync([topicId]).ConfigureAwait(false);
+        IReadOnlyDictionary<Guid, TopicDescription> byId = await admin.DescribeTopicsAsync([topicId]).ConfigureAwait(false);
 
         await Assert.That(topicId).IsNotEqualTo(Guid.Empty);
         await Assert.That(byId).ContainsKey(topicId);
@@ -1339,15 +1339,15 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
     public async Task DescribeTopicPartitionsAsync_WithPagination_ReturnsAllPartitions()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5).ConfigureAwait(false);
-        await using var admin = CreateAdminClient();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 5).ConfigureAwait(false);
+        await using IAdminClient admin = CreateAdminClient();
 
         // Act
-        var firstPage = await admin.DescribeTopicPartitionsPageAsync(
+        DescribeTopicPartitionsPage firstPage = await admin.DescribeTopicPartitionsPageAsync(
             [topic],
             new DescribeTopicPartitionsPageOptions { ResponsePartitionLimit = 2 })
             .ConfigureAwait(false);
-        var descriptions = await admin.DescribeTopicPartitionsAsync(
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicPartitionsAsync(
             [topic],
             new DescribeTopicPartitionsOptions { ResponsePartitionLimit = 2 })
             .ConfigureAwait(false);
@@ -1358,7 +1358,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await Assert.That(firstPage.NextCursor).IsNotNull();
 
         await Assert.That(descriptions).ContainsKey(topic);
-        var description = descriptions[topic];
+        TopicDescription description = descriptions[topic];
         await Assert.That(description.Name).IsEqualTo(topic);
         var partitionIndexes = description.Partitions.Select(static p => p.PartitionIndex).ToList();
         await Assert.That(partitionIndexes.Count).IsEqualTo(5);
@@ -1373,11 +1373,11 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>> logDirs,
         TopicPartition topicPartition)
     {
-        foreach (var brokerDirs in logDirs.Values)
+        foreach (IReadOnlyDictionary<string, LogDirDescription> brokerDirs in logDirs.Values)
         {
-            foreach (var dir in brokerDirs.Values)
+            foreach (LogDirDescription dir in brokerDirs.Values)
             {
-                if (dir.ReplicaInfos.TryGetValue(topicPartition, out var info))
+                if (dir.ReplicaInfos.TryGetValue(topicPartition, out ReplicaLogDirInfo? info))
                 {
                     return info;
                 }

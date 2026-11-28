@@ -32,7 +32,7 @@ public class AcknowledgementTrackerBenchmarks
         var tracker = new AcknowledgementTracker();
 
         tracker.TrackDeliveredRecords(_topicPartition, 0, RecordCount - 1);
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         return result[_topicPartition][0].AcknowledgeTypes.Length;
     }
@@ -43,7 +43,7 @@ public class AcknowledgementTrackerBenchmarks
         var tracker = new DictionaryAcknowledgementTracker();
 
         tracker.TrackDeliveredRecords(_topicPartition, 0, RecordCount - 1);
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         return result[_topicPartition][0].AcknowledgeTypes.Length;
     }
@@ -54,9 +54,9 @@ public class AcknowledgementTrackerBenchmarks
 
         internal void TrackDeliveredRecords(TopicPartition topicPartition, long firstOffset, long lastOffset)
         {
-            var capacity = checked((int)(lastOffset - firstOffset + 1));
-            var partitionAcks = GetOrAddPartition(topicPartition, capacity);
-            for (var offset = firstOffset; offset <= lastOffset; offset++)
+            int capacity = checked((int)(lastOffset - firstOffset + 1));
+            Dictionary<long, AcknowledgeType> partitionAcks = GetOrAddPartition(topicPartition, capacity);
+            for (long offset = firstOffset; offset <= lastOffset; offset++)
             {
                 partitionAcks[offset] = AcknowledgeType.Accept;
             }
@@ -66,7 +66,7 @@ public class AcknowledgementTrackerBenchmarks
         {
             var result = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(_pendingAcks.Count);
 
-            foreach (var (topicPartition, partitionAcks) in _pendingAcks)
+            foreach ((TopicPartition topicPartition, Dictionary<long, AcknowledgeType> partitionAcks) in _pendingAcks)
             {
                 result[topicPartition] = BuildBatches(partitionAcks);
             }
@@ -77,7 +77,7 @@ public class AcknowledgementTrackerBenchmarks
 
         private Dictionary<long, AcknowledgeType> GetOrAddPartition(TopicPartition topicPartition, int capacity)
         {
-            if (_pendingAcks.TryGetValue(topicPartition, out var partitionAcks))
+            if (_pendingAcks.TryGetValue(topicPartition, out Dictionary<long, AcknowledgeType>? partitionAcks))
             {
                 return partitionAcks;
             }
@@ -95,17 +95,17 @@ public class AcknowledgementTrackerBenchmarks
                 return [];
             }
 
-            var offsets = partitionAcks.Keys.ToArray();
+            long[] offsets = partitionAcks.Keys.ToArray();
             Array.Sort(offsets);
 
             List<AcknowledgementBatchData> batches = [];
-            var runStart = offsets[0];
-            var previousOffset = runStart;
+            long runStart = offsets[0];
+            long previousOffset = runStart;
             List<byte> runTypes = [(byte)partitionAcks[runStart]];
 
-            for (var i = 1; i < offsets.Length; i++)
+            for (int i = 1; i < offsets.Length; i++)
             {
-                var offset = offsets[i];
+                long offset = offsets[i];
                 if (offset == previousOffset + 1)
                 {
                     runTypes.Add((byte)partitionAcks[offset]);

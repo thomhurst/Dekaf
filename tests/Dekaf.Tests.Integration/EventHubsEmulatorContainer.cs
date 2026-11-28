@@ -92,7 +92,7 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
 
     private async Task StartAttemptAsync()
     {
-        var hostPort = GetFreeTcpPort();
+        int hostPort = GetFreeTcpPort();
         SaslPassword = CreateSaslPassword(hostPort);
         _network = new NetworkBuilder()
             .WithName($"dekaf-eventhubs-{Guid.NewGuid():N}")
@@ -137,7 +137,7 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
     private async Task WaitUntilReadyAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(BootstrapServers)
             .WithClientId("dekaf-eventhubs-readiness")
             .WithSaslPlain(SaslUsername, SaslPassword)
@@ -158,9 +158,9 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
 
     private async ValueTask DisposeAttemptAsync()
     {
-        var emulator = _emulator;
-        var azurite = _azurite;
-        var network = _network;
+        IContainer? emulator = _emulator;
+        IContainer? azurite = _azurite;
+        INetwork? network = _network;
         _emulator = null;
         _azurite = null;
         _network = null;
@@ -180,8 +180,8 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
 
     private async Task<string> GetLogTailAsync()
     {
-        var emulatorLogs = await GetLogTailAsync(_emulator).ConfigureAwait(false);
-        var azuriteLogs = await GetLogTailAsync(_azurite).ConfigureAwait(false);
+        string emulatorLogs = await GetLogTailAsync(_emulator).ConfigureAwait(false);
+        string azuriteLogs = await GetLogTailAsync(_azurite).ConfigureAwait(false);
         return $"\nEvent Hubs emulator logs:\n{emulatorLogs}\nAzurite logs:\n{azuriteLogs}";
     }
 
@@ -194,7 +194,7 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
 
         try
         {
-            var (stdout, stderr) = await container.GetLogsAsync().ConfigureAwait(false);
+            (string? stdout, string? stderr) = await container.GetLogsAsync().ConfigureAwait(false);
             return Tail($"{stdout}\n{stderr}", 8_000);
         }
         catch (Exception exception)

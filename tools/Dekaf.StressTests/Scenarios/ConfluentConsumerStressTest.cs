@@ -41,14 +41,14 @@ internal sealed class ConfluentConsumerStressTest : IStressTestScenario
         // that fixed data set in a loop (seek to beginning when all partitions are drained).
         // A live feeder would compete with the consumer for CPU and cap throughput at the
         // feeder's rate, measuring the feeder instead of the consumer.
-        using var consumer = new ConfluentKafka.ConsumerBuilder<string, string>(consumerConfig).Build();
+        using ConfluentKafka.IConsumer<string, string> consumer = new ConfluentKafka.ConsumerBuilder<string, string>(consumerConfig).Build();
         consumer.Subscribe(options.Topic);
 
-        var partitions = Enumerable.Range(0, options.Partitions)
+        ConfluentKafka.TopicPartition[] partitions = Enumerable.Range(0, options.Partitions)
             .Select(p => new ConfluentKafka.TopicPartition(options.Topic, p))
             .ToArray();
 
-        var endOffsets = ConfluentStressTestHelpers.QueryEndOffsets(consumer, options.Topic, options.Partitions, TimeSpan.FromSeconds(30));
+        long[] endOffsets = ConfluentStressTestHelpers.QueryEndOffsets(consumer, options.Topic, options.Partitions, TimeSpan.FromSeconds(30));
 
         var replay = new PartitionReplayTracker(endOffsets);
 
@@ -62,7 +62,7 @@ internal sealed class ConfluentConsumerStressTest : IStressTestScenario
                 {
                     try
                     {
-                        var result = consumer.Consume(TimeSpan.FromMilliseconds(100));
+                        ConfluentKafka.ConsumeResult<string, string> result = consumer.Consume(TimeSpan.FromMilliseconds(100));
                         if (result is null)
                         {
                             continue;
@@ -73,7 +73,7 @@ internal sealed class ConfluentConsumerStressTest : IStressTestScenario
 
                         if (replay.RecordConsumed(result.Partition.Value, result.Offset.Value))
                         {
-                            foreach (var tp in partitions)
+                            foreach (ConfluentKafka.TopicPartition tp in partitions)
                             {
                                 consumer.Seek(new ConfluentKafka.TopicPartitionOffset(tp, ConfluentKafka.Offset.Beginning));
                             }

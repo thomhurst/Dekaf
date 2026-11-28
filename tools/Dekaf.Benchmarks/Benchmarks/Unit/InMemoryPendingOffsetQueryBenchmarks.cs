@@ -34,13 +34,13 @@ public class InMemoryPendingOffsetQueryBenchmarks
         _transactions = new ITransaction<string, string>[Transactions];
         var offsets = new TopicPartitionOffset[32];
         var selected = new TopicPartition[32];
-        for (var i = 0; i < offsets.Length; i++)
+        for (int i = 0; i < offsets.Length; i++)
         {
             offsets[i] = new("orders", i, 42);
             selected[i] = new("orders", i + offsets.Length);
         }
 
-        for (var i = 0; i < Transactions; i++)
+        for (int i = 0; i < Transactions; i++)
         {
             _producers[i] = new(cluster);
             _producers[i].InitTransactionsAsync().GetAwaiter().GetResult();
@@ -70,7 +70,7 @@ public class InMemoryPendingOffsetQueryBenchmarks
     [GlobalCleanup]
     public void Cleanup()
     {
-        for (var i = 0; i < _transactions.Length; i++)
+        for (int i = 0; i < _transactions.Length; i++)
         {
             _transactions[i].DisposeAsync().GetAwaiter().GetResult();
             _producers[i].DisposeAsync().GetAwaiter().GetResult();

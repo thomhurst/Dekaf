@@ -16,7 +16,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
 {
     private static (string Host, int Port) ParseBootstrapEndpoint(string bootstrapServers)
     {
-        var endpoint = BootstrapServerList.Parse(bootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(bootstrapServers);
         return (endpoint.Host, endpoint.Port);
     }
 
@@ -27,7 +27,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             ClientSoftwareName = "dekaf-test",
             ClientSoftwareVersion = "1.0.0"
         };
-        var version = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
+        short version = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
             ApiKey.ApiVersions,
             ApiVersionsRequest.LowestSupportedVersion,
             ApiVersionsRequest.HighestSupportedVersion);
@@ -44,14 +44,14 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             "api-versions-test",
             new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(30) },
             loggerFactory: null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
-        var connection = await pool.GetConnectionAsync(
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        IKafkaConnection connection = await pool.GetConnectionAsync(
             host,
             port,
             CancellationToken.None);
 
-        var response = await SendApiVersionsAsync(connection);
-        var apiVersionsRange = response.ApiKeys.Single(version => version.ApiKey == ApiKey.ApiVersions);
+        ApiVersionsResponse response = await SendApiVersionsAsync(connection);
+        ApiVersion apiVersionsRange = response.ApiKeys.Single(version => version.ApiKey == ApiKey.ApiVersions);
 
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(apiVersionsRange.MaxVersion).IsGreaterThanOrEqualTo((short)4);
@@ -69,14 +69,14 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
-            var capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            KafkaConnectionCapabilities capabilities = ((IKafkaCapabilityProvider)connection).Capabilities;
 
-            var response = await SendApiVersionsAsync(connection);
+            ApiVersionsResponse response = await SendApiVersionsAsync(connection);
 
             // Assert
             await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
@@ -94,8 +94,8 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             await Assert.That(capabilities.HasApi(ApiKey.Produce)).IsTrue();
             await Assert.That(capabilities.HasApi(ApiKey.Fetch)).IsTrue();
             await Assert.That(capabilities.HasApi(ApiKey.Metadata)).IsTrue();
-            var brokerMetadata = response.ApiKeys.Single(api => api.ApiKey == ApiKey.Metadata);
-            var expectedMetadataVersion = Math.Min(
+            ApiVersion brokerMetadata = response.ApiKeys.Single(api => api.ApiKey == ApiKey.Metadata);
+            short expectedMetadataVersion = Math.Min(
                 brokerMetadata.MaxVersion,
                 MetadataRequest.HighestSupportedVersion);
             await Assert.That(capabilities.NegotiateVersion(
@@ -114,12 +114,12 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [SupportsKafka(440)]
     public async Task Connection_MetadataClusterCheck_RejectsMisrouteAndRecovers()
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var cluster = await admin.DescribeClusterAsync();
-        var clusterId = cluster.ClusterId
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        Admin.ClusterDescription cluster = await admin.DescribeClusterAsync();
+        string clusterId = cluster.ClusterId
             ?? throw new InvalidOperationException("Broker did not return a cluster ID.");
-        var broker = cluster.Nodes[0];
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        Metadata.BrokerNode broker = cluster.Nodes[0];
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         await using var pool = new ConnectionPool(
             "metadata-cluster-check-test",
@@ -137,14 +137,14 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
 
         Func<Task> connectToMisroutedBroker = () =>
             pool.GetConnectionAsync(broker.NodeId).AsTask();
-        var exception = await Assert.That(connectToMisroutedBroker)
+        KafkaException? exception = await Assert.That(connectToMisroutedBroker)
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RebootstrapRequired);
         await Assert.That(identityPool.TryConsumeMetadataRebootstrapRequest()).IsTrue();
 
         identityPool.UpdateMetadataClusterId(clusterId);
-        var connection = await pool.GetConnectionAsync(broker.NodeId);
+        IKafkaConnection connection = await pool.GetConnectionAsync(broker.NodeId);
 
         await Assert.That(connection.IsConnected).IsTrue();
     }
@@ -152,12 +152,12 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task Connection_MetadataClusterCheck_BrokerLookupDoesNotReuseBootstrapConnection()
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var cluster = await admin.DescribeClusterAsync();
-        var clusterId = cluster.ClusterId
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        Admin.ClusterDescription cluster = await admin.DescribeClusterAsync();
+        string clusterId = cluster.ClusterId
             ?? throw new InvalidOperationException("Broker did not return a cluster ID.");
-        var broker = cluster.Nodes[0];
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        Metadata.BrokerNode broker = cluster.Nodes[0];
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         await using var pool = new ConnectionPool(
             "bootstrap-reuse-test",
@@ -171,11 +171,11 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         var identityPool = (IMetadataClusterIdentityPool)pool;
         identityPool.ConfigureMetadataClusterCheck(enabled: true);
 
-        var bootstrap = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+        IKafkaConnection bootstrap = await pool.GetConnectionAsync(host, port, CancellationToken.None);
         identityPool.UpdateMetadataClusterId(clusterId);
         pool.RegisterBroker(broker.NodeId, host, port);
 
-        var connection = await pool.GetConnectionAsync(broker.NodeId);
+        IKafkaConnection connection = await pool.GetConnectionAsync(broker.NodeId);
 
         await Assert.That(connection).IsNotSameReferenceAs(bootstrap);
         await Assert.That(connection.BrokerId).IsEqualTo(broker.NodeId);
@@ -188,11 +188,11 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task Connection_BrokerEndpointChange_ReplacesLiveConnection()
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var cluster = await admin.DescribeClusterAsync();
-        var broker = cluster.Nodes[0];
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
-        var replacementHost = host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        Admin.ClusterDescription cluster = await admin.DescribeClusterAsync();
+        Metadata.BrokerNode broker = cluster.Nodes[0];
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        string replacementHost = host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
             ? "127.0.0.1"
             : "localhost";
 
@@ -206,10 +206,10 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             },
             loggerFactory: null);
         pool.RegisterBroker(broker.NodeId, host, port);
-        var staleConnection = await pool.GetConnectionAsync(broker.NodeId);
+        IKafkaConnection staleConnection = await pool.GetConnectionAsync(broker.NodeId);
 
         pool.RegisterBroker(broker.NodeId, replacementHost, port);
-        var replacement = await pool.GetConnectionAsync(broker.NodeId);
+        IKafkaConnection replacement = await pool.GetConnectionAsync(broker.NodeId);
 
         await Assert.That(replacement).IsNotSameReferenceAs(staleConnection);
         await Assert.That(replacement.Host).IsEqualTo(replacementHost);
@@ -225,15 +225,15 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
-            var apiResponse = await SendApiVersionsAsync(connection);
+            ApiVersionsResponse apiResponse = await SendApiVersionsAsync(connection);
 
-            var metadataApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Metadata);
+            ApiVersion metadataApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Metadata);
 
             // Assert - Metadata should support at least v0-v9 (modern Kafka)
             await Assert.That((int)metadataApi.MinVersion).IsLessThanOrEqualTo(0);
@@ -254,15 +254,15 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
-            var apiResponse = await SendApiVersionsAsync(connection);
+            ApiVersionsResponse apiResponse = await SendApiVersionsAsync(connection);
 
-            var produceApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Produce);
+            ApiVersion produceApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Produce);
 
             // Assert - Produce should support RecordBatch v2 format (v3+)
             await Assert.That((int)produceApi.MaxVersion).IsGreaterThanOrEqualTo(3);
@@ -282,16 +282,16 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
-            var apiResponse = await SendApiVersionsAsync(connection);
+            ApiVersionsResponse apiResponse = await SendApiVersionsAsync(connection);
 
-            var fetchApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Fetch);
-            var negotiatedVersion = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
+            ApiVersion fetchApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Fetch);
+            short negotiatedVersion = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
                 ApiKey.Fetch,
                 FetchRequest.LowestSupportedVersion,
                 FetchRequest.HighestSupportedVersion);
@@ -320,13 +320,13 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
-            var apiResponse = await SendApiVersionsAsync(connection);
+            ApiVersionsResponse apiResponse = await SendApiVersionsAsync(connection);
 
             // Kafka 4.0+ must support ConsumerGroupHeartbeat (KIP-848)
             await Assert.That(apiResponse.ApiKeys.Any(k => k.ApiKey == ApiKey.ConsumerGroupHeartbeat)).IsTrue();
@@ -342,16 +342,16 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // This test verifies that the producer correctly negotiates API versions
         // and can produce messages using the negotiated version
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-version")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act - producing should negotiate version automatically
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key",
@@ -367,10 +367,10 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     public async Task Consumer_NegotiatesCompatibleVersion_AndConsumes()
     {
         // This test verifies that the consumer correctly negotiates API versions
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -384,7 +384,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         }, CancellationToken.None);
 
         // Act - consumer should negotiate versions automatically
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-version")
             .WithGroupId(groupId)
@@ -394,7 +394,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -406,10 +406,10 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     {
         // Tests that flexible protocol versions (with tagged fields) work correctly
         // Flexible versions use COMPACT_ types and support tagged fields
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-flexible")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -430,7 +430,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         }, CancellationToken.None);
 
         // Consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-flexible")
             .WithGroupId(groupId)
@@ -440,11 +440,11 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Headers.Count).IsGreaterThanOrEqualTo(1);
     }
 
@@ -452,18 +452,18 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     public async Task RecordBatchV2_CorrectlyEncodesAndDecodes()
     {
         // Tests that RecordBatch v2 format (used in Kafka 0.11+) works correctly
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-batch")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce multiple messages (will be batched)
-        var messagesToProduce = 5;
-        for (var i = 0; i < messagesToProduce; i++)
+        int messagesToProduce = 5;
+        for (int i = 0; i < messagesToProduce; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -474,7 +474,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         }
 
         // Consume all
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-batch")
             .WithGroupId(groupId)
@@ -486,7 +486,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messagesToProduce)
@@ -497,7 +497,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
 
         // Assert
         await Assert.That(messages).Count().IsEqualTo(messagesToProduce);
-        for (var i = 0; i < messagesToProduce; i++)
+        for (int i = 0; i < messagesToProduce; i++)
         {
             await Assert.That(messages[i].Key).IsEqualTo($"key-{i}");
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i}");
@@ -513,11 +513,11 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
             var request = new FindCoordinatorRequest
             {
@@ -525,7 +525,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                 KeyType = CoordinatorType.Group
             };
 
-            var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+            FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 request,
                 FindCoordinatorRequest.HighestSupportedVersion,
                 CancellationToken.None);
@@ -542,7 +542,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     public async Task Metadata_SupportsV12FlexibleFormat()
     {
         // Tests that Metadata v12 (flexible) format works correctly
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         var connectionOptions = new ConnectionOptions
         {
@@ -550,28 +550,28 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         };
 
         var pool = new ConnectionPool("test-client", connectionOptions, null);
-        var (host, port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
+        (string host, int port) = ParseBootstrapEndpoint(KafkaContainer.BootstrapServers);
 
         try
         {
-            var connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
+            IKafkaConnection connection = await pool.GetConnectionAsync(host, port, CancellationToken.None);
 
             // Get API versions first
             var apiRequest = new ApiVersionsRequest();
-            var apiResponse = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+            ApiVersionsResponse apiResponse = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 apiRequest,
                 0,
                 CancellationToken.None);
 
-            var metadataApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Metadata);
+            ApiVersion metadataApi = apiResponse.ApiKeys.FirstOrDefault(k => k.ApiKey == ApiKey.Metadata);
 
             // Test with v12 if supported
-            var version = Math.Min((short)12, metadataApi.MaxVersion);
+            short version = Math.Min((short)12, metadataApi.MaxVersion);
             if (version >= 9) // v9+ is flexible
             {
                 var request = MetadataRequest.ForTopics(topic);
 
-                var response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+                MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                     request,
                     version,
                     CancellationToken.None);
@@ -579,7 +579,7 @@ public class ProtocolVersionTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                 await Assert.That(response.Brokers.Count).IsGreaterThan(0);
                 await Assert.That(response.Topics.Count).IsGreaterThan(0);
 
-                var topicInfo = response.Topics.FirstOrDefault(t => t.Name == topic);
+                TopicMetadata? topicInfo = response.Topics.FirstOrDefault(t => t.Name == topic);
                 await Assert.That(topicInfo).IsNotNull();
             }
         }

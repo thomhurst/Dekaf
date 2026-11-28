@@ -17,15 +17,15 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task FanOut_MultipleConsumerGroups_EachReceivesAllMessages(CancellationToken cancellationToken)
     {
         // Simulate: order-events consumed by billing, shipping, and notification services
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 10;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,13 +36,13 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Three independent consumer groups
-        var billingGroup = $"billing-{Guid.NewGuid():N}";
-        var shippingGroup = $"shipping-{Guid.NewGuid():N}";
-        var notificationGroup = $"notification-{Guid.NewGuid():N}";
+        string billingGroup = $"billing-{Guid.NewGuid():N}";
+        string shippingGroup = $"shipping-{Guid.NewGuid():N}";
+        string notificationGroup = $"notification-{Guid.NewGuid():N}";
 
-        var billingMessages = await ConsumeAllAsync(topic, billingGroup, messageCount, cancellationToken);
-        var shippingMessages = await ConsumeAllAsync(topic, shippingGroup, messageCount, cancellationToken);
-        var notificationMessages = await ConsumeAllAsync(topic, notificationGroup, messageCount, cancellationToken);
+        List<ConsumeResult<string, string>> billingMessages = await ConsumeAllAsync(topic, billingGroup, messageCount, cancellationToken);
+        List<ConsumeResult<string, string>> shippingMessages = await ConsumeAllAsync(topic, shippingGroup, messageCount, cancellationToken);
+        List<ConsumeResult<string, string>> notificationMessages = await ConsumeAllAsync(topic, notificationGroup, messageCount, cancellationToken);
 
         // Each group should get all messages independently
         await Assert.That(billingMessages).Count().IsEqualTo(messageCount);
@@ -62,15 +62,15 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task FanOut_ConsumerGroupsAtDifferentSpeeds_IndependentProgress(CancellationToken cancellationToken)
     {
         // Fast consumer reads all, slow consumer reads partial - they don't affect each other
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 10;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -81,8 +81,8 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Fast consumer reads all 10
-        var fastGroup = $"fast-{Guid.NewGuid():N}";
-        await using var fastConsumer = await Kafka.CreateConsumer<string, string>()
+        string fastGroup = $"fast-{Guid.NewGuid():N}";
+        await using IKafkaConsumer<string, string> fastConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(fastGroup)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -94,7 +94,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         var fastMessages = new List<ConsumeResult<string, string>>();
         using var cts1 = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts1.CancelAfter(TimeSpan.FromSeconds(15));
-        await foreach (var msg in fastConsumer.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in fastConsumer.ConsumeAsync(cts1.Token))
         {
             fastMessages.Add(msg);
             if (fastMessages.Count >= messageCount)
@@ -106,8 +106,8 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         await fastConsumer.CommitAsync();
 
         // Slow consumer reads only 3 and commits
-        var slowGroup = $"slow-{Guid.NewGuid():N}";
-        await using var slowConsumer = await Kafka.CreateConsumer<string, string>()
+        string slowGroup = $"slow-{Guid.NewGuid():N}";
+        await using IKafkaConsumer<string, string> slowConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(slowGroup)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -119,7 +119,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         var slowMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts2.CancelAfter(TimeSpan.FromSeconds(15));
-        await foreach (var msg in slowConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in slowConsumer.ConsumeAsync(cts2.Token))
         {
             slowMessages.Add(msg);
             if (slowMessages.Count >= 3)
@@ -134,11 +134,11 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(slowMessages).Count().IsEqualTo(3);
 
         // Verify fast consumer committed offset at 10
-        var fastOffset = await fastConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
+        long? fastOffset = await fastConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
         await Assert.That(fastOffset).IsEqualTo(messageCount);
 
         // Verify slow consumer committed offset at 3
-        var slowOffset = await slowConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
+        long? slowOffset = await slowConsumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
         await Assert.That(slowOffset).IsEqualTo(3);
     }
 
@@ -146,15 +146,15 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task FanOut_NewConsumerGroupJoinsLate_GetsAllHistoricalMessages(CancellationToken cancellationToken)
     {
         // A new service joins after events have already been produced
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages before any consumer exists
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -165,12 +165,12 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Original consumer processes everything
-        var originalGroup = $"original-{Guid.NewGuid():N}";
-        var originalMessages = await ConsumeAllAsync(topic, originalGroup, 5, cancellationToken);
+        string originalGroup = $"original-{Guid.NewGuid():N}";
+        List<ConsumeResult<string, string>> originalMessages = await ConsumeAllAsync(topic, originalGroup, 5, cancellationToken);
         await Assert.That(originalMessages).Count().IsEqualTo(5);
 
         // Produce more messages
-        for (var i = 5; i < 10; i++)
+        for (int i = 5; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -181,8 +181,8 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Late-joining consumer with Earliest offset reset gets ALL messages (0-9)
-        var lateGroup = $"late-joiner-{Guid.NewGuid():N}";
-        var lateMessages = await ConsumeAllAsync(topic, lateGroup, 10, cancellationToken);
+        string lateGroup = $"late-joiner-{Guid.NewGuid():N}";
+        List<ConsumeResult<string, string>> lateMessages = await ConsumeAllAsync(topic, lateGroup, 10, cancellationToken);
 
         await Assert.That(lateMessages).Count().IsEqualTo(10);
         await Assert.That(lateMessages[0].Value).IsEqualTo("historical-0");
@@ -193,15 +193,15 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     public async Task FanOut_ConcurrentConsumerGroups_AllConsumeSimultaneously(CancellationToken cancellationToken)
     {
         // Multiple consumer groups consuming the same topic at the same time
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         const int messageCount = 30;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -212,13 +212,13 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         // Launch 3 consumer groups consuming concurrently
-        var groups = Enumerable.Range(0, 3)
+        string[] groups = Enumerable.Range(0, 3)
             .Select(_ => $"concurrent-group-{Guid.NewGuid():N}")
             .ToArray();
 
-        var consumeTasks = groups.Select(group => Task.Run(async () =>
+        Task<List<ConsumeResult<string, string>>>[] consumeTasks = groups.Select(group => Task.Run(async () =>
         {
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId(group)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -230,7 +230,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
 
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
                 if (messages.Count >= messageCount)
@@ -242,10 +242,10 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
             return messages;
         })).ToArray();
 
-        var results = await Task.WhenAll(consumeTasks);
+        List<ConsumeResult<string, string>>[] results = await Task.WhenAll(consumeTasks);
 
         // Each concurrent group should have received all messages
-        foreach (var groupMessages in results)
+        foreach (List<ConsumeResult<string, string>> groupMessages in results)
         {
             await Assert.That(groupMessages).Count().IsEqualTo(messageCount);
         }
@@ -254,7 +254,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
     private async Task<List<ConsumeResult<string, string>>> ConsumeAllAsync(
         string topic, string groupId, int expectedCount, CancellationToken testCancellationToken = default)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -266,7 +266,7 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(testCancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(15));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= expectedCount)

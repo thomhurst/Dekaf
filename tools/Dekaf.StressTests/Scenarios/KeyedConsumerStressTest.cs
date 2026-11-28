@@ -22,7 +22,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
 
     private async Task<StressTestResult> RunAsync<TKey>(StressTestOptions options, Func<TKey, int> keyId, CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<TKey, byte[]>()
+        await using IKafkaConsumer<TKey, byte[]> consumer = await Kafka.CreateConsumer<TKey, byte[]>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-keyed-consumer")
@@ -32,14 +32,14 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .BuildAsync(cancellationToken).ConfigureAwait(false);
         var partitions = new TopicPartition[options.Partitions];
-        for (var p = 0; p < partitions.Length; p++)
+        for (int p = 0; p < partitions.Length; p++)
         {
             partitions[p] = new(options.Topic, p);
         }
 
         consumer.Partitions.Assign(partitions);
-        var ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken).ConfigureAwait(false);
-        foreach (var end in ends)
+        long[] ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken).ConfigureAwait(false);
+        foreach (long end in ends)
         {
             if (end != options.KeyedRecordsPerPartition)
             {
@@ -60,7 +60,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
         long passes = 0;
         long completed = 0;
         double boundarySeconds = 0;
-        var result = await StressTestHelpers.RunConsumerAsync(options, this,
+        StressTestResult result = await StressTestHelpers.RunConsumerAsync(options, this,
             async (throughput, durationToken) =>
             {
                 passes = 0;
@@ -70,7 +70,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
                 {
                     // Runtime and every handler from the preceding pass have stopped.
                     // Seek never races a handler or changes offsets beneath queued work.
-                    var boundary = Stopwatch.GetTimestamp();
+                    long boundary = Stopwatch.GetTimestamp();
                     consumer.Positions.SeekToBeginning(partitions);
                     consumer.Partitions.Resume(partitions);
                     using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -81,7 +81,7 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
                     {
                         await consumer.RunPartitionedAsync((_, record, _) =>
                         {
-                            var index = pass.Enter(record.Partition, keyId(record.Key!), record.Offset, record.Value);
+                            int index = pass.Enter(record.Partition, keyId(record.Key!), record.Offset, record.Value);
                             if (record.Offset / KeyedConsumerWorkload.KeyCount % KeyedConsumerWorkload.YieldInterval == 0)
                             {
                                 return CompleteAfterYieldAsync(pass, index, record.Value.Length);
@@ -138,21 +138,21 @@ internal sealed class KeyedConsumerStressTest : IStressTestScenario
 
     private static async Task SeedAsync<TKey>(string bootstrapServers, string topic, int partitions, int recordsPerPartition, int messageSize, Func<int, TKey> createKey)
     {
-        await using var producer = await Kafka.CreateProducer<TKey, byte[]>()
+        await using IKafkaProducer<TKey, byte[]> producer = await Kafka.CreateProducer<TKey, byte[]>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(bootstrapServers).WithAcks(Acks.All)
             .WithLinger(TimeSpan.FromMilliseconds(5)).WithBatchSize(1_048_576).BuildAsync().ConfigureAwait(false);
         var keys = new TKey[KeyedConsumerWorkload.KeyCount];
-        for (var i = 0; i < keys.Length; i++)
+        for (int i = 0; i < keys.Length; i++)
         {
             keys[i] = createKey(i);
         }
 
-        var value = new byte[messageSize];
-        for (var offset = 0; offset < recordsPerPartition; offset++)
+        byte[] value = new byte[messageSize];
+        for (int offset = 0; offset < recordsPerPartition; offset++)
         {
             BinaryPrimitives.WriteInt64LittleEndian(value, offset);
-            for (var partition = 0; partition < partitions; partition++)
+            for (int partition = 0; partition < partitions; partition++)
             {
                 await producer.FireAsync(new ProducerMessage<TKey, byte[]>
                 {

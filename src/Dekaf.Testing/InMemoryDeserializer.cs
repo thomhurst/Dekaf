@@ -23,7 +23,7 @@ internal static class InMemoryDeserializer
         }
 
         var preparer = (IAsyncDeserializerPreparer<T>)deserializer;
-        return preparer.TryDeserialize(data, context, out var value)
+        return preparer.TryDeserialize(data, context, out T value)
             ? new(value)
             : PrepareAndDeserializeAsync(preparer, data, context, cancellationToken);
     }
@@ -35,11 +35,11 @@ internal static class InMemoryDeserializer
         CancellationToken cancellationToken)
     {
         // Match production's bounded retry when cached state changes during preparation.
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 2; attempt++)
         {
             await preparer.PrepareAsync(data, context, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (preparer.TryDeserialize(data, context, out var value))
+            if (preparer.TryDeserialize(data, context, out T value))
             {
                 return value;
             }

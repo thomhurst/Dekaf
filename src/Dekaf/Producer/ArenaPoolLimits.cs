@@ -84,10 +84,10 @@ internal sealed class ArenaPoolLimits
             return _drained;
         }
 
-        var poolSize = 0;
-        var missRatchetLimit = 0;
-        var retainedBytes = 0L;
-        foreach (var registration in _registrations)
+        int poolSize = 0;
+        int missRatchetLimit = 0;
+        long retainedBytes = 0L;
+        foreach (Registration registration in _registrations)
         {
             poolSize = Math.Max(poolSize, registration.Limit.PoolSize);
             missRatchetLimit = Math.Max(missRatchetLimit, registration.Limit.MissRatchetLimit);

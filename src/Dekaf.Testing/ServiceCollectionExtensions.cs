@@ -55,7 +55,7 @@ public static class ServiceCollectionExtensions
     private static void AddFallback(IServiceCollection services, Type serviceType,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type implementationType)
     {
-        foreach (var descriptor in services)
+        foreach (ServiceDescriptor descriptor in services)
         {
             if (!descriptor.IsKeyedService && descriptor.ServiceType.IsGenericType &&
                 descriptor.ServiceType.GetGenericTypeDefinition() == serviceType)
@@ -69,9 +69,9 @@ public static class ServiceCollectionExtensions
 
     private static void ReplaceDekafClientRegistrations(IServiceCollection services)
     {
-        for (var i = services.Count - 1; i >= 0; i--)
+        for (int i = services.Count - 1; i >= 0; i--)
         {
-            var descriptor = services[i];
+            ServiceDescriptor descriptor = services[i];
             // In-memory clients need no eager broker initialization.
             if (descriptor.ServiceType == typeof(IInitializableKafkaClient))
             {
@@ -85,7 +85,7 @@ public static class ServiceCollectionExtensions
                 continue;
             }
 
-            var implementationType = GetInMemoryImplementationType(descriptor.ServiceType);
+            Type? implementationType = GetInMemoryImplementationType(descriptor.ServiceType);
             if (implementationType is null)
             {
                 continue;
@@ -111,7 +111,7 @@ public static class ServiceCollectionExtensions
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type implementationType,
         IShareConsumerConfigurationRegistration registration)
     {
-        var options = registration.GetOptions(provider);
+        ShareConsumerOptions options = registration.GetOptions(provider);
         var inMemoryOptions = new InMemoryShareConsumerOptions
         {
             GroupId = options.GroupId,
@@ -139,7 +139,7 @@ public static class ServiceCollectionExtensions
             return null;
         }
 
-        var definition = serviceType.GetGenericTypeDefinition();
+        Type definition = serviceType.GetGenericTypeDefinition();
         Type implementationType;
         if (definition == typeof(IKafkaProducer<,>))
         {

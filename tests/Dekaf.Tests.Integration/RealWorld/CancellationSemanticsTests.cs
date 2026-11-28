@@ -17,9 +17,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task Cancel_BeforeMetadataLookup_NoMessageSent()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-before-metadata")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -40,7 +40,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         }).Throws<OperationCanceledException>();
 
         // Verify the message was NOT sent by consuming
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-verify-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -49,7 +49,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var verifyCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), verifyCts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), verifyCts.Token);
 
         await Assert.That(result).IsNull();
     }
@@ -58,9 +58,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task Cancel_AfterAppend_CallerThrowsButMessageDelivered()
     {
         // Arrange - use long linger so message sits in batch
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-after-append")
             .WithLinger(TimeSpan.FromMilliseconds(5000))
@@ -78,7 +78,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         // Act - start produce, wait for append, then cancel
         using var cts = new CancellationTokenSource();
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key-cancel-after-append",
@@ -104,7 +104,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         await producer.FlushWithTimeoutAsync();
 
         // Verify the message WAS delivered despite cancellation
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-verify-delivery")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -115,7 +115,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string>>();
         using var verifyCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(verifyCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(verifyCts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -125,7 +125,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         }
 
         // The cancelled message should still be in the topic
-        var deliveredMessage = messages.FirstOrDefault(m => m.Key == "key-cancel-after-append");
+        ConsumeResult<string, string> deliveredMessage = messages.FirstOrDefault(m => m.Key == "key-cancel-after-append");
         await Assert.That(deliveredMessage.Value).IsEqualTo("value-cancel-after-append");
     }
 
@@ -133,9 +133,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task Cancel_MixedBatch_CancelledAndNonCancelled()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-mixed-batch")
             .WithLinger(TimeSpan.FromMilliseconds(5000))
@@ -153,10 +153,10 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         // Act - produce 10 messages, cancel 5 of them
         var tasks = new List<(int Index, CancellationTokenSource Cts, ValueTask<RecordMetadata> Task)>();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             var msgCts = new CancellationTokenSource();
-            var task = producer.ProduceAsync(new ProducerMessage<string, string>
+            ValueTask<RecordMetadata> task = producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
@@ -168,7 +168,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
 
         // Cancel odd-indexed messages
         await Task.Delay(50).ConfigureAwait(false);
-        foreach (var (index, cts, _) in tasks)
+        foreach ((int index, CancellationTokenSource cts, _) in tasks)
         {
             if (index % 2 == 1)
             {
@@ -177,10 +177,10 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Collect results
-        var succeeded = 0;
-        var cancelled = 0;
+        int succeeded = 0;
+        int cancelled = 0;
 
-        foreach (var (_, _, task) in tasks)
+        foreach ((_, _, ValueTask<RecordMetadata> task) in tasks)
         {
             try
             {
@@ -199,7 +199,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         // Flush and verify all messages were delivered regardless of cancellation
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-mixed-verify")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -210,7 +210,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         var consumed = new List<ConsumeResult<string, string>>();
         using var verifyCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(verifyCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(verifyCts.Token))
         {
             consumed.Add(msg);
             // warmup + 10 messages
@@ -226,7 +226,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(dataMessages.Count).IsEqualTo(10);
 
         // Clean up CancellationTokenSources
-        foreach (var (_, cts, _) in tasks)
+        foreach ((_, CancellationTokenSource cts, _) in tasks)
         {
             cts.Dispose();
         }
@@ -236,9 +236,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task FlushAsync_Cancelled_BatchesContinueSending()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-cancel-continues")
             .WithLinger(TimeSpan.FromMilliseconds(2000))
@@ -246,7 +246,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Send messages via fire-and-forget
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -271,7 +271,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         await producer.FlushWithTimeoutAsync();
 
         // Verify all messages were delivered despite flush cancellation
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-cancel-verify")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -282,7 +282,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         var consumed = new List<ConsumeResult<string, string>>();
         using var verifyCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(verifyCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(verifyCts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= 20)
@@ -298,15 +298,15 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task ConsumeAsync_Cancelled_ExitsCleanly()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consume-cancel-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -316,7 +316,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consume-cancel-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -330,7 +330,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
 
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
                 if (consumed.Count >= 2)
@@ -353,9 +353,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task ConsumeOneAsync_Timeout_ReturnsNull()
     {
         // Arrange - empty topic, no messages to consume
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consume-timeout-null")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -365,7 +365,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
 
         // Act - short timeout, no messages available
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token);
 
         // Assert - should return null, not throw
         await Assert.That(result).IsNull();
@@ -375,9 +375,9 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
     public async Task Send_FireAndForget_UnaffectedByCancellation()
     {
         // Arrange - Send() has no cancellation token parameter
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-send-no-cancel")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -385,7 +385,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
 
         // Act - fire-and-forget messages
         const int messageCount = 50;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -398,7 +398,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         await producer.FlushWithTimeoutAsync();
 
         // Verify all messages delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-send-no-cancel-verify")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -409,7 +409,7 @@ public sealed class CancellationSemanticsTests(KafkaTestContainer kafka) : Kafka
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= messageCount)

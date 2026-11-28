@@ -31,8 +31,8 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         await WaitForConditionAsync(
             async () =>
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
-                return descriptions.TryGetValue(topic, out var desc) ? desc.Partitions.Count : 0;
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic]).ConfigureAwait(false);
+                return descriptions.TryGetValue(topic, out TopicDescription? desc) ? desc.Partitions.Count : 0;
             },
             count => count >= expectedPartitionCount).ConfigureAwait(false);
     }
@@ -41,15 +41,15 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     [Skip("KIP-1327 (ConsumerGroupHeartbeat v2) is not in any released Kafka version; Kafka 4.4.0 ships v0-1. Re-enable with the release that ships it (#3613).")]
     public async Task NewPartitionEarliest_WithBaseLatest_ConsumesHotExpansionRecord()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
-        var groupId = $"kip-1327-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1).ConfigureAwait(false);
+        string groupId = $"kip-1327-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("kip-1327-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("kip-1327-consumer")
             .WithGroupId(groupId)
@@ -57,7 +57,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             .WithAutoOffsetResetNewPartitions(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
 
         consumer.Subscribe(topic);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -82,7 +82,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         ConsumeResult<string, string>? hotRecord = null;
         while (hotRecord is null)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellation.Token)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellation.Token)
                 .ConfigureAwait(false);
             if (result is { Partition: 1, Value: "written-before-discovery" })
             {
@@ -97,18 +97,18 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     public async Task ConsumerGroup_DetectsNewPartitions_AfterExpansion()
     {
         // Arrange - create topic with 2 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener = new PartitionTrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to original partitions
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -120,7 +120,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // First consumer: subscribe, consume, commit, then dispose with short session
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -133,9 +133,9 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             consumer1.Subscribe(topic);
 
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg1).IsNotNull();
-            var msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg2).IsNotNull();
 
             await consumer1.CommitAsync([
@@ -145,7 +145,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Act - expand from 2 to 4 partitions
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.CreatePartitionsAsync(new Dictionary<string, int> { [topic] = 4 }).ConfigureAwait(false);
 
         // Wait for metadata propagation by polling until partition count is visible
@@ -162,7 +162,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Create a new consumer in the same group - it should discover the expanded partitions
         var listener2 = new PartitionTrackingRebalanceListener();
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -175,7 +175,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Consume - the new consumer should get assigned all partitions including new ones
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token).ConfigureAwait(false);
         await Assert.That(result).IsNotNull();
 
         // Assert - consumer should have detected the new partitions
@@ -188,17 +188,17 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     public async Task NewPartitions_AreAssigned_ToConsumersInGroup()
     {
         // Arrange - create topic with 2 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to original partitions
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -210,7 +210,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // First consumer establishes the group and commits
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -222,9 +222,9 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             consumer1.Subscribe(topic);
 
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg1).IsNotNull();
-            var msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg2).IsNotNull();
 
             // Verify initial assignment was 2 partitions
@@ -232,14 +232,14 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Act - expand from 2 to 4 partitions
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.CreatePartitionsAsync(new Dictionary<string, int> { [topic] = 4 }).ConfigureAwait(false);
 
         // Wait for metadata propagation by polling until partition count is visible
         await WaitForPartitionCountAsync(admin, topic, 4).ConfigureAwait(false);
 
         // Produce to new partitions
-        for (var p = 2; p < 4; p++)
+        for (int p = 2; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -252,7 +252,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // New consumer joining the same group should get all 4 partitions
         var listener = new PartitionTrackingRebalanceListener();
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -271,7 +271,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         {
             while (!cts2.Token.IsCancellationRequested)
             {
-                var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
+                ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
                 if (result is { } r)
                 {
                     if (r.Partition >= 2)
@@ -300,17 +300,17 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     public async Task MessagesToNewPartitions_AreConsumed_AfterRebalance()
     {
         // Arrange - create topic with 2 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial messages
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -322,7 +322,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // First consumer consumes and commits original messages
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -334,9 +334,9 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             consumer1.Subscribe(topic);
 
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg1).IsNotNull();
-            var msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg2).IsNotNull();
 
             await consumer1.CommitAsync([
@@ -346,7 +346,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Act - expand from 2 to 4 partitions
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.CreatePartitionsAsync(new Dictionary<string, int> { [topic] = 4 }).ConfigureAwait(false);
 
         // Wait for metadata propagation by polling until partition count is visible
@@ -354,9 +354,9 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Produce messages to new partitions with distinct values
         var expectedNewValues = new HashSet<string>();
-        for (var p = 2; p < 4; p++)
+        for (int p = 2; p < 4; p++)
         {
-            var value = $"value-expanded-{p}";
+            string value = $"value-expanded-{p}";
             expectedNewValues.Add(value);
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -368,7 +368,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // New consumer should consume messages from new partitions
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -385,7 +385,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         {
             while (!cts2.Token.IsCancellationRequested)
             {
-                var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
+                ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
                 if (result is { } r && r.Partition >= 2)
                 {
                     newPartitionValues.Add(r.Value);
@@ -404,7 +404,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Assert - messages from new partitions should be consumed
         await Assert.That(newPartitionValues.Count).IsEqualTo(2);
-        foreach (var expected in expectedNewValues)
+        foreach (string expected in expectedNewValues)
         {
             await Assert.That(newPartitionValues).Contains(expected);
         }
@@ -414,16 +414,16 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     public async Task ManualAssignment_DoesNotAutoDetect_NewPartitions()
     {
         // Arrange - create topic with 2 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to original partitions
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -435,7 +435,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Manually assign only partition 0 and 1 (no group ID, no subscription)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -447,13 +447,13 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Consume initial messages
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var msg1 = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? msg1 = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
         await Assert.That(msg1).IsNotNull();
-        var msg2 = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? msg2 = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
         await Assert.That(msg2).IsNotNull();
 
         // Act - expand from 2 to 4 partitions
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.CreatePartitionsAsync(new Dictionary<string, int> { [topic] = 4 }).ConfigureAwait(false);
 
         // Wait for metadata propagation by polling until partition count is visible
@@ -471,7 +471,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         // Observation window: give auto-detection a chance to (wrongly) occur. This is a
         // negative check — the assignment must NOT grow, even transiently — so poll the
         // invariant throughout the window rather than sampling it once at the end.
-        var observationStart = Stopwatch.GetTimestamp();
+        long observationStart = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(observationStart) < TimeSpan.FromSeconds(3))
         {
             await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
@@ -480,7 +480,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
 
         // Assert - manual assignment should NOT auto-detect new partitions
         // The consumer should still only be assigned partitions 0 and 1
-        var assignment = consumer.Assignment;
+        IReadOnlySet<TopicPartition> assignment = consumer.Assignment;
         await Assert.That(assignment).Count().IsEqualTo(2);
         await Assert.That(assignment).Contains(new TopicPartition(topic, 0));
         await Assert.That(assignment).Contains(new TopicPartition(topic, 1));
@@ -493,7 +493,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         {
             while (!cts2.Token.IsCancellationRequested)
             {
-                var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts2.Token).ConfigureAwait(false);
+                ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts2.Token).ConfigureAwait(false);
                 if (result is { } r && r.Partition == 2)
                 {
                     partition2Messages.Add(r);
@@ -512,18 +512,18 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
     public async Task PatternSubscription_PicksUpNewPartitions()
     {
         // Arrange - create topic with a unique prefix and 2 partitions
-        var topicPrefix = $"pattern-expand-{Guid.NewGuid():N}";
-        var topic = $"{topicPrefix}-main";
+        string topicPrefix = $"pattern-expand-{Guid.NewGuid():N}";
+        string topic = $"{topicPrefix}-main";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 2).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to original partitions
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -534,10 +534,10 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // First consumer with pattern subscription consumes initial messages
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -549,9 +549,9 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
             consumer1.Subscribe(t => t.StartsWith(topicPrefix, StringComparison.Ordinal));
 
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg1 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg1).IsNotNull();
-            var msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? msg2 = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token).ConfigureAwait(false);
             await Assert.That(msg2).IsNotNull();
 
             await consumer1.CommitAsync([
@@ -561,14 +561,14 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Act - expand the topic from 2 to 4 partitions
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.CreatePartitionsAsync(new Dictionary<string, int> { [topic] = 4 }).ConfigureAwait(false);
 
         // Wait for metadata propagation by polling until partition count is visible
         await WaitForPartitionCountAsync(admin, topic, 4).ConfigureAwait(false);
 
         // Produce to new partitions
-        for (var p = 2; p < 4; p++)
+        for (int p = 2; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -580,7 +580,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // New consumer with pattern subscription should discover new partitions
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -597,7 +597,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         {
             while (!cts2.Token.IsCancellationRequested)
             {
-                var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
+                ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token).ConfigureAwait(false);
                 if (result is { } r && r.Partition >= 2)
                 {
                     newPartitionMessages.Add(r);
@@ -631,7 +631,7 @@ public sealed class PartitionExpansionTests(KafkaTestContainer kafka) : KafkaInt
         public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _assignedCount);
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _allAssignedPartitions.Add(partition);
             }

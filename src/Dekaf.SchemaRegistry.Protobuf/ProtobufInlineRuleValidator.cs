@@ -38,7 +38,7 @@ internal sealed class ProtobufInlineRuleExecutor(
             return false;
         }
 
-        var cached = Volatile.Read(ref _lastSchema);
+        SchemaCacheEntry? cached = Volatile.Read(ref _lastSchema);
         return (cached is not { SchemaId: var cachedSchemaId } || cachedSchemaId != schemaId) &&
                !_resolvedSchemas.ContainsKey(schemaId);
     }
@@ -56,7 +56,7 @@ internal sealed class ProtobufInlineRuleExecutor(
             return;
         }
 
-        var resolved = ResolveSchema(schemaId, subject, schema);
+        Schema? resolved = ResolveSchema(schemaId, subject, schema);
         if (resolved is null)
         {
             _validator.Validate(payload, schemaId, failFast);
@@ -84,7 +84,7 @@ internal sealed class ProtobufInlineRuleExecutor(
 
     private Schema? ResolveSchema(int schemaId, string? subject, Schema schema)
     {
-        var cached = Volatile.Read(ref _lastSchema);
+        SchemaCacheEntry? cached = Volatile.Read(ref _lastSchema);
         if (cached is { SchemaId: var cachedSchemaId } && cachedSchemaId == schemaId)
         {
             return cached.Schema;
@@ -114,7 +114,7 @@ internal sealed class ProtobufInlineRuleExecutor(
             return null;
         }
 
-        var resolved = ProtobufInlineRuleValidator.IsSerializedDescriptor(candidate.SchemaString)
+        Schema? resolved = ProtobufInlineRuleValidator.IsSerializedDescriptor(candidate.SchemaString)
             ? candidate
             : null;
         if (resolved is null)
@@ -215,9 +215,9 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
 
     internal static bool IsSerializedDescriptor(ReadOnlySpan<char> schema)
     {
-        for (var index = 0; index < schema.Length; index++)
+        for (int index = 0; index < schema.Length; index++)
         {
-            var character = schema[index];
+            char character = schema[index];
             if ((uint)(character - 'A') <= 'Z' - 'A' ||
                 (uint)(character - 'a') <= 'z' - 'a' ||
                 (uint)(character - '0') <= 9 ||
@@ -239,8 +239,8 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         Schema schema,
         bool failFast)
     {
-        var cached = Volatile.Read(ref _lastSchema);
-        var validator = cached is { SchemaId: var cachedSchemaId }
+        SchemaValidatorCacheEntry? cached = Volatile.Read(ref _lastSchema);
+        ProtobufInlineRuleValidator validator = cached is { SchemaId: var cachedSchemaId }
             && cachedSchemaId == schemaId
                 ? cached.Validator
                 : ResolveSchemaValidator(schemaId, schema);
@@ -255,7 +255,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                 $"Schema {schemaId} is not a Protobuf schema (type: {schema.SchemaType}).");
         }
 
-        var cached = _schemaValidators.GetOrAdd(
+        SchemaValidatorCacheEntry cached = _schemaValidators.GetOrAdd(
             schemaId,
             static (id, state) => new SchemaValidatorCacheEntry(
                 id,
@@ -289,7 +289,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
 
         var files = new List<ByteString>();
         var added = new HashSet<string>(StringComparer.Ordinal);
-        var registeredFiles = ResolveReferences(schema);
+        Dictionary<string, ByteString>? registeredFiles = ResolveReferences(schema);
         AddDependencies(rootProto, files, added, registeredFiles);
         files.Add(rootData);
         IReadOnlyList<FileDescriptor> descriptors;
@@ -305,7 +305,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         }
 
         FileDescriptor? root = null;
-        for (var index = 0; index < descriptors.Count; index++)
+        for (int index = 0; index < descriptors.Count; index++)
         {
             if (descriptors[index].Name == rootProto.Name)
             {
@@ -314,7 +314,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
             }
         }
 
-        var message = root is null ? null : FindMessage(root.MessageTypes, _rootMessageName);
+        MessageDescriptor? message = root is null ? null : FindMessage(root.MessageTypes, _rootMessageName);
         if (message is null)
         {
             throw new SchemaRegistryRuleException(
@@ -330,15 +330,15 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         HashSet<string> added,
         IReadOnlyDictionary<string, ByteString>? registeredFiles)
     {
-        for (var index = 0; index < file.Dependency.Count; index++)
+        for (int index = 0; index < file.Dependency.Count; index++)
         {
-            var name = file.Dependency[index];
+            string name = file.Dependency[index];
             if (!added.Add(name))
             {
                 continue;
             }
 
-            if (registeredFiles is null || !registeredFiles.TryGetValue(name, out var data))
+            if (registeredFiles is null || !registeredFiles.TryGetValue(name, out ByteString? data))
             {
                 _knownFiles.TryGetValue(name, out data);
             }
@@ -349,7 +349,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                     $"Registered Protobuf schema dependency '{name}' is unavailable for inline validation.");
             }
 
-            var dependency = FileDescriptorProto.Parser.ParseFrom(data);
+            FileDescriptorProto dependency = FileDescriptorProto.Parser.ParseFrom(data);
             AddDependencies(dependency, files, added, registeredFiles);
             files.Add(data);
         }
@@ -368,7 +368,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                 "Registered Protobuf schema references require a Schema Registry client.");
         }
 
-        var formattedRegistry = _schemaRegistry as IFormattedSchemaRegistryClient
+        IFormattedSchemaRegistryClient formattedRegistry = _schemaRegistry as IFormattedSchemaRegistryClient
             ?? throw new SchemaRegistryRuleException(
                 "Registered Protobuf schema references require formatted Schema Registry lookup.");
         var files = new Dictionary<string, ByteString>(StringComparer.Ordinal);
@@ -385,11 +385,11 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         Dictionary<(string Subject, int Version), ResolvedReference> resolved,
         HashSet<(string Subject, int Version)> expanded)
     {
-        for (var index = 0; index < references.Count; index++)
+        for (int index = 0; index < references.Count; index++)
         {
-            var reference = references[index];
-            var key = (reference.Subject, reference.Version);
-            if (!resolved.TryGetValue(key, out var resolvedReference))
+            SchemaReference reference = references[index];
+            (string Subject, int Version) key = (reference.Subject, reference.Version);
+            if (!resolved.TryGetValue(key, out ResolvedReference resolvedReference))
             {
                 RegisteredSchema registered;
                 using var timeout = new CancellationTokenSource(ReferenceResolutionTimeout);
@@ -435,7 +435,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                 resolved.Add(key, resolvedReference);
             }
 
-            if (files.TryGetValue(reference.Name, out var existing) &&
+            if (files.TryGetValue(reference.Name, out ByteString? existing) &&
                 !existing.Span.SequenceEqual(resolvedReference.Data.Span))
             {
                 throw new SchemaRegistryRuleException(
@@ -465,7 +465,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                 return;
             }
 
-            for (var index = 0; index < file.Dependencies.Count; index++)
+            for (int index = 0; index < file.Dependencies.Count; index++)
             {
                 AddFile(file.Dependencies[index], files);
             }
@@ -476,15 +476,15 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         IList<MessageDescriptor> messages,
         string fullName)
     {
-        for (var index = 0; index < messages.Count; index++)
+        for (int index = 0; index < messages.Count; index++)
         {
-            var message = messages[index];
+            MessageDescriptor message = messages[index];
             if (message.FullName == fullName)
             {
                 return message;
             }
 
-            var nested = FindMessage(message.NestedTypes, fullName);
+            MessageDescriptor? nested = FindMessage(message.NestedTypes, fullName);
             if (nested is not null)
             {
                 return nested;
@@ -528,7 +528,7 @@ internal sealed class ProtobufMessageRulePlan
         MessageDescriptor descriptor,
         Dictionary<MessageDescriptor, ProtobufMessageRulePlan> plans)
     {
-        if (plans.TryGetValue(descriptor, out var existing))
+        if (plans.TryGetValue(descriptor, out ProtobufMessageRulePlan? existing))
         {
             return existing;
         }
@@ -545,31 +545,31 @@ internal sealed class ProtobufMessageRulePlan
             ProtobufMetaRuleParser.ReadRules(_descriptor.GetOptions()),
             _descriptor);
 
-        var fields = _descriptor.Fields.InFieldNumberOrder();
+        IList<FieldDescriptor> fields = _descriptor.Fields.InFieldNumberOrder();
         var allFields = new ProtobufFieldRulePlan[fields.Count];
         List<ProtobufFieldRulePlan>? ruleFields = null;
-        var runtimeIndex = 0;
-        for (var index = 0; index < fields.Count; index++)
+        int runtimeIndex = 0;
+        for (int index = 0; index < fields.Count; index++)
         {
-            var descriptor = fields[index];
+            FieldDescriptor descriptor = fields[index];
             var rules = ProtobufCompiledRuleSet.Compile(
                 ProtobufMetaRuleParser.ReadRules(descriptor.GetOptions()),
                 descriptor is { IsRepeated: false, FieldType: FieldType.Message or FieldType.Group }
                     ? descriptor.MessageType
                     : null,
                 descriptor);
-            var mapKey = descriptor.IsMap
+            FieldDescriptor? mapKey = descriptor.IsMap
                 ? descriptor.MessageType.FindFieldByNumber(1)
                 : null;
-            var mapValue = descriptor.IsMap
+            FieldDescriptor? mapValue = descriptor.IsMap
                 ? descriptor.MessageType.FindFieldByNumber(2)
                 : null;
-            var childDescriptor = mapValue is { FieldType: FieldType.Message or FieldType.Group }
+            MessageDescriptor? childDescriptor = mapValue is { FieldType: FieldType.Message or FieldType.Group }
                 ? mapValue.MessageType
                 : descriptor is { IsMap: false, FieldType: FieldType.Message or FieldType.Group }
                     ? descriptor.MessageType
                     : null;
-            var child = childDescriptor is null ? null : Create(childDescriptor, plans);
+            ProtobufMessageRulePlan? child = childDescriptor is null ? null : Create(childDescriptor, plans);
             var field = new ProtobufFieldRulePlan(
                 descriptor,
                 rules,
@@ -605,18 +605,18 @@ internal sealed class ProtobufMessageRulePlan
 
     internal static void Complete(Dictionary<MessageDescriptor, ProtobufMessageRulePlan> plans)
     {
-        var changed = true;
+        bool changed = true;
         while (changed)
         {
             changed = false;
-            foreach (var plan in plans.Values)
+            foreach (ProtobufMessageRulePlan plan in plans.Values)
             {
                 if (plan.HasAnyRules)
                 {
                     continue;
                 }
 
-                for (var index = 0; index < plan._allFields.Length; index++)
+                for (int index = 0; index < plan._allFields.Length; index++)
                 {
                     if (plan._allFields[index].Child is not { HasAnyRules: true })
                     {
@@ -630,11 +630,11 @@ internal sealed class ProtobufMessageRulePlan
             }
         }
 
-        foreach (var plan in plans.Values)
+        foreach (ProtobufMessageRulePlan plan in plans.Values)
         {
-            for (var index = 0; index < plan._allFields.Length; index++)
+            for (int index = 0; index < plan._allFields.Length; index++)
             {
-                var field = plan._allFields[index];
+                ProtobufFieldRulePlan field = plan._allFields[index];
                 if (field.Descriptor.IsRepeated &&
                     field.Child is { HasAnyRules: true })
                 {
@@ -699,19 +699,19 @@ internal sealed class ProtobufMessageRulePlan
             return;
         }
 
-        var values = CompiledValidationRule.GetMemberValues(_fieldSlotCount);
-        var sizes = _usesSizes || _oneofCount != 0
+        ValidationCelMemberValues values = CompiledValidationRule.GetMemberValues(_fieldSlotCount);
+        ValidationCelSizeValues sizes = _usesSizes || _oneofCount != 0
             ? CompiledValidationRule.GetSizeValues(_fieldSlotCount + 1 + _oneofCount)
             : default;
-        var oneofOffset = _fieldSlotCount + 1;
+        int oneofOffset = _fieldSlotCount + 1;
         var mergedMessages = new ProtobufMergedMessageBuffers(_fieldSlotCount);
         var reader = new ProtobufValidationWireReader(payload);
-        var rootSize = _messageRules.UsesRootSize ? _implicitRootSize : -1;
+        int rootSize = _messageRules.UsesRootSize ? _implicitRootSize : -1;
         try
         {
-            while (reader.TryRead(out var wireField))
+            while (reader.TryRead(out ProtobufValidationWireField wireField))
             {
-                if (!_fields.TryGetValue(wireField.Number, out var field) ||
+                if (!_fields.TryGetValue(wireField.Number, out ProtobufFieldRulePlan? field) ||
                     !field.Matches(wireField))
                 {
                     continue;
@@ -750,9 +750,9 @@ internal sealed class ProtobufMessageRulePlan
                 if (_hasMaps)
                 {
                     reader = new ProtobufValidationWireReader(payload);
-                    while (reader.TryRead(out var wireField))
+                    while (reader.TryRead(out ProtobufValidationWireField wireField))
                     {
-                        if (!_fields.TryGetValue(wireField.Number, out var field) ||
+                        if (!_fields.TryGetValue(wireField.Number, out ProtobufFieldRulePlan? field) ||
                             !field.Descriptor.IsMap ||
                             wireField.WireType != ProtobufWireType.LengthDelimited)
                         {
@@ -761,9 +761,9 @@ internal sealed class ProtobufMessageRulePlan
 
                         field.GetMapValue(
                             wireField.Payload,
-                            out var mapKey,
-                            out var mapPayload,
-                            out var rentedMapPayload);
+                            out ValidationCelValue mapKey,
+                            out ReadOnlyMemory<byte> mapPayload,
+                            out byte[]? rentedMapPayload);
                         mapEntries.Add(field, mapKey, mapPayload, rentedMapPayload);
                     }
 
@@ -776,16 +776,16 @@ internal sealed class ProtobufMessageRulePlan
                 try
                 {
                     ruleFields.Capture(_ruleFields, values, sizes);
-                    for (var index = 0; index < _ruleFields.Length; index++)
+                    for (int index = 0; index < _ruleFields.Length; index++)
                     {
-                        var field = _ruleFields[index];
-                        if (!ruleFields.TryGet(index, field, values, sizes, out var ruleValue,
-                                out var messagePayload, out var collectionSize))
+                        ProtobufFieldRulePlan field = _ruleFields[index];
+                        if (!ruleFields.TryGet(index, field, values, sizes, out ValidationCelValue ruleValue,
+                                out ReadOnlyMemory<byte> messagePayload, out int collectionSize))
                         {
                             continue;
                         }
 
-                        var mark = path.Length;
+                        int mark = path.Length;
                         path.AppendField(field.Descriptor.Name);
                         field.Rules.Evaluate(
                             ruleValue,
@@ -808,11 +808,11 @@ internal sealed class ProtobufMessageRulePlan
                     ruleFields.Dispose();
                 }
 
-                for (var index = 0; index < singularChildren.Count; index++)
+                for (int index = 0; index < singularChildren.Count; index++)
                 {
-                    ref readonly var entry = ref singularChildren[index];
+                    ref readonly ProtobufSingularChildEntry entry = ref singularChildren[index];
 
-                    var mark = path.Length;
+                    int mark = path.Length;
                     path.AppendField(entry.Field.Descriptor.Name);
                     entry.Field.Child!.Validate(
                         entry.Payload,
@@ -861,11 +861,11 @@ internal sealed class ProtobufMessageRulePlan
             return 0;
         }
 
-        var count = 0;
-        for (var index = 0; index < _allFields.Length; index++)
+        int count = 0;
+        for (int index = 0; index < _allFields.Length; index++)
         {
-            var field = _allFields[index];
-            if (field.Descriptor.IsMap && sizes.TryGet(field.RuntimeIndex + 1, out var fieldCount))
+            ProtobufFieldRulePlan field = _allFields[index];
+            if (field.Descriptor.IsMap && sizes.TryGet(field.RuntimeIndex + 1, out int fieldCount))
             {
                 count = checked(count + fieldCount);
             }
@@ -889,9 +889,9 @@ internal sealed class ProtobufMessageRulePlan
         var repeatedIndexes = new ProtobufRepeatedIndexes(initialIndexes);
         try
         {
-            while (reader.TryRead(out var wireField))
+            while (reader.TryRead(out ProtobufValidationWireField wireField))
             {
-                if (!_fields.TryGetValue(wireField.Number, out var field) ||
+                if (!_fields.TryGetValue(wireField.Number, out ProtobufFieldRulePlan? field) ||
                     field.Descriptor.IsMap ||
                     !field.Descriptor.IsRepeated ||
                     field.Child is not { HasAnyRules: true } ||
@@ -900,7 +900,7 @@ internal sealed class ProtobufMessageRulePlan
                     continue;
                 }
 
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendField(field.Descriptor.Name);
                 path.AppendIndex(repeatedIndexes.Take(field.RuntimeIndex));
                 field.Child.Validate(
@@ -918,15 +918,15 @@ internal sealed class ProtobufMessageRulePlan
                 }
             }
 
-            for (var index = 0; index < mapEntries.Count; index++)
+            for (int index = 0; index < mapEntries.Count; index++)
             {
-                ref readonly var entry = ref mapEntries[index];
+                ref readonly ProtobufMapEntry entry = ref mapEntries[index];
                 if (entry.Field.Child is not { HasAnyRules: true } child)
                 {
                     continue;
                 }
 
-                var mark = path.Length;
+                int mark = path.Length;
                 path.AppendField(entry.Field.Descriptor.Name);
                 path.AppendMapKey(entry.Key);
                 child.Validate(
@@ -1006,12 +1006,12 @@ internal sealed class ProtobufFieldRulePlan(
         key = ProtobufValidationValueDecoder.Default(mapKey!);
         valuePayload = default;
         rentedValuePayload = null;
-        var valueObserved = false;
-        var mergedLength = 0;
+        bool valueObserved = false;
+        int mergedLength = 0;
         try
         {
             var reader = new ProtobufValidationWireReader(entryPayload);
-            while (reader.TryRead(out var field))
+            while (reader.TryRead(out ProtobufValidationWireField field))
             {
                 if (field.Number == mapKey!.FieldNumber &&
                     ProtobufValidationValueDecoder.MatchesWireType(mapKey, field.WireType))
@@ -1028,7 +1028,7 @@ internal sealed class ProtobufFieldRulePlan(
                     }
                     else
                     {
-                        var requiredLength = checked(valuePayload.Length + field.Payload.Length);
+                        int requiredLength = checked(valuePayload.Length + field.Payload.Length);
                         if (rentedValuePayload is null)
                         {
                             rentedValuePayload = ArrayPool<byte>.Shared.Rent(requiredLength);
@@ -1037,7 +1037,7 @@ internal sealed class ProtobufFieldRulePlan(
                         }
                         else if (rentedValuePayload.Length < requiredLength)
                         {
-                            var replacement = ArrayPool<byte>.Shared.Rent(requiredLength);
+                            byte[] replacement = ArrayPool<byte>.Shared.Rent(requiredLength);
                             rentedValuePayload.AsSpan(0, mergedLength).CopyTo(replacement);
                             ArrayPool<byte>.Shared.Return(rentedValuePayload);
                             rentedValuePayload = replacement;
@@ -1073,11 +1073,11 @@ internal sealed class ProtobufFieldRulePlan(
     {
         if (Descriptor.IsRepeated)
         {
-            var count = field.WireType == ProtobufWireType.LengthDelimited &&
+            int count = field.WireType == ProtobufWireType.LengthDelimited &&
                         ProtobufValidationValueDecoder.IsPackable(Descriptor)
                 ? ProtobufValidationValueDecoder.CountPacked(Descriptor, field.Payload, _isClosedEnum)
                 : 1;
-            if (!sizes.TryGet(RuntimeIndex + 1, out var current))
+            if (!sizes.TryGet(RuntimeIndex + 1, out int current))
             {
                 current = 0;
             }
@@ -1091,8 +1091,8 @@ internal sealed class ProtobufFieldRulePlan(
 
         if (oneofIndex >= 0)
         {
-            var oneofSlot = oneofOffset + oneofIndex;
-            if (sizes.TryGet(oneofSlot, out var previous) && previous != RuntimeIndex)
+            int oneofSlot = oneofOffset + oneofIndex;
+            if (sizes.TryGet(oneofSlot, out int previous) && previous != RuntimeIndex)
             {
                 values.Clear(previous);
                 mergedMessages.Clear(previous);
@@ -1101,7 +1101,7 @@ internal sealed class ProtobufFieldRulePlan(
             sizes.Set(oneofSlot, RuntimeIndex);
         }
 
-        var decoded = ProtobufValidationValueDecoder.Decode(Descriptor, field);
+        ValidationCelValue decoded = ProtobufValidationValueDecoder.Decode(Descriptor, field);
         if (Descriptor.FieldType is FieldType.Message or FieldType.Group &&
             values.IsSet(RuntimeIndex))
         {
@@ -1162,7 +1162,7 @@ internal sealed class ProtobufFieldRulePlan(
 
     internal ValidationCelValue GetRuleValue(ValidationCelMemberValues values)
     {
-        var value = values.GetValue(RuntimeIndex, default);
+        ValidationCelValue value = values.GetValue(RuntimeIndex, default);
         return Descriptor.IsRepeated ? value with { SizeIndex = 0 } : value;
     }
 
@@ -1173,7 +1173,7 @@ internal sealed class ProtobufFieldRulePlan(
             return -1;
         }
 
-        return sizes.TryGet(RuntimeIndex + 1, out var count) ? count : 0;
+        return sizes.TryGet(RuntimeIndex + 1, out int count) ? count : 0;
     }
 }
 
@@ -1196,10 +1196,10 @@ internal ref struct ProtobufMergedMessageBuffers
         ReadOnlyMemory<byte> current)
     {
         EnsureSlots();
-        var buffers = _buffers!;
-        var lengths = _lengths!;
-        var buffer = buffers[fieldIndex];
-        var previousLength = lengths[fieldIndex];
+        byte[][] buffers = _buffers!;
+        int[] lengths = _lengths!;
+        byte[] buffer = buffers[fieldIndex];
+        int previousLength = lengths[fieldIndex];
         if (buffer is null)
         {
             buffer = ArrayPool<byte>.Shared.Rent(checked(previous.Length + current.Length));
@@ -1209,7 +1209,7 @@ internal ref struct ProtobufMergedMessageBuffers
         }
         else if (buffer.Length - previousLength < current.Length)
         {
-            var replacement = ArrayPool<byte>.Shared.Rent(checked(previousLength + current.Length));
+            byte[] replacement = ArrayPool<byte>.Shared.Rent(checked(previousLength + current.Length));
             buffer.AsSpan(0, previousLength).CopyTo(replacement);
             ArrayPool<byte>.Shared.Return(buffer);
             buffer = replacement;
@@ -1217,7 +1217,7 @@ internal ref struct ProtobufMergedMessageBuffers
         }
 
         current.Span.CopyTo(buffer.AsSpan(previousLength));
-        var length = checked(previousLength + current.Length);
+        int length = checked(previousLength + current.Length);
         lengths[fieldIndex] = length;
         return buffer.AsMemory(0, length);
     }
@@ -1254,7 +1254,7 @@ internal ref struct ProtobufMergedMessageBuffers
             return;
         }
 
-        for (var index = 0; index < _fieldCount; index++)
+        for (int index = 0; index < _fieldCount; index++)
         {
             if (_buffers[index] is { } buffer)
             {
@@ -1309,7 +1309,7 @@ internal ref struct ProtobufRuleFieldEntries
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes)
     {
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
             fields[index].ApplyDefault(values, sizes);
         }
@@ -1320,9 +1320,9 @@ internal ref struct ProtobufRuleFieldEntries
         }
 
         _capture = false;
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
-            var field = fields[index];
+            ProtobufFieldRulePlan field = fields[index];
             if (field.Rules.RequiresMemberResolution && values.IsSet(field.RuntimeIndex))
             {
                 _capture = true;
@@ -1336,10 +1336,10 @@ internal ref struct ProtobufRuleFieldEntries
         }
 
         _entries = ArrayPool<ProtobufRuleFieldEntry>.Shared.Rent(_count);
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
-            var field = fields[index];
-            ref var entry = ref _entries[index];
+            ProtobufFieldRulePlan field = fields[index];
+            ref ProtobufRuleFieldEntry entry = ref _entries[index];
             entry.IsSet = field.ShouldValidate(values);
             if (!entry.IsSet)
             {
@@ -1363,7 +1363,7 @@ internal ref struct ProtobufRuleFieldEntries
     {
         if (_capture)
         {
-            ref readonly var entry = ref _entries![index];
+            ref readonly ProtobufRuleFieldEntry entry = ref _entries![index];
             value = entry.Value;
             messagePayload = entry.MessagePayload;
             collectionSize = entry.CollectionSize;
@@ -1424,9 +1424,9 @@ internal ref struct ProtobufSingularChildEntries
         ReadOnlySpan<ProtobufFieldRulePlan> fields,
         ValidationCelMemberValues values)
     {
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
-            var field = fields[index];
+            ProtobufFieldRulePlan field = fields[index];
             if (field.Descriptor.IsRepeated ||
                 field.Child is not { HasAnyRules: true } ||
                 !values.IsSet(field.RuntimeIndex))
@@ -1435,7 +1435,7 @@ internal ref struct ProtobufSingularChildEntries
             }
 
             _entries ??= ArrayPool<ProtobufSingularChildEntry>.Shared.Rent(_capacity);
-            ref var entry = ref _entries[Count++];
+            ref ProtobufSingularChildEntry entry = ref _entries[Count++];
             entry.Field = field;
             entry.Payload = field.GetMessagePayload(values);
         }
@@ -1475,7 +1475,7 @@ internal ref struct ProtobufMapEntries
         }
 
         _entries = ArrayPool<ProtobufMapEntry>.Shared.Rent(capacity);
-        var bucketCount = 4;
+        int bucketCount = 4;
         while (bucketCount < capacity * 2)
         {
             bucketCount <<= 1;
@@ -1511,11 +1511,11 @@ internal ref struct ProtobufMapEntries
         }
 
         EnsureCapacity(Count + 1);
-        var buckets = _buckets!;
-        var bucket = (int)(Hash(field.RuntimeIndex, key) & (uint)(_bucketCount - 1));
+        int[] buckets = _buckets!;
+        int bucket = (int)(Hash(field.RuntimeIndex, key) & (uint)(_bucketCount - 1));
         while (buckets[bucket] != 0)
         {
-            ref var existing = ref _entries![buckets[bucket] - 1];
+            ref ProtobufMapEntry existing = ref _entries![buckets[bucket] - 1];
             if (existing.FieldIndex == field.RuntimeIndex && KeysEqual(existing.Key, key))
             {
                 existing.Key = key;
@@ -1526,7 +1526,7 @@ internal ref struct ProtobufMapEntries
             bucket = (bucket + 1) & (_bucketCount - 1);
         }
 
-        ref var entry = ref _entries![Count];
+        ref ProtobufMapEntry entry = ref _entries![Count];
         entry.Field = field;
         entry.FieldIndex = field.RuntimeIndex;
         entry.Key = key;
@@ -1538,10 +1538,10 @@ internal ref struct ProtobufMapEntries
     {
         if (_buckets is not null)
         {
-            var existingBucket = (int)(Hash(fieldIndex, key) & (uint)(_bucketCount - 1));
+            int existingBucket = (int)(Hash(fieldIndex, key) & (uint)(_bucketCount - 1));
             while (_buckets[existingBucket] != 0)
             {
-                ref readonly var existing = ref _entries![_buckets[existingBucket] - 1];
+                ref readonly ProtobufMapEntry existing = ref _entries![_buckets[existingBucket] - 1];
                 if (existing.FieldIndex == fieldIndex && KeysEqual(existing.Key, key))
                 {
                     return false;
@@ -1552,14 +1552,14 @@ internal ref struct ProtobufMapEntries
         }
 
         EnsureCapacity(Count + 1);
-        var buckets = _buckets!;
-        var bucket = (int)(Hash(fieldIndex, key) & (uint)(_bucketCount - 1));
+        int[] buckets = _buckets!;
+        int bucket = (int)(Hash(fieldIndex, key) & (uint)(_bucketCount - 1));
         while (buckets[bucket] != 0)
         {
             bucket = (bucket + 1) & (_bucketCount - 1);
         }
 
-        ref var entry = ref _entries![Count];
+        ref ProtobufMapEntry entry = ref _entries![Count];
         entry.FieldIndex = fieldIndex;
         entry.Key = key;
         buckets[bucket] = ++Count;
@@ -1574,7 +1574,7 @@ internal ref struct ProtobufMapEntries
         }
         else if (_rentedPayloadCount == _rentedPayloads.Length)
         {
-            var replacement = ArrayPool<byte[]>.Shared.Rent(_rentedPayloads.Length * 2);
+            byte[][] replacement = ArrayPool<byte[]>.Shared.Rent(_rentedPayloads.Length * 2);
             _rentedPayloads.AsSpan(0, _rentedPayloadCount).CopyTo(replacement);
             ArrayPool<byte[]>.Shared.Return(_rentedPayloads, clearArray: true);
             _rentedPayloads = replacement;
@@ -1592,24 +1592,24 @@ internal ref struct ProtobufMapEntries
             return;
         }
 
-        var entries = ArrayPool<ProtobufMapEntry>.Shared.Rent(requiredCount);
+        ProtobufMapEntry[] entries = ArrayPool<ProtobufMapEntry>.Shared.Rent(requiredCount);
         if (_entries is not null)
         {
             _entries.AsSpan(0, Count).CopyTo(entries);
         }
 
-        var bucketCount = 4;
+        int bucketCount = 4;
         while (bucketCount < requiredCount * 2)
         {
             bucketCount <<= 1;
         }
 
-        var buckets = ArrayPool<int>.Shared.Rent(bucketCount);
+        int[] buckets = ArrayPool<int>.Shared.Rent(bucketCount);
         Array.Clear(buckets, 0, bucketCount);
-        for (var index = 0; index < Count; index++)
+        for (int index = 0; index < Count; index++)
         {
-            ref readonly var entry = ref entries[index];
-            var bucket = (int)(Hash(entry.FieldIndex, entry.Key) & (uint)(bucketCount - 1));
+            ref readonly ProtobufMapEntry entry = ref entries[index];
+            int bucket = (int)(Hash(entry.FieldIndex, entry.Key) & (uint)(bucketCount - 1));
             while (buckets[bucket] != 0)
             {
                 bucket = (bucket + 1) & (bucketCount - 1);
@@ -1637,26 +1637,26 @@ internal ref struct ProtobufMapEntries
         ReadOnlySpan<ProtobufFieldRulePlan> fields,
         ValidationCelSizeValues sizes)
     {
-        for (var index = 0; index < fields.Length; index++)
+        for (int index = 0; index < fields.Length; index++)
         {
-            var field = fields[index];
+            ProtobufFieldRulePlan field = fields[index];
             if (field.Descriptor.IsMap)
             {
                 sizes.Set(field.RuntimeIndex + 1, 0);
             }
         }
 
-        for (var index = 0; index < Count; index++)
+        for (int index = 0; index < Count; index++)
         {
-            var fieldIndex = _entries![index].Field.RuntimeIndex + 1;
-            _ = sizes.TryGet(fieldIndex, out var count);
+            int fieldIndex = _entries![index].Field.RuntimeIndex + 1;
+            _ = sizes.TryGet(fieldIndex, out int count);
             sizes.Set(fieldIndex, count + 1);
         }
     }
 
     private static uint Hash(int fieldIndex, ValidationCelValue key)
     {
-        var hash = unchecked((uint)fieldIndex * 16777619u) ^ (uint)key.Kind;
+        uint hash = unchecked((uint)fieldIndex * 16777619u) ^ (uint)key.Kind;
         if (key.Kind == ValidationCelValueKind.Boolean)
         {
             return (hash ^ (key.Boolean ? 1u : 0u)) * 16777619u;
@@ -1667,8 +1667,8 @@ internal ref struct ProtobufMapEntries
             return (hash ^ unchecked((uint)key.Number.GetHashCode())) * 16777619u;
         }
 
-        var bytes = key.Utf8Literal.Span;
-        for (var index = 0; index < bytes.Length; index++)
+        ReadOnlySpan<byte> bytes = key.Utf8Literal.Span;
+        for (int index = 0; index < bytes.Length; index++)
         {
             hash = (hash ^ bytes[index]) * 16777619u;
         }
@@ -1697,7 +1697,7 @@ internal ref struct ProtobufMapEntries
     {
         if (_rentedPayloads is not null)
         {
-            for (var index = 0; index < _rentedPayloadCount; index++)
+            for (int index = 0; index < _rentedPayloadCount; index++)
             {
                 ArrayPool<byte>.Shared.Return(_rentedPayloads[index]);
             }
@@ -1783,11 +1783,11 @@ internal sealed class ProtobufCompiledRuleSet
         var memberPaths = new List<byte[][]>();
         var usedMemberIndexes = new HashSet<int>();
         var compiled = new CompiledValidationRule[rules.Count];
-        var usesSize = false;
-        var usesRootSize = false;
-        var usesCachedEquality = false;
-        var equalityIndexOffset = 0;
-        for (var index = 0; index < rules.Count; index++)
+        bool usesSize = false;
+        bool usesRootSize = false;
+        bool usesCachedEquality = false;
+        int equalityIndexOffset = 0;
+        for (int index = 0; index < rules.Count; index++)
         {
             var rule = CompiledValidationRule.Compile(
                 rules[index],
@@ -1802,7 +1802,7 @@ internal sealed class ProtobufCompiledRuleSet
             equalityIndexOffset += rule.EqualityPairs.Length;
         }
 
-        var members = usedMemberIndexes.Count == 0 || valueDescriptor is null
+        ProtobufMemberResolver? members = usedMemberIndexes.Count == 0 || valueDescriptor is null
             ? null
             : ProtobufMemberResolver.Create(valueDescriptor, memberPaths, usedMemberIndexes);
         return new ProtobufCompiledRuleSet(
@@ -1836,10 +1836,10 @@ internal sealed class ProtobufCompiledRuleSet
             value = value with { Utf8Literal = messagePayload };
         }
 
-        var memberValues = _memberCount == 0
+        ValidationCelMemberValues memberValues = _memberCount == 0
             ? default
             : CompiledValidationRule.GetMemberValues(_memberCount);
-        var sizes = UsesSize || _members is not null
+        ValidationCelSizeValues sizes = UsesSize || _members is not null
             ? CompiledValidationRule.GetSizeValues(_memberCount + 1)
             : default;
         if (rootSize >= 0 && UsesSize)
@@ -1852,20 +1852,20 @@ internal sealed class ProtobufCompiledRuleSet
             _members.Resolve(messagePayload, memberValues, sizes);
         }
 
-        var equalityGeneration = _usesCachedEquality
+        uint equalityGeneration = _usesCachedEquality
             ? CompiledValidationRule.BeginEqualityResolution()
             : 0;
 
         ValidationCelStrings.Begin(_memberCount + 1, messagePayload.Length);
         try
         {
-            for (var index = 0; index < _rules.Length; index++)
+            for (int index = 0; index < _rules.Length; index++)
             {
-                var rule = _rules[index];
+                CompiledValidationRule rule = _rules[index];
                 try
                 {
                     PrepareMessageEqualities(rule, value, memberValues, equalityGeneration);
-                    var result = rule.Evaluate(value, now, memberValues, sizes, equalityGeneration);
+                    ValidationResult result = rule.Evaluate(value, now, memberValues, sizes, equalityGeneration);
                     if (result.Kind == ValidationResultKind.Boolean ? result.Boolean : result.String!.Length == 0)
                     {
                         continue;
@@ -1902,18 +1902,18 @@ internal sealed class ProtobufCompiledRuleSet
         ValidationCelMemberValues memberValues,
         uint equalityGeneration)
     {
-        var pairs = rule.EqualityPairs;
-        for (var index = 0; index < pairs.Length; index++)
+        ValidationCelEqualityPair[] pairs = rule.EqualityPairs;
+        for (int index = 0; index < pairs.Length; index++)
         {
-            var pair = pairs[index];
-            var left = GetValue(pair.LeftValueIndex, rootValue, memberValues);
-            var right = GetValue(pair.RightValueIndex, rootValue, memberValues);
+            ValidationCelEqualityPair pair = pairs[index];
+            ValidationCelValue left = GetValue(pair.LeftValueIndex, rootValue, memberValues);
+            ValidationCelValue right = GetValue(pair.RightValueIndex, rootValue, memberValues);
             if (left.Kind != right.Kind || !left.Json.IsEmpty || !right.Json.IsEmpty)
             {
                 continue;
             }
 
-            var equal = left.Kind switch
+            bool equal = left.Kind switch
             {
                 ValidationCelValueKind.Object => AreMessageValuesEqual(
                     pair,
@@ -1937,8 +1937,8 @@ internal sealed class ProtobufCompiledRuleSet
         ValidationCelValue left,
         ValidationCelValue right)
     {
-        var leftDescriptor = GetMessageDescriptor(pair.LeftValueIndex);
-        var rightDescriptor = GetMessageDescriptor(pair.RightValueIndex);
+        MessageDescriptor? leftDescriptor = GetMessageDescriptor(pair.LeftValueIndex);
+        MessageDescriptor? rightDescriptor = GetMessageDescriptor(pair.RightValueIndex);
         return leftDescriptor is not null &&
             ReferenceEquals(leftDescriptor, rightDescriptor) &&
             ProtobufSemanticEquality.AreEqual(
@@ -1952,8 +1952,8 @@ internal sealed class ProtobufCompiledRuleSet
         ValidationCelValue left,
         ValidationCelValue right)
     {
-        var leftDescriptor = GetFieldDescriptor(pair.LeftValueIndex);
-        var rightDescriptor = GetFieldDescriptor(pair.RightValueIndex);
+        FieldDescriptor? leftDescriptor = GetFieldDescriptor(pair.LeftValueIndex);
+        FieldDescriptor? rightDescriptor = GetFieldDescriptor(pair.RightValueIndex);
         return leftDescriptor is { IsRepeated: true } &&
             rightDescriptor is { IsRepeated: true } &&
             ProtobufSemanticEquality.AreRepeatedFieldValuesEqual(
@@ -2011,7 +2011,7 @@ internal sealed class ProtobufMemberResolver
     {
         var memberDescriptors = new FieldDescriptor?[paths.Count];
         var resolver = new ProtobufMemberResolver(descriptor, memberDescriptors);
-        foreach (var memberIndex in usedIndexes)
+        foreach (int memberIndex in usedIndexes)
         {
             resolver.Add(descriptor, paths[memberIndex], memberIndex, depth: 0);
         }
@@ -2023,9 +2023,9 @@ internal sealed class ProtobufMemberResolver
     private void Freeze()
     {
         _nodes = [.. _fields.Values];
-        for (var index = 0; index < _nodes.Length; index++)
+        for (int index = 0; index < _nodes.Length; index++)
         {
-            var node = _nodes[index];
+            ProtobufMemberNode node = _nodes[index];
             node.RuntimeIndex = index;
             _hasMapMembers |= node is { MemberIndex: >= 0, Descriptor: { IsMap: true } };
             node.Child?.Freeze();
@@ -2040,11 +2040,11 @@ internal sealed class ProtobufMemberResolver
                 $"Protobuf validation member path exceeds {ProtobufInlineRuleValidator.MaximumValidationDepth} levels.");
         }
 
-        var name = Encoding.UTF8.GetString(path[depth]);
-        var field = descriptor.FindFieldByName(name)
+        string name = Encoding.UTF8.GetString(path[depth]);
+        FieldDescriptor field = descriptor.FindFieldByName(name)
             ?? throw new SchemaRegistryRuleException(
                 $"Protobuf validation rule refers to unknown field '{name}' on '{descriptor.FullName}'.");
-        if (!_fields.TryGetValue(field.FieldNumber, out var node))
+        if (!_fields.TryGetValue(field.FieldNumber, out ProtobufMemberNode? node))
         {
             node = new ProtobufMemberNode(field);
             _fields.Add(field.FieldNumber, node);
@@ -2052,9 +2052,9 @@ internal sealed class ProtobufMemberResolver
 
         if (field.ContainingOneof is { } oneof)
         {
-            for (var index = 0; index < oneof.Fields.Count; index++)
+            for (int index = 0; index < oneof.Fields.Count; index++)
             {
-                var sibling = oneof.Fields[index];
+                FieldDescriptor sibling = oneof.Fields[index];
                 _fields.TryAdd(sibling.FieldNumber, new ProtobufMemberNode(sibling));
             }
         }
@@ -2078,7 +2078,7 @@ internal sealed class ProtobufMemberResolver
 
     internal MessageDescriptor? GetMessageDescriptor(int memberIndex)
     {
-        var descriptor = _memberDescriptors[memberIndex];
+        FieldDescriptor? descriptor = _memberDescriptors[memberIndex];
         return descriptor?.FieldType is FieldType.Message or FieldType.Group
             ? descriptor.MessageType
             : null;
@@ -2106,15 +2106,15 @@ internal sealed class ProtobufMemberResolver
         var reader = new ProtobufValidationWireReader(payload);
         try
         {
-            while (reader.TryRead(out var field))
+            while (reader.TryRead(out ProtobufValidationWireField field))
             {
-                if (!_fields.TryGetValue(field.Number, out var node) ||
+                if (!_fields.TryGetValue(field.Number, out ProtobufMemberNode? node) ||
                     !node.Matches(field))
                 {
                     continue;
                 }
 
-                var previous = oneofs.Select(node.OneofIndex, node.RuntimeIndex);
+                int previous = oneofs.Select(node.OneofIndex, node.RuntimeIndex);
                 if (previous >= 0 && previous != node.RuntimeIndex)
                 {
                     _nodes[previous].Clear(values, ref nestedPayloads);
@@ -2123,13 +2123,13 @@ internal sealed class ProtobufMemberResolver
                 node.Observe(field, values, sizes, ref nestedPayloads);
             }
 
-            for (var index = 0; index < _nodes.Length; index++)
+            for (int index = 0; index < _nodes.Length; index++)
             {
-                var node = _nodes[index];
+                ProtobufMemberNode node = _nodes[index];
                 node.ApplyDefault(payload, values, sizes);
                 if (node.Child is not null)
                 {
-                    _ = nestedPayloads.TryGet(index, out var childPayload);
+                    _ = nestedPayloads.TryGet(index, out ReadOnlyMemory<byte> childPayload);
                     node.Child.Resolve(childPayload, values, sizes);
                 }
             }
@@ -2154,15 +2154,15 @@ internal sealed class ProtobufMemberResolver
         var reader = new ProtobufValidationWireReader(payload);
         try
         {
-            while (reader.TryRead(out var field))
+            while (reader.TryRead(out ProtobufValidationWireField field))
             {
-                if (!_fields.TryGetValue(field.Number, out var node) ||
+                if (!_fields.TryGetValue(field.Number, out ProtobufMemberNode? node) ||
                     !node.Matches(field))
                 {
                     continue;
                 }
 
-                var previous = oneofs.Select(node.OneofIndex, node.RuntimeIndex);
+                int previous = oneofs.Select(node.OneofIndex, node.RuntimeIndex);
                 if (previous >= 0 && previous != node.RuntimeIndex)
                 {
                     _nodes[previous].Clear(values, ref nestedPayloads);
@@ -2171,13 +2171,13 @@ internal sealed class ProtobufMemberResolver
                 node.ObserveWithMaps(field, values, sizes, ref nestedPayloads, ref mapKeys);
             }
 
-            for (var index = 0; index < _nodes.Length; index++)
+            for (int index = 0; index < _nodes.Length; index++)
             {
-                var node = _nodes[index];
+                ProtobufMemberNode node = _nodes[index];
                 node.ApplyDefault(payload, values, sizes);
                 if (node.Child is not null)
                 {
-                    _ = nestedPayloads.TryGet(index, out var childPayload);
+                    _ = nestedPayloads.TryGet(index, out ReadOnlyMemory<byte> childPayload);
                     node.Child.Resolve(childPayload, values, sizes);
                 }
             }
@@ -2234,11 +2234,11 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
         {
             if (descriptor.IsRepeated)
             {
-                var count = field.WireType == ProtobufWireType.LengthDelimited &&
+                int count = field.WireType == ProtobufWireType.LengthDelimited &&
                             ProtobufValidationValueDecoder.IsPackable(descriptor)
                     ? ProtobufValidationValueDecoder.CountPacked(descriptor, field.Payload, _isClosedEnum)
                     : 1;
-                if (!sizes.TryGet(MemberIndex + 1, out var current))
+                if (!sizes.TryGet(MemberIndex + 1, out int current))
                 {
                     current = 0;
                 }
@@ -2250,7 +2250,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
             }
             else
             {
-                var decoded = ProtobufValidationValueDecoder.Decode(descriptor, field);
+                ValidationCelValue decoded = ProtobufValidationValueDecoder.Decode(descriptor, field);
                 if (descriptor.FieldType is FieldType.Message or FieldType.Group &&
                     values.IsSet(MemberIndex))
                 {
@@ -2326,7 +2326,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
 
         if (mapKeys.AddKey(RuntimeIndex, ReadMapKey(field.Payload)))
         {
-            if (!sizes.TryGet(MemberIndex + 1, out var current))
+            if (!sizes.TryGet(MemberIndex + 1, out int current))
             {
                 current = 0;
             }
@@ -2353,10 +2353,10 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
 
     private ValidationCelValue ReadMapKey(ReadOnlyMemory<byte> payload)
     {
-        var mapKey = _mapKey!;
-        var key = ProtobufValidationValueDecoder.Default(mapKey);
+        FieldDescriptor mapKey = _mapKey!;
+        ValidationCelValue key = ProtobufValidationValueDecoder.Default(mapKey);
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field.Number == mapKey.FieldNumber &&
                 ProtobufValidationValueDecoder.MatchesWireType(mapKey, field.WireType))
@@ -2397,8 +2397,8 @@ internal ref struct ProtobufOneofSelections
             return -1;
         }
 
-        ref var selected = ref _selections[oneofIndex];
-        var previous = selected;
+        ref int selected = ref _selections[oneofIndex];
+        int previous = selected;
         selected = runtimeIndex;
         return previous;
     }
@@ -2435,7 +2435,7 @@ internal ref struct ProtobufNestedMemberPayloads
     internal void Observe(int index, ReadOnlyMemory<byte> payload)
     {
         EnsurePayloads();
-        ref var current = ref _payloads![index];
+        ref ReadOnlyMemory<byte> current = ref _payloads![index];
         current = _observed![index] == 0
             ? payload
             : _childMerged.Merge(index, current, payload);
@@ -2523,7 +2523,7 @@ internal static class ProtobufValidationValueDecoder
             return HasWrapperValue(descriptor.MessageType, field.Payload) ? current : previous;
         }
 
-        var mergedPayload = mergedMessages.Merge(
+        ReadOnlyMemory<byte> mergedPayload = mergedMessages.Merge(
             runtimeIndex,
             previous.Utf8Literal,
             current.Utf8Literal);
@@ -2543,7 +2543,7 @@ internal static class ProtobufValidationValueDecoder
             return HasWrapperValue(descriptor.MessageType, field.Payload) ? current : previous;
         }
 
-        var mergedPayload = mergedMessages.Merge(
+        ReadOnlyMemory<byte> mergedPayload = mergedMessages.Merge(
             runtimeIndex,
             previous.Utf8Literal,
             current.Utf8Literal);
@@ -2644,13 +2644,13 @@ internal static class ProtobufValidationValueDecoder
                 : DecodeMessage(descriptor.MessageType, default);
         }
 
-        var proto = descriptor.ToProto();
+        FieldDescriptorProto proto = descriptor.ToProto();
         if (!proto.HasDefaultValue)
         {
             return Default(descriptor);
         }
 
-        var value = proto.DefaultValue;
+        string value = proto.DefaultValue;
         return descriptor.FieldType switch
         {
             FieldType.Double or FieldType.Float => ValidationCelValue.FromFloating(ParseFloating(value)),
@@ -2681,8 +2681,8 @@ internal static class ProtobufValidationValueDecoder
         ReadOnlyMemory<byte> payload,
         bool isClosedEnum)
     {
-        var fieldType = descriptor.FieldType;
-        var wireType = fieldType switch
+        FieldType fieldType = descriptor.FieldType;
+        ProtobufWireType wireType = fieldType switch
         {
             FieldType.Double or FieldType.Fixed64 or FieldType.SFixed64 => ProtobufWireType.Fixed64,
             FieldType.Float or FieldType.Fixed32 or FieldType.SFixed32 => ProtobufWireType.Fixed32,
@@ -2698,14 +2698,14 @@ internal static class ProtobufValidationValueDecoder
             return payload.Length / sizeof(uint);
         }
 
-        var count = 0;
-        var span = payload.Span;
-        var offset = 0;
+        int count = 0;
+        ReadOnlySpan<byte> span = payload.Span;
+        int offset = 0;
         if (isClosedEnum)
         {
             while (offset < span.Length)
             {
-                var value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
+                ulong value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
                 if (descriptor.EnumType.FindValueByNumber(unchecked((int)value)) is not null)
                 {
                     count++;
@@ -2801,7 +2801,7 @@ internal static class ProtobufValidationValueDecoder
     internal static bool IsClosedEnum(FieldDescriptor descriptor)
     {
 #pragma warning disable CS0618 // Google.Protobuf exposes no public inherited enum-feature API.
-        var syntax = descriptor.EnumType.File.Syntax;
+        Syntax syntax = descriptor.EnumType.File.Syntax;
         if (syntax != Syntax.Editions)
         {
             return syntax == Syntax.Proto2;
@@ -2815,7 +2815,7 @@ internal static class ProtobufValidationValueDecoder
 
     private static bool ResolveEditionEnumClosure(EnumDescriptor descriptor)
     {
-        var features = descriptor.ToProto().Options?.Features;
+        FeatureSet? features = descriptor.ToProto().Options?.Features;
         if (features is { HasEnumType: true })
         {
             return features.EnumType == FeatureSet.Types.EnumType.Closed;
@@ -2852,8 +2852,8 @@ internal static class ProtobufValidationValueDecoder
         if (IsWrapper(descriptor.FullName) && descriptor.FindFieldByNumber(1) is { } valueField)
         {
             var reader = new ProtobufValidationWireReader(payload);
-            var value = Default(valueField);
-            while (reader.TryRead(out var field))
+            ValidationCelValue value = Default(valueField);
+            while (reader.TryRead(out ProtobufValidationWireField field))
             {
                 if (field.Number == 1 && MatchesWireType(valueField, field.WireType))
                 {
@@ -2877,9 +2877,9 @@ internal static class ProtobufValidationValueDecoder
         MessageDescriptor descriptor,
         ReadOnlyMemory<byte> payload)
     {
-        var valueField = descriptor.FindFieldByNumber(1)!;
+        FieldDescriptor valueField = descriptor.FindFieldByNumber(1)!;
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field.Number == 1 && MatchesWireType(valueField, field.WireType))
             {
@@ -2903,8 +2903,8 @@ internal static class ProtobufValidationValueDecoder
 
     private static decimal ParseSignedInteger(string value)
     {
-        var negative = value.Length != 0 && value[0] == '-';
-        var magnitude = ParseUnsignedIntegerMagnitude(
+        bool negative = value.Length != 0 && value[0] == '-';
+        ulong magnitude = ParseUnsignedIntegerMagnitude(
             value.AsSpan(negative || value.Length != 0 && value[0] == '+' ? 1 : 0));
         return negative ? -(decimal)magnitude : magnitude;
     }
@@ -2924,7 +2924,7 @@ internal static class ProtobufValidationValueDecoder
         if (value.Length > 1 && value[0] == '0')
         {
             ulong result = 0;
-            for (var index = 1; index < value.Length; index++)
+            for (int index = 1; index < value.Length; index++)
             {
                 if (value[index] is not (>= '0' and <= '7'))
                 {
@@ -2943,9 +2943,9 @@ internal static class ProtobufValidationValueDecoder
     private static byte[] ParseBytesDefault(string value)
     {
         var bytes = new List<byte>(value.Length);
-        for (var index = 0; index < value.Length; index++)
+        for (int index = 0; index < value.Length; index++)
         {
-            var current = value[index];
+            char current = value[index];
             if (current != '\\')
             {
                 bytes.Add(checked((byte)current));
@@ -2960,8 +2960,8 @@ internal static class ProtobufValidationValueDecoder
             current = value[index];
             if (current is >= '0' and <= '7')
             {
-                var octal = current - '0';
-                for (var digit = 1; digit < 3 && index + 1 < value.Length &&
+                int octal = current - '0';
+                for (int digit = 1; digit < 3 && index + 1 < value.Length &&
                      value[index + 1] is >= '0' and <= '7'; digit++)
                 {
                     octal = octal * 8 + value[++index] - '0';
@@ -2973,12 +2973,12 @@ internal static class ProtobufValidationValueDecoder
 
             if (current is 'x' or 'X')
             {
-                if (++index == value.Length || !TryParseHex(value[index], out var parsed))
+                if (++index == value.Length || !TryParseHex(value[index], out int parsed))
                 {
                     throw new SchemaRegistryRuleException("Protobuf bytes default has an invalid hexadecimal escape.");
                 }
 
-                if (index + 1 < value.Length && TryParseHex(value[index + 1], out var low))
+                if (index + 1 < value.Length && TryParseHex(value[index + 1], out int low))
                 {
                     parsed = parsed * 16 + low;
                     index++;
@@ -3023,9 +3023,9 @@ internal static class ProtobufValidationValueDecoder
     private static decimal ReadSecondsAndNanos(ReadOnlyMemory<byte> payload)
     {
         long seconds = 0;
-        var nanos = 0;
+        int nanos = 0;
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field is { Number: 1, WireType: ProtobufWireType.Varint })
             {
@@ -3056,7 +3056,7 @@ internal static class ProtobufValidationValueDecoder
 
     private static int DecodeZigZag32(ulong value)
     {
-        var truncated = unchecked((uint)value);
+        uint truncated = unchecked((uint)value);
         return unchecked((int)(truncated >> 1) ^ -(int)(truncated & 1));
     }
 
@@ -3245,13 +3245,13 @@ internal static class ProtobufSemanticEquality
                         remainingDepth);
                 }
 
-                var fields = descriptor.Fields.InFieldNumberOrder();
-                for (var index = 0; index < fields.Count; index++)
+                IList<FieldDescriptor> fields = descriptor.Fields.InFieldNumberOrder();
+                for (int index = 0; index < fields.Count; index++)
                 {
-                    var field = fields[index];
+                    FieldDescriptor field = fields[index];
                     if (field.IsRepeated)
                     {
-                        var areEqual = field.IsMap
+                        bool areEqual = field.IsMap
                             ? AreMapValuesEqual(field, left, right, remainingDepth)
                             : field.FieldType == FieldType.Enum &&
                               ProtobufValidationValueDecoder.IsClosedEnum(field)
@@ -3265,8 +3265,8 @@ internal static class ProtobufSemanticEquality
                         continue;
                     }
 
-                    ref readonly var leftField = ref leftState[field.Index];
-                    ref readonly var rightField = ref rightState[field.Index];
+                    ref readonly ProtobufSemanticFieldState leftField = ref leftState[field.Index];
+                    ref readonly ProtobufSemanticFieldState rightField = ref rightState[field.Index];
                     if (!AreSingularValuesEqual(field, leftField, rightField, remainingDepth))
                     {
                         return false;
@@ -3294,13 +3294,13 @@ internal static class ProtobufSemanticEquality
         ReadOnlyMemory<byte> right,
         int remainingDepth)
     {
-        var fields = descriptor.Fields.InFieldNumberOrder();
-        for (var index = 0; index < fields.Count; index++)
+        IList<FieldDescriptor> fields = descriptor.Fields.InFieldNumberOrder();
+        for (int index = 0; index < fields.Count; index++)
         {
-            var field = fields[index];
+            FieldDescriptor field = fields[index];
             if (field.IsRepeated)
             {
-                var areEqual = field.IsMap
+                bool areEqual = field.IsMap
                     ? AreMapValuesEqual(field, left, right, remainingDepth)
                     : field.FieldType == FieldType.Enum
                         ? AreClosedEnumRepeatedValuesEqual(field, left, right)
@@ -3313,8 +3313,8 @@ internal static class ProtobufSemanticEquality
                 continue;
             }
 
-            ref readonly var leftField = ref leftState[field.Index];
-            ref readonly var rightField = ref rightState[field.Index];
+            ref readonly ProtobufSemanticFieldState leftField = ref leftState[field.Index];
+            ref readonly ProtobufSemanticFieldState rightField = ref rightState[field.Index];
             if (!AreSingularValuesEqual(field, leftField, rightField, remainingDepth))
             {
                 return false;
@@ -3359,8 +3359,8 @@ internal static class ProtobufSemanticEquality
                 return false;
             }
 
-            var present = left.IsSet ? left.Field : right.Field;
-            var presentDescriptor = left.IsSet ? leftDescriptor : rightDescriptor;
+            ProtobufValidationWireField present = left.IsSet ? left.Field : right.Field;
+            FieldDescriptor presentDescriptor = left.IsSet ? leftDescriptor : rightDescriptor;
             return IsScalarDefaultValue(presentDescriptor, present);
         }
 
@@ -3410,8 +3410,8 @@ internal static class ProtobufSemanticEquality
         var rightReader = new ProtobufRepeatedValueReader(right, rightDescriptor);
         while (true)
         {
-            var hasLeft = leftReader.TryRead(out var leftField);
-            var hasRight = rightReader.TryRead(out var rightField);
+            bool hasLeft = leftReader.TryRead(out ProtobufValidationWireField leftField);
+            bool hasRight = rightReader.TryRead(out ProtobufValidationWireField rightField);
             if (!hasLeft || !hasRight)
             {
                 return hasLeft == hasRight;
@@ -3461,8 +3461,8 @@ internal static class ProtobufSemanticEquality
         var rightReader = new ProtobufClosedEnumRepeatedValueReader(right, rightDescriptor);
         while (true)
         {
-            var hasLeft = leftReader.TryRead(out var leftField);
-            var hasRight = rightReader.TryRead(out var rightField);
+            bool hasLeft = leftReader.TryRead(out ProtobufValidationWireField leftField);
+            bool hasRight = rightReader.TryRead(out ProtobufValidationWireField rightField);
             if (!hasLeft || !hasRight)
             {
                 return hasLeft == hasRight;
@@ -3507,12 +3507,12 @@ internal static class ProtobufSemanticEquality
                     return false;
                 }
 
-                var leftValueDescriptor = leftDescriptor.MessageType.FindFieldByNumber(2);
-                var rightValueDescriptor = rightDescriptor.MessageType.FindFieldByNumber(2);
-                for (var index = 0; index < leftMap.Count; index++)
+                FieldDescriptor leftValueDescriptor = leftDescriptor.MessageType.FindFieldByNumber(2);
+                FieldDescriptor rightValueDescriptor = rightDescriptor.MessageType.FindFieldByNumber(2);
+                for (int index = 0; index < leftMap.Count; index++)
                 {
-                    var entry = leftMap[index];
-                    if (!rightMap.TryGet(entry.Key, out var rightValue) ||
+                    ProtobufSemanticMapEntry entry = leftMap[index];
+                    if (!rightMap.TryGet(entry.Key, out ProtobufSemanticFieldState rightValue) ||
                         !AreSingularValuesEqual(
                             leftValueDescriptor,
                             entry.Value,
@@ -3610,7 +3610,7 @@ internal ref struct ProtobufSemanticMessageState
         MessageDescriptor descriptor,
         ReadOnlyMemory<byte> payload)
     {
-        var fieldCount = descriptor.Fields.InDeclarationOrder().Count;
+        int fieldCount = descriptor.Fields.InDeclarationOrder().Count;
         _fields = ProtobufSemanticFieldBuffers.Rent(fieldCount, out _bufferDepth);
         _fieldCount = fieldCount;
         _mergedMessages = new ProtobufMergedMessageBuffers(fieldCount);
@@ -3623,9 +3623,9 @@ internal ref struct ProtobufSemanticMessageState
             try
             {
                 var reader = new ProtobufValidationWireReader(payload);
-                while (reader.TryRead(out var wireField))
+                while (reader.TryRead(out ProtobufValidationWireField wireField))
                 {
-                    var field = descriptor.FindFieldByNumber(wireField.Number);
+                    FieldDescriptor field = descriptor.FindFieldByNumber(wireField.Number);
                     if (field is null)
                     {
                         HasUnknownFields = true;
@@ -3652,14 +3652,14 @@ internal ref struct ProtobufSemanticMessageState
                         continue;
                     }
 
-                    var previous = oneofs.Select(field.ContainingOneof?.Index ?? -1, field.Index);
+                    int previous = oneofs.Select(field.ContainingOneof?.Index ?? -1, field.Index);
                     if (previous >= 0 && previous != field.Index)
                     {
                         _fields[previous] = default;
                         _mergedMessages.Clear(previous);
                     }
 
-                    ref var state = ref _fields[field.Index];
+                    ref ProtobufSemanticFieldState state = ref _fields[field.Index];
                     if (state.IsSet && field.FieldType is FieldType.Message or FieldType.Group)
                     {
                         wireField = wireField with
@@ -3705,11 +3705,11 @@ internal ref struct ProtobufSemanticMessageState
         FieldDescriptor descriptor,
         ReadOnlyMemory<byte> payload)
     {
-        var span = payload.Span;
-        var offset = 0;
+        ReadOnlySpan<byte> span = payload.Span;
+        int offset = 0;
         while (offset < span.Length)
         {
-            var value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
+            ulong value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
             if (descriptor.EnumType.FindValueByNumber(unchecked((int)value)) is null)
             {
                 return true;
@@ -3742,7 +3742,7 @@ internal static class ProtobufSemanticFieldBuffers
     internal static ProtobufSemanticFieldState[] Rent(int count, out int depth)
     {
         depth = t_depth++;
-        var buffers = t_buffers;
+        ProtobufSemanticFieldState[][]? buffers = t_buffers;
         if (buffers is null)
         {
             t_buffers = buffers = new ProtobufSemanticFieldState[4][];
@@ -3753,7 +3753,7 @@ internal static class ProtobufSemanticFieldBuffers
             t_buffers = buffers;
         }
 
-        var fields = buffers[depth];
+        ProtobufSemanticFieldState[] fields = buffers[depth];
         if (fields is null || fields.Length < count)
         {
             buffers[depth] = fields = new ProtobufSemanticFieldState[Math.Max(count, 8)];
@@ -3847,10 +3847,10 @@ internal ref struct ProtobufUnknownFieldSetState
     internal void Add(MessageDescriptor? descriptor, ReadOnlyMemory<byte> payload)
     {
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
-            var known = descriptor?.FindFieldByNumber(field.Number);
-            var isClosedEnum = known?.FieldType == FieldType.Enum &&
+            FieldDescriptor? known = descriptor?.FindFieldByNumber(field.Number);
+            bool isClosedEnum = known?.FieldType == FieldType.Enum &&
                 ProtobufValidationValueDecoder.IsClosedEnum(known);
             if (known is null ||
                 !ProtobufValidationValueDecoder.MatchesField(known, field, isClosedEnum))
@@ -3884,11 +3884,11 @@ internal ref struct ProtobufUnknownFieldSetState
         FieldDescriptor descriptor,
         ProtobufValidationWireField packedField)
     {
-        var span = packedField.Payload.Span;
-        var offset = 0;
+        ReadOnlySpan<byte> span = packedField.Payload.Span;
+        int offset = 0;
         while (offset < span.Length)
         {
-            var value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
+            ulong value = ProtobufValidationWireReader.ReadVarint(span, ref offset);
             if (descriptor.EnumType.FindValueByNumber(unchecked((int)value)) is null)
             {
                 Add(new ProtobufValidationWireField(
@@ -3904,13 +3904,13 @@ internal ref struct ProtobufUnknownFieldSetState
 
     internal void Add(ProtobufValidationWireField field)
     {
-        var bucket = FindBucket(field.Number, field.WireType);
-        var entryIndex = GetBucket(bucket);
+        int bucket = FindBucket(field.Number, field.WireType);
+        int entryIndex = GetBucket(bucket);
         if (entryIndex >= 0)
         {
-            var valueIndex = AppendValue(field);
-            var entry = GetEntry(entryIndex);
-            var last = GetValue(entry.LastValue);
+            int valueIndex = AppendValue(field);
+            Entry entry = GetEntry(entryIndex);
+            Value last = GetValue(entry.LastValue);
             last.Next = valueIndex;
             SetValue(entry.LastValue, last);
             entry.LastValue = valueIndex;
@@ -3921,7 +3921,7 @@ internal ref struct ProtobufUnknownFieldSetState
 
         EnsureEntryCapacity(_entryCount + 1);
         bucket = FindBucket(field.Number, field.WireType);
-        var firstValue = AppendValue(field);
+        int firstValue = AppendValue(field);
         SetEntry(_entryCount, new Entry
         {
             Number = field.Number,
@@ -3942,21 +3942,21 @@ internal ref struct ProtobufUnknownFieldSetState
             return false;
         }
 
-        for (var index = 0; index < _entryCount; index++)
+        for (int index = 0; index < _entryCount; index++)
         {
-            var leftEntry = GetEntry(index);
-            if (!other.TryGetEntry(leftEntry.Number, leftEntry.WireType, out var rightEntry) ||
+            Entry leftEntry = GetEntry(index);
+            if (!other.TryGetEntry(leftEntry.Number, leftEntry.WireType, out Entry rightEntry) ||
                 leftEntry.Count != rightEntry.Count)
             {
                 return false;
             }
 
-            var leftValue = leftEntry.FirstValue;
-            var rightValue = rightEntry.FirstValue;
+            int leftValue = leftEntry.FirstValue;
+            int rightValue = rightEntry.FirstValue;
             while (leftValue >= 0 && rightValue >= 0)
             {
-                var left = GetValue(leftValue);
-                var right = other.GetValue(rightValue);
+                Value left = GetValue(leftValue);
+                Value right = other.GetValue(rightValue);
                 if (!ValuesEqual(left.Field, right.Field, remainingDepth))
                 {
                     return false;
@@ -3980,7 +3980,7 @@ internal ref struct ProtobufUnknownFieldSetState
         ProtobufWireType wireType,
         out Entry entry)
     {
-        var entryIndex = GetBucket(FindBucket(number, wireType));
+        int entryIndex = GetBucket(FindBucket(number, wireType));
         if (entryIndex >= 0)
         {
             entry = GetEntry(entryIndex);
@@ -3993,10 +3993,10 @@ internal ref struct ProtobufUnknownFieldSetState
 
     private int FindBucket(int number, ProtobufWireType wireType)
     {
-        var bucket = (int)(Hash(number, wireType) & (uint)(_bucketCapacity - 1));
+        int bucket = (int)(Hash(number, wireType) & (uint)(_bucketCapacity - 1));
         while (GetBucket(bucket) is var entryIndex && entryIndex >= 0)
         {
-            var entry = GetEntry(entryIndex);
+            Entry entry = GetEntry(entryIndex);
             if (entry.Number == number && entry.WireType == wireType)
             {
                 return bucket;
@@ -4011,7 +4011,7 @@ internal ref struct ProtobufUnknownFieldSetState
     private int AppendValue(ProtobufValidationWireField field)
     {
         EnsureValueCapacity(_valueCount + 1);
-        var index = _valueCount++;
+        int index = _valueCount++;
         SetValue(index, new Value { Field = field, Next = -1 });
         return index;
     }
@@ -4023,20 +4023,20 @@ internal ref struct ProtobufUnknownFieldSetState
             return;
         }
 
-        var entryCapacity = Math.Max(requiredCount, _entryCapacity * 2);
-        var bucketCapacity = entryCapacity * 2;
-        var entries = ArrayPool<Entry>.Shared.Rent(entryCapacity);
-        for (var index = 0; index < _entryCount; index++)
+        int entryCapacity = Math.Max(requiredCount, _entryCapacity * 2);
+        int bucketCapacity = entryCapacity * 2;
+        Entry[] entries = ArrayPool<Entry>.Shared.Rent(entryCapacity);
+        for (int index = 0; index < _entryCount; index++)
         {
             entries[index] = GetEntry(index);
         }
 
-        var buckets = ArrayPool<int>.Shared.Rent(bucketCapacity);
+        int[] buckets = ArrayPool<int>.Shared.Rent(bucketCapacity);
         buckets.AsSpan(0, bucketCapacity).Fill(-1);
-        for (var index = 0; index < _entryCount; index++)
+        for (int index = 0; index < _entryCount; index++)
         {
-            var entry = entries[index];
-            var bucket = (int)(Hash(entry.Number, entry.WireType) & (uint)(bucketCapacity - 1));
+            Entry entry = entries[index];
+            int bucket = (int)(Hash(entry.Number, entry.WireType) & (uint)(bucketCapacity - 1));
             while (buckets[bucket] >= 0)
             {
                 bucket = (bucket + 1) & (bucketCapacity - 1);
@@ -4068,9 +4068,9 @@ internal ref struct ProtobufUnknownFieldSetState
             return;
         }
 
-        var valueCapacity = Math.Max(requiredCount, _valueCapacity * 2);
-        var values = ArrayPool<Value>.Shared.Rent(valueCapacity);
-        for (var index = 0; index < _valueCount; index++)
+        int valueCapacity = Math.Max(requiredCount, _valueCapacity * 2);
+        Value[] values = ArrayPool<Value>.Shared.Rent(valueCapacity);
+        for (int index = 0; index < _valueCount; index++)
         {
             values[index] = GetValue(index);
         }
@@ -4233,12 +4233,12 @@ internal ref struct ProtobufSemanticMapState
         Span<int> initialBuckets = _initialBuckets;
         initialBuckets.Fill(-1);
 
-        var keyDescriptor = descriptor.MessageType.FindFieldByNumber(1);
-        var valueDescriptor = descriptor.MessageType.FindFieldByNumber(2);
+        FieldDescriptor keyDescriptor = descriptor.MessageType.FindFieldByNumber(1);
+        FieldDescriptor valueDescriptor = descriptor.MessageType.FindFieldByNumber(2);
         try
         {
             var reader = new ProtobufValidationWireReader(payload);
-            while (reader.TryRead(out var field))
+            while (reader.TryRead(out ProtobufValidationWireField field))
             {
                 if (field.Number != descriptor.FieldNumber ||
                     !ProtobufValidationValueDecoder.MatchesWireType(descriptor, field.WireType))
@@ -4246,14 +4246,14 @@ internal ref struct ProtobufSemanticMapState
                     continue;
                 }
 
-                var key = ProtobufValidationValueDecoder.Default(keyDescriptor);
+                ValidationCelValue key = ProtobufValidationValueDecoder.Default(keyDescriptor);
                 var value = default(ProtobufSemanticFieldState);
                 byte[]? rentedValuePayload = null;
-                var mergedLength = 0;
+                int mergedLength = 0;
                 try
                 {
                     var entryReader = new ProtobufValidationWireReader(field.Payload);
-                    while (entryReader.TryRead(out var entryField))
+                    while (entryReader.TryRead(out ProtobufValidationWireField entryField))
                     {
                         if (entryField.Number == keyDescriptor.FieldNumber &&
                             ProtobufValidationValueDecoder.MatchesWireType(keyDescriptor, entryField.WireType))
@@ -4266,7 +4266,7 @@ internal ref struct ProtobufSemanticMapState
                             if (value.IsSet &&
                                 valueDescriptor.FieldType is FieldType.Message or FieldType.Group)
                             {
-                                var requiredLength = checked(value.Field.Payload.Length + entryField.Payload.Length);
+                                int requiredLength = checked(value.Field.Payload.Length + entryField.Payload.Length);
                                 if (rentedValuePayload is null)
                                 {
                                     rentedValuePayload = ArrayPool<byte>.Shared.Rent(requiredLength);
@@ -4275,7 +4275,7 @@ internal ref struct ProtobufSemanticMapState
                                 }
                                 else if (rentedValuePayload.Length < requiredLength)
                                 {
-                                    var replacement = ArrayPool<byte>.Shared.Rent(requiredLength);
+                                    byte[] replacement = ArrayPool<byte>.Shared.Rent(requiredLength);
                                     rentedValuePayload.AsSpan(0, mergedLength).CopyTo(replacement);
                                     ArrayPool<byte>.Shared.Return(rentedValuePayload);
                                     rentedValuePayload = replacement;
@@ -4340,10 +4340,10 @@ internal ref struct ProtobufSemanticMapState
 
     internal bool TryGet(ValidationCelValue key, out ProtobufSemanticFieldState value)
     {
-        var bucket = (int)(Hash(key) & (uint)(_bucketCapacity - 1));
+        int bucket = (int)(Hash(key) & (uint)(_bucketCapacity - 1));
         while (GetBucket(bucket) >= 0)
         {
-            var entry = this[GetBucket(bucket)];
+            ProtobufSemanticMapEntry entry = this[GetBucket(bucket)];
             if (KeysEqual(entry.Key, key))
             {
                 value = entry.Value;
@@ -4363,11 +4363,11 @@ internal ref struct ProtobufSemanticMapState
         byte[]? rentedValuePayload)
     {
         EnsureCapacity(Count + 1);
-        var bucket = (int)(Hash(key) & (uint)(_bucketCapacity - 1));
+        int bucket = (int)(Hash(key) & (uint)(_bucketCapacity - 1));
         while (GetBucket(bucket) >= 0)
         {
-            var entryIndex = GetBucket(bucket);
-            var existing = this[entryIndex];
+            int entryIndex = GetBucket(bucket);
+            ProtobufSemanticMapEntry existing = this[entryIndex];
             if (KeysEqual(existing.Key, key))
             {
                 if (existing.RentedValuePayload is not null)
@@ -4412,19 +4412,19 @@ internal ref struct ProtobufSemanticMapState
             return;
         }
 
-        var entryCapacity = Math.Max(requiredCount, _entryCapacity * 2);
-        var bucketCount = entryCapacity * 2;
-        var entries = ArrayPool<ProtobufSemanticMapEntry>.Shared.Rent(entryCapacity);
-        for (var index = 0; index < Count; index++)
+        int entryCapacity = Math.Max(requiredCount, _entryCapacity * 2);
+        int bucketCount = entryCapacity * 2;
+        ProtobufSemanticMapEntry[] entries = ArrayPool<ProtobufSemanticMapEntry>.Shared.Rent(entryCapacity);
+        for (int index = 0; index < Count; index++)
         {
             entries[index] = this[index];
         }
 
-        var buckets = ArrayPool<int>.Shared.Rent(bucketCount);
+        int[] buckets = ArrayPool<int>.Shared.Rent(bucketCount);
         buckets.AsSpan(0, bucketCount).Fill(-1);
-        for (var index = 0; index < Count; index++)
+        for (int index = 0; index < Count; index++)
         {
-            var bucket = (int)(Hash(entries[index].Key) & (uint)(bucketCount - 1));
+            int bucket = (int)(Hash(entries[index].Key) & (uint)(bucketCount - 1));
             while (buckets[bucket] >= 0)
             {
                 bucket = (bucket + 1) & (bucketCount - 1);
@@ -4482,7 +4482,7 @@ internal ref struct ProtobufSemanticMapState
 
     private static uint Hash(ValidationCelValue key)
     {
-        var hash = 2166136261u ^ (uint)key.Kind;
+        uint hash = 2166136261u ^ (uint)key.Kind;
         if (key.Kind == ValidationCelValueKind.Boolean)
         {
             return (hash ^ (key.Boolean ? 1u : 0u)) * 16777619u;
@@ -4493,8 +4493,8 @@ internal ref struct ProtobufSemanticMapState
             return (hash ^ unchecked((uint)key.Number.GetHashCode())) * 16777619u;
         }
 
-        var bytes = key.Utf8Literal.Span;
-        for (var index = 0; index < bytes.Length; index++)
+        ReadOnlySpan<byte> bytes = key.Utf8Literal.Span;
+        for (int index = 0; index < bytes.Length; index++)
         {
             hash = (hash ^ bytes[index]) * 16777619u;
         }
@@ -4522,9 +4522,9 @@ internal ref struct ProtobufSemanticMapState
     {
         if (_rentedValuePayloadCount != 0)
         {
-            for (var index = 0; index < Count; index++)
+            for (int index = 0; index < Count; index++)
             {
-                var entry = this[index];
+                ProtobufSemanticMapEntry entry = this[index];
                 if (entry.RentedValuePayload is not null)
                 {
                     ArrayPool<byte>.Shared.Return(entry.RentedValuePayload);
@@ -4600,25 +4600,25 @@ internal ref struct ProtobufRepeatedValueReader(
 
     private ProtobufValidationWireField ReadPackedValue()
     {
-        var span = _packed.Span;
+        ReadOnlySpan<byte> span = _packed.Span;
         switch (descriptor.FieldType)
         {
             case FieldType.Double:
             case FieldType.Fixed64:
             case FieldType.SFixed64:
                 EnsurePackedRemaining(sizeof(ulong));
-                var fixed64 = BinaryPrimitives.ReadUInt64LittleEndian(span[_packedOffset..]);
+                ulong fixed64 = BinaryPrimitives.ReadUInt64LittleEndian(span[_packedOffset..]);
                 _packedOffset += sizeof(ulong);
                 return new(descriptor.FieldNumber, ProtobufWireType.Fixed64, default, 0, fixed64, 0);
             case FieldType.Float:
             case FieldType.Fixed32:
             case FieldType.SFixed32:
                 EnsurePackedRemaining(sizeof(uint));
-                var fixed32 = BinaryPrimitives.ReadUInt32LittleEndian(span[_packedOffset..]);
+                uint fixed32 = BinaryPrimitives.ReadUInt32LittleEndian(span[_packedOffset..]);
                 _packedOffset += sizeof(uint);
                 return new(descriptor.FieldNumber, ProtobufWireType.Fixed32, default, 0, 0, fixed32);
             default:
-                var varint = ProtobufValidationWireReader.ReadVarint(span, ref _packedOffset);
+                ulong varint = ProtobufValidationWireReader.ReadVarint(span, ref _packedOffset);
                 return new(descriptor.FieldNumber, ProtobufWireType.Varint, default, varint, 0, 0);
         }
     }
@@ -4664,10 +4664,10 @@ internal static class ProtobufMetaRuleParser
             return [];
         }
 
-        var data = options.ToByteArray();
+        byte[] data = options.ToByteArray();
         var reader = new ProtobufValidationWireReader(data);
         List<ValidationRule>? rules = null;
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field is { Number: MetaExtensionNumber, WireType: ProtobufWireType.LengthDelimited })
             {
@@ -4681,7 +4681,7 @@ internal static class ProtobufMetaRuleParser
     private static void ReadMeta(ReadOnlyMemory<byte> payload, ref List<ValidationRule>? rules)
     {
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field is { Number: 4, WireType: ProtobufWireType.LengthDelimited })
             {
@@ -4697,14 +4697,14 @@ internal static class ProtobufMetaRuleParser
         string? expression = null;
         string? sql = null;
         var reader = new ProtobufValidationWireReader(payload);
-        while (reader.TryRead(out var field))
+        while (reader.TryRead(out ProtobufValidationWireField field))
         {
             if (field.WireType != ProtobufWireType.LengthDelimited)
             {
                 continue;
             }
 
-            var value = Encoding.UTF8.GetString(field.Payload.Span);
+            string value = Encoding.UTF8.GetString(field.Payload.Span);
             switch (field.Number)
             {
                 case 1:
@@ -4757,15 +4757,15 @@ internal ref struct ProtobufValidationWireReader
 
     internal bool TryRead(out ProtobufValidationWireField field)
     {
-        var span = _source.Span;
+        ReadOnlySpan<byte> span = _source.Span;
         if (_offset == span.Length)
         {
             field = default;
             return false;
         }
 
-        var tag = unchecked((uint)ReadVarint(span, ref _offset));
-        var number = ReadFieldNumber(tag);
+        uint tag = unchecked((uint)ReadVarint(span, ref _offset));
+        int number = ReadFieldNumber(tag);
         var wireType = (ProtobufWireType)(tag & 7);
         if (number == 0)
         {
@@ -4779,25 +4779,25 @@ internal ref struct ProtobufValidationWireReader
                 return true;
             case ProtobufWireType.Fixed64:
                 EnsureRemaining(span, sizeof(ulong));
-                var fixed64 = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(_offset, sizeof(ulong)));
+                ulong fixed64 = BinaryPrimitives.ReadUInt64LittleEndian(span.Slice(_offset, sizeof(ulong)));
                 _offset += sizeof(ulong);
                 field = new(number, wireType, default, 0, fixed64, 0);
                 return true;
             case ProtobufWireType.LengthDelimited:
-                var length = ReadVarint(span, ref _offset);
+                ulong length = ReadVarint(span, ref _offset);
                 if (length > int.MaxValue)
                 {
                     throw InvalidPayload("length exceeds Int32.MaxValue");
                 }
 
                 EnsureRemaining(span, (int)length);
-                var payload = _source.Slice(_offset, (int)length);
+                ReadOnlyMemory<byte> payload = _source.Slice(_offset, (int)length);
                 _offset += (int)length;
                 field = new(number, wireType, payload, 0, 0, 0);
                 return true;
             case ProtobufWireType.Fixed32:
                 EnsureRemaining(span, sizeof(uint));
-                var fixed32 = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(_offset, sizeof(uint)));
+                uint fixed32 = BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(_offset, sizeof(uint)));
                 _offset += sizeof(uint);
                 field = new(number, wireType, default, 0, 0, fixed32);
                 return true;
@@ -4820,14 +4820,14 @@ internal ref struct ProtobufValidationWireReader
     internal static ulong ReadVarint(ReadOnlySpan<byte> source, ref int offset)
     {
         ulong value = 0;
-        for (var shift = 0; shift < 64; shift += 7)
+        for (int shift = 0; shift < 64; shift += 7)
         {
             if ((uint)offset >= (uint)source.Length)
             {
                 throw InvalidPayload("truncated varint");
             }
 
-            var current = source[offset++];
+            byte current = source[offset++];
             value |= (ulong)(current & 0x7f) << shift;
             if ((current & 0x80) == 0)
             {
@@ -4849,12 +4849,12 @@ internal ref struct ProtobufValidationWireReader
                 $"group nesting exceeds {ProtobufInlineRuleValidator.MaximumValidationDepth} levels");
         }
 
-        var payloadStart = _offset;
+        int payloadStart = _offset;
         while (_offset < source.Length)
         {
-            var tagStart = _offset;
-            var tag = unchecked((uint)ReadVarint(source, ref _offset));
-            var number = ReadFieldNumber(tag);
+            int tagStart = _offset;
+            uint tag = unchecked((uint)ReadVarint(source, ref _offset));
+            int number = ReadFieldNumber(tag);
             var wireType = (ProtobufWireType)(tag & 7);
             if (wireType == ProtobufWireType.EndGroup)
             {
@@ -4888,7 +4888,7 @@ internal ref struct ProtobufValidationWireReader
                 _offset += sizeof(ulong);
                 break;
             case ProtobufWireType.LengthDelimited:
-                var length = ReadVarint(source, ref _offset);
+                ulong length = ReadVarint(source, ref _offset);
                 if (length > int.MaxValue)
                 {
                     throw InvalidPayload("length exceeds Int32.MaxValue");
@@ -4947,7 +4947,7 @@ internal ref struct ProtobufValidationPath
 
     internal void AppendField(string name)
     {
-        var separatorLength = Length == 0 ? 0 : 1;
+        int separatorLength = Length == 0 ? 0 : 1;
         EnsureCapacity(separatorLength + name.Length);
         if (separatorLength != 0)
         {
@@ -4961,7 +4961,7 @@ internal ref struct ProtobufValidationPath
     internal void AppendIndex(int index)
     {
         Span<char> digits = stackalloc char[11];
-        if (!index.TryFormat(digits, out var written, provider: CultureInfo.InvariantCulture))
+        if (!index.TryFormat(digits, out int written, provider: CultureInfo.InvariantCulture))
         {
             throw new InvalidOperationException("Could not format Protobuf validation path index.");
         }
@@ -4986,7 +4986,7 @@ internal ref struct ProtobufValidationPath
         int written;
         if (key.Kind == ValidationCelValueKind.Boolean)
         {
-            var value = key.Boolean ? "true" : "false";
+            string value = key.Boolean ? "true" : "false";
             value.AsSpan().CopyTo(formatted);
             written = value.Length;
             success = true;
@@ -5013,14 +5013,14 @@ internal ref struct ProtobufValidationPath
 
     private void AppendStringMapKey(ReadOnlySpan<byte> utf8)
     {
-        var characterCount = Encoding.UTF8.GetCharCount(utf8);
+        int characterCount = Encoding.UTF8.GetCharCount(utf8);
         EnsureCapacity(checked(characterCount * 2 + 4));
         _buffer[Length++] = '[';
         _buffer[Length++] = '"';
-        var start = Length;
-        var decoded = Encoding.UTF8.GetChars(utf8, _buffer[start..]);
-        var escapes = 0;
-        for (var index = 0; index < decoded; index++)
+        int start = Length;
+        int decoded = Encoding.UTF8.GetChars(utf8, _buffer[start..]);
+        int escapes = 0;
+        for (int index = 0; index < decoded; index++)
         {
             if (_buffer[start + index] is '"' or '\\')
             {
@@ -5028,11 +5028,11 @@ internal ref struct ProtobufValidationPath
             }
         }
 
-        var source = start + decoded - 1;
-        var destination = start + decoded + escapes - 1;
+        int source = start + decoded - 1;
+        int destination = start + decoded + escapes - 1;
         while (source >= start)
         {
-            var character = _buffer[source--];
+            char character = _buffer[source--];
             _buffer[destination--] = character;
             if (character is '"' or '\\')
             {
@@ -5068,13 +5068,13 @@ internal ref struct ProtobufValidationPath
 
     private void EnsureCapacity(int additionalLength)
     {
-        var required = checked(Length + additionalLength);
+        int required = checked(Length + additionalLength);
         if (required <= _buffer.Length)
         {
             return;
         }
 
-        var replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
+        char[] replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
         _buffer[..Length].CopyTo(replacement);
         if (_rented is not null)
         {
@@ -5122,7 +5122,7 @@ internal ref struct ProtobufRepeatedIndexes
             return;
         }
 
-        var replacement = ArrayPool<int>.Shared.Rent(Math.Max(required, _indexes.Length * 2));
+        int[] replacement = ArrayPool<int>.Shared.Rent(Math.Max(required, _indexes.Length * 2));
         replacement.AsSpan().Clear();
         _indexes.CopyTo(replacement);
         if (_rented is not null)

@@ -28,7 +28,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
             topic = await CreateDivergentLogAsync(scenarioCancellation.Token).ConfigureAwait(false);
             var partition = new TopicPartition(topic, 0);
             ConsumeResult<string, string> consumedTail;
-            await using (var initialConsumer = await CreateAssignedConsumerAsync(
+            await using (IKafkaConsumer<string, string> initialConsumer = await CreateAssignedConsumerAsync(
                 topic,
                 AutoOffsetReset.Earliest,
                 scenarioCancellation.Token).ConfigureAwait(false))
@@ -48,20 +48,20 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
                 scenarioCancellation.Token).ConfigureAwait(false);
             await RestoreFormerLeaderAsync(topic, scenarioCancellation.Token).ConfigureAwait(false);
 
-            await using var validatingConsumer = await CreateAssignedConsumerAsync(
+            await using IKafkaConsumer<string, string> validatingConsumer = await CreateAssignedConsumerAsync(
                 topic,
                 AutoOffsetReset.None,
                 scenarioCancellation.Token,
                 offset: TruncatedPosition,
                 leaderEpoch: consumedTail.LeaderEpoch ?? -1).ConfigureAwait(false);
-            var exception = await Assert.That(async () => await validatingConsumer
+            LogTruncationException? exception = await Assert.That(async () => await validatingConsumer
                     .ConsumeOneAsync(TimeSpan.FromSeconds(60), scenarioCancellation.Token)
                     .ConfigureAwait(false))
                 .Throws<LogTruncationException>();
 
             await Assert.That(consumedTail.Offset).IsEqualTo(TruncatedPosition - 1);
             await Assert.That(consumedTail.LeaderEpoch).IsNotNull();
-            var truncation = exception!.TruncationOffsets.Single();
+            TopicPartitionOffset truncation = exception!.TruncationOffsets.Single();
             await Assert.That(truncation.Topic).IsEqualTo(topic);
             await Assert.That(truncation.Partition).IsEqualTo(partition.Partition);
             await Assert.That(truncation.Offset).IsEqualTo(CommonRecordCount);
@@ -82,14 +82,14 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         string? topic = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = CreateLoggerFactory(logs);
+        using ILoggerFactory loggerFactory = CreateLoggerFactory(logs);
 
         try
         {
             topic = await CreateCommonLogAsync(scenarioCancellation.Token).ConfigureAwait(false);
             var partition = new TopicPartition(topic, 0);
 
-            await using var consumer = await CreateAssignedConsumerAsync(
+            await using IKafkaConsumer<string, string> consumer = await CreateAssignedConsumerAsync(
                 topic,
                 AutoOffsetReset.Earliest,
                 scenarioCancellation.Token,
@@ -113,7 +113,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
             await RestoreFormerLeaderAsync(topic, scenarioCancellation.Token).ConfigureAwait(false);
 
             consumer.Resume(partition);
-            var firstAfterTruncation = await consumer
+            ConsumeResult<string, string>? firstAfterTruncation = await consumer
                 .ConsumeOneAsync(TimeSpan.FromSeconds(60), scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
@@ -122,9 +122,9 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
             await Assert.That(firstAfterTruncation.Value.Value).IsEqualTo($"replacement-{CommonRecordCount}");
             await Assert.That(logs.Entries).Contains(entry =>
                 entry.Message.Contains($"Log truncation detected for {topic}-0", StringComparison.Ordinal)
-                && entry.TryGetProperty<long>("ResumeOffset", out var resumeOffset)
+                && entry.TryGetProperty<long>("ResumeOffset", out long resumeOffset)
                 && resumeOffset == CommonRecordCount
-                && entry.TryGetProperty<long>("EndOffset", out var endOffset)
+                && entry.TryGetProperty<long>("EndOffset", out long endOffset)
                 && endOffset == CommonRecordCount);
         }
         finally
@@ -140,19 +140,19 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         CancellationToken cancellationToken)
     {
         string? topic = null;
-        var groupId = $"truncation-group-{Guid.NewGuid():N}";
+        string groupId = $"truncation-group-{Guid.NewGuid():N}";
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         try
         {
             topic = await CreateDivergentLogAsync(scenarioCancellation.Token).ConfigureAwait(false);
 
-            await using (var firstConsumer = await CreateGroupConsumerAsync(
+            await using (IKafkaConsumer<string, string> firstConsumer = await CreateGroupConsumerAsync(
                 topic,
                 groupId,
                 scenarioCancellation.Token).ConfigureAwait(false))
             {
-                var consumedTail = await ConsumeThroughUnreplicatedTailAsync(
+                ConsumeResult<string, string> consumedTail = await ConsumeThroughUnreplicatedTailAsync(
                     firstConsumer,
                     scenarioCancellation.Token).ConfigureAwait(false);
                 await firstConsumer.CommitAsync([
@@ -173,11 +173,11 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
                 Acks.Leader,
                 scenarioCancellation.Token).ConfigureAwait(false);
 
-            await using var restartedConsumer = await CreateGroupConsumerAsync(
+            await using IKafkaConsumer<string, string> restartedConsumer = await CreateGroupConsumerAsync(
                 topic,
                 groupId,
                 scenarioCancellation.Token).ConfigureAwait(false);
-            var firstAfterRestart = await restartedConsumer
+            ConsumeResult<string, string>? firstAfterRestart = await restartedConsumer
                 .ConsumeOneAsync(TimeSpan.FromSeconds(60), scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
@@ -194,14 +194,14 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
 
     private async Task<string> CreateDivergentLogAsync(CancellationToken cancellationToken)
     {
-        var topic = await CreateCommonLogAsync(cancellationToken).ConfigureAwait(false);
+        string topic = await CreateCommonLogAsync(cancellationToken).ConfigureAwait(false);
         await AppendUnreplicatedTailAsync(topic, cancellationToken).ConfigureAwait(false);
         return topic;
     }
 
     private async Task<string> CreateCommonLogAsync(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateUncleanElectionTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateUncleanElectionTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(
             topic,
             "common",
@@ -232,7 +232,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         await kafka.StopBrokerAsync(nodeId: 1, cancellationToken).ConfigureAwait(false);
         await kafka.StartBrokerWithoutClusterWaitAsync(nodeId: 2, cancellationToken).ConfigureAwait(false);
 
-        var newLeader = await kafka.WaitForPartitionLeaderChangeAsync(
+        int newLeader = await kafka.WaitForPartitionLeaderChangeAsync(
             topic,
             previousLeaderId: 1,
             cancellationToken).ConfigureAwait(false);
@@ -267,7 +267,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         long offset = 0,
         int leaderEpoch = -1)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"truncation-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(autoOffsetReset)
@@ -283,7 +283,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         string groupId,
         CancellationToken cancellationToken)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"truncation-group-consumer-{Guid.NewGuid():N}")
             .WithGroupId(groupId)
@@ -309,7 +309,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         CancellationToken cancellationToken)
     {
         ConsumeResult<string, string>? last = null;
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             last = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken)
                 .ConfigureAwait(false);
@@ -330,7 +330,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         Acks acks,
         CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"truncation-producer-{Guid.NewGuid():N}")
             .WithAcks(acks)
@@ -341,7 +341,7 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        for (var value = start; value < start + count; value++)
+        for (int value = start; value < start + count; value++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {

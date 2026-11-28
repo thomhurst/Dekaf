@@ -103,13 +103,13 @@ internal sealed class AvroWriterSchema
     {
         ArgumentNullException.ThrowIfNull(json);
         names ??= new AvroWriterSchemaNames();
-        var trimmed = json.Trim();
-        if (TryGetPrimitive(trimmed, out var primitive))
+        string trimmed = json.Trim();
+        if (TryGetPrimitive(trimmed, out AvroWriterSchemaTag primitive))
         {
             return new AvroWriterSchema(primitive, []);
         }
 
-        if (trimmed.Length > 0 && trimmed[0] is not ('{' or '[' or '"') && names.TryGet(trimmed, out var named))
+        if (trimmed.Length > 0 && trimmed[0] is not ('{' or '[' or '"') && names.TryGet(trimmed, out AvroWriterSchema named))
         {
             return named;
         }
@@ -132,8 +132,8 @@ internal sealed class AvroWriterSchema
 
     internal string? GetPropertyText(string name)
     {
-        var props = Props;
-        for (var index = 0; index < props.Length; index++)
+        (string Name, JsonElement Value)[] props = Props;
+        for (int index = 0; index < props.Length; index++)
         {
             if (string.Equals(props[index].Name, name, StringComparison.Ordinal))
             {
@@ -175,12 +175,12 @@ internal sealed class AvroWriterSchema
         string? enclosingNamespace,
         string path)
     {
-        if (TryGetPrimitive(name, out var primitive))
+        if (TryGetPrimitive(name, out AvroWriterSchemaTag primitive))
         {
             return new AvroWriterSchema(primitive, []);
         }
 
-        if (names.TryGet(ResolveFullname(name, null, enclosingNamespace), out var named))
+        if (names.TryGet(ResolveFullname(name, null, enclosingNamespace), out AvroWriterSchema named))
         {
             return named;
         }
@@ -196,17 +196,17 @@ internal sealed class AvroWriterSchema
     {
         var branches = new AvroWriterSchema[element.GetArrayLength()];
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var index = 0;
-        foreach (var item in element.EnumerateArray())
+        int index = 0;
+        foreach (JsonElement item in element.EnumerateArray())
         {
-            var itemPath = path + "[" + index.ToString(CultureInfo.InvariantCulture) + "]";
-            var branch = Parse(item, names, enclosingNamespace, itemPath);
+            string itemPath = path + "[" + index.ToString(CultureInfo.InvariantCulture) + "]";
+            AvroWriterSchema branch = Parse(item, names, enclosingNamespace, itemPath);
             if (branch.Tag == AvroWriterSchemaTag.Union)
             {
                 throw new SchemaParseException($"Unions may not immediately contain other unions at '{itemPath}'");
             }
 
-            var key = GetUnionBranchKey(branch);
+            string key = GetUnionBranchKey(branch);
             if (!seen.Add(key))
             {
                 throw new SchemaParseException($"Duplicate type in union: {key} at '{itemPath}'");
@@ -234,26 +234,26 @@ internal sealed class AvroWriterSchema
         string? enclosingNamespace,
         string path)
     {
-        if (!element.TryGetProperty("type", out var typeElement))
+        if (!element.TryGetProperty("type", out JsonElement typeElement))
         {
             throw new SchemaParseException($"Property 'type' is missing from Avro schema at '{path}'");
         }
 
-        var hasLogicalType = element.TryGetProperty("logicalType", out var logicalTypeElement);
+        bool hasLogicalType = element.TryGetProperty("logicalType", out JsonElement logicalTypeElement);
         if (typeElement.ValueKind != JsonValueKind.String)
         {
-            var nested = Parse(typeElement, names, enclosingNamespace, path);
+            AvroWriterSchema nested = Parse(typeElement, names, enclosingNamespace, path);
             return hasLogicalType
                 ? CreateLogical(nested, logicalTypeElement, GetProps(element), path)
                 : nested;
         }
 
-        var type = typeElement.GetString()!;
-        var props = GetProps(element);
+        string type = typeElement.GetString()!;
+        (string Name, JsonElement Value)[] props = GetProps(element);
         switch (type)
         {
             case "array":
-                if (!element.TryGetProperty("items", out var items))
+                if (!element.TryGetProperty("items", out JsonElement items))
                 {
                     throw new AvroTypeException($"Array does not have 'items' at '{path}'");
                 }
@@ -263,7 +263,7 @@ internal sealed class AvroWriterSchema
                     Child = Parse(items, names, enclosingNamespace, path + ".items")
                 };
             case "map":
-                if (!element.TryGetProperty("values", out var values))
+                if (!element.TryGetProperty("values", out JsonElement values))
                 {
                     throw new AvroTypeException($"Map does not have 'values' at '{path}'");
                 }
@@ -276,13 +276,13 @@ internal sealed class AvroWriterSchema
 
         if (hasLogicalType)
         {
-            var baseSchema = IsNamedTypeKeyword(type)
+            AvroWriterSchema baseSchema = IsNamedTypeKeyword(type)
                 ? ParseNamed(element, type, props, names, enclosingNamespace, path)
                 : Parse(typeElement, names, enclosingNamespace, path);
             return CreateLogical(baseSchema, logicalTypeElement, props, path);
         }
 
-        if (TryGetPrimitive(type, out var primitive))
+        if (TryGetPrimitive(type, out AvroWriterSchemaTag primitive))
         {
             return new AvroWriterSchema(primitive, props);
         }
@@ -323,12 +323,12 @@ internal sealed class AvroWriterSchema
         string? enclosingNamespace,
         string path)
     {
-        var name = GetRequiredString(element, "name", path);
-        var declaredNamespace = GetOptionalString(element, "namespace", path);
-        var fullname = ResolveFullname(name, declaredNamespace, enclosingNamespace);
+        string name = GetRequiredString(element, "name", path);
+        string? declaredNamespace = GetOptionalString(element, "namespace", path);
+        string fullname = ResolveFullname(name, declaredNamespace, enclosingNamespace);
         ValidateName(fullname, path);
         _ = GetAliases(element, path);
-        var tag = type switch
+        AvroWriterSchemaTag tag = type switch
         {
             "record" or "error" => AvroWriterSchemaTag.Record,
             "enum" => AvroWriterSchemaTag.Enumeration,
@@ -349,12 +349,12 @@ internal sealed class AvroWriterSchema
                 schema.Symbols = ParseSymbols(element, fullname, path);
                 break;
             default:
-                if (!element.TryGetProperty("size", out var size))
+                if (!element.TryGetProperty("size", out JsonElement size))
                 {
                     throw new SchemaParseException($"No \"size\" JSON field at '{path}'");
                 }
 
-                if (size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out var sizeValue))
+                if (size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out int sizeValue))
                 {
                     throw new SchemaParseException($"Fixed size must be an integer at '{path}'");
                 }
@@ -378,7 +378,7 @@ internal sealed class AvroWriterSchema
         string? recordNamespace,
         string path)
     {
-        if (!element.TryGetProperty("fields", out var fieldsElement) || fieldsElement.ValueKind == JsonValueKind.Null)
+        if (!element.TryGetProperty("fields", out JsonElement fieldsElement) || fieldsElement.ValueKind == JsonValueKind.Null)
         {
             throw new SchemaParseException($"'fields' cannot be null for record at '{path}'");
         }
@@ -390,28 +390,28 @@ internal sealed class AvroWriterSchema
 
         var fields = new AvroWriterField[fieldsElement.GetArrayLength()];
         var fieldNames = new HashSet<string>(StringComparer.Ordinal);
-        var index = 0;
-        foreach (var fieldElement in fieldsElement.EnumerateArray())
+        int index = 0;
+        foreach (JsonElement fieldElement in fieldsElement.EnumerateArray())
         {
-            var fieldPath = path + ".fields[" + index.ToString(CultureInfo.InvariantCulture) + "]";
+            string fieldPath = path + ".fields[" + index.ToString(CultureInfo.InvariantCulture) + "]";
             if (fieldElement.ValueKind != JsonValueKind.Object)
             {
                 throw new SchemaParseException($"Field must be a JSON object at '{fieldPath}'");
             }
 
-            var name = GetRequiredString(fieldElement, "name", fieldPath);
-            if (!fieldElement.TryGetProperty("type", out var typeElement))
+            string name = GetRequiredString(fieldElement, "name", fieldPath);
+            if (!fieldElement.TryGetProperty("type", out JsonElement typeElement))
             {
                 throw new SchemaParseException($"'type' was not found for field: {name} at '{fieldPath}'");
             }
 
-            var aliases = GetAliases(fieldElement, fieldPath);
+            string[] aliases = GetAliases(fieldElement, fieldPath);
             if (!fieldNames.Add(name))
             {
                 throw new SchemaParseException($"field or alias {name} is a duplicate name at '{fieldPath}'");
             }
 
-            for (var aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
+            for (int aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
             {
                 if (!fieldNames.Add(aliases[aliasIndex]))
                 {
@@ -420,7 +420,7 @@ internal sealed class AvroWriterSchema
                 }
             }
 
-            var order = GetOptionalString(fieldElement, "order", fieldPath);
+            string? order = GetOptionalString(fieldElement, "order", fieldPath);
             if (order is not (null or "ascending" or "descending" or "ignore"))
             {
                 throw new SchemaParseException($"Invalid field order '{order}' at '{fieldPath}'");
@@ -430,7 +430,7 @@ internal sealed class AvroWriterSchema
                 name,
                 Parse(typeElement, names, recordNamespace, fieldPath + ".type"),
                 GetOptionalString(fieldElement, "doc", fieldPath),
-                fieldElement.TryGetProperty("default", out var defaultValue) ? defaultValue.Clone() : null,
+                fieldElement.TryGetProperty("default", out JsonElement defaultValue) ? defaultValue.Clone() : null,
                 order,
                 GetFieldProps(fieldElement));
             index++;
@@ -441,23 +441,23 @@ internal sealed class AvroWriterSchema
 
     private static string[] ParseSymbols(JsonElement element, string enumName, string path)
     {
-        if (!element.TryGetProperty("symbols", out var symbolsElement) ||
+        if (!element.TryGetProperty("symbols", out JsonElement symbolsElement) ||
             symbolsElement.ValueKind != JsonValueKind.Array)
         {
             throw new SchemaParseException($"Enum has no symbols: {enumName} at '{path}'");
         }
 
-        var symbols = new string[symbolsElement.GetArrayLength()];
+        string[] symbols = new string[symbolsElement.GetArrayLength()];
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var index = 0;
-        foreach (var symbol in symbolsElement.EnumerateArray())
+        int index = 0;
+        foreach (JsonElement symbol in symbolsElement.EnumerateArray())
         {
             if (symbol.ValueKind != JsonValueKind.String)
             {
                 throw new SchemaParseException($"Enum symbols must be strings: {enumName} at '{path}'");
             }
 
-            var value = symbol.GetString()!;
+            string value = symbol.GetString()!;
             if (!seen.Add(value))
             {
                 throw new SchemaParseException($"Duplicate symbol: {value} at '{path}'");
@@ -466,7 +466,7 @@ internal sealed class AvroWriterSchema
             symbols[index++] = value;
         }
 
-        var defaultSymbol = GetOptionalString(element, "default", path);
+        string? defaultSymbol = GetOptionalString(element, "default", path);
         if (defaultSymbol is not null && !seen.Contains(defaultSymbol))
         {
             throw new SchemaParseException($"Default symbol: {defaultSymbol} not found in symbols at '{path}'");
@@ -477,8 +477,8 @@ internal sealed class AvroWriterSchema
 
     private static void ValidateLogicalType(AvroWriterSchema logical, string path)
     {
-        var baseTag = logical.Child!.Tag;
-        var logicalTypeName = logical.LogicalTypeName!;
+        AvroWriterSchemaTag baseTag = logical.Child!.Tag;
+        string logicalTypeName = logical.LogicalTypeName!;
         switch (logicalTypeName)
         {
             case "date" or "time-millis":
@@ -498,17 +498,17 @@ internal sealed class AvroWriterSchema
                         $"'decimal' can only be used with an underlying bytes or fixed type at '{path}'");
                 }
 
-                var precisionText = logical.GetPropertyText("precision")
+                string precisionText = logical.GetPropertyText("precision")
                     ?? throw new AvroTypeException($"'decimal' requires a 'precision' property at '{path}'");
-                var precision = ParseDecimalProperty(precisionText, "precision", path);
+                int precision = ParseDecimalProperty(precisionText, "precision", path);
                 if (precision <= 0)
                 {
                     throw new AvroTypeException(
                         $"'decimal' requires a 'precision' property that is greater than zero at '{path}'");
                 }
 
-                var scaleText = logical.GetPropertyText("scale");
-                var scale = scaleText is null ? 0 : ParseDecimalProperty(scaleText, "scale", path);
+                string? scaleText = logical.GetPropertyText("scale");
+                int scale = scaleText is null ? 0 : ParseDecimalProperty(scaleText, "scale", path);
                 if (scale < 0 || scale > precision)
                 {
                     throw new AvroTypeException(
@@ -522,7 +522,7 @@ internal sealed class AvroWriterSchema
 
     private static int ParseDecimalProperty(string text, string name, string path)
     {
-        return int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
+        return int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
             ? value
             : throw new AvroTypeException($"'decimal' property '{name}' must be an integer at '{path}'");
     }
@@ -599,21 +599,21 @@ internal sealed class AvroWriterSchema
             return name;
         }
         // Apache.Avro treats an empty namespace as absent, so it inherits the enclosing namespace.
-        var space = string.IsNullOrEmpty(declaredNamespace) ? enclosingNamespace : declaredNamespace;
+        string? space = string.IsNullOrEmpty(declaredNamespace) ? enclosingNamespace : declaredNamespace;
         return string.IsNullOrEmpty(space) ? name : space + "." + name;
     }
 
     private static string? GetNamespace(string fullname)
     {
-        var index = fullname.LastIndexOf('.');
+        int index = fullname.LastIndexOf('.');
         return index < 0 ? null : fullname[..index];
     }
 
     private static void ValidateName(string fullname, string path)
     {
-        var name = fullname[(fullname.LastIndexOf('.') + 1)..];
-        var valid = name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_');
-        for (var index = 1; valid && index < name.Length; index++)
+        string name = fullname[(fullname.LastIndexOf('.') + 1)..];
+        bool valid = name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_');
+        for (int index = 1; valid && index < name.Length; index++)
         {
             valid = char.IsAsciiLetterOrDigit(name[index]) || name[index] == '_';
         }
@@ -626,7 +626,7 @@ internal sealed class AvroWriterSchema
 
     private static string GetRequiredString(JsonElement element, string property, string path)
     {
-        if (!element.TryGetProperty(property, out var value))
+        if (!element.TryGetProperty(property, out JsonElement value))
         {
             throw new SchemaParseException($"No \"{property}\" JSON field at '{path}'");
         }
@@ -641,7 +641,7 @@ internal sealed class AvroWriterSchema
 
     private static string? GetOptionalString(JsonElement element, string property, string path)
     {
-        if (!element.TryGetProperty(property, out var value) || value.ValueKind == JsonValueKind.Null)
+        if (!element.TryGetProperty(property, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
@@ -656,7 +656,7 @@ internal sealed class AvroWriterSchema
 
     private static string[] GetAliases(JsonElement element, string path)
     {
-        if (!element.TryGetProperty("aliases", out var aliasesElement) ||
+        if (!element.TryGetProperty("aliases", out JsonElement aliasesElement) ||
             aliasesElement.ValueKind == JsonValueKind.Null)
         {
             return [];
@@ -667,9 +667,9 @@ internal sealed class AvroWriterSchema
             throw new SchemaParseException($"Aliases must be of format JSON array of strings at '{path}'");
         }
 
-        var aliases = new string[aliasesElement.GetArrayLength()];
-        var index = 0;
-        foreach (var alias in aliasesElement.EnumerateArray())
+        string[] aliases = new string[aliasesElement.GetArrayLength()];
+        int index = 0;
+        foreach (JsonElement alias in aliasesElement.EnumerateArray())
         {
             if (alias.ValueKind != JsonValueKind.String)
             {
@@ -695,7 +695,7 @@ internal sealed class AvroWriterSchema
     private static (string Name, JsonElement Value)[] CollectProps(JsonElement element, Func<string, bool> isReserved)
     {
         List<(string Name, JsonElement Value)>? props = null;
-        foreach (var property in element.EnumerateObject())
+        foreach (JsonProperty property in element.EnumerateObject())
         {
             if (!isReserved(property.Name))
             {

@@ -46,7 +46,7 @@ internal sealed class OutboxCommitObserver
             return;
         }
 
-        var pending = _saves.GetValue(context, _createPendingSave);
+        PendingSave pending = _saves.GetValue(context, _createPendingSave);
         pending.Stop(context);
         pending.Refresh();
         pending.Start(context);
@@ -63,10 +63,10 @@ internal sealed class OutboxCommitObserver
             return false;
         }
 
-        var entries = stateManager.GetEntriesForState(added: true);
+        IEnumerable<InternalEntityEntry> entries = stateManager.GetEntriesForState(added: true);
         if (entries is Dictionary<object, InternalEntityEntry>.ValueCollection added)
         {
-            foreach (var entry in added)
+            foreach (InternalEntityEntry entry in added)
             {
                 if (entry.Entity is OutboxMessage message)
                 {
@@ -82,7 +82,7 @@ internal sealed class OutboxCommitObserver
             return buckets is { Count: > 0 };
         }
 
-        foreach (var entry in entries)
+        foreach (InternalEntityEntry entry in entries)
         {
             if (entry.Entity is OutboxMessage message)
             {
@@ -101,7 +101,7 @@ internal sealed class OutboxCommitObserver
 
     private void Saved(DbContext? context)
     {
-        if (context is null || !_saves.TryGetValue(context, out var pending))
+        if (context is null || !_saves.TryGetValue(context, out PendingSave? pending))
         {
             return;
         }
@@ -150,7 +150,7 @@ internal sealed class OutboxCommitObserver
 
     private void Failed(DbContext? context)
     {
-        if (context is not null && _saves.TryGetValue(context, out var pending))
+        if (context is not null && _saves.TryGetValue(context, out PendingSave? pending))
         {
             pending.Stop(context);
             pending.HasRows = false;
@@ -159,7 +159,7 @@ internal sealed class OutboxCommitObserver
 
     private void Committed(DbTransaction transaction)
     {
-        if (_transactions.TryGetValue(transaction, out var pending) && _transactions.Remove(transaction))
+        if (_transactions.TryGetValue(transaction, out PendingCommit? pending) && _transactions.Remove(transaction))
         {
             pending.Notify(this);
         }
@@ -226,7 +226,7 @@ internal sealed class OutboxCommitObserver
                 else
                 {
                     // The common single-bucket transaction needs no separate set allocation.
-                    foreach (var bucket in buckets)
+                    foreach (int bucket in buckets)
                     {
                         if (_singleBucket == -1)
                         {

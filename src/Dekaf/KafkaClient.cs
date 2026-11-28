@@ -673,7 +673,7 @@ public sealed class KafkaClientBuilder
                 $"MaxConnectionsPerBroker ({_maxConnectionsPerBroker}) must be >= ConnectionsPerBroker ({_connectionsPerBroker}).");
         }
 
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
             _reconnectBackoffConfigured,
@@ -1049,14 +1049,14 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
 
     public static KafkaClientInfrastructure Create(KafkaClientOptions options)
     {
-        var poolSizes = PoolSizing.ForSharedPools(
+        PoolSizing.SharedPoolSizes poolSizes = PoolSizing.ForSharedPools(
             brokerCount: options.BootstrapServers.Count,
             connectionsPerBroker: options.ConnectionsPerBroker,
             maxInFlightRequestsPerConnection: options.MaxInFlightRequestsPerConnection ?? 5,
             batchSize: 1048576,
             maxConnectionsPerBroker: options.MaxConnectionsPerBroker);
 
-        var connectionOptions = CreateConnectionOptions(options);
+        ConnectionOptions connectionOptions = CreateConnectionOptions(options);
         var connectionPool = new ConnectionPool(
             options.ClientId,
             connectionOptions,

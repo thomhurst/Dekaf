@@ -142,9 +142,9 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
     {
         lock (_gate)
         {
-            for (var index = _invalidationTargets.Count - 1; index >= 0; index--)
+            for (int index = _invalidationTargets.Count - 1; index >= 0; index--)
             {
-                if (!_invalidationTargets[index].TryGetTarget(out var existing))
+                if (!_invalidationTargets[index].TryGetTarget(out IAssociatedNameCacheInvalidationTarget? existing))
                 {
                     _invalidationTargets.RemoveAt(index);
                     continue;
@@ -171,7 +171,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         ValidateTopic(topic);
         cancellationToken.ThrowIfCancellationRequested();
         var key = new CacheKey(topic, recordType, isKey);
-        if (_cache.TryGetValue(key, out var subject))
+        if (_cache.TryGetValue(key, out string? subject))
         {
             return new ValueTask<string>(subject);
         }
@@ -202,7 +202,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         lock (_gate)
         {
             InvalidatePendingAliasesUnderLock(key);
-            var removed = InvalidateCachedAliasesUnderLock(key);
+            bool removed = InvalidateCachedAliasesUnderLock(key);
             InvalidateDependentCaches();
             return removed;
         }
@@ -213,7 +213,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
     {
         lock (_gate)
         {
-            foreach (var pending in _pending.Values)
+            foreach (PendingResolution pending in _pending.Values)
             {
                 _invalidatedPending.Add(pending);
             }
@@ -235,7 +235,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         TaskCompletionSource<bool>? start = null;
         lock (_gate)
         {
-            if (!forceRefresh && _cache.TryGetValue(key, out var cached))
+            if (!forceRefresh && _cache.TryGetValue(key, out string? cached))
             {
                 return new ValueTask<string>(cached);
             }
@@ -245,7 +245,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
                 InvalidatePendingAliasesUnderLock(key);
             }
 
-            if (!_pending.TryGetValue(key, out var pending)
+            if (!_pending.TryGetValue(key, out PendingResolution? pending)
                 || _invalidatedPending.Contains(pending)
                 || (forceRefresh && !pending.IsRefresh))
             {
@@ -286,7 +286,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         await start.ConfigureAwait(false);
         try
         {
-            var subject = await LookupAsync(key).ConfigureAwait(false);
+            string subject = await LookupAsync(key).ConfigureAwait(false);
             lock (_gate)
             {
                 if (!_invalidatedPending.Contains(pending))
@@ -310,7 +310,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         {
             lock (_gate)
             {
-                if (_pending.TryGetValue(key, out var current)
+                if (_pending.TryGetValue(key, out PendingResolution? current)
                     && ReferenceEquals(current, pending))
                 {
                     _pending.Remove(key);
@@ -350,7 +350,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
 
         if (associations.Count == 1)
         {
-            var subject = associations[0].Subject;
+            string subject = associations[0].Subject;
             if (string.IsNullOrWhiteSpace(subject))
             {
                 throw new InvalidOperationException($"The subject association for topic '{key.Topic}' is empty.");
@@ -390,25 +390,25 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
 
     private void Publish(CacheKey key, string subject)
     {
-        var isNewKey = !_cache.ContainsKey(key);
+        bool isNewKey = !_cache.ContainsKey(key);
         RemoveOrderNode(key);
 
         while (isNewKey && _cache.Count >= _maxCachedSubjects)
         {
-            var oldest = _order.First!;
+            LinkedListNode<CacheKey> oldest = _order.First!;
             _order.RemoveFirst();
             _orderNodes.Remove(oldest.Value);
             _cache.TryRemove(oldest.Value, out _);
         }
 
         _cache[key] = subject;
-        var node = _order.AddLast(key);
+        LinkedListNode<CacheKey> node = _order.AddLast(key);
         _orderNodes[key] = node;
     }
 
     private void RemoveOrderNode(CacheKey key)
     {
-        if (!_orderNodes.Remove(key, out var node))
+        if (!_orderNodes.Remove(key, out LinkedListNode<CacheKey>? node))
         {
             return;
         }
@@ -418,11 +418,11 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
 
     private bool InvalidateCachedAliasesUnderLock(CacheKey key)
     {
-        var removed = false;
-        var node = _order.First;
+        bool removed = false;
+        LinkedListNode<CacheKey>? node = _order.First;
         while (node is not null)
         {
-            var next = node.Next;
+            LinkedListNode<CacheKey>? next = node.Next;
             if (IsAlias(node.Value, key))
             {
                 _cache.TryRemove(node.Value, out _);
@@ -439,7 +439,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
 
     private void InvalidatePendingAliasesUnderLock(CacheKey key)
     {
-        foreach (var (pendingKey, pending) in _pending)
+        foreach ((CacheKey pendingKey, PendingResolution pending) in _pending)
         {
             if (IsAlias(pendingKey, key))
             {
@@ -456,9 +456,9 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
 
     private void InvalidateDependentCaches()
     {
-        for (var index = _invalidationTargets.Count - 1; index >= 0; index--)
+        for (int index = _invalidationTargets.Count - 1; index >= 0; index--)
         {
-            if (_invalidationTargets[index].TryGetTarget(out var target))
+            if (_invalidationTargets[index].TryGetTarget(out IAssociatedNameCacheInvalidationTarget? target))
             {
                 target.InvalidateAssociatedNameCache();
             }

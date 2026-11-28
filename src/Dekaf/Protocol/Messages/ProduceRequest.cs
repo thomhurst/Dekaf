@@ -169,7 +169,7 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
             else
             {
                 writer.WriteInt32(_topicDataScratchCount);
-                for (var i = 0; i < _topicDataScratchCount; i++)
+                for (int i = 0; i < _topicDataScratchCount; i++)
                 {
                     topicDataScratch[i].Write(ref writer, version);
                 }
@@ -315,8 +315,8 @@ public sealed class ProduceRequestTopicData
             else
             {
                 writer.WriteInt32(_partitionDataScratchCount);
-                var end = _partitionDataScratchStart + _partitionDataScratchCount;
-                for (var i = _partitionDataScratchStart; i < end; i++)
+                int end = _partitionDataScratchStart + _partitionDataScratchCount;
+                for (int i = _partitionDataScratchStart; i < end; i++)
                 {
                     partitionDataScratch[i].Write(ref writer, version);
                 }
@@ -390,14 +390,14 @@ public sealed class ProduceRequestPartitionData
         writer.WriteInt32(Index);
 
         RecordBatch[]? temporaryPreCompressed = null;
-        var temporaryPreCompressedCount = 0;
+        int temporaryPreCompressedCount = 0;
 
         try
         {
-            var recordsLength = 0;
-            for (var i = 0; i < Records.Count; i++)
+            int recordsLength = 0;
+            for (int i = 0; i < Records.Count; i++)
             {
-                var batch = Records[i];
+                RecordBatch batch = Records[i];
                 if (Compression != CompressionType.None && !batch.HasPreCompressedRecords)
                 {
                     batch.PreCompress(Compression, CompressionCodecs);
@@ -420,9 +420,9 @@ public sealed class ProduceRequestPartitionData
                 writer.WriteInt32(recordsLength);
             }
 
-            var output = writer.BufferWriter;
-            var actualRecordsLength = 0;
-            for (var i = 0; i < Records.Count; i++)
+            IBufferWriter<byte> output = writer.BufferWriter;
+            int actualRecordsLength = 0;
+            for (int i = 0; i < Records.Count; i++)
             {
                 checked
                 {
@@ -448,7 +448,7 @@ public sealed class ProduceRequestPartitionData
         {
             if (temporaryPreCompressed is not null)
             {
-                for (var i = 0; i < temporaryPreCompressedCount; i++)
+                for (int i = 0; i < temporaryPreCompressedCount; i++)
                 {
                     temporaryPreCompressed[i].ReturnPreCompressedBuffer();
                 }

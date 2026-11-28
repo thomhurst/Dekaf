@@ -71,12 +71,12 @@ public class ProducerCarryOverBenchmarks
             logger: null);
 
         // Saturate the second connection's in-flight byte budget.
-        var pendingBytes = (long[])typeof(BrokerSender)
+        long[] pendingBytes = (long[])typeof(BrokerSender)
             .GetField("_pendingResponseBytesByConnection", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(_sender)!;
         pendingBytes[1] = long.MaxValue;
 
-        for (var c = 0; c < ConnectionCount; c++)
+        for (int c = 0; c < ConnectionCount; c++)
         {
             _buckets[c].Batches = new ReadyBatch[BatchesPerBucket];
             _buckets[c].Generations = new int[BatchesPerBucket];
@@ -94,9 +94,9 @@ public class ProducerCarryOverBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount)]
     public int EnqueueAndDrainReadyRetries()
     {
-        for (var i = 0; i < _batches.Length; i++)
+        for (int i = 0; i < _batches.Length; i++)
         {
-            var batch = _batches[i];
+            ReadyBatch batch = _batches[i];
             _carryOver.AddAfterRetries(new BrokerSender.BatchReference(batch, batch.Generation));
         }
 
@@ -108,12 +108,12 @@ public class ProducerCarryOverBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount)]
     public int DispatchConnectionBuckets()
     {
-        for (var c = 0; c < ConnectionCount; c++)
+        for (int c = 0; c < ConnectionCount; c++)
         {
-            ref var bucket = ref _buckets[c];
-            for (var i = 0; i < BatchesPerBucket; i++)
+            ref BrokerSender.ConnectionBucket bucket = ref _buckets[c];
+            for (int i = 0; i < BatchesPerBucket; i++)
             {
-                var batch = _bucketBatches[c * BatchesPerBucket + i];
+                ReadyBatch batch = _bucketBatches[c * BatchesPerBucket + i];
                 batch.IsRetry = true;
                 bucket.Batches[i] = batch;
                 bucket.Generations[i] = batch.Generation;
@@ -124,10 +124,10 @@ public class ProducerCarryOverBenchmarks
 
         _sender.MarkDispatchableBuckets(_buckets, _carryOver);
 
-        var dispatched = 0;
-        for (var c = 0; c < ConnectionCount; c++)
+        int dispatched = 0;
+        for (int c = 0; c < ConnectionCount; c++)
         {
-            ref var bucket = ref _buckets[c];
+            ref BrokerSender.ConnectionBucket bucket = ref _buckets[c];
             if (bucket.Dispatch)
             {
                 dispatched++;
@@ -143,7 +143,7 @@ public class ProducerCarryOverBenchmarks
     private static ReadyBatch[] CreateRetryBatches(int partitionCount)
     {
         var batches = new ReadyBatch[BatchCount];
-        for (var i = 0; i < batches.Length; i++)
+        for (int i = 0; i < batches.Length; i++)
         {
             var batch = new ReadyBatch();
             batch.Initialize(

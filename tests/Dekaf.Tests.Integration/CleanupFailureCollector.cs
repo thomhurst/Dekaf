@@ -42,7 +42,7 @@ internal sealed class CleanupFailureCollector
 
     public void WriteFailuresToConsole()
     {
-        foreach (var failure in _failures)
+        foreach (Exception failure in _failures)
         {
             Console.WriteLine($"[Cleanup] {failure}");
         }

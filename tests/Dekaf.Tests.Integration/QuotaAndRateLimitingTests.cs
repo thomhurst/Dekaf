@@ -44,9 +44,9 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (true)
         {
-            var quotas = await admin.DescribeClientQuotasAsync(filter, cancellationToken: cts.Token);
-            if (quotas.TryGetValue(quotaEntity, out var values)
-                && values.TryGetValue(quotaKey, out var value)
+            IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> quotas = await admin.DescribeClientQuotasAsync(filter, cancellationToken: cts.Token);
+            if (quotas.TryGetValue(quotaEntity, out IReadOnlyDictionary<string, double>? values)
+                && values.TryGetValue(quotaKey, out double value)
                 && value == expectedValue)
             {
                 return;
@@ -130,12 +130,12 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         const int maxMessages = 24;
         const int messagesAfterThrottle = 2;
 
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var clientId = $"test-producer-throttle-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string clientId = $"test-producer-throttle-{Guid.NewGuid():N}";
         var quotaEntity = ClientQuotaEntity.For(ClientQuotaEntityComponent.ClientId(clientId));
-        var payload = new string('x', 16_384);
+        string payload = new string('x', 16_384);
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         try
         {
             await admin.AlterClientQuotasAsync(
@@ -146,7 +146,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             await WaitForClientQuotaAsync(
                 admin, quotaEntity, clientId, quotaKey, bytesPerSecond);
 
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId(clientId)
                 .WithBatchSize(32 * 1024)
@@ -159,11 +159,11 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             var diagnostics = (IProducerDiagnostics)producer;
             var produced = new List<RecordMetadata>();
             var expectedKeys = new List<string>();
-            var firstThrottledMessage = -1;
+            int firstThrottledMessage = -1;
 
-            for (var i = 0; i < maxMessages; i++)
+            for (int i = 0; i < maxMessages; i++)
             {
-                var key = $"quota-boundary-{i}";
+                string key = $"quota-boundary-{i}";
                 expectedKeys.Add(key);
                 produced.Add(await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -192,7 +192,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             await Assert.That(produced.Select(result => result.Offset).Distinct().Count())
                 .IsEqualTo(produced.Count);
 
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId($"quota-verifier-{Guid.NewGuid():N}")
                 .WithGroupId($"quota-verifier-{Guid.NewGuid():N}")
@@ -201,14 +201,14 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 .BuildAsync();
 
             consumer.Subscribe(topic);
-            var consumed = await ConsumeMessagesAsync(consumer, expectedKeys.Count);
+            List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, expectedKeys.Count);
 
             await Assert.That(consumed.Select(result => result.Key!).ToArray())
                 .IsEquivalentTo(expectedKeys);
             await Assert.That(consumed.Select(result => result.Offset).Distinct().Count())
                 .IsEqualTo(expectedKeys.Count);
 
-            var duplicate = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+            ConsumeResult<string, string>? duplicate = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             await Assert.That(duplicate).IsNull();
         }
         finally
@@ -237,10 +237,10 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         const double requestPercentage = 0.01;
         const int maxRequests = 500;
 
-        var clientId = $"test-request-throttle-{Guid.NewGuid():N}";
+        string clientId = $"test-request-throttle-{Guid.NewGuid():N}";
         var quotaEntity = ClientQuotaEntity.For(ClientQuotaEntityComponent.ClientId(clientId));
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         try
         {
             await admin.AlterClientQuotasAsync(
@@ -256,18 +256,18 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 clientId,
                 new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(30) },
                 loggerFactory: null);
-            var endpoint = BootstrapServerList.Parse(KafkaContainer.BootstrapServers);
-            var connection = await pool.GetConnectionAsync(endpoint.Host, endpoint.Port, timeout.Token);
-            var throttleState = pool.GetBrokerThrottleStateForTest(-1, endpoint.Host, endpoint.Port);
-            var version = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
+            BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(KafkaContainer.BootstrapServers);
+            IKafkaConnection connection = await pool.GetConnectionAsync(endpoint.Host, endpoint.Port, timeout.Token);
+            BrokerThrottleState throttleState = pool.GetBrokerThrottleStateForTest(-1, endpoint.Host, endpoint.Port);
+            short version = ((IKafkaCapabilityProvider)connection).Capabilities.NegotiateVersion(
                 ApiKey.DescribeCluster,
                 DescribeClusterRequest.LowestSupportedVersion,
                 DescribeClusterRequest.HighestSupportedVersion);
 
-            var reportedThrottleMs = 0;
-            for (var i = 0; i < maxRequests && reportedThrottleMs == 0; i++)
+            int reportedThrottleMs = 0;
+            for (int i = 0; i < maxRequests && reportedThrottleMs == 0; i++)
             {
-                var response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
+                DescribeClusterResponse response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
                     new DescribeClusterRequest(), version, timeout.Token);
                 reportedThrottleMs = response.ThrottleTimeMs;
             }
@@ -277,7 +277,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             // The deadline is a lower bound on when the next request can be sent, so a slow
             // thread pool only lengthens the measured delay.
-            var remainingMs = throttleState.GetRemainingMilliseconds();
+            int remainingMs = throttleState.GetRemainingMilliseconds();
             var stopwatch = Stopwatch.StartNew();
             await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
                 new DescribeClusterRequest(), version, timeout.Token);
@@ -306,13 +306,13 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
     public async Task ProducerThrottle_BacksOffGracefully()
     {
         // Arrange - set a tight producer quota on the broker (1 KB/s)
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var brokerId = 0;
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        int brokerId = 0;
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         try
         {
-            var cluster = await admin.DescribeClusterAsync();
+            ClusterDescription cluster = await admin.DescribeClusterAsync();
             brokerId = cluster.Nodes[0].NodeId;
 
             await SetDefaultProducerQuotaAsync(admin, brokerId, "1024");
@@ -320,7 +320,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             // Allow quota config to propagate
             await Task.Delay(2000);
 
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-producer-throttle")
                 .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -331,12 +331,12 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             // Act - produce messages that exceed the quota
             const int messageCount = 20;
-            var messageValue = new string('x', 500); // ~500 bytes per message
+            string messageValue = new string('x', 500); // ~500 bytes per message
 
             var results = new List<RecordMetadata>();
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
-                var result = await producer.ProduceAsync(new ProducerMessage<string, string>
+                RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
                     Key = $"key-{i}",
@@ -347,7 +347,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             // Assert - all messages should be delivered despite throttling
             await Assert.That(results.Count).IsEqualTo(messageCount);
-            foreach (var result in results)
+            foreach (RecordMetadata result in results)
             {
                 await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
             }
@@ -377,26 +377,26 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
     public async Task ConsumerThrottle_BacksOffGracefully()
     {
         // Arrange - produce messages first, then set a tight consumer quota
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var brokerId = 0;
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        int brokerId = 0;
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         try
         {
-            var cluster = await admin.DescribeClusterAsync();
+            ClusterDescription cluster = await admin.DescribeClusterAsync();
             brokerId = cluster.Nodes[0].NodeId;
 
             // Produce messages before setting the quota
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-producer-for-consumer-throttle")
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
 
             const int messageCount = 30;
-            var messageValue = new string('x', 500);
+            string messageValue = new string('x', 500);
 
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -414,7 +414,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             await Task.Delay(2000);
 
             // Act - consume messages under tight quota
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-consumer-throttle")
                 .WithGroupId($"test-group-throttle-{Guid.NewGuid():N}")
@@ -426,7 +426,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             var consumed = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
                 if (consumed.Count >= messageCount)
@@ -462,20 +462,20 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
     public async Task ProducerThroughput_DegradedGracefully_UnderQuota()
     {
         // Arrange - set a moderate producer quota and measure throughput degradation
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var brokerId = 0;
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        int brokerId = 0;
 
         const int messageCount = 50;
-        var messageValue = new string('x', 1000); // ~1KB per message
+        string messageValue = new string('x', 1000); // ~1KB per message
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         try
         {
-            var cluster = await admin.DescribeClusterAsync();
+            ClusterDescription cluster = await admin.DescribeClusterAsync();
             brokerId = cluster.Nodes[0].NodeId;
 
             // First, measure baseline throughput without quota
-            await using var baselineProducer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> baselineProducer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-producer-baseline")
                 .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -485,7 +485,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
                 .BuildAsync();
 
             var baselineSw = Stopwatch.StartNew();
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
                 await baselineProducer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -497,7 +497,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             await baselineProducer.FlushWithTimeoutAsync();
             baselineSw.Stop();
-            var baselineMs = baselineSw.ElapsedMilliseconds;
+            long baselineMs = baselineSw.ElapsedMilliseconds;
 
             // Set a quota that allows ~10 KB/s (will throttle our ~1KB/message production)
             await SetDefaultProducerQuotaAsync(admin, brokerId, "10240");
@@ -505,9 +505,9 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             // Allow quota config to propagate
             await Task.Delay(2000);
 
-            var throttledTopic = await KafkaContainer.CreateTestTopicAsync();
+            string throttledTopic = await KafkaContainer.CreateTestTopicAsync();
 
-            await using var throttledProducer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> throttledProducer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("test-producer-throttled")
                 .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -518,9 +518,9 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             var throttledSw = Stopwatch.StartNew();
             var results = new List<RecordMetadata>();
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
-                var result = await throttledProducer.ProduceAsync(new ProducerMessage<string, string>
+                RecordMetadata result = await throttledProducer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = throttledTopic,
                     Key = $"throttled-key-{i}",
@@ -534,7 +534,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
             // Assert - all messages delivered (throughput degraded but no errors)
             await Assert.That(results.Count).IsEqualTo(messageCount);
-            foreach (var result in results)
+            foreach (RecordMetadata result in results)
             {
                 await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
             }
@@ -568,9 +568,9 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
     public async Task HighThroughputProduction_WithDefaultQuotas_NoThrottling()
     {
         // Arrange - default broker config has no quotas, so high throughput should work
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-throttle")
             .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -581,11 +581,11 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
         // Act - produce a burst of messages
         const int messageCount = 500;
-        var messageValue = new string('x', 500);
+        string messageValue = new string('x', 500);
 
         var sw = Stopwatch.StartNew();
         var produceTasks = new List<Task<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -596,7 +596,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in produceTasks)
+        foreach (Task<RecordMetadata> task in produceTasks)
         {
             results.Add(await task);
         }
@@ -606,7 +606,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
 
         // Assert - all messages delivered
         await Assert.That(results.Count).IsEqualTo(messageCount);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
         }

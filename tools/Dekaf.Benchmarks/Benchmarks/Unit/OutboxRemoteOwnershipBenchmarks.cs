@@ -34,8 +34,8 @@ public class OutboxRemoteOwnershipBenchmarks
         services.AddDekafOutboxRelay(new OutboxRelayOptions { BucketCount = OwnedCount * 2 });
         _provider = services.BuildServiceProvider();
         var notifier = (IOutboxBucketNotifier)_provider.GetRequiredService<IOutboxNotifier>();
-        var owned = new int[OwnedCount];
-        for (var index = 0; index < owned.Length; index++)
+        int[] owned = new int[OwnedCount];
+        for (int index = 0; index < owned.Length; index++)
         {
             owned[index] = index * 2;
         }

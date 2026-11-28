@@ -11,7 +11,7 @@ public sealed partial class InMemoryAdminClient : IDetailedClientQuotaMutationAd
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotDetailedClientQuotas(alterations);
+        List<ClientQuotaAlteration> items = AdminClient.SnapshotDetailedClientQuotas(alterations);
         return ExecuteInMemoryMutationAsync(items, static item => item.Entity, static _ => (null, null),
             item =>
             {

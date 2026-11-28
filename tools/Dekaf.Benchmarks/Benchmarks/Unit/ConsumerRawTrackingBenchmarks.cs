@@ -32,9 +32,9 @@ public class ConsumerRawTrackingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var bytes = PayloadKind > 1 ? new byte[PayloadKind] : Array.Empty<byte>();
+        byte[] bytes = PayloadKind > 1 ? new byte[PayloadKind] : Array.Empty<byte>();
         var records = new Record[RecordsPerBatch];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             records[index] = new Record
             {
@@ -68,9 +68,9 @@ public class ConsumerRawTrackingBenchmarks
         _pendingFetches.Enqueue(PendingFetchData.Create("raw-tracking", 0, [batch]));
         _nextOffset += RecordsPerBatch;
         long lastOffset = -1;
-        for (var index = 0; index < RecordsPerBatch; index++)
+        for (int index = 0; index < RecordsPerBatch; index++)
         {
-            var record = await _consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>? record = await _consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
             lastOffset = record!.Value.Offset;
         }
 

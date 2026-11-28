@@ -26,7 +26,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
     {
         _batches = [new(10, 10 + RecordCount - 1, [(byte)AcknowledgeType.Release])];
         var expected = new List<long>();
-        for (var index = 0; index < RecordCount; index++)
+        for (int index = 0; index < RecordCount; index++)
         {
             expected.Add(10 + index);
         }
@@ -34,8 +34,8 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         if (Mixed)
         {
             _batches.Add(new(2000, 2000 + RecordCount - 1, [(byte)AcknowledgeType.Gap]));
-            var types = new byte[RecordCount];
-            for (var index = 0; index < RecordCount; index += 2)
+            byte[] types = new byte[RecordCount];
+            for (int index = 0; index < RecordCount; index += 2)
             {
                 types[index] = (byte)AcknowledgeType.Accept;
                 expected.Add(4000 + index);
@@ -52,8 +52,8 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
         }
 
         offsets.CopyTo(_destination);
-        var enumerator = offsets.GetEnumerator();
-        for (var index = 0; index < expected.Count; index++)
+        ShareAcknowledgedOffsets.Enumerator enumerator = offsets.GetEnumerator();
+        for (int index = 0; index < expected.Count; index++)
         {
             if (_destination[index] != expected[index] || offsets[index] != expected[index]
                 || !enumerator.MoveNext() || enumerator.Current != expected[index])
@@ -73,7 +73,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
     {
         var offsets = new ShareAcknowledgedOffsets(_batches);
         long sum = 0;
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
             sum += offsets[index];
         }
@@ -86,7 +86,7 @@ public class ShareAcknowledgedOffsetsRangeBenchmarks
     {
         var offsets = new ShareAcknowledgedOffsets(_batches);
         long sum = 0;
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             sum += offset;
         }

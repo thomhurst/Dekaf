@@ -31,7 +31,7 @@ public class PendingRequestTableBenchmarks
         _stripedDictionary = CreateShards(InFlight * 4);
         _entries = new PendingEntry[Operations];
 
-        for (var i = 0; i < _entries.Length; i++)
+        for (int i = 0; i < _entries.Length; i++)
         {
             _entries[i] = new PendingEntry(new object(), (short)i);
         }
@@ -40,9 +40,9 @@ public class PendingRequestTableBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
     public void ConcurrentDictionary_AddGetRemove()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
-            var correlationId = i + 1;
+            int correlationId = i + 1;
             _concurrentDictionary[correlationId] = _entries[i];
             _concurrentDictionary.TryGetValue(correlationId, out _);
             _concurrentDictionary.TryRemove(correlationId, out _);
@@ -52,10 +52,10 @@ public class PendingRequestTableBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public void StripedDictionary_AddGetRemove()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
-            var correlationId = i + 1;
-            var shard = _stripedDictionary[(int)((uint)correlationId % (uint)_stripedDictionary.Length)];
+            int correlationId = i + 1;
+            PendingShard shard = _stripedDictionary[(int)((uint)correlationId % (uint)_stripedDictionary.Length)];
 
             lock (shard.Gate)
             {
@@ -76,11 +76,11 @@ public class PendingRequestTableBenchmarks
 
     private static PendingShard[] CreateShards(int capacity)
     {
-        var shardCount = Math.Min(ShardCount, capacity);
-        var capacityPerShard = Math.Max(1, (capacity + shardCount - 1) / shardCount);
+        int shardCount = Math.Min(ShardCount, capacity);
+        int capacityPerShard = Math.Max(1, (capacity + shardCount - 1) / shardCount);
         var shards = new PendingShard[shardCount];
 
-        for (var i = 0; i < shards.Length; i++)
+        for (int i = 0; i < shards.Length; i++)
         {
             shards[i] = new PendingShard(capacityPerShard);
         }

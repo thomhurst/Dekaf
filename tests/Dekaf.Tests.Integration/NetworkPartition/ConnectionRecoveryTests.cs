@@ -15,9 +15,9 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
     public async Task Client_ReconnectsAndProduces_AfterBriefNetworkInterruption()
     {
         // Arrange
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-reconnect-producer")
             .WithAcks(Acks.All)
@@ -27,7 +27,7 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
             .BuildAsync();
 
         // Produce before partition
-        var preResult = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata preResult = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "pre-key",
@@ -48,7 +48,7 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
             await Task.Delay(TimeSpan.FromSeconds(2));
 
             // Produce again - should succeed after reconnection
-            var postResult = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata postResult = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "post-key",
@@ -63,7 +63,7 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
         }
 
         // Verify data integrity: consume both messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-reconnect-consumer")
             .WithGroupId($"reconnect-{Guid.NewGuid():N}")
@@ -73,7 +73,7 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
 
         var consumed = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg.Value!);
             if (consumed.Count >= 2)
@@ -90,9 +90,9 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
     public async Task MetadataRefresh_DiscoversNewTopic_AfterNetworkRecovery()
     {
         // Arrange: produce to topic1 to establish connection and cache metadata
-        var topic1 = await kafka.CreateTestTopicAsync();
+        string topic1 = await kafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-metadata-refresh-producer")
             .WithAcks(Acks.All)
@@ -103,7 +103,7 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var result1 = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata result1 = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic1,
             Key = "t1-key",
@@ -124,10 +124,10 @@ public class ConnectionRecoveryTests(NetworkPartitionKafkaContainer kafka)
             await Task.Delay(TimeSpan.FromSeconds(5));
 
             // Create a new topic after recovery
-            var topic2 = await kafka.CreateTestTopicAsync();
+            string topic2 = await kafka.CreateTestTopicAsync();
 
             // Assert: producer should discover and produce to the new topic
-            var result2 = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata result2 = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic2,
                 Key = "t2-key",

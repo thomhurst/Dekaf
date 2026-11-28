@@ -25,18 +25,18 @@ public sealed class SchemaRegistryContainerStartupRetryTests
 
         await Assert.That(fixture.KafkaAttempts).IsEqualTo(2);
         await Assert.That(fixture.FailedContainerId).IsNotNull();
-        using var docker = fixture.DockerEndpoint.GetDockerClientBuilder(Guid.NewGuid()).Build();
-        var inspectContainer = async () =>
+        using DockerClient docker = fixture.DockerEndpoint.GetDockerClientBuilder(Guid.NewGuid()).Build();
+        Func<Task<Docker.DotNet.Models.ContainerInspectResponse?>> inspectContainer = async () =>
             await docker.Containers.InspectContainerAsync(fixture.FailedContainerId!, cancellationToken);
-        var containerError = await Assert.That(inspectContainer).Throws<DockerApiException>();
+        DockerApiException? containerError = await Assert.That(inspectContainer).Throws<DockerApiException>();
         await Assert.That(containerError!.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
-        var inspectNetwork = async () =>
+        Func<Task<Docker.DotNet.Models.NetworkResponse?>> inspectNetwork = async () =>
             await docker.Networks.InspectNetworkAsync(fixture.FailedNetworkName!, cancellationToken: cancellationToken);
-        var networkError = await Assert.That(inspectNetwork).Throws<DockerApiException>();
+        DockerApiException? networkError = await Assert.That(inspectNetwork).Throws<DockerApiException>();
         await Assert.That(networkError!.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
 
         using var http = new HttpClient();
-        using var response = await http.GetAsync($"{fixture.RegistryUrl}/subjects", cancellationToken);
+        using HttpResponseMessage response = await http.GetAsync($"{fixture.RegistryUrl}/subjects", cancellationToken);
         await Assert.That(response.IsSuccessStatusCode).IsTrue();
     }
 
@@ -89,8 +89,8 @@ public sealed class SchemaRegistryContainerStartupRetryTests
         private async Task FailStartupAsync(IContainer container, CancellationToken cancellationToken)
         {
             FailedContainerId = container.Id;
-            using var docker = DockerEndpoint.GetDockerClientBuilder(Guid.NewGuid()).Build();
-            var details = await docker.Containers.InspectContainerAsync(container.Id, cancellationToken);
+            using DockerClient docker = DockerEndpoint.GetDockerClientBuilder(Guid.NewGuid()).Build();
+            Docker.DotNet.Models.ContainerInspectResponse details = await docker.Containers.InspectContainerAsync(container.Id, cancellationToken);
             FailedNetworkName = details.NetworkSettings!.Networks!.Keys.Single();
             // Inject the observed race after resource creation, so cleanup is exercised too.
             throw new ContainerNotRunningException(

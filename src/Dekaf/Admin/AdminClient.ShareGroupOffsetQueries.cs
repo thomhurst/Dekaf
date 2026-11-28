@@ -15,7 +15,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         ArgumentNullException.ThrowIfNull(groupSpecs);
         cancellationToken.ThrowIfCancellationRequested();
         var requests = new Dictionary<string, IReadOnlyList<TopicPartition>?>(groupSpecs.Count, StringComparer.Ordinal);
-        foreach (var (groupId, spec) in groupSpecs)
+        foreach ((string? groupId, ListShareGroupOffsetsSpec? spec) in groupSpecs)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             ArgumentNullException.ThrowIfNull(spec);
@@ -23,7 +23,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new ListShareGroupOffsetsOptions();
+        ListShareGroupOffsetsOptions opts = options ?? new ListShareGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (requests.Count == 0)
         {
@@ -40,7 +40,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
     {
         var results = new Dictionary<string, ShareGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         var requestGroups = new Dictionary<string, DescribeShareGroupOffsetsRequestGroup>(requests.Count, StringComparer.Ordinal);
-        foreach (var (groupId, partitions) in requests)
+        foreach ((string? groupId, IReadOnlyList<TopicPartition>? partitions) in requests)
         {
             if (partitions is { Count: 0 })
             {
@@ -52,9 +52,9 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
             if (partitions is not null)
             {
                 var byTopic = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
-                    if (!byTopic.TryGetValue(partition.Topic, out var indexes))
+                    if (!byTopic.TryGetValue(partition.Topic, out List<int>? indexes))
                     {
                         byTopic.Add(partition.Topic, indexes = []);
                     }
@@ -63,7 +63,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 }
 
                 var topicList = new List<DescribeShareGroupOffsetsRequestTopic>(byTopic.Count);
-                foreach (var (topic, indexes) in byTopic)
+                foreach ((string? topic, List<int>? indexes) in byTopic)
                 {
                     topicList.Add(new() { TopicName = topic, Partitions = indexes });
                 }
@@ -88,7 +88,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
             {
                 Exception? retryFailure = null;
                 var byCoordinator = new Dictionary<int, List<DescribeShareGroupOffsetsRequestGroup>>();
-                foreach (var (groupId, request) in requestGroups)
+                foreach ((string? groupId, DescribeShareGroupOffsetsRequestGroup? request) in requestGroups)
                 {
                     if (results.ContainsKey(groupId))
                     {
@@ -97,8 +97,8 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
                     try
                     {
-                        var coordinator = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-                        if (!byCoordinator.TryGetValue(coordinator, out var groups))
+                        int coordinator = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+                        if (!byCoordinator.TryGetValue(coordinator, out List<DescribeShareGroupOffsetsRequestGroup>? groups))
                         {
                             byCoordinator.Add(coordinator, groups = []);
                         }
@@ -111,19 +111,19 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     }
                 }
 
-                foreach (var (coordinator, groups) in byCoordinator)
+                foreach ((int coordinator, List<DescribeShareGroupOffsetsRequestGroup>? groups) in byCoordinator)
                 {
                     try
                     {
-                        using var lease = await _connectionPool.LeaseConnectionAsync(coordinator, attemptToken).ConfigureAwait(false);
+                        using KafkaConnectionLease lease = await _connectionPool.LeaseConnectionAsync(coordinator, attemptToken).ConfigureAwait(false);
                         // Both supported versions batch groups and allow null selection. Version 0 omits lag.
-                        var version = _metadataManager.GetNegotiatedApiVersion(lease.Connection, ApiKey.DescribeShareGroupOffsets,
+                        short version = _metadataManager.GetNegotiatedApiVersion(lease.Connection, ApiKey.DescribeShareGroupOffsets,
                             DescribeShareGroupOffsetsRequest.LowestSupportedVersion, DescribeShareGroupOffsetsRequest.HighestSupportedVersion);
-                        var response = await lease.Connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
+                        DescribeShareGroupOffsetsResponse response = await lease.Connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
                             new() { Groups = groups }, version, attemptToken).ConfigureAwait(false);
                         attemptToken.ThrowIfCancellationRequested();
                         var responseGroups = new Dictionary<string, DescribeShareGroupOffsetsResponseGroup?>(StringComparer.Ordinal);
-                        foreach (var group in response.Groups)
+                        foreach (DescribeShareGroupOffsetsResponseGroup group in response.Groups)
                         {
                             if (!responseGroups.TryAdd(group.GroupId, group))
                             {
@@ -131,9 +131,9 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                             }
                         }
 
-                        foreach (var request in groups)
+                        foreach (DescribeShareGroupOffsetsRequestGroup request in groups)
                         {
-                            if (!responseGroups.TryGetValue(request.GroupId, out var found) || found is null)
+                            if (!responseGroups.TryGetValue(request.GroupId, out DescribeShareGroupOffsetsResponseGroup? found) || found is null)
                             {
                                 results[request.GroupId] = ShareGroupOffsetsError(request.GroupId, ErrorCode.UnknownServerError,
                                     "The broker returned missing or duplicate group outcomes.");
@@ -153,7 +153,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     }
                     catch (Exception exception) when (IsShareOffsetQueryFailure(exception, attemptToken))
                     {
-                        foreach (var request in groups)
+                        foreach (DescribeShareGroupOffsetsRequestGroup request in groups)
                         {
                             if (!results.ContainsKey(request.GroupId))
                             {
@@ -170,7 +170,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
                 void CaptureFailure(string groupId, Exception exception)
                 {
-                    var error = ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message);
+                    ShareGroupOffsetsResult error = ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message);
                     if (RetryHelper.IsRetriableRequestFailure(exception))
                     {
                         failures[groupId] = error;
@@ -190,11 +190,11 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
         catch (Exception exception) when (IsShareOffsetQueryFailure(exception, cancellationToken))
         {
-            foreach (var groupId in requests.Keys)
+            foreach (string groupId in requests.Keys)
             {
                 if (!results.ContainsKey(groupId))
                 {
-                    results[groupId] = failures.TryGetValue(groupId, out var failure)
+                    results[groupId] = failures.TryGetValue(groupId, out ShareGroupOffsetsResult? failure)
                         ? failure : ShareGroupOffsetsError(groupId, ShareOffsetQueryErrorCode(exception), exception.Message);
                 }
             }
@@ -202,7 +202,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
         cancellationToken.ThrowIfCancellationRequested();
         var ordered = new Dictionary<string, ShareGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
-        foreach (var groupId in requests.Keys)
+        foreach (string groupId in requests.Keys)
         {
             ordered.Add(groupId, results[groupId]);
         }
@@ -244,10 +244,10 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
 
         var offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>();
-        var requested = selected is null ? null : new HashSet<TopicPartition>(selected);
-        foreach (var topic in group.Topics)
+        HashSet<TopicPartition>? requested = selected is null ? null : new HashSet<TopicPartition>(selected);
+        foreach (DescribeShareGroupOffsetsResponseTopic topic in group.Topics)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (DescribeShareGroupOffsetsResponsePartition partition in topic.Partitions)
             {
                 var key = new TopicPartition(topic.TopicName, partition.PartitionIndex);
                 if (requested is not null && !requested.Contains(key))
@@ -255,7 +255,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     continue;
                 }
 
-                var duplicate = offsets.ContainsKey(key);
+                bool duplicate = offsets.ContainsKey(key);
                 offsets[key] = new ShareGroupOffsetDescription
                 {
                     TopicPartition = key,
@@ -270,7 +270,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
 
         if (selected is not null)
         {
-            foreach (var key in selected)
+            foreach (TopicPartition key in selected)
             {
                 if (!offsets.ContainsKey(key))
                 {

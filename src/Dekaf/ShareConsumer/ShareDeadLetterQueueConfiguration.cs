@@ -37,7 +37,7 @@ internal static class ShareDeadLetterQueueConfiguration
             throw new ArgumentException($"The dead-letter queue topic name '{topicName}' must not start with \"__\".", paramName);
         }
 
-        foreach (var c in topicName)
+        foreach (char c in topicName)
         {
             if (c is not ((>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-'))
             {

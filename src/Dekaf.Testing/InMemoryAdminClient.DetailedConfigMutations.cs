@@ -10,7 +10,7 @@ public sealed partial class InMemoryAdminClient : IDetailedConfigMutationAdminCl
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
+        List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static entry => ConfigAlter.Set(entry.Name, entry.Value));
         return ExecuteInMemoryConfigMutationsAsync(items, options?.TimeoutMs ?? 30000, replace: true, options?.ValidateOnly ?? false, cancellationToken);
     }
 
@@ -20,7 +20,7 @@ public sealed partial class InMemoryAdminClient : IDetailedConfigMutationAdminCl
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
+        List<AdminClient.ConfigMutation> items = AdminClient.SnapshotDetailedConfigs(configs, static change => new ConfigAlter
         { Name = change.Name, Value = change.Value, Operation = change.Operation });
         return ExecuteInMemoryConfigMutationsAsync(items, options?.TimeoutMs ?? 30000, replace: false, options?.ValidateOnly ?? false, cancellationToken);
     }

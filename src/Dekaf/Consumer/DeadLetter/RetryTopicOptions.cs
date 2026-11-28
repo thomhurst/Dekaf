@@ -48,7 +48,7 @@ public sealed class RetryTopicOptions
     /// </summary>
     public IEnumerable<string> GetRetryTopics(string sourceTopic)
     {
-        foreach (var delay in Delays)
+        foreach (TimeSpan delay in Delays)
         {
             yield return GetRetryTopic(sourceTopic, delay);
         }

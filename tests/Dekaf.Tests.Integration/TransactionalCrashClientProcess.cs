@@ -58,8 +58,8 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
         string key,
         string value)
     {
-        var readyPath = CreateReadyPath();
-        var startInfo = CreateStartInfo(bootstrapServers, topic, transactionId, key, value, readyPath);
+        string readyPath = CreateReadyPath();
+        ProcessStartInfo startInfo = CreateStartInfo(bootstrapServers, topic, transactionId, key, value, readyPath);
         return StartProcess(startInfo, readyPath);
     }
 
@@ -72,8 +72,8 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
         int expectedMessageCount,
         TransactionalEosCrashPoint? crashPoint)
     {
-        var readyPath = CreateReadyPath();
-        var startInfo = CreateBaseStartInfo();
+        string readyPath = CreateReadyPath();
+        ProcessStartInfo startInfo = CreateBaseStartInfo();
         startInfo.Environment[EnabledVariable] = ExactlyOnceMode;
         startInfo.Environment[BootstrapServersVariable] = bootstrapServers;
         startInfo.Environment[InputTopicVariable] = inputTopic;
@@ -145,7 +145,7 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
                 await Task.Delay(50, timeoutSource.Token);
             }
 
-            var signal = await File.ReadAllTextAsync(_readyPath, timeoutSource.Token);
+            string signal = await File.ReadAllTextAsync(_readyPath, timeoutSource.Token);
             if (!string.Equals(signal, expectedSignal, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
@@ -242,7 +242,7 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
         string value,
         string readyPath)
     {
-        var startInfo = CreateBaseStartInfo();
+        ProcessStartInfo startInfo = CreateBaseStartInfo();
         startInfo.Environment[EnabledVariable] = "1";
         startInfo.Environment[BootstrapServersVariable] = bootstrapServers;
         startInfo.Environment[TopicVariable] = topic;
@@ -255,7 +255,7 @@ internal sealed class TransactionalCrashClientProcess : IAsyncDisposable
 
     private static ProcessStartInfo CreateBaseStartInfo()
     {
-        var processPath = Environment.ProcessPath
+        string processPath = Environment.ProcessPath
             ?? throw new InvalidOperationException("Cannot locate the integration test executable.");
         var startInfo = new ProcessStartInfo(processPath)
         {
@@ -325,14 +325,14 @@ public sealed class TransactionalCrashClient
             return;
         }
 
-        var bootstrapServers = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.BootstrapServersVariable);
-        var topic = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.TopicVariable);
-        var transactionId = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.TransactionIdVariable);
-        var key = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.KeyVariable);
-        var value = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.ValueVariable);
-        var readyPath = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.ReadyPathVariable);
+        string bootstrapServers = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.BootstrapServersVariable);
+        string topic = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.TopicVariable);
+        string transactionId = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.TransactionIdVariable);
+        string key = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.KeyVariable);
+        string value = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.ValueVariable);
+        string readyPath = GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.ReadyPathVariable);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithTransactionalId(transactionId)
             .WithAcks(Acks.All)
@@ -340,7 +340,7 @@ public sealed class TransactionalCrashClient
             .BuildAsync();
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -366,28 +366,28 @@ public sealed class TransactionalCrashClient
             return;
         }
 
-        var bootstrapServers = GetRequiredEnvironmentVariable(
+        string bootstrapServers = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.BootstrapServersVariable);
-        var inputTopic = GetRequiredEnvironmentVariable(
+        string inputTopic = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.InputTopicVariable);
-        var outputTopic = GetRequiredEnvironmentVariable(
+        string outputTopic = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.OutputTopicVariable);
-        var consumerGroupId = GetRequiredEnvironmentVariable(
+        string consumerGroupId = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.ConsumerGroupVariable);
-        var transactionId = GetRequiredEnvironmentVariable(
+        string transactionId = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.TransactionIdVariable);
-        var readyPath = GetRequiredEnvironmentVariable(
+        string readyPath = GetRequiredEnvironmentVariable(
             TransactionalCrashClientProcess.ReadyPathVariable);
-        var expectedMessageCount = int.Parse(
+        int expectedMessageCount = int.Parse(
             GetRequiredEnvironmentVariable(TransactionalCrashClientProcess.ExpectedMessageCountVariable),
             System.Globalization.CultureInfo.InvariantCulture);
-        var crashPointText = Environment.GetEnvironmentVariable(
+        string? crashPointText = Environment.GetEnvironmentVariable(
             TransactionalCrashClientProcess.CrashPointVariable);
         TransactionalEosCrashPoint? crashPoint = string.IsNullOrEmpty(crashPointText)
             ? null
             : Enum.Parse<TransactionalEosCrashPoint>(crashPointText, ignoreCase: false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithTransactionalId(transactionId)
             .WithAcks(Acks.All)
@@ -395,7 +395,7 @@ public sealed class TransactionalCrashClient
             .BuildAsync();
         await producer.InitTransactionsAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -405,12 +405,12 @@ public sealed class TransactionalCrashClient
             .BuildAsync();
 
         var inputPartition = new TopicPartition(inputTopic, 0);
-        await using var admin = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(bootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
-        var committedOffsets = await admin.ListConsumerGroupOffsetsAsync(consumerGroupId);
-        var committedOffset = committedOffsets.GetValueOrDefault(inputPartition, 0);
+        IReadOnlyDictionary<TopicPartition, long> committedOffsets = await admin.ListConsumerGroupOffsetsAsync(consumerGroupId);
+        long committedOffset = committedOffsets.GetValueOrDefault(inputPartition, 0);
         if (committedOffset < 0 || committedOffset > expectedMessageCount)
         {
             throw new InvalidOperationException(
@@ -430,7 +430,7 @@ public sealed class TransactionalCrashClient
 
         while (committedOffset < expectedMessageCount)
         {
-            var message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(45), timeoutSource.Token)
+            ConsumeResult<string, string> message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(45), timeoutSource.Token)
                 ?? throw new TimeoutException(
                     $"EOS recovery stopped at input offset {committedOffset}; expected {expectedMessageCount}.");
 
@@ -445,7 +445,7 @@ public sealed class TransactionalCrashClient
                 await SignalAndWaitAsync(readyPath, crashPoint.Value);
             }
 
-            await using var transaction = producer.BeginTransaction();
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = outputTopic,
@@ -459,7 +459,7 @@ public sealed class TransactionalCrashClient
                 await SignalAndWaitAsync(readyPath, crashPoint.Value);
             }
 
-            var offsets = new[]
+            TopicPartitionOffset[] offsets = new[]
             {
                 new TopicPartitionOffset(message.Topic, message.Partition, message.Offset + 1)
             };
@@ -513,7 +513,7 @@ public sealed class TransactionalCrashClient
         string readyPath,
         string signal)
     {
-        var temporaryReadyPath = readyPath + ".tmp";
+        string temporaryReadyPath = readyPath + ".tmp";
         await File.WriteAllTextAsync(temporaryReadyPath, signal);
         File.Move(temporaryReadyPath, readyPath);
     }

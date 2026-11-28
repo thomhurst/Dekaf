@@ -151,7 +151,7 @@ internal sealed class ByteArraySerde : ISerde<byte[]>, IInputIsolatedDeserialize
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(value.Length);
+        Span<byte> span = destination.GetSpan(value.Length);
         value.CopyTo(span);
         destination.Advance(value.Length);
     }
@@ -170,8 +170,8 @@ internal sealed class StringSerde : ISerde<string>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(checked(value.Length * 3));
-        var bytesWritten = Encoding.UTF8.GetBytes(value, span);
+        Span<byte> span = destination.GetSpan(checked(value.Length * 3));
+        int bytesWritten = Encoding.UTF8.GetBytes(value, span);
         destination.Advance(bytesWritten);
     }
 
@@ -194,8 +194,8 @@ internal sealed class NullableStringSerde : ISerde<string?>, IInputIsolatedDeser
             return;
         }
 
-        var span = destination.GetSpan(checked(value.Length * 3));
-        var bytesWritten = Encoding.UTF8.GetBytes(value, span);
+        Span<byte> span = destination.GetSpan(checked(value.Length * 3));
+        int bytesWritten = Encoding.UTF8.GetBytes(value, span);
         destination.Advance(bytesWritten);
     }
 
@@ -223,7 +223,7 @@ internal sealed class Int32Serde : ISerde<int>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(4);
+        Span<byte> span = destination.GetSpan(4);
         BinaryPrimitives.WriteInt32BigEndian(span, value);
         destination.Advance(4);
     }
@@ -242,7 +242,7 @@ internal sealed class Int64Serde : ISerde<long>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(8);
+        Span<byte> span = destination.GetSpan(8);
         BinaryPrimitives.WriteInt64BigEndian(span, value);
         destination.Advance(8);
     }
@@ -261,7 +261,7 @@ internal sealed class GuidSerde : ISerde<Guid>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(16);
+        Span<byte> span = destination.GetSpan(16);
         Dekaf.KafkaGuid.WriteBigEndian(value, span);
         destination.Advance(16);
     }
@@ -280,7 +280,7 @@ internal sealed class DoubleSerde : ISerde<double>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(8);
+        Span<byte> span = destination.GetSpan(8);
         BinaryPrimitives.WriteDoubleBigEndian(span, value);
         destination.Advance(8);
     }
@@ -299,7 +299,7 @@ internal sealed class FloatSerde : ISerde<float>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(4);
+        Span<byte> span = destination.GetSpan(4);
         BinaryPrimitives.WriteSingleBigEndian(span, value);
         destination.Advance(4);
     }
@@ -318,14 +318,14 @@ internal sealed class DateTimeSerde : ISerde<DateTime>, IInputIsolatedDeserializ
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(8);
+        Span<byte> span = destination.GetSpan(8);
         BinaryPrimitives.WriteInt64BigEndian(span, value.ToUniversalTime().Ticks);
         destination.Advance(8);
     }
 
     public DateTime Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        var ticks = BinaryPrimitives.ReadInt64BigEndian(data.Span);
+        long ticks = BinaryPrimitives.ReadInt64BigEndian(data.Span);
         return new DateTime(ticks, DateTimeKind.Utc);
     }
 }
@@ -338,7 +338,7 @@ internal sealed class DateTimeOffsetSerde : ISerde<DateTimeOffset>, IInputIsolat
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(10);
+        Span<byte> span = destination.GetSpan(10);
         BinaryPrimitives.WriteInt64BigEndian(span, value.UtcTicks);
         BinaryPrimitives.WriteInt16BigEndian(span.Slice(8), (short)(value.Offset.TotalMinutes));
         destination.Advance(10);
@@ -346,9 +346,9 @@ internal sealed class DateTimeOffsetSerde : ISerde<DateTimeOffset>, IInputIsolat
 
     public DateTimeOffset Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        var span = data.Span;
-        var utcTicks = BinaryPrimitives.ReadInt64BigEndian(span);
-        var offsetMinutes = BinaryPrimitives.ReadInt16BigEndian(span.Slice(8));
+        ReadOnlySpan<byte> span = data.Span;
+        long utcTicks = BinaryPrimitives.ReadInt64BigEndian(span);
+        short offsetMinutes = BinaryPrimitives.ReadInt16BigEndian(span.Slice(8));
         var offset = TimeSpan.FromMinutes(offsetMinutes);
         return new DateTimeOffset(utcTicks + offset.Ticks, offset);
     }
@@ -362,14 +362,14 @@ internal sealed class TimeSpanSerde : ISerde<TimeSpan>, IInputIsolatedDeserializ
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(8);
+        Span<byte> span = destination.GetSpan(8);
         BinaryPrimitives.WriteInt64BigEndian(span, value.Ticks);
         destination.Advance(8);
     }
 
     public TimeSpan Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
     {
-        var ticks = BinaryPrimitives.ReadInt64BigEndian(data.Span);
+        long ticks = BinaryPrimitives.ReadInt64BigEndian(data.Span);
         return new TimeSpan(ticks);
     }
 }
@@ -424,7 +424,7 @@ internal sealed class RawBytesSerde : ISerde<ReadOnlyMemory<byte>>
         , allows ref struct
 #endif
     {
-        var span = destination.GetSpan(value.Length);
+        Span<byte> span = destination.GetSpan(value.Length);
         value.Span.CopyTo(span);
         destination.Advance(value.Length);
     }

@@ -35,7 +35,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private void RecordAcknowledgementFailureMetrics(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acknowledgements)
     {
-        var metrics = ShareMetrics;
+        ShareConsumerTelemetryMetrics? metrics = ShareMetrics;
         if (acknowledgements is null || metrics is null
             || !metrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Acknowledgements))
         {
@@ -43,11 +43,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         long count = 0;
-        foreach (var batches in acknowledgements.Values)
+        foreach (List<AcknowledgementBatchData> batches in acknowledgements.Values)
         {
-            for (var index = 0; index < batches.Count; index++)
+            for (int index = 0; index < batches.Count; index++)
             {
-                var batch = batches[index];
+                AcknowledgementBatchData batch = batches[index];
                 count += CountAcknowledgedRecords(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes);
             }
         }
@@ -58,7 +58,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private KafkaRequestWriteContext? PrepareFetchTelemetry(
         int brokerId, ShareFetchRequest request, KafkaRequestWriteContext? context)
     {
-        var metrics = ShareMetrics;
+        ShareConsumerTelemetryMetrics? metrics = ShareMetrics;
         if (metrics is null || !metrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Fetch
             | ShareConsumerTelemetryMetrics.Groups.Acknowledgements))
         {
@@ -78,10 +78,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         long count = 0;
-        for (var topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
+        for (int topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
         {
-            var partitions = request.Topics[topicIndex].Partitions;
-            for (var partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+            IReadOnlyList<ShareFetchRequestPartition> partitions = request.Topics[topicIndex].Partitions;
+            for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
             {
                 if (partitions[partitionIndex].SingleAcknowledgement is { } single)
                 {
@@ -89,15 +89,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     continue;
                 }
 
-                var batches = partitions[partitionIndex].AcknowledgementBatches;
+                IReadOnlyList<ShareFetchAcknowledgementBatch>? batches = partitions[partitionIndex].AcknowledgementBatches;
                 if (batches is null)
                 {
                     continue;
                 }
 
-                for (var index = 0; index < batches.Count; index++)
+                for (int index = 0; index < batches.Count; index++)
                 {
-                    var batch = batches[index];
+                    ShareFetchAcknowledgementBatch batch = batches[index];
                     count += CountAcknowledgedRecords(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes);
                 }
             }
@@ -110,7 +110,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private KafkaRequestWriteContext? PrepareAcknowledgementTelemetry(
         int brokerId, ShareAcknowledgeRequest request, KafkaRequestWriteContext? context)
     {
-        var metrics = ShareMetrics;
+        ShareConsumerTelemetryMetrics? metrics = ShareMetrics;
         if (metrics is null || !metrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Acknowledgements))
         {
             return _hostedRequestCancellationToken.CanBeCanceled ? context : null;
@@ -123,15 +123,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         long count = 0;
-        for (var topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
+        for (int topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
         {
-            var partitions = request.Topics[topicIndex].Partitions;
-            for (var partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+            IReadOnlyList<ShareAcknowledgePartition> partitions = request.Topics[topicIndex].Partitions;
+            for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
             {
-                var batches = partitions[partitionIndex].AcknowledgementBatches;
-                for (var index = 0; index < batches.Count; index++)
+                IReadOnlyList<ShareAcknowledgeBatch> batches = partitions[partitionIndex].AcknowledgementBatches;
+                for (int index = 0; index < batches.Count; index++)
                 {
-                    var batch = batches[index];
+                    ShareAcknowledgeBatch batch = batches[index];
                     count += CountAcknowledgedRecords(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes);
                 }
             }
@@ -143,13 +143,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private KafkaRequestWriteContext? PrepareSessionCloseTelemetry(int brokerId)
     {
-        var metrics = ShareMetrics;
+        ShareConsumerTelemetryMetrics? metrics = ShareMetrics;
         if (metrics is null || !metrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Fetch))
         {
             return null;
         }
 
-        var context = metrics.GetRequestWriteContext(brokerId);
+        KafkaRequestWriteContext context = metrics.GetRequestWriteContext(brokerId);
         context.Reset();
         metrics.StartFetch(brokerId, 0, resetRecords: false);
         return context;
@@ -177,7 +177,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
         else
         {
-            for (var index = 0; index < types.Count; index++)
+            for (int index = 0; index < types.Count; index++)
             {
                 if (types[index] == (byte)AcknowledgeType.Gap)
                 {

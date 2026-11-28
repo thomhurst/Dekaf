@@ -23,14 +23,14 @@ internal static class MarkdownReporter
         // together per scenario so related data is easy to compare side-by-side.
         var scenarioGroups = GroupByScenarioAndBrokers(results.Results).ToList();
 
-        foreach (var group in scenarioGroups)
+        foreach (IGrouping<(string Scenario, int BrokerCount), StressTestResult> group in scenarioGroups)
         {
             var groupResults = group.ToList();
-            var title = FormatGroupTitle(FormatScenarioTitle(group.Key.Scenario), group.Key.BrokerCount);
-            var label = FormatGroupTitle(FormatScenarioLabel(group.Key.Scenario), group.Key.BrokerCount);
+            string title = FormatGroupTitle(FormatScenarioTitle(group.Key.Scenario), group.Key.BrokerCount);
+            string label = FormatGroupTitle(FormatScenarioLabel(group.Key.Scenario), group.Key.BrokerCount);
 
             GenerateThroughputTable(sb, title, groupResults);
-            foreach (var result in groupResults)
+            foreach (StressTestResult result in groupResults)
             {
                 if (result.Outbox is not { } outbox)
                 {
@@ -130,9 +130,9 @@ internal static class MarkdownReporter
     private static void GenerateThroughputTable(StringBuilder sb, string title, List<StressTestResult> results)
     {
         var messageSizes = results.Select(r => r.MessageSizeBytes).Distinct().ToList();
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
-        foreach (var messageSize in messageSizes)
+        foreach (int messageSize in messageSizes)
         {
             var sizeResults = results.Where(r => r.MessageSizeBytes == messageSize).ToList();
             if (sizeResults.Count == 0)
@@ -140,8 +140,8 @@ internal static class MarkdownReporter
                 continue;
             }
 
-            var messageSizeKb = messageSize >= 1024 ? $"{messageSize / 1024.0:F1}KB" : $"{messageSize}B";
-            var measurementWindow = sizeResults.Select(r => r.RoundTripSteadySeconds).FirstOrDefault() is { } seconds
+            string messageSizeKb = messageSize >= 1024 ? $"{messageSize / 1024.0:F1}KB" : $"{messageSize}B";
+            string measurementWindow = sizeResults.Select(r => r.RoundTripSteadySeconds).FirstOrDefault() is { } seconds
                 ? $"{seconds}s measured producer window"
                 : $"{sizeResults[0].DurationMinutes} minutes";
             sb.AppendLine($"## {title} ({measurementWindow}, {messageSizeKb} messages)");
@@ -149,7 +149,7 @@ internal static class MarkdownReporter
             sb.AppendLine($"| {"Client".PadRight(clientWidth)} | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores | Comparison Ratio |");
             sb.AppendLine($"|{new string('-', clientWidth + 2)}|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|------------------|");
 
-            var baseline = sizeResults
+            double baseline = sizeResults
                 .Where(r => r.Client.Equals("Confluent", StringComparison.OrdinalIgnoreCase))
                 .Select(ComparisonMessagesPerSecond)
                 .FirstOrDefault();
@@ -159,23 +159,23 @@ internal static class MarkdownReporter
                 baseline = sizeResults.Min(ComparisonMessagesPerSecond);
             }
 
-            foreach (var result in OrderThroughputResults(sizeResults))
+            foreach (StressTestResult result in OrderThroughputResults(sizeResults))
             {
-                var rate = result.EffectiveMessagesPerSecond;
-                var comparisonRate = ComparisonMessagesPerSecond(result);
-                var ratio = baseline > 0 ? comparisonRate / baseline : 1.0;
-                var median = result.MedianIntervalMessagesPerSecond is { } medianRate ? medianRate.ToString("N0") : "-";
-                var drift = result.IntraRunDriftPercent is { } driftPercent ? $"{driftPercent:+0.0;-0.0;0.0}%" : "-";
-                var slope = result.ThroughputSlopePercentPerMinute is { } slopePercent ? $"{slopePercent:+0.00;-0.00;0.00}%" : "-";
-                var accepted = result.AcceptedMessagesPerSecond is { } acceptedRate ? acceptedRate.ToString("N0") : "-";
-                var cpuPerMessage = result.CpuMicrosPerMessage is { } cpu ? $"{cpu:F2}" : "-";
-                var cpuPerRequest = result.CpuMicrosPerRequest is { } requestCpu ? $"{requestCpu:F2}" : "-";
-                var standingCores = result.StandingCores is { } cores ? $"{cores:F2}" : "-";
+                double rate = result.EffectiveMessagesPerSecond;
+                double comparisonRate = ComparisonMessagesPerSecond(result);
+                double ratio = baseline > 0 ? comparisonRate / baseline : 1.0;
+                string median = result.MedianIntervalMessagesPerSecond is { } medianRate ? medianRate.ToString("N0") : "-";
+                string drift = result.IntraRunDriftPercent is { } driftPercent ? $"{driftPercent:+0.0;-0.0;0.0}%" : "-";
+                string slope = result.ThroughputSlopePercentPerMinute is { } slopePercent ? $"{slopePercent:+0.00;-0.00;0.00}%" : "-";
+                string accepted = result.AcceptedMessagesPerSecond is { } acceptedRate ? acceptedRate.ToString("N0") : "-";
+                string cpuPerMessage = result.CpuMicrosPerMessage is { } cpu ? $"{cpu:F2}" : "-";
+                string cpuPerRequest = result.CpuMicrosPerRequest is { } requestCpu ? $"{requestCpu:F2}" : "-";
+                string standingCores = result.StandingCores is { } cores ? $"{cores:F2}" : "-";
                 // Errors column includes broker-side delivery failures so a run that lost
                 // accepted messages can never render a clean zero; the "dlv" suffix keeps
                 // "client loop broke" distinguishable from "broker rejected accepted messages".
-                var deliveryErrors = result.Throughput.TotalDeliveryErrors;
-                var errors = deliveryErrors > 0
+                long deliveryErrors = result.Throughput.TotalDeliveryErrors;
+                string errors = deliveryErrors > 0
                     ? $"{result.Throughput.TotalErrors} (+{deliveryErrors} dlv)"
                     : result.Throughput.TotalErrors.ToString()!;
                 sb.AppendLine($"| {result.Client.PadRight(clientWidth)} | {cpuPerMessage,10} | {cpuPerRequest,14} | {rate,12:N0} | {median,12} | {drift,7} | {slope,11} | {result.EffectiveMegabytesPerSecond,6:F2} | {accepted,14} | {errors,6} | {standingCores,14} | {ratio:F2}x |");
@@ -230,18 +230,18 @@ internal static class MarkdownReporter
             return;
         }
 
-        var displayedRows = SampleEvenly(rows, MaxTimelineRows);
-        var omittedRows = rows.Count - displayedRows.Count;
+        List<(StressTestResult Result, ProducerConnectionScaleDiagnostic Event)> displayedRows = SampleEvenly(rows, MaxTimelineRows);
+        int omittedRows = rows.Count - displayedRows.Count;
 
         sb.AppendLine($"## Connection Scale Timeline - {label}");
         sb.AppendLine();
         sb.AppendLine("| Client | Event UTC | Broker | Connections | Buffer | Pressure (buffer/send) | Observations / duration | Nearest throughput sample |");
         sb.AppendLine("|--------|-----------|-------:|-------------|-------:|------------------------|-------------------------|---------------------------|");
-        foreach (var row in displayedRows)
+        foreach ((StressTestResult Result, ProducerConnectionScaleDiagnostic Event) row in displayedRows)
         {
-            var nearest = row.Result.Throughput.IntervalSamples
+            ThroughputIntervalSample? nearest = row.Result.Throughput.IntervalSamples
                 .MinBy(sample => Math.Abs((sample.CapturedAtUtc - row.Event.OccurredAtUtc).TotalMilliseconds));
-            var throughput = nearest is null
+            string throughput = nearest is null
                 ? "-"
                 : $"{nearest.ElapsedSeconds:F1}s / {nearest.MessagesPerSecond:N0} msg/s";
             sb.AppendLine(
@@ -268,9 +268,9 @@ internal static class MarkdownReporter
         }
 
         var sampled = new List<T>(maximumRows);
-        for (var i = 0; i < maximumRows; i++)
+        for (int i = 0; i < maximumRows; i++)
         {
-            var index = (int)Math.Round(i * (rows.Count - 1d) / (maximumRows - 1d));
+            int index = (int)Math.Round(i * (rows.Count - 1d) / (maximumRows - 1d));
             sampled.Add(rows[index]);
         }
 
@@ -297,7 +297,7 @@ internal static class MarkdownReporter
         sb.AppendLine();
         sb.AppendLine("| Client | Broker | Requests | Requests/s | Avg bytes/request |");
         sb.AppendLine("|--------|-------:|---------:|-----------:|------------------:|");
-        foreach (var row in rows)
+        foreach ((StressTestResult Result, ProducerBrokerRequestDiagnostic Diagnostic) row in rows)
         {
             sb.AppendLine(
                 $"| {row.Result.Client} | {row.Diagnostic.BrokerId} | " +
@@ -325,18 +325,18 @@ internal static class MarkdownReporter
             return;
         }
 
-        var displayedRows = SampleEvenly(rows, MaxTimelineRows);
-        var omittedRows = rows.Count - displayedRows.Count;
+        List<(StressTestResult Result, ProducerBrokerBudgetDiagnostic Sample)> displayedRows = SampleEvenly(rows, MaxTimelineRows);
+        int omittedRows = rows.Count - displayedRows.Count;
 
         sb.AppendLine($"## Producer Budget Timeline - {label}");
         sb.AppendLine();
         sb.AppendLine("| Client | Sample UTC | Broker | Budget / unacked | Max rate | Probe success/failure | Admission blocks | Nearest throughput sample |");
         sb.AppendLine("|--------|------------|-------:|------------------|---------:|----------------------:|-----------------:|---------------------------|");
-        foreach (var row in displayedRows)
+        foreach ((StressTestResult Result, ProducerBrokerBudgetDiagnostic Sample) row in displayedRows)
         {
-            var nearest = row.Result.Throughput.IntervalSamples
+            ThroughputIntervalSample? nearest = row.Result.Throughput.IntervalSamples
                 .MinBy(sample => Math.Abs((sample.CapturedAtUtc - row.Sample.CapturedAtUtc).TotalMilliseconds));
-            var throughput = nearest is null
+            string throughput = nearest is null
                 ? "-"
                 : $"{nearest.ElapsedSeconds:F1}s / {nearest.MessagesPerSecond:N0} msg/s";
             sb.AppendLine(
@@ -373,12 +373,12 @@ internal static class MarkdownReporter
             return;
         }
 
-        var displayedRows = SampleEvenly(rows, MaxTimelineRows);
+        List<(StressTestResult Result, ProducerBudgetProbeDiagnostic Event)> displayedRows = SampleEvenly(rows, MaxTimelineRows);
         sb.AppendLine($"## Producer Budget Probe Events - {label}");
         sb.AppendLine();
         sb.AppendLine("| Client | UTC | Broker | Probe | Outcome | Duration | Budget / unacked |");
         sb.AppendLine("|--------|-----|-------:|-------|---------|---------:|------------------|");
-        foreach (var row in displayedRows)
+        foreach ((StressTestResult Result, ProducerBudgetProbeDiagnostic Event) row in displayedRows)
         {
             sb.AppendLine(
                 $"| {row.Result.Client} | {row.Event.OccurredAtUtc:HH:mm:ss.fff} | " +
@@ -388,7 +388,7 @@ internal static class MarkdownReporter
                 $"{row.Event.UnackedBytes / 1_048_576.0:F1} MiB |");
         }
 
-        var omitted = rows.Count - displayedRows.Count;
+        int omitted = rows.Count - displayedRows.Count;
         if (omitted > 0)
         {
             sb.AppendLine($"*{omitted:N0} probe event(s) omitted; rows sampled across the full timeline.*");
@@ -424,13 +424,13 @@ internal static class MarkdownReporter
         sb.AppendLine();
         sb.AppendLine("| Client | Broker | Duration bucket | Episodes |");
         sb.AppendLine("|--------|-------:|-----------------|---------:|");
-        foreach (var row in rows)
+        foreach ((StressTestResult Result, ProducerBrokerBudgetDiagnostic Budget, long Count, int Bucket, int TopBucket) row in rows)
         {
-            var lowerMicros = 1L << row.Bucket;
-            var upperMicros = row.Bucket == row.TopBucket
+            long lowerMicros = 1L << row.Bucket;
+            long? upperMicros = row.Bucket == row.TopBucket
                 ? (long?)null
                 : 1L << (row.Bucket + 1);
-            var bucket = upperMicros is { } upper
+            string bucket = upperMicros is { } upper
                 ? $"{lowerMicros / 1_000.0:F3}–{upper / 1_000.0:F3}ms"
                 : $"≥{lowerMicros / 1_000.0:F3}ms";
             sb.AppendLine(
@@ -455,25 +455,25 @@ internal static class MarkdownReporter
             return;
         }
 
-        var displayedRows = SampleEvenly(rows, MaxTimelineRows);
-        var omittedRows = rows.Count - displayedRows.Count;
+        List<(StressTestResult Result, ConsumerFetchDiagnosticSample Sample)> displayedRows = SampleEvenly(rows, MaxTimelineRows);
+        int omittedRows = rows.Count - displayedRows.Count;
 
         sb.AppendLine($"## Consumer Fetch Timeline - {label}");
         sb.AppendLine();
         sb.AppendLine("| Client | Interval end UTC | Fetch req/s | Bytes/fetch | Avg fetch RTT | Queues (pending / buffer / total) | Prefetched | Connection reaps | GC delta (0 / 1 / 2) | GC pause | Heap / heaps | GC mode | Nearest throughput |");
         sb.AppendLine("|--------|------------------|------------:|------------:|--------------:|----------------------------------:|-----------:|-----------------:|----------------------:|---------:|--------------:|---------|-------------------:|");
-        foreach (var row in displayedRows)
+        foreach ((StressTestResult Result, ConsumerFetchDiagnosticSample Sample) row in displayedRows)
         {
-            var nearest = row.Result.Throughput.IntervalSamples
+            ThroughputIntervalSample? nearest = row.Result.Throughput.IntervalSamples
                 .MinBy(sample => Math.Abs((sample.CapturedAtUtc - row.Sample.CapturedAtUtc).TotalMilliseconds));
-            var throughput = nearest is null
+            string throughput = nearest is null
                 ? "-"
                 : $"{nearest.ElapsedSeconds:F0}s / {nearest.MessagesPerSecond:N0} msg/s";
-            var intervalStart = row.Sample.CapturedAtUtc.AddSeconds(-row.Sample.IntervalSeconds);
-            var reaps = row.Result.ConsumerFetchDiagnostics!.ConnectionReapEvents.Count(reap =>
+            DateTimeOffset intervalStart = row.Sample.CapturedAtUtc.AddSeconds(-row.Sample.IntervalSeconds);
+            int reaps = row.Result.ConsumerFetchDiagnostics!.ConnectionReapEvents.Count(reap =>
                 reap.OccurredAtUtc > intervalStart && reap.OccurredAtUtc <= row.Sample.CapturedAtUtc);
-            var reapSummary = reaps == 0 ? "-" : $"{reaps} reap{(reaps == 1 ? "" : "s")}";
-            var gcMode = $"{(row.Sample.ServerGc ? "Server" : "Workstation")} GC; " +
+            string reapSummary = reaps == 0 ? "-" : $"{reaps} reap{(reaps == 1 ? "" : "s")}";
+            string gcMode = $"{(row.Sample.ServerGc ? "Server" : "Workstation")} GC; " +
                 $"DATAS={(row.Sample.GcDynamicAdaptationMode >= 0 ? row.Sample.GcDynamicAdaptationMode : "?")}";
 
             sb.AppendLine(
@@ -523,7 +523,7 @@ internal static class MarkdownReporter
         sb.AppendLine();
         sb.AppendLine("| Client | Message | Started UTC | Latency | Correlated signal | Probe windows in stall | Scale events in stall | Throughput interval | GC interval delta |");
         sb.AppendLine("|--------|--------:|-------------|--------:|------------------|------------------------|-----------------------|---------------------|-------------------|");
-        foreach (var row in rows)
+        foreach ((StressTestResult Result, LatencyOutlierSample Sample) row in rows)
         {
             var scaleEvents = (row.Result.ProducerDeliveryDiagnostics?.ConnectionScaleEvents ?? [])
                 .Where(scaleEvent =>
@@ -533,37 +533,37 @@ internal static class MarkdownReporter
             var probeEvents = (row.Result.ProducerDeliveryDiagnostics?.BudgetProbeEvents ?? [])
                 .Where(probeEvent => ProbeOverlaps(probeEvent, row.Sample))
                 .ToList();
-            var samples = row.Result.Throughput.IntervalSamples;
-            var throughputSample = samples.FirstOrDefault(sample => sample.CapturedAtUtc >= row.Sample.CompletedAtUtc)
+            List<ThroughputIntervalSample> samples = row.Result.Throughput.IntervalSamples;
+            ThroughputIntervalSample? throughputSample = samples.FirstOrDefault(sample => sample.CapturedAtUtc >= row.Sample.CompletedAtUtc)
                 ?? samples.MinBy(sample => Math.Abs((sample.CapturedAtUtc - row.Sample.CompletedAtUtc).TotalMilliseconds));
-            var baselineSample = samples.LastOrDefault(sample => sample.CapturedAtUtc <= row.Sample.StartedAtUtc);
-            var gen2Delta = throughputSample is null
+            ThroughputIntervalSample? baselineSample = samples.LastOrDefault(sample => sample.CapturedAtUtc <= row.Sample.StartedAtUtc);
+            int gen2Delta = throughputSample is null
                 ? 0
                 : throughputSample.Gen2Collections - (baselineSample?.Gen2Collections ?? 0);
-            var pauseDeltaMs = throughputSample is null
+            double pauseDeltaMs = throughputSample is null
                 ? 0
                 : Math.Max(0, throughputSample.GcPauseDurationMs - (baselineSample?.GcPauseDurationMs ?? 0));
-            var signal = ClassifyLatencyOutlier(
+            string signal = ClassifyLatencyOutlier(
                 scaleEvents.Count,
                 gen2Delta,
                 pauseDeltaMs,
                 throughputSample,
                 row.Result.MedianIntervalMessagesPerSecond ?? row.Result.Throughput.AverageMessagesPerSecond);
-            var scaleSummary = scaleEvents.Count == 0
+            string scaleSummary = scaleEvents.Count == 0
                 ? "-"
                 : string.Join(", ", scaleEvents.Select(scaleEvent =>
                     $"{scaleEvent.BrokerId}:{scaleEvent.OldConnectionCount}→{scaleEvent.NewConnectionCount}"));
-            var probeSummary = probeEvents.Count == 0
+            string probeSummary = probeEvents.Count == 0
                 ? "-"
                 : string.Join(", ", probeEvents.Select(probeEvent =>
                     $"{probeEvent.BrokerId}:{probeEvent.ProbeType}/{probeEvent.Outcome}"));
-            var throughputSummary = throughputSample is null
+            string throughputSummary = throughputSample is null
                 ? "-"
                 : $"{throughputSample.ElapsedSeconds:F1}s / {throughputSample.MessagesPerSecond:N0} msg/s";
-            var gcSummary = throughputSample is null
+            string gcSummary = throughputSample is null
                 ? "-"
                 : $"Gen2 +{gen2Delta:N0} / pause +{pauseDeltaMs:F1}ms";
-            var messageIndex = row.Sample.MessageIndex?.ToString("N0") ?? "-";
+            string messageIndex = row.Sample.MessageIndex?.ToString("N0") ?? "-";
 
             sb.AppendLine(
                 $"| {row.Result.Client} | {messageIndex} | {row.Sample.StartedAtUtc:HH:mm:ss.fff} | " +
@@ -574,7 +574,7 @@ internal static class MarkdownReporter
         sb.AppendLine();
         sb.AppendLine("*Probe overlap is temporal correlation only. Compare no-probe outliers, admission-block durations, GC, and throughput before attributing a stall.*");
         sb.AppendLine();
-        var dropped = results.Sum(result => result.Latency?.DroppedOutlierSamples ?? 0);
+        long dropped = results.Sum(result => result.Latency?.DroppedOutlierSamples ?? 0);
         if (dropped > 0)
         {
             sb.AppendLine($"*{dropped:N0} additional latency outlier sample(s) exceeded the bounded diagnostic capacity.*");
@@ -612,8 +612,8 @@ internal static class MarkdownReporter
         ProducerBudgetProbeDiagnostic probeEvent,
         LatencyOutlierSample outlier)
     {
-        var probeEnd = probeEvent.OccurredAtUtc;
-        var probeStart = probeEvent.DurationMilliseconds > 0
+        DateTimeOffset probeEnd = probeEvent.OccurredAtUtc;
+        DateTimeOffset probeStart = probeEvent.DurationMilliseconds > 0
             ? probeEnd - TimeSpan.FromMilliseconds(probeEvent.DurationMilliseconds)
             : probeEnd;
         return probeStart <= outlier.CompletedAtUtc && probeEnd >= outlier.StartedAtUtc;
@@ -621,16 +621,16 @@ internal static class MarkdownReporter
 
     private static void GenerateLatencyTable(StringBuilder sb, List<StressTestResult> results, string title = "Latency Percentiles")
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | p50      | p95      | p99      | Max      |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|----------|----------|----------|----------|");
 
-        foreach (var result in results.OrderBy(r => r.Latency!.P50Us))
+        foreach (StressTestResult result in results.OrderBy(r => r.Latency!.P50Us))
         {
-            var latency = result.Latency!;
+            LatencySnapshot latency = result.Latency!;
             sb.AppendLine($"| {result.Client.PadRight(clientWidth)} | {FormatLatencyUs(latency.P50Us)} | {FormatLatencyUs(latency.P95Us)} | {FormatLatencyUs(latency.P99Us)} | {FormatLatencyUs(latency.MaxUs)} |");
         }
 
@@ -639,16 +639,16 @@ internal static class MarkdownReporter
 
     private static void GenerateGcTable(StringBuilder sb, List<StressTestResult> results, string title = "GC Statistics")
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | Gen0 | Gen1 | Gen2 | Total Allocated | Alloc/msg |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|------|------|------|-----------------|-----------|");
 
-        foreach (var result in results.OrderBy(r => r.Client))
+        foreach (StressTestResult result in results.OrderBy(r => r.Client))
         {
-            var allocatedPerMessage = result.AllocatedBytesPerMessage is { } bytes
+            string allocatedPerMessage = result.AllocatedBytesPerMessage is { } bytes
                 ? FormatBytes((long)Math.Round(bytes))
                 : "N/A";
             sb.AppendLine($"| {result.Client.PadRight(clientWidth)} | {result.GcStats.Gen0Collections,4} | {result.GcStats.Gen1Collections,4} | {result.GcStats.Gen2Collections,4} | {result.GcStats.FormatAllocatedBytes(),9} | {allocatedPerMessage,9} |");
@@ -662,17 +662,17 @@ internal static class MarkdownReporter
         List<StressTestResult> results,
         string title)
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | Accepted | Committed | Aborted | Delivered | Duplicates | Shortfall | Aborted leaks | Unexpected | Missing sentinels | Sentinel commit | Status |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|----------|-----------|---------|-----------|------------|-----------|---------------|------------|-------------------|-----------------|--------|");
 
-        foreach (var result in results.OrderBy(r => r.Client))
+        foreach (StressTestResult result in results.OrderBy(r => r.Client))
         {
-            var verification = result.TransactionVerification!;
-            var status = verification.IsSuccessful ? "PASS" : "FAIL";
+            TransactionVerificationSnapshot verification = result.TransactionVerification!;
+            string status = verification.IsSuccessful ? "PASS" : "FAIL";
             sb.AppendLine(
                 $"| {result.Client.PadRight(clientWidth)} | {verification.AcceptedMessages,8:N0} | " +
                 $"{verification.CommittedMessages,9:N0} | {verification.AbortedMessages,7:N0} | " +
@@ -692,7 +692,7 @@ internal static class MarkdownReporter
         }
 
         sb.AppendLine("**Transaction verification failure samples:**");
-        foreach (var (client, sample) in failureSamples)
+        foreach ((string? client, string? sample) in failureSamples)
         {
             sb.AppendLine($"- {client}: {sample}");
         }
@@ -702,21 +702,21 @@ internal static class MarkdownReporter
 
     private static void GenerateErrorSamplesTable(StringBuilder sb, List<StressTestResult> results, string title)
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | Error # | At | Message Index | Operation | Type | Message |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|---------|----|---------------|-----------|------|---------|");
 
-        foreach (var result in results.OrderBy(r => r.Client))
+        foreach (StressTestResult result in results.OrderBy(r => r.Client))
         {
-            foreach (var sample in result.Throughput.ErrorSamples)
+            foreach (ThroughputErrorSample sample in result.Throughput.ErrorSamples)
             {
-                var messageIndex = sample.MessageIndex is { } index ? index.ToString("N0") : "-";
-                var operation = EscapeTableCell(sample.Operation ?? "-");
-                var type = EscapeTableCell(sample.ExceptionType);
-                var message = EscapeTableCell(Truncate(sample.Message ?? "-", 180));
+                string messageIndex = sample.MessageIndex is { } index ? index.ToString("N0") : "-";
+                string operation = EscapeTableCell(sample.Operation ?? "-");
+                string type = EscapeTableCell(sample.ExceptionType);
+                string message = EscapeTableCell(Truncate(sample.Message ?? "-", 180));
 
                 sb.AppendLine(
                     $"| {result.Client.PadRight(clientWidth)} | {sample.ErrorNumber:N0} | " +
@@ -731,25 +731,25 @@ internal static class MarkdownReporter
 
     private static void GenerateResourceTrendTable(StringBuilder sb, List<StressTestResult> results, string title)
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | Samples | Working Set MiB/h | GC Heap MiB/h | LOH MiB/h | Produced %/h | Consumed %/h | Consumed | Status |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|---------|-------------------|---------------|-----------|---------------|---------------|----------|--------|");
 
-        foreach (var result in results.OrderBy(r => r.Client))
+        foreach (StressTestResult result in results.OrderBy(r => r.Client))
         {
-            var trend = result.ResourceTrend!.Analysis;
-            var consumed = result.ConsumedMessages is { } count ? count.ToString("N0") : "-";
-            var status = trend.Passed ? "PASS" : "FAIL";
+            ResourceTrendAnalysis trend = result.ResourceTrend!.Analysis;
+            string consumed = result.ConsumedMessages is { } count ? count.ToString("N0") : "-";
+            string status = trend.Passed ? "PASS" : "FAIL";
             sb.AppendLine(
                 $"| {result.Client.PadRight(clientWidth)} | {trend.SampleCount,7:N0} | " +
                 $"{trend.WorkingSetSlopeMibPerHour,17:N2} | {trend.GcHeapSlopeMibPerHour,13:N2} | " +
                 $"{trend.LohSlopeMibPerHour,9:N2} | {trend.ProducedThroughputSlopePercentPerHour,13:N2} | " +
                 $"{trend.ConsumedThroughputSlopePercentPerHour,13:N2} | {consumed,8} | {status} |");
 
-            foreach (var failure in trend.Failures)
+            foreach (string failure in trend.Failures)
             {
                 sb.AppendLine($"| {new string(' ', clientWidth)} |  |  |  |  |  |  |  | {EscapeTableCell(failure)} |");
             }
@@ -765,18 +765,18 @@ internal static class MarkdownReporter
         List<StressTestResult> results,
         string title)
     {
-        var clientWidth = GetClientColumnWidth(results);
+        int clientWidth = GetClientColumnWidth(results);
 
         sb.AppendLine($"## {title}");
         sb.AppendLine();
         sb.AppendLine($"| {"Client".PadRight(clientWidth)} | Produce msg/s | Consume msg/s | Expected | Consumed | Missing | Duplicates | Corrupt | Out of Order | Wrong Partition | Unexpected | Timed Out | Result |");
         sb.AppendLine($"|{new string('-', clientWidth + 2)}|--------------:|--------------:|----------|----------|---------|------------|---------|--------------|-----------------|------------|-----------|--------|");
 
-        foreach (var result in results.OrderBy(r => r.Client))
+        foreach (StressTestResult result in results.OrderBy(r => r.Client))
         {
-            var validation = result.RoundTripValidation!;
-            var produceRate = result.RoundTripPhases?.ProduceMessagesPerSecond;
-            var consumeRate = result.RoundTripPhases?.ConsumeMessagesPerSecond;
+            Scenarios.RoundTripValidationSnapshot validation = result.RoundTripValidation!;
+            double? produceRate = result.RoundTripPhases?.ProduceMessagesPerSecond;
+            double? consumeRate = result.RoundTripPhases?.ConsumeMessagesPerSecond;
             sb.AppendLine(
                 $"| {result.Client.PadRight(clientWidth)} | {produceRate?.ToString("N0") ?? "-",13} | " +
                 $"{consumeRate?.ToString("N0") ?? "-",13} | {validation.ExpectedMessages,8:N0} | " +
@@ -844,8 +844,8 @@ internal static class MarkdownReporter
 
     private static string FormatBytes(double bytes, int decimalPlaces, bool useBinaryPrefixes)
     {
-        var format = $"F{decimalPlaces}";
-        var (value, unit) = bytes switch
+        string format = $"F{decimalPlaces}";
+        (double value, string? unit) = bytes switch
         {
             < 1024 => (bytes, "B"),
             < 1024 * 1024 => (bytes / 1024.0, useBinaryPrefixes ? "KiB" : "KB"),
@@ -872,7 +872,7 @@ internal static class MarkdownReporter
 
     private static string FormatLatencyUs(double us)
     {
-        var formatted = us switch
+        string formatted = us switch
         {
             < 1 => $"{us:F3}\u03bcs",
             < 10 => $"{us:F2}\u03bcs",
@@ -886,8 +886,8 @@ internal static class MarkdownReporter
 
     public static async Task WriteToFileAsync(StressTestResults results, string filePath)
     {
-        var markdown = Generate(results);
-        var directory = Path.GetDirectoryName(filePath);
+        string markdown = Generate(results);
+        string? directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
@@ -898,14 +898,14 @@ internal static class MarkdownReporter
 
     public static async Task AppendToGitHubSummaryAsync(StressTestResults results)
     {
-        var summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        string? summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
         if (string.IsNullOrEmpty(summaryPath))
         {
             Console.WriteLine("GITHUB_STEP_SUMMARY not set, skipping summary output");
             return;
         }
 
-        var markdown = Generate(results);
+        string markdown = Generate(results);
         await File.AppendAllTextAsync(summaryPath, markdown).ConfigureAwait(false);
         Console.WriteLine($"Appended results to GitHub summary: {summaryPath}");
     }

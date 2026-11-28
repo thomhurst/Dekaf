@@ -10,7 +10,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     /// </summary>
     internal static IReadOnlyList<ConfigAlter>? CreateGroupConfigAlters(ShareConsumerOptions options)
     {
-        var autoOffsetReset = ShareAutoOffsetResetStrategy.GetConfigValue(options);
+        string? autoOffsetReset = ShareAutoOffsetResetStrategy.GetConfigValue(options);
         ShareDeadLetterQueueConfiguration.Validate(options);
 
         List<ConfigAlter>? alters = null;
@@ -50,7 +50,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         // Borrow the consumer's authenticated connections and metadata. The admin client owns
         // only its own telemetry; disposing it must not retire the consumer's infrastructure.
         var admin = new AdminClient(CreateGroupConfigAdminOptions(_options), _connectionPool, _metadataManager);
-        await using var adminScope = admin.ConfigureAwait(false);
+        await using System.Runtime.CompilerServices.ConfiguredAsyncDisposable adminScope = admin.ConfigureAwait(false);
         // One request keeps the alterations atomic for the group resource.
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {

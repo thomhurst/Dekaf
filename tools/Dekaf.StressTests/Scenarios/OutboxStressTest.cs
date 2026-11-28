@@ -33,13 +33,13 @@ internal sealed class OutboxStressTest : IStressTestScenario
             throw new ArgumentException("The outbox workload requires --producer-delivery-diagnostics.", nameof(options));
         }
 
-        var directory = Path.GetFullPath(options.OutputDirectory);
+        string directory = Path.GetFullPath(options.OutputDirectory);
         Directory.CreateDirectory(directory);
-        var database = Path.Combine(directory, $"outbox-{Guid.NewGuid():N}.db");
-        var success = false;
+        string database = Path.Combine(directory, $"outbox-{Guid.NewGuid():N}.db");
+        bool success = false;
         try
         {
-            var result = await RunDatabaseAsync(options, database, cancellationToken).ConfigureAwait(false);
+            StressTestResult result = await RunDatabaseAsync(options, database, cancellationToken).ConfigureAwait(false);
             success = true;
             return result;
         }
@@ -48,7 +48,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
             if (success)
             {
                 // Only this invocation's database files; pooled connections are disabled.
-                foreach (var suffix in new[] { "", "-wal", "-shm" })
+                foreach (string suffix in new[] { "", "-wal", "-shm" })
                 {
                     File.Delete(database + suffix);
                 }
@@ -62,15 +62,15 @@ internal sealed class OutboxStressTest : IStressTestScenario
 
     private async Task<StressTestResult> RunDatabaseAsync(StressTestOptions options, string database, CancellationToken cancellationToken)
     {
-        var started = DateTime.UtcNow;
+        DateTime started = DateTime.UtcNow;
         var state = new OutboxWorkloadState(options.MessageSizeBytes, options.Partitions, Random.Shared.NextInt64(1, long.MaxValue));
-        var producerBuilder = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(builder => builder
+        ProducerBuilder<byte[]?, byte[]?> producerBuilder = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(builder => builder
             .WithBootstrapServers(options.BootstrapServers)
             .WithBufferMemory(StressTestHelpers.ProducerBufferMemoryBytes)
             .WithLinger(TimeSpan.FromMilliseconds(options.LingerMs)).WithBatchSize(options.BatchSize)
             .WithConnectionsPerBroker(1).WithoutAdaptiveConnections(), StressClientLogging.LoggerFactory);
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(producerBuilder, options);
-        var producer = await producerBuilder.BuildAsync(cancellationToken).ConfigureAwait(false);
+        Producer.IKafkaProducer<byte[]?, byte[]?> producer = await producerBuilder.BuildAsync(cancellationToken).ConfigureAwait(false);
         await using var publisher = new ObservedOutboxPublisher(new DekafOutboxPublisher(producer), state);
         var services = new ServiceCollection();
         services.AddLogging();
@@ -80,11 +80,11 @@ internal sealed class OutboxStressTest : IStressTestScenario
         services.AddSingleton<IOutboxStore>(provider => new ObservedOutboxStore<OutboxContext>(
             new EfCoreOutboxStore<OutboxContext>(provider.GetRequiredService<IDbContextFactory<OutboxContext>>()), state));
         services.AddDekafOutboxRelay(new OutboxRelayOptions());
-        await using var provider = services.BuildServiceProvider();
-        var factory = provider.GetRequiredService<IDbContextFactory<OutboxContext>>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IDbContextFactory<OutboxContext> factory = provider.GetRequiredService<IDbContextFactory<OutboxContext>>();
         var store = (ObservedOutboxStore<OutboxContext>)provider.GetRequiredService<IOutboxStore>();
-        var relay = provider.GetServices<IHostedService>().OfType<OutboxRelayService>().Single();
-        await using (var context = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        OutboxRelayService relay = provider.GetServices<IHostedService>().OfType<OutboxRelayService>().Single();
+        await using (OutboxContext context = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
         {
             await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
             await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken).ConfigureAwait(false);
@@ -94,12 +94,12 @@ internal sealed class OutboxStressTest : IStressTestScenario
         try
         {
             Console.WriteLine($"  Outbox idle warmup: {options.ProducerWarmupSeconds}s; no writer or Kafka reader is active.");
-            var idleWarmup = await OutboxIdlePhase.RunAsync(TimeSpan.FromSeconds(options.ProducerWarmupSeconds),
+            OutboxIdleSnapshot idleWarmup = await OutboxIdlePhase.RunAsync(TimeSpan.FromSeconds(options.ProducerWarmupSeconds),
                 store.Snapshot, state, cancellationToken).ConfigureAwait(false);
             var idleDuration = TimeSpan.FromMinutes(options.DurationMinutes * IdleFraction);
             var activeDuration = TimeSpan.FromMinutes(options.DurationMinutes * (1 - IdleFraction));
             Console.WriteLine($"  Outbox idle measurement: {idleDuration.TotalSeconds}s.");
-            var idle = await OutboxIdlePhase.RunAsync(idleDuration, store.Snapshot, state, cancellationToken).ConfigureAwait(false);
+            OutboxIdleSnapshot idle = await OutboxIdlePhase.RunAsync(idleDuration, store.Snapshot, state, cancellationToken).ConfigureAwait(false);
             await VerifyRollbackAsync(factory, options, state, cancellationToken).ConfigureAwait(false);
 
             await using var consumer = new KafkaConsumer<string, byte[]>(new ConsumerOptions
@@ -114,18 +114,18 @@ internal sealed class OutboxStressTest : IStressTestScenario
             }, Serializers.String, Serializers.ByteArray);
             await consumer.InitializeAsync(cancellationToken).ConfigureAwait(false);
             var assignments = new TopicPartitionOffset[options.Partitions];
-            for (var p = 0; p < assignments.Length; p++)
+            for (int p = 0; p < assignments.Length; p++)
             {
                 assignments[p] = new TopicPartitionOffset(options.Topic, p, 0);
             }
 
             consumer.IncrementalAssign(assignments);
             using var readerLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var reader = ReadAsync(consumer, state, readerLifetime.Token);
+            Task reader = ReadAsync(consumer, state, readerLifetime.Token);
             try
             {
-                var keys = new string[OutboxRelayOptions.DefaultBucketCount];
-                for (var i = 0; i < keys.Length; i++)
+                string[] keys = new string[OutboxRelayOptions.DefaultBucketCount];
+                for (int i = 0; i < keys.Length; i++)
                 {
                     keys[i] = $"outbox-key-{i}";
                 }
@@ -134,12 +134,12 @@ internal sealed class OutboxStressTest : IStressTestScenario
                 Console.WriteLine($"  Warming up Dekaf outbox: {options.ProducerWarmupSeconds}s of committed writes and complete drain.");
                 measured.Warmup = await ProducerWarmup.RunAsync(options.ProducerWarmupSeconds,
                     RunCycleAsync, cancellationToken).ConfigureAwait(false);
-                var committedStart = state.Committed;
-                var completedStart = state.Completed;
-                var duplicatesStart = state.Duplicates;
-                var operationsStart = store.Snapshot();
+                long committedStart = state.Committed;
+                long completedStart = state.Completed;
+                long duplicatesStart = state.Duplicates;
+                OutboxOperationCounts operationsStart = store.Snapshot();
                 Console.WriteLine($"  Running Dekaf outbox stress test: {activeDuration.TotalSeconds}s active after {idleDuration.TotalSeconds}s measured idle.");
-                var run = await RunCycleAsync(activeDuration, measured, cancellationToken).ConfigureAwait(false);
+                ProducerWorkloadResult run = await RunCycleAsync(activeDuration, measured, cancellationToken).ConfigureAwait(false);
                 state.ThrowIfFailed();
                 return new StressTestResult
                 {
@@ -172,27 +172,27 @@ internal sealed class OutboxStressTest : IStressTestScenario
                     using var ingress = CancellationTokenSource.CreateLinkedTokenSource(token);
                     using var sampling = new CancellationTokenSource();
                     tracker.Start();
-                    var stop = ProducerWorkload.StopIngressAsync(ingress, duration, TimeProvider.System);
-                    using var watchdog = options.ProgressWatchdog.Track(tracker, Client, Name);
-                    var sampler = StressTestHelpers.RunSamplerAsync(tracker, sampling.Token);
-                    var resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
+                    Task stop = ProducerWorkload.StopIngressAsync(ingress, duration, TimeProvider.System);
+                    using IDisposable watchdog = options.ProgressWatchdog.Track(tracker, Client, Name);
+                    Task sampler = StressTestHelpers.RunSamplerAsync(tracker, sampling.Token);
+                    Task resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
                     double workloadSeconds;
                     try
                     {
                         while (!ingress.IsCancellationRequested)
                         {
                             state.ThrowIfFailed();
-                            if (!state.TryReserve(out var sequence))
+                            if (!state.TryReserve(out long sequence))
                             {
                                 await Task.Delay(1, token).ConfigureAwait(false);
                                 continue;
                             }
 
-                            await using var context = await factory.CreateDbContextAsync(token).ConfigureAwait(false);
-                            var count = 0;
+                            await using OutboxContext context = await factory.CreateDbContextAsync(token).ConfigureAwait(false);
+                            int count = 0;
                             do
                             {
-                                var key = (int)(sequence % keys.Length);
+                                int key = (int)(sequence % keys.Length);
                                 context.AddOutboxMessage(options.Topic, keys[key], state.CreatePayload(sequence),
                                     Serializers.String, Serializers.ByteArray, partition: key % options.Partitions);
                                 count++;
@@ -212,7 +212,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
                         }
 
                         await producer.FlushAsync(drain.Token).ConfigureAwait(false);
-                        var ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, drain.Token).ConfigureAwait(false);
+                        long[] ends = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, drain.Token).ConfigureAwait(false);
                         while (!state.HasReadThrough(ends))
                         {
                             state.ThrowIfFailed();
@@ -263,7 +263,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
     {
         try
         {
-            await foreach (var record in consumer.ConsumeAsync(token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, byte[]> record in consumer.ConsumeAsync(token).ConfigureAwait(false))
             {
                 state.Process(record.Value, record.Partition, record.Offset);
             }
@@ -278,9 +278,9 @@ internal sealed class OutboxStressTest : IStressTestScenario
     private static async Task VerifyRollbackAsync(IDbContextFactory<OutboxContext> factory, StressTestOptions options,
         OutboxWorkloadState state, CancellationToken cancellationToken)
     {
-        await using (var context = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        await using (OutboxContext context = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
         {
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             context.AddOutboxMessage(options.Topic, "rolled-back", state.CreatePayload(-1), Serializers.String, Serializers.ByteArray);
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
@@ -294,7 +294,7 @@ internal sealed class OutboxStressTest : IStressTestScenario
 
     private static async Task<long> PendingCountAsync(IDbContextFactory<OutboxContext> factory, CancellationToken token)
     {
-        await using var context = await factory.CreateDbContextAsync(token).ConfigureAwait(false);
+        await using OutboxContext context = await factory.CreateDbContextAsync(token).ConfigureAwait(false);
         return await context.Set<OutboxMessage>().LongCountAsync(token).ConfigureAwait(false);
     }
 

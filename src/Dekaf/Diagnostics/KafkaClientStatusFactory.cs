@@ -66,8 +66,8 @@ internal static class KafkaClientStatusFactory
         }
 
         var copy = new TopicPartition[count];
-        var index = 0;
-        foreach (var topicPartition in assignment)
+        int index = 0;
+        foreach (TopicPartition topicPartition in assignment)
         {
             if ((uint)index >= (uint)copy.Length)
             {

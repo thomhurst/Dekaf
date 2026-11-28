@@ -53,7 +53,7 @@ services.AddDekaf(dekaf =>
             GC.KeepAlive(serviceProvider.GetRequiredService<AotRegistrationMarker>()));
 });
 
-await using var provider = services.BuildServiceProvider();
+await using ServiceProvider provider = services.BuildServiceProvider();
 _ = provider.GetRequiredService<IKafkaProducer<string, string>>();
 _ = provider.GetRequiredService<IKafkaConsumer<string, string>>();
 _ = provider.GetRequiredService<IAdminClient>();
@@ -75,17 +75,17 @@ static async Task RunTestingAndHealthChecksSmokeAsync()
         .AddDekafProducerHealthCheck<string, string>()
         .AddDekafBrokerHealthCheck();
 
-    await using var provider = services.BuildServiceProvider();
+    await using ServiceProvider provider = services.BuildServiceProvider();
     provider.GetRequiredService<InMemoryKafkaCluster>().CreateTopic("aot-topic");
 
-    var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+    IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
     await producer.ProduceAsync("aot-topic", "key", "value");
 
     _ = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("aot");
     _ = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("aot");
     _ = provider.GetRequiredKeyedService<IAdminClient>("aot");
 
-    var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+    HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
     if (report.Entries.Count != 2)
     {
         throw new InvalidOperationException("Health check registration smoke failed.");

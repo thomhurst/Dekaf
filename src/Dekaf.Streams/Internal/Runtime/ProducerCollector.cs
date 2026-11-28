@@ -15,7 +15,7 @@ internal sealed class NullableBytesSerde : ISerializer<ReadOnlyMemory<byte>?>, I
     public void Serialize<TWriter>(ReadOnlyMemory<byte>? value, ref TWriter destination, SerializationContext context)
         where TWriter : IBufferWriter<byte>, allows ref struct
     {
-        var data = value.GetValueOrDefault().Span;
+        ReadOnlySpan<byte> data = value.GetValueOrDefault().Span;
         if (!data.IsEmpty)
         {
             data.CopyTo(destination.GetSpan(data.Length));
@@ -52,7 +52,7 @@ internal sealed class OutputArena : IDisposable
 
         if (data.Length > ChunkSize)
         {
-            var large = ArrayPool<byte>.Shared.Rent(data.Length);
+            byte[] large = ArrayPool<byte>.Shared.Rent(data.Length);
             _oversized.Add(large);
             data.CopyTo(large);
             return large.AsMemory(0, data.Length);
@@ -72,7 +72,7 @@ internal sealed class OutputArena : IDisposable
             _offset = 0;
         }
 
-        var target = _chunks[_chunk].AsMemory(_offset, data.Length);
+        Memory<byte> target = _chunks[_chunk].AsMemory(_offset, data.Length);
         data.CopyTo(target.Span);
         _offset += data.Length;
         return target;
@@ -95,7 +95,7 @@ internal sealed class OutputArena : IDisposable
 
     private static void Return(List<byte[]> buffers, int keep)
     {
-        for (var i = buffers.Count - 1; i >= keep; i--)
+        for (int i = buffers.Count - 1; i >= keep; i--)
         {
             ArrayPool<byte>.Shared.Return(buffers[i]);
             buffers.RemoveAt(i);
@@ -143,7 +143,7 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
         {
             // The casts matter: a bare null would convert to an empty ReadOnlyMemory through its
             // implicit conversion from an array, and a tombstone would be sent as an empty value.
-            var send = _producer.FireAsync(
+            ValueTask send = _producer.FireAsync(
                 topic,
                 keyIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(key),
                 valueIsNull ? (ReadOnlyMemory<byte>?)null : _arena.Copy(value),
@@ -165,7 +165,7 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
     /// <summary>Waits for sends that are blocked on producer buffer space.</summary>
     public async ValueTask DrainAsync()
     {
-        foreach (var send in _pending)
+        foreach (Task send in _pending)
         {
             try
             {

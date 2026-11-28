@@ -33,7 +33,7 @@ internal static class FaultWindowVerifier
         var seen = new HashSet<long>();
         var duplicateIds = new HashSet<long>();
         long consumedCount = 0;
-        foreach (var id in consumedIds)
+        foreach (long id in consumedIds)
         {
             consumedCount++;
             if (!seen.Add(id))
@@ -43,7 +43,7 @@ internal static class FaultWindowVerifier
         }
 
         var missingIds = new List<long>();
-        for (var id = 0L; id < acceptedMessageCount; id++)
+        for (long id = 0L; id < acceptedMessageCount; id++)
         {
             if (!errors.Contains(id) && !seen.Contains(id))
             {
@@ -51,16 +51,16 @@ internal static class FaultWindowVerifier
             }
         }
 
-        var unexpectedIds = seen
+        long[] unexpectedIds = seen
             .Where(id => id < 0 || id >= acceptedMessageCount)
             .Order()
             .ToArray();
 
-        var expectedMinimum = acceptedMessageCount - errors.Count;
-        var unexplainedLoss = Math.Max(0, expectedMinimum - brokerDeliveredCount);
-        var duplicateCount = consumedCount - seen.Count;
-        var oracleCountMismatch = Math.Abs(brokerDeliveredCount - consumedCount);
-        var succeeded = unexplainedLoss == 0
+        long expectedMinimum = acceptedMessageCount - errors.Count;
+        long unexplainedLoss = Math.Max(0, expectedMinimum - brokerDeliveredCount);
+        long duplicateCount = consumedCount - seen.Count;
+        long oracleCountMismatch = Math.Abs(brokerDeliveredCount - consumedCount);
+        bool succeeded = unexplainedLoss == 0
             && missingIds.Count == 0
             && unexpectedIds.Length == 0
             && oracleCountMismatch == 0

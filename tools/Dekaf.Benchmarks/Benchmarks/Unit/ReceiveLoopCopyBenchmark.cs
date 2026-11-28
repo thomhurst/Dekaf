@@ -82,8 +82,8 @@ public class ReceiveLoopCopyBenchmark
     [Benchmark]
     public void SegmentLoopCopy()
     {
-        var dest = _destination.AsSpan(0, (int)_sequence.Length);
-        foreach (var segment in _sequence)
+        Span<byte> dest = _destination.AsSpan(0, (int)_sequence.Length);
+        foreach (ReadOnlyMemory<byte> segment in _sequence)
         {
             segment.Span.CopyTo(dest);
             dest = dest.Slice(segment.Length);
@@ -103,8 +103,8 @@ public class ReceiveLoopCopyBenchmark
             return _sequence.FirstSpan.Length;
         }
 
-        var total = 0;
-        foreach (var segment in _sequence)
+        int total = 0;
+        foreach (ReadOnlyMemory<byte> segment in _sequence)
         {
             total += segment.Length;
         }
@@ -116,22 +116,22 @@ public class ReceiveLoopCopyBenchmark
     {
         if (segmentCount <= 1)
         {
-            var single = new byte[totalSize];
+            byte[] single = new byte[totalSize];
             FillDeterministic(single);
             return new ReadOnlySequence<byte>(single);
         }
 
-        var baseSize = totalSize / segmentCount;
-        var remainder = totalSize - (baseSize * segmentCount);
+        int baseSize = totalSize / segmentCount;
+        int remainder = totalSize - (baseSize * segmentCount);
 
         BufferSegment? first = null;
         BufferSegment? last = null;
-        var runningIndex = 0L;
+        long runningIndex = 0L;
 
-        for (var i = 0; i < segmentCount; i++)
+        for (int i = 0; i < segmentCount; i++)
         {
-            var size = baseSize + (i == segmentCount - 1 ? remainder : 0);
-            var buffer = new byte[size];
+            int size = baseSize + (i == segmentCount - 1 ? remainder : 0);
+            byte[] buffer = new byte[size];
             FillDeterministic(buffer);
             var segment = new BufferSegment(buffer, runningIndex);
             runningIndex += size;
@@ -153,7 +153,7 @@ public class ReceiveLoopCopyBenchmark
 
     private static void FillDeterministic(Span<byte> span)
     {
-        for (var i = 0; i < span.Length; i++)
+        for (int i = 0; i < span.Length; i++)
         {
             span[i] = (byte)i;
         }
@@ -207,26 +207,26 @@ public class ReceiveLoopCopyBenchmark
 
         public string GetValue(Summary summary, BenchmarkDotNet.Running.BenchmarkCase benchmarkCase, SummaryStyle style)
         {
-            var report = summary[benchmarkCase];
+            BenchmarkReport? report = summary[benchmarkCase];
             if (report?.ResultStatistics is null)
             {
                 return "-";
             }
 
-            var meanNs = report.ResultStatistics.Mean;
+            double meanNs = report.ResultStatistics.Mean;
             if (meanNs <= 0)
             {
                 return "-";
             }
 
-            var sizeParam = benchmarkCase.Parameters["ResponseSize"];
+            object? sizeParam = benchmarkCase.Parameters["ResponseSize"];
             if (sizeParam is not int responseSize)
             {
                 return "-";
             }
 
             // bytes / nanoseconds = GB/s; multiply by 1000 to get MB/s.
-            var mbps = responseSize / meanNs * 1000.0;
+            double mbps = responseSize / meanNs * 1000.0;
             return mbps.ToString("N0");
         }
     }

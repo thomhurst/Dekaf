@@ -23,7 +23,7 @@ public class ShareSessionEpochBenchmarks
     public void Setup()
     {
         _sessions = new ShareSessionManager();
-        for (var brokerId = 0; brokerId < BrokerCount; brokerId++)
+        for (int brokerId = 0; brokerId < BrokerCount; brokerId++)
         {
             _sessions.IncrementEpoch(brokerId);
         }
@@ -37,8 +37,8 @@ public class ShareSessionEpochBenchmarks
     [Benchmark]
     public int ReadAndAdvanceEveryBroker()
     {
-        var open = 0;
-        for (var brokerId = 0; brokerId < BrokerCount; brokerId++)
+        int open = 0;
+        for (int brokerId = 0; brokerId < BrokerCount; brokerId++)
         {
             if (_sessions.GetSessionEpoch(brokerId) != 0)
             {
@@ -54,8 +54,8 @@ public class ShareSessionEpochBenchmarks
     [Benchmark]
     public int ReadEveryBroker()
     {
-        var sum = 0;
-        for (var brokerId = 0; brokerId < BrokerCount; brokerId++)
+        int sum = 0;
+        for (int brokerId = 0; brokerId < BrokerCount; brokerId++)
         {
             sum += _sessions.GetSessionEpoch(brokerId) & 1;
         }

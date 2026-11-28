@@ -25,7 +25,7 @@ public sealed class AdminClientWaitForTopicsTests
             CreateMetadataResponse(TopicState.Unknown),
             CreateMetadataResponse(TopicState.NoLeader),
         ]);
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> requests) = CreateAdmin(() => responses.Count > 0 ? responses.Dequeue() : CreateMetadataResponse(TopicState.Ready));
+        var (admin, requests) = CreateAdmin(() => responses.Count > 0 ? responses.Dequeue() : CreateMetadataResponse(TopicState.Ready));
 
         IAdminClient client = admin;
         await client.WaitForTopicsAsync([TopicName, TopicName]);
@@ -39,9 +39,9 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_TopicNeverAppears_ThrowsTimeoutWithReason()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
+        var (admin, _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
 
-        KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
+        var error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
             [TopicName],
             new WaitForTopicsOptions { TimeoutMs = 200 }).AsTask());
 
@@ -53,9 +53,9 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_NonRetriableTopicError_ThrowsWithoutWaiting()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unauthorized));
+        var (admin, _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unauthorized));
 
-        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
+        var error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
             [TopicName],
             new WaitForTopicsOptions { TimeoutMs = 60_000 }).AsTask());
 
@@ -66,7 +66,7 @@ public sealed class AdminClientWaitForTopicsTests
     public async Task WaitForTopicsAsync_LaterTopicNonRetriable_ThrowsEvenWhileEarlierTopicIsMissing()
     {
         const string unauthorizedTopic = "unauthorized-topic";
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => new MetadataResponse
+        var (admin, _) = CreateAdmin(() => new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
             ClusterId = "test-cluster",
@@ -78,7 +78,7 @@ public sealed class AdminClientWaitForTopicsTests
             ]
         });
 
-        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
+        var error = await Assert.ThrowsAsync<KafkaException>(() => admin.WaitForTopicsAsync(
             [TopicName, unauthorizedTopic],
             new WaitForTopicsOptions { TimeoutMs = 60_000 }).AsTask());
 
@@ -89,8 +89,8 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_EveryBrokerBrieflyUnreachable_KeepsWaiting()
     {
-        int failuresLeft = 3;
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> requests) = CreateAdmin(() => failuresLeft-- > 0
+        var failuresLeft = 3;
+        var (admin, requests) = CreateAdmin(() => failuresLeft-- > 0
             ? throw new IOException("Connection reset by peer")
             : CreateMetadataResponse(TopicState.Ready));
 
@@ -102,10 +102,10 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_CallerCancellation_ReportsCallerToken()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
+        var (admin, _) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
-        OperationCanceledException? error = await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
             [TopicName],
             new WaitForTopicsOptions { TimeoutMs = 60_000 },
             cancellation.Token).AsTask());
@@ -116,7 +116,7 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_ArgumentsValidatedBeforeAnyRequest()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> requests) = CreateAdmin(() => CreateMetadataResponse(TopicState.Ready));
+        var (admin, requests) = CreateAdmin(() => CreateMetadataResponse(TopicState.Ready));
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => admin.WaitForTopicsAsync(null!).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.WaitForTopicsAsync([""]).AsTask());
@@ -132,11 +132,11 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task DescribeWithoutAutoCreationAndList_MissingTopic_DoNotCreateOrListIt()
     {
-        (AdminClient admin, ConcurrentQueue<MetadataRequest> requests) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
+        var (admin, requests) = CreateAdmin(() => CreateMetadataResponse(TopicState.Unknown));
 
-        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync(
+        var descriptions = await admin.DescribeTopicsAsync(
             [TopicName], new DescribeTopicsOptions { AllowAutoTopicCreation = false });
-        IReadOnlyList<TopicListing> listings = await admin.ListTopicsAsync();
+        var listings = await admin.ListTopicsAsync();
 
         await Assert.That(descriptions[TopicName].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(listings.Any(listing => listing.Name == TopicName)).IsFalse();
@@ -148,7 +148,7 @@ public sealed class AdminClientWaitForTopicsTests
     [Test]
     public async Task WaitForTopicsAsync_ClientWithoutCapability_ThrowsNotSupported()
     {
-        IAdminClient client = Substitute.For<IAdminClient>();
+        var client = Substitute.For<IAdminClient>();
 
         await Assert.ThrowsAsync<NotSupportedException>(() => client.WaitForTopicsAsync([TopicName]).AsTask());
     }
@@ -164,13 +164,13 @@ public sealed class AdminClientWaitForTopicsTests
 
     private static (AdminClient Admin, ConcurrentQueue<MetadataRequest> Requests) CreateAdmin(Func<MetadataResponse> respond)
     {
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        var connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        var pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -181,7 +181,7 @@ public sealed class AdminClientWaitForTopicsTests
         metadataManager.SetApiVersion(ApiKey.Metadata, 9, 13);
 
         var requests = new ConcurrentQueue<MetadataRequest>();
-        object gate = new object();
+        var gate = new object();
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(),
                 Arg.Any<short>(),
@@ -215,7 +215,7 @@ public sealed class AdminClientWaitForTopicsTests
 
     private static MetadataResponse CreateMetadataResponse(TopicState state)
     {
-        return new MetadataResponse
+        return new()
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
             ClusterId = "test-cluster",
@@ -233,7 +233,7 @@ public sealed class AdminClientWaitForTopicsTests
 
     private static TopicMetadata CreateTopic(ErrorCode errorCode, IReadOnlyList<PartitionMetadata> partitions, string name = TopicName)
     {
-        return new TopicMetadata
+        return new()
         {
             Name = name,
             ErrorCode = errorCode,
@@ -243,7 +243,7 @@ public sealed class AdminClientWaitForTopicsTests
 
     private static PartitionMetadata CreatePartition(int index, int leaderId)
     {
-        return new PartitionMetadata
+        return new()
         {
             PartitionIndex = index,
             LeaderId = leaderId,

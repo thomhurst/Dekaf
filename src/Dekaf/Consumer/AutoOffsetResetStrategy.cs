@@ -10,10 +10,10 @@ internal static class AutoOffsetResetStrategy
         TopicPartition? partition = null,
         bool isNewPartition = false)
     {
-        var policy = isNewPartition && options.AutoOffsetResetNewPartitions is { } newPartitionPolicy
+        AutoOffsetReset policy = isNewPartition && options.AutoOffsetResetNewPartitions is { } newPartitionPolicy
             ? newPartitionPolicy
             : options.AutoOffsetReset;
-        var duration = isNewPartition && options.AutoOffsetResetNewPartitions is not null
+        TimeSpan? duration = isNewPartition && options.AutoOffsetResetNewPartitions is not null
             ? options.AutoOffsetResetNewPartitionsDuration
             : options.AutoOffsetResetDuration;
 

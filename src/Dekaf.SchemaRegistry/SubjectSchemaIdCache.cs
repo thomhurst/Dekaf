@@ -40,13 +40,13 @@ internal sealed class SubjectSchemaIdCache
         Func<TState, string, SubjectSchemaIdCacheValue> getSchema)
     {
         var key = new SubjectSchemaIdCacheKey(topic, isKey);
-        if (TryGetCached(key, out var cached))
+        if (TryGetCached(key, out SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
 
-        var subject = getSubjectName(state, topic, isKey);
-        var schema = getSchema(state, subject);
+        string subject = getSubjectName(state, topic, isKey);
+        SubjectSchemaIdCacheValue schema = getSchema(state, subject);
         return Cache(key, subject, schema.SchemaId, schema.Schema, schema.SchemaGuidFrame);
     }
 
@@ -57,12 +57,12 @@ internal sealed class SubjectSchemaIdCache
         Func<TState, string, bool, SubjectSchemaIdCacheEntry> resolve)
     {
         var key = new SubjectSchemaIdCacheKey(topic, isKey);
-        if (TryGetCached(key, out var cached))
+        if (TryGetCached(key, out SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
 
-        var resolved = resolve(state, topic, isKey);
+        SubjectSchemaIdCacheEntry resolved = resolve(state, topic, isKey);
         return Cache(
             key,
             resolved.Subject,
@@ -94,14 +94,14 @@ internal sealed class SubjectSchemaIdCache
     // and turnover tiers out of this method so common-path code size stays fixed.
     private bool TryGetCached(in SubjectSchemaIdCacheKey key, out SubjectSchemaIdCacheEntry entry)
     {
-        var last = Volatile.Read(ref _last);
+        CachedEntry? last = Volatile.Read(ref _last);
         if (last is not null && last.Key.Equals(key))
         {
             entry = last.Value;
             return true;
         }
 
-        var overflowFirst = Volatile.Read(ref _overflowFirst);
+        CachedEntry? overflowFirst = Volatile.Read(ref _overflowFirst);
         if (overflowFirst is not null && overflowFirst.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowFirst);
@@ -109,7 +109,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowSecond = Volatile.Read(ref _overflowSecond);
+        CachedEntry? overflowSecond = Volatile.Read(ref _overflowSecond);
         if (overflowSecond is not null && overflowSecond.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowSecond);
@@ -117,7 +117,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowThird = Volatile.Read(ref _overflowThird);
+        CachedEntry? overflowThird = Volatile.Read(ref _overflowThird);
         if (overflowThird is not null && overflowThird.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowThird);
@@ -125,7 +125,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowFourth = Volatile.Read(ref _overflowFourth);
+        CachedEntry? overflowFourth = Volatile.Read(ref _overflowFourth);
         if (overflowFourth is not null && overflowFourth.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowFourth);
@@ -133,7 +133,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        if (_cache.TryGetValue(key, out var cached))
+        if (_cache.TryGetValue(key, out CachedEntry? cached))
         {
             Volatile.Write(ref _last, cached);
             entry = cached.Value;
@@ -147,7 +147,7 @@ internal sealed class SubjectSchemaIdCache
         in SubjectSchemaIdCacheKey key,
         out SubjectSchemaIdCacheEntry entry)
     {
-        var overflowFifth = Volatile.Read(ref _overflowFifth);
+        CachedEntry? overflowFifth = Volatile.Read(ref _overflowFifth);
         if (overflowFifth is not null && overflowFifth.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowFifth);
@@ -155,7 +155,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowSixth = Volatile.Read(ref _overflowSixth);
+        CachedEntry? overflowSixth = Volatile.Read(ref _overflowSixth);
         if (overflowSixth is not null && overflowSixth.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowSixth);
@@ -163,7 +163,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowSeventh = Volatile.Read(ref _overflowSeventh);
+        CachedEntry? overflowSeventh = Volatile.Read(ref _overflowSeventh);
         if (overflowSeventh is not null && overflowSeventh.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowSeventh);
@@ -171,7 +171,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowEighth = Volatile.Read(ref _overflowEighth);
+        CachedEntry? overflowEighth = Volatile.Read(ref _overflowEighth);
         if (overflowEighth is not null && overflowEighth.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowEighth);
@@ -179,7 +179,7 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var overflowNinth = Volatile.Read(ref _overflowNinth);
+        CachedEntry? overflowNinth = Volatile.Read(ref _overflowNinth);
         if (overflowNinth is not null && overflowNinth.Key.Equals(key))
         {
             Volatile.Write(ref _last, overflowNinth);
@@ -187,8 +187,8 @@ internal sealed class SubjectSchemaIdCache
             return true;
         }
 
-        var hashCode = key.GetHashCode();
-        for (var index = 0; index < TurnoverCapacity; index++)
+        int hashCode = key.GetHashCode();
+        for (int index = 0; index < TurnoverCapacity; index++)
         {
             if (_turnover[index].TryGet(key, hashCode, out entry))
             {
@@ -205,7 +205,7 @@ internal sealed class SubjectSchemaIdCache
         int hashCode,
         out SubjectSchemaIdCacheEntry entry)
     {
-        for (var index = 0; index < TurnoverCapacity; index++)
+        for (int index = 0; index < TurnoverCapacity; index++)
         {
             if (_turnover[index].TryGetRetained(key, hashCode, out entry))
             {
@@ -262,7 +262,7 @@ internal sealed class SubjectSchemaIdCache
         Schema? schema,
         byte[]? schemaGuidFrame)
     {
-        if (TryGetCached(key, out var existing))
+        if (TryGetCached(key, out SubjectSchemaIdCacheEntry existing))
         {
             return existing;
         }
@@ -290,7 +290,7 @@ internal sealed class SubjectSchemaIdCache
     private SubjectSchemaIdCacheEntry PublishOverflow(SubjectSchemaIdCacheEntry entry)
     {
         CachedEntry? candidate = null;
-        if (TryPublishFixed(ref _overflowFirst, entry, ref candidate, out var cached) ||
+        if (TryPublishFixed(ref _overflowFirst, entry, ref candidate, out SubjectSchemaIdCacheEntry cached) ||
             TryPublishFixed(ref _overflowSecond, entry, ref candidate, out cached) ||
             TryPublishFixed(ref _overflowThird, entry, ref candidate, out cached) ||
             TryPublishFixed(ref _overflowFourth, entry, ref candidate, out cached) ||
@@ -303,10 +303,10 @@ internal sealed class SubjectSchemaIdCache
             return cached;
         }
 
-        var hashCode = entry.Key.GetHashCode();
+        int hashCode = entry.Key.GetHashCode();
         if (Volatile.Read(ref _turnoverCount) >= TurnoverCapacity)
         {
-            for (var index = 0; index < TurnoverCapacity; index++)
+            for (int index = 0; index < TurnoverCapacity; index++)
             {
                 if (_turnover[index].TryGet(entry.Key, hashCode, out cached))
                 {
@@ -322,9 +322,9 @@ internal sealed class SubjectSchemaIdCache
             return PublishTurnover(entry, hashCode);
         }
 
-        for (var index = 0; index < TurnoverCapacity; index++)
+        for (int index = 0; index < TurnoverCapacity; index++)
         {
-            var turnover = _turnover[index];
+            TurnoverEntry turnover = _turnover[index];
             if (turnover.TryGet(entry.Key, hashCode, out cached))
             {
                 return cached;
@@ -349,10 +349,10 @@ internal sealed class SubjectSchemaIdCache
         SubjectSchemaIdCacheEntry entry,
         int hashCode)
     {
-        var startIndex = Interlocked.Increment(ref _turnoverCursor);
-        for (var attempt = 0; attempt < TurnoverCapacity; attempt++)
+        int startIndex = Interlocked.Increment(ref _turnoverCursor);
+        for (int attempt = 0; attempt < TurnoverCapacity; attempt++)
         {
-            var index = (startIndex + attempt) & (TurnoverCapacity - 1);
+            int index = (startIndex + attempt) & (TurnoverCapacity - 1);
             if (_turnover[index].TryPublish(entry, hashCode))
             {
                 break;
@@ -368,7 +368,7 @@ internal sealed class SubjectSchemaIdCache
         ref CachedEntry? candidate,
         out SubjectSchemaIdCacheEntry cachedEntry)
     {
-        var cached = Volatile.Read(ref slot);
+        CachedEntry? cached = Volatile.Read(ref slot);
         if (cached is null)
         {
             candidate ??= new CachedEntry(entry);
@@ -395,7 +395,7 @@ internal sealed class SubjectSchemaIdCache
     private static TurnoverEntry[] CreateTurnoverSlots()
     {
         var slots = new TurnoverEntry[TurnoverCapacity];
-        for (var index = 0; index < slots.Length; index++)
+        for (int index = 0; index < slots.Length; index++)
         {
             slots[index] = new TurnoverEntry();
         }
@@ -407,7 +407,7 @@ internal sealed class SubjectSchemaIdCache
     {
         while (true)
         {
-            var count = Volatile.Read(ref _cacheCount);
+            int count = Volatile.Read(ref _cacheCount);
             if (count >= MaxCachedEntries)
             {
                 return false;
@@ -457,22 +457,22 @@ internal sealed class SubjectSchemaIdCache
             int hashCode,
             out SubjectSchemaIdCacheEntry value)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if (version is 0 or 1)
             {
                 value = default;
                 return false;
             }
 
-            var activeIndex = Volatile.Read(ref _activeIndex);
-            var candidateHashCode = activeIndex == 0 ? _firstHashCode : _secondHashCode;
+            int activeIndex = Volatile.Read(ref _activeIndex);
+            int candidateHashCode = activeIndex == 0 ? _firstHashCode : _secondHashCode;
             if (candidateHashCode != hashCode)
             {
                 value = default;
                 return false;
             }
 
-            var candidate = activeIndex == 0 ? _firstValue : _secondValue;
+            SubjectSchemaIdCacheEntry candidate = activeIndex == 0 ? _firstValue : _secondValue;
             ReadBarrier();
             if (activeIndex != Volatile.Read(ref _activeIndex)
                 || version != Volatile.Read(ref _version)
@@ -491,23 +491,23 @@ internal sealed class SubjectSchemaIdCache
             int hashCode,
             out SubjectSchemaIdCacheEntry value)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if (version == 0 || (version & 1) != 0)
             {
                 value = default;
                 return false;
             }
 
-            var activeIndex = Volatile.Read(ref _activeIndex);
-            var retainedIndex = activeIndex ^ 1;
-            var candidateHashCode = retainedIndex == 0 ? _firstHashCode : _secondHashCode;
+            int activeIndex = Volatile.Read(ref _activeIndex);
+            int retainedIndex = activeIndex ^ 1;
+            int candidateHashCode = retainedIndex == 0 ? _firstHashCode : _secondHashCode;
             if (candidateHashCode != hashCode)
             {
                 value = default;
                 return false;
             }
 
-            var candidate = retainedIndex == 0 ? _firstValue : _secondValue;
+            SubjectSchemaIdCacheEntry candidate = retainedIndex == 0 ? _firstValue : _secondValue;
             ReadBarrier();
             if (activeIndex != Volatile.Read(ref _activeIndex)
                 || version != Volatile.Read(ref _version)
@@ -533,7 +533,7 @@ internal sealed class SubjectSchemaIdCache
 
         internal bool TryPublish(SubjectSchemaIdCacheEntry value, int hashCode)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if ((version & 1) != 0
                 || Interlocked.CompareExchange(ref _version, unchecked(version + 1), version) != version)
             {
@@ -541,7 +541,7 @@ internal sealed class SubjectSchemaIdCache
             }
 
             // Readers keep using the active buffer while this inactive buffer is populated.
-            var nextIndex = Volatile.Read(ref _activeIndex) ^ 1;
+            int nextIndex = Volatile.Read(ref _activeIndex) ^ 1;
             if (nextIndex == 0)
             {
                 _firstValue = value;
@@ -554,7 +554,7 @@ internal sealed class SubjectSchemaIdCache
             }
 
             Volatile.Write(ref _activeIndex, nextIndex);
-            var publishedVersion = unchecked(version + 2);
+            int publishedVersion = unchecked(version + 2);
             Volatile.Write(ref _version, publishedVersion == 0 ? 2 : publishedVersion);
             return true;
         }

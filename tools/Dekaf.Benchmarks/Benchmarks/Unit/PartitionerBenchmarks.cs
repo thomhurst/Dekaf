@@ -64,10 +64,10 @@ public class PartitionerBenchmarks
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int PartitionAndRecordNullKeys()
     {
-        var result = 0;
-        for (var i = 0; i < 1_000; i++)
+        int result = 0;
+        for (int i = 0; i < 1_000; i++)
         {
-            var partition = _partitioner.Partition(
+            int partition = _partitioner.Partition(
                 Topic,
                 ReadOnlySpan<byte>.Empty,
                 keyIsNull: true,
@@ -86,11 +86,11 @@ public class PartitionerBenchmarks
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int PartitionAndRecordNullKeysAcrossTopics()
     {
-        var result = 0;
-        for (var i = 0; i < 1_000; i++)
+        int result = 0;
+        for (int i = 0; i < 1_000; i++)
         {
-            var topic = Topics[i % Topics.Length];
-            var partition = _partitioner.Partition(
+            string topic = Topics[i % Topics.Length];
+            int partition = _partitioner.Partition(
                 topic,
                 ReadOnlySpan<byte>.Empty,
                 keyIsNull: true,
@@ -109,10 +109,10 @@ public class PartitionerBenchmarks
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int PartitionAndRecordNullKeysWithAdaptiveBacklog()
     {
-        var result = 0;
-        for (var i = 0; i < 1_000; i++)
+        int result = 0;
+        for (int i = 0; i < 1_000; i++)
         {
-            var partition = _adaptivePartitioner.Partition(
+            int partition = _adaptivePartitioner.Partition(
                 Topic,
                 ReadOnlySpan<byte>.Empty,
                 keyIsNull: true,
@@ -130,8 +130,8 @@ public class PartitionerBenchmarks
 
     private int PartitionKeyedRecords(IPartitioner partitioner)
     {
-        var result = 0;
-        for (var i = 0; i < 1_000; i++)
+        int result = 0;
+        for (int i = 0; i < 1_000; i++)
         {
             result ^= partitioner.Partition(Topic, _key, keyIsNull: false, PartitionCount);
         }

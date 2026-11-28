@@ -25,7 +25,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task ProduceAsync_ConnectionResetWithRequestsInFlight_DeliversEveryRecordOnceInOrder()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
+        CancellationToken cancellationToken = testTimeout.Token;
 
         await ProduceThroughFaultAsync(
             ct => kafka.AddResetPeerAsync(ToxiproxyLane.Producer, ct),
@@ -36,7 +36,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task ProduceAsync_ConnectionCutMidResponse_DeliversEveryRecordOnceInOrder()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
+        CancellationToken cancellationToken = testTimeout.Token;
 
         // Ten bytes is less than any response frame, so the broker appends the batch and the
         // connection dies with the acknowledgement half read: the retry carries the same
@@ -50,29 +50,29 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task ProduceAsync_SharedClientResponsesBlackHoled_ShorterProducerRequestTimeoutOpensNewConnection()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
         var clientRequestTimeout = TimeSpan.FromSeconds(60);
 
-        await using var client = Kafka.Connect(kafka.ProducerBootstrapServers, builder => builder
+        await using KafkaClient client = Kafka.Connect(kafka.ProducerBootstrapServers, builder => builder
             .WithRequestTimeout(clientRequestTimeout)
             .WithLoggerFactory(loggerFactory));
-        await using var producer = await client.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>()
             .WithAcks(Acks.All)
             .WithIdempotence(true)
             .WithRequestTimeout(TimeSpan.FromSeconds(3))
             .WithDeliveryTimeout(TimeSpan.FromSeconds(90))
             .BuildAsync(cancellationToken);
 
-        var next = 0;
+        int next = 0;
         await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
 
         Task faultedWave;
         try
         {
-            var handshakesBeforeFault = handshakes.Handshakes;
+            int handshakesBeforeFault = handshakes.Handshakes;
 
             // Downstream: the connection stays open and the broker appends the records, but no
             // response comes back. Only the producer's own request timeout can notice, and
@@ -94,8 +94,8 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         await faultedWave;
         await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
 
-        var expected = Enumerable.Range(0, next).Select(static i => $"value-{i}").ToArray();
-        var consumed = await ReadCommittedAsync(topic, expected.Length, cancellationToken);
+        string[] expected = Enumerable.Range(0, next).Select(static i => $"value-{i}").ToArray();
+        List<string> consumed = await ReadCommittedAsync(topic, expected.Length, cancellationToken);
 
         // The appended-but-unacknowledged wave is retried on the new connection and deduplicated.
         await Assert.That(string.Join(',', consumed)).IsEqualTo(string.Join(',', expected));
@@ -105,11 +105,11 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task InitTransactionsAsync_BlackHoledCoordinator_TimesOutWithinMaxBlockAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         var maxBlock = TimeSpan.FromSeconds(3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId($"network-fault-init-{Guid.NewGuid():N}")
             .WithMaxBlock(maxBlock)
@@ -124,7 +124,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 ToxiproxyLane.Producer, cancellationToken, direction: ToxiproxyDirection.Upstream);
             var stopwatch = Stopwatch.StartNew();
 
-            var exception = await Assert.That(() => producer.InitTransactionsAsync(cancellationToken).AsTask())
+            KafkaTimeoutException? exception = await Assert.That(() => producer.InitTransactionsAsync(cancellationToken).AsTask())
                 .Throws<KafkaTimeoutException>();
 
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -136,13 +136,13 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         }
 
         await producer.InitTransactionsAsync(cancellationToken);
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             _ = await transaction.ProduceAsync(topic, "recovered-key", "recovered-value", cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
-        var visible = await ReadCommittedAsync(topic, expectedCount: 1, cancellationToken);
+        List<string> visible = await ReadCommittedAsync(topic, expectedCount: 1, cancellationToken);
         await Assert.That(string.Join(',', visible)).IsEqualTo("recovered-value");
     }
 
@@ -150,18 +150,18 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task CommitAsync_BlackHoledCoordinator_TimesOutWithinMaxBlock_AndTheTransactionStaysAtomic()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var transactionalId = $"network-fault-commit-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string transactionalId = $"network-fault-commit-{Guid.NewGuid():N}";
         var maxBlock = TimeSpan.FromSeconds(3);
         string[] firstTransaction = ["first-0", "first-1", "first-2"];
         string[] secondTransaction = ["second-0", "second-1", "second-2"];
 
-        await using (var producer = await CreateTransactionalProducerAsync(transactionalId, maxBlock, cancellationToken))
+        await using (IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync(transactionalId, maxBlock, cancellationToken))
         {
             await producer.InitTransactionsAsync(cancellationToken);
-            await using var transaction = producer.BeginTransaction();
-            foreach (var value in firstTransaction)
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            foreach (string value in firstTransaction)
             {
                 _ = await transaction.ProduceAsync(topic, "key", value, cancellationToken);
             }
@@ -173,7 +173,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 await kafka.AddTimeoutAsync(ToxiproxyLane.Producer, cancellationToken);
                 var stopwatch = Stopwatch.StartNew();
 
-                var exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
+                KafkaTimeoutException? exception = await Assert.That(() => transaction.CommitAsync(cancellationToken).AsTask())
                     .Throws<KafkaTimeoutException>();
 
                 await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
@@ -191,12 +191,12 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
         // Recovery is a new producer with the same transactional id: InitTransactions fences the
         // old one and settles the pending transaction one way or the other.
-        await using (var successor = await CreateTransactionalProducerAsync(
+        await using (IKafkaProducer<string, string> successor = await CreateTransactionalProducerAsync(
             transactionalId, TimeSpan.FromSeconds(60), cancellationToken))
         {
             await successor.InitTransactionsAsync(cancellationToken);
-            await using var transaction = successor.BeginTransaction();
-            foreach (var value in secondTransaction)
+            await using ITransaction<string, string> transaction = successor.BeginTransaction();
+            foreach (string value in secondTransaction)
             {
                 _ = await transaction.ProduceAsync(topic, "key", value, cancellationToken);
             }
@@ -206,9 +206,9 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
         // The second transaction is the fence: once its records are visible, the first one is
         // settled. It is visible whole and once, or not at all; never in part and never twice.
-        var visible = await ReadCommittedUntilAsync(topic, secondTransaction[^1], cancellationToken);
-        var visibleFirst = visible.Where(value => value.StartsWith("first-", StringComparison.Ordinal)).ToArray();
-        var visibleSecond = visible.Where(value => value.StartsWith("second-", StringComparison.Ordinal)).ToArray();
+        List<string> visible = await ReadCommittedUntilAsync(topic, secondTransaction[^1], cancellationToken);
+        string[] visibleFirst = visible.Where(value => value.StartsWith("first-", StringComparison.Ordinal)).ToArray();
+        string[] visibleSecond = visible.Where(value => value.StartsWith("second-", StringComparison.Ordinal)).ToArray();
 
         await Assert.That(string.Join(',', visibleSecond)).IsEqualTo(string.Join(',', secondTransaction));
         if (visibleFirst.Length != 0)
@@ -223,11 +223,11 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         Func<CancellationToken, Task> injectFaultAsync,
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithIdempotence(true)
@@ -235,13 +235,13 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .WithLoggerFactory(loggerFactory)
             .BuildAsync(cancellationToken);
 
-        var next = 0;
+        int next = 0;
         await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
 
         Task faultedWave;
         try
         {
-            var handshakesBeforeFault = handshakes.Handshakes;
+            int handshakesBeforeFault = handshakes.Handshakes;
             await injectFaultAsync(cancellationToken);
 
             // Started while the fault is active: these requests meet it on the wire.
@@ -262,8 +262,8 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         await faultedWave;
         await ProduceWaveAsync(producer, topic, ref next, cancellationToken);
 
-        var expected = Enumerable.Range(0, next).Select(static i => $"value-{i}").ToArray();
-        var consumed = await ReadCommittedAsync(topic, expected.Length, cancellationToken);
+        string[] expected = Enumerable.Range(0, next).Select(static i => $"value-{i}").ToArray();
+        List<string> consumed = await ReadCommittedAsync(topic, expected.Length, cancellationToken);
 
         // Exactly the produced sequence: a lost record, a duplicate or a reorder all break it.
         await Assert.That(string.Join(',', consumed)).IsEqualTo(string.Join(',', expected));
@@ -278,7 +278,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         // Issued back to back without awaiting, so several requests are in flight at once and the
         // single partition's append order is the call order.
         var sends = new Task[MessagesPerWave];
-        for (var i = 0; i < sends.Length; i++)
+        for (int i = 0; i < sends.Length; i++)
         {
             sends[i] = producer.ProduceAsync(topic, "key", $"value-{next}", cancellationToken).AsTask();
             next++;
@@ -325,7 +325,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         Func<List<string>, bool> isComplete,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -337,7 +337,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         var values = new List<string>();
         while (!isComplete(values))
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken);
             if (result is null)
             {
                 break;
@@ -347,7 +347,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         }
 
         // One more poll: a duplicate appended after the expected tail would arrive here.
-        var extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cancellationToken);
+        ConsumeResult<string, string>? extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cancellationToken);
         if (extra is not null)
         {
             values.Add(extra.Value.Value);

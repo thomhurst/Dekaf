@@ -10,16 +10,16 @@ public sealed partial class TestInfrastructureTests
     {
         CapturedLogEntry? observed = null;
         using var provider = new CapturingLoggerProvider(entry => observed = entry);
-        using var factory = LoggerFactory.Create(builder => builder.AddProvider(provider));
-        var logger = factory.CreateLogger<TestInfrastructureTests>();
+        using ILoggerFactory factory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        ILogger<TestInfrastructureTests> logger = factory.CreateLogger<TestInfrastructureTests>();
 
         LogCapturedValue(logger, 17);
 
-        var entry = provider.Entries.Single();
+        CapturedLogEntry entry = provider.Entries.Single();
         await Assert.That(entry.EventId.Id).IsEqualTo(42);
         await Assert.That(entry.EventId.Name).IsEqualTo("StructuredEvent");
         await Assert.That(entry.Message).IsEqualTo("Captured value 17");
-        await Assert.That(entry.TryGetProperty<int>("Value", out var value)).IsTrue();
+        await Assert.That(entry.TryGetProperty<int>("Value", out int value)).IsTrue();
         await Assert.That(value).IsEqualTo(17);
         await Assert.That(observed).IsEqualTo(entry);
     }
@@ -28,7 +28,7 @@ public sealed partial class TestInfrastructureTests
     public async Task CleanupFailureCollector_ContinuesAndReportsLabeledFailures()
     {
         var collector = new CleanupFailureCollector();
-        var secondCleanupRan = false;
+        bool secondCleanupRan = false;
 
         await collector.CaptureTaskAsync(
             "first cleanup",
@@ -42,7 +42,7 @@ public sealed partial class TestInfrastructureTests
             });
 
         await Assert.That(secondCleanupRan).IsTrue();
-        var exception = await Assert.That(collector.ThrowIfAny).Throws<AggregateException>();
+        AggregateException? exception = await Assert.That(collector.ThrowIfAny).Throws<AggregateException>();
         await Assert.That(exception!.InnerExceptions).Count().IsEqualTo(1);
         await Assert.That(exception.InnerExceptions[0].Message).IsEqualTo("first cleanup failed.");
         await Assert.That(exception.InnerExceptions[0].InnerException!.Message).IsEqualTo("failure");

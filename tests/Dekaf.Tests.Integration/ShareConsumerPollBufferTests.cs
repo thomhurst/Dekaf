@@ -20,13 +20,13 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task OversizedBatches_DeliverEveryRecordWithoutReacquisition(
         bool prepared, bool restartEnumeration, bool useDefaultPollLimit)
     {
-        var messageCount = useDefaultPollLimit ? 2048 : 256;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"share-buffer-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<int, byte[]>()
+        int messageCount = useDefaultPollLimit ? 2048 : 256;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"share-buffer-{Guid.NewGuid():N}";
+        await using IKafkaProducer<int, byte[]> producer = await Kafka.CreateProducer<int, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
-        var consumerBuilder = Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
+        ShareConsumerBuilder<int, ReadOnlyMemory<byte>> consumerBuilder = Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(groupId)
             .WithValueDeserializer(prepared ? new ReadyBorrowedDeserializer() : Serializers.RawBytes)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit);
@@ -35,13 +35,13 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
             consumerBuilder.WithMaxPollRecords(2);
         }
 
-        await using var consumer = await consumerBuilder.BuildAsync();
+        await using IKafkaShareConsumer<int, ReadOnlyMemory<byte>> consumer = await consumerBuilder.BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var received = new HashSet<int>();
-        await using (var poll = consumer.PollAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> poll = consumer.PollAsync(timeout.Token).GetAsyncEnumerator())
         {
-            var firstMove = poll.MoveNextAsync().AsTask();
+            Task<bool> firstMove = poll.MoveNextAsync().AsTask();
             try
             {
                 // Keep the first poll active while the group initializes its start offsets.
@@ -50,9 +50,9 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                     () => consumer.Assignment.Count == 2 && consumer.AcquisitionLockTimeoutMs is > 0,
                     TimeSpan.FromSeconds(15), description: "both partitions assigned and the first ShareFetch response received");
 
-                for (var index = 0; index < messageCount; index++)
+                for (int index = 0; index < messageCount; index++)
                 {
-                    var payload = new byte[32];
+                    byte[] payload = new byte[32];
                     payload.AsSpan().Fill((byte)index);
                     BinaryPrimitives.WriteInt32LittleEndian(payload, index);
                     await producer.FireAsync(new ProducerMessage<int, byte[]>
@@ -68,15 +68,15 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                 await producer.FlushAsync(timeout.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
                 await Assert.That(await firstMove).IsTrue();
-                var firstRecord = poll.Current;
+                ShareConsumeResult<int, ReadOnlyMemory<byte>> firstRecord = poll.Current;
                 await ValidateRecordAsync(poll.Current, received);
                 consumer.Acknowledge(poll.Current);
                 if (restartEnumeration)
                 {
                     await poll.DisposeAsync();
-                    for (var index = 1; index < messageCount; index++)
+                    for (int index = 1; index < messageCount; index++)
                     {
-                        await using var next = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
+                        await using IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> next = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
                         await Assert.That(await next.MoveNextAsync()).IsTrue();
                         if (index == 1 && !useDefaultPollLimit)
                         {
@@ -90,7 +90,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
                 }
                 else
                 {
-                    for (var index = 1; index < messageCount; index++)
+                    for (int index = 1; index < messageCount; index++)
                     {
                         await Assert.That(await poll.MoveNextAsync()).IsTrue();
                         if (index == 2 && !useDefaultPollLimit)
@@ -131,7 +131,7 @@ public class ShareConsumerPollBufferTests(KafkaTestContainer kafka) : KafkaInteg
         await Assert.That(record.Value.Length).IsEqualTo(32);
         await Assert.That(BinaryPrimitives.ReadInt32LittleEndian(record.Value.Span)).IsEqualTo(record.Key);
         await Assert.That(record.Value.Span[sizeof(int)..].IndexOfAnyExcept((byte)record.Key)).IsEqualTo(-1);
-        var header = record.Headers.Single(static header => header.Key == "identity");
+        Header header = record.Headers.Single(static header => header.Key == "identity");
         await Assert.That(header.Value.Span.SequenceEqual(record.Value.Span)).IsTrue();
     }
 

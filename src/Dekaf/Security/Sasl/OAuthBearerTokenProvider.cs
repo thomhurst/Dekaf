@@ -45,11 +45,11 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         var handlerType = Type.GetType("System.Net.Http.SocketsHttpHandler, System.Net.Http");
         if (handlerType is not null && Activator.CreateInstance(handlerType) is HttpMessageHandler handler)
         {
-            var lifetimeProperty = handlerType.GetProperty("PooledConnectionLifetime");
+            System.Reflection.PropertyInfo lifetimeProperty = handlerType.GetProperty("PooledConnectionLifetime");
             if (lifetimeProperty is not null && lifetimeProperty.CanWrite)
             {
                 lifetimeProperty.SetValue(handler, PooledConnectionLifetime);
-                var useProxyProperty = handlerType.GetProperty("UseProxy");
+                System.Reflection.PropertyInfo useProxyProperty = handlerType.GetProperty("UseProxy");
                 if (useProxyProperty is not null && useProxyProperty.CanWrite)
                 {
                     useProxyProperty.SetValue(handler, useProxy);
@@ -82,7 +82,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var useProxy = config.GrantType != OAuthBearerGrantType.AzureImds;
+        bool useProxy = config.GrantType != OAuthBearerGrantType.AzureImds;
         return new HttpClient(CreateHttpHandler(useProxy), disposeHandler: true);
     }
 
@@ -125,7 +125,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
     private async Task<OAuthBearerToken> FetchOAuthTokenEndpointAsync(CancellationToken cancellationToken)
     {
-        var requestBody = BuildTokenRequestBody();
+        Dictionary<string, string> requestBody = BuildTokenRequestBody();
 
         using var request = new HttpRequestMessage(HttpMethod.Post, _config.TokenEndpointUrl)
         {
@@ -138,23 +138,23 @@ public sealed class OAuthBearerTokenProvider : IDisposable
             // Preserve the legacy "empty means absent" behavior unless encoding is opted in.
             && (clientSecret.Length > 0 || _config.UrlEncodeHeaderCredentials))
         {
-            var clientId = _config.ClientId;
+            string clientId = _config.ClientId;
             if (_config.UrlEncodeHeaderCredentials)
             {
                 clientId = FormUrlEncode(clientId);
                 clientSecret = FormUrlEncode(clientSecret);
             }
 
-            var credentials = Convert.ToBase64String(
+            string credentials = Convert.ToBase64String(
                 Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
         }
 
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        string responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -173,9 +173,9 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
 
         const string Hex = "0123456789ABCDEF";
-        var bytes = Encoding.UTF8.GetBytes(value);
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
         var encoded = new StringBuilder(bytes.Length);
-        foreach (var valueByte in bytes)
+        foreach (byte valueByte in bytes)
         {
             if (valueByte is >= (byte)'a' and <= (byte)'z'
                 or >= (byte)'A' and <= (byte)'Z'
@@ -201,15 +201,15 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
     private async Task<OAuthBearerToken> FetchAzureImdsTokenAsync(CancellationToken cancellationToken)
     {
-        var options = _config.AzureImds
+        OAuthBearerAzureImdsOptions options = _config.AzureImds
             ?? throw new InvalidOperationException("Azure IMDS OAuth grant requires AzureImds options");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, BuildAzureImdsTokenUri(options));
         request.Headers.TryAddWithoutValidation("Metadata", "true");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        string responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -222,9 +222,9 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
     private static Uri BuildAzureImdsTokenUri(OAuthBearerAzureImdsOptions options)
     {
-        var endpoint = options.TokenEndpoint;
-        var separator = endpoint.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-        var uri = new StringBuilder(endpoint)
+        string endpoint = options.TokenEndpoint;
+        string separator = endpoint.Contains('?', StringComparison.Ordinal) ? "&" : "?";
+        StringBuilder uri = new StringBuilder(endpoint)
             .Append(separator)
             .Append("api-version=").Append(Uri.EscapeDataString(options.ApiVersion))
             .Append("&resource=").Append(Uri.EscapeDataString(options.Resource));
@@ -245,14 +245,14 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 _config.AdditionalParameters);
         }
 
-        var body = _config.GrantType switch
+        Dictionary<string, string> body = _config.GrantType switch
         {
             OAuthBearerGrantType.ClientCredentials => BuildClientCredentialsTokenRequestBody(),
             OAuthBearerGrantType.JwtBearer => BuildJwtBearerTokenRequestBody(),
             _ => throw new InvalidOperationException($"Unsupported OAuth bearer grant type: {_config.GrantType}")
         };
 
-        var scope = _config.Scope;
+        string? scope = _config.Scope;
         if (!string.IsNullOrEmpty(scope))
         {
             body["scope"] = scope!;
@@ -260,7 +260,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
 
         if (_config.AdditionalParameters is not null)
         {
-            foreach (var (key, value) in _config.AdditionalParameters)
+            foreach ((string? key, string? value) in _config.AdditionalParameters)
             {
                 body[key] = value;
             }
@@ -308,20 +308,20 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     private static OAuthBearerToken ParseTokenResponse(string responseContent)
     {
         using var document = JsonDocument.Parse(responseContent);
-        var root = document.RootElement;
+        JsonElement root = document.RootElement;
 
-        if (!root.TryGetProperty("access_token", out var accessTokenElement))
+        if (!root.TryGetProperty("access_token", out JsonElement accessTokenElement))
         {
             throw new AuthenticationException("OAuth token response missing 'access_token' field");
         }
 
-        var accessToken = accessTokenElement.GetString()
+        string accessToken = accessTokenElement.GetString()
             ?? throw new AuthenticationException("OAuth token response 'access_token' is null");
 
         // Calculate expiration
         DateTimeOffset expiration;
-        if (root.TryGetProperty("expires_in", out var expiresInElement)
-            && TryGetExpiresInSeconds(expiresInElement, out var expiresIn))
+        if (root.TryGetProperty("expires_in", out JsonElement expiresInElement)
+            && TryGetExpiresInSeconds(expiresInElement, out int expiresIn))
         {
             expiration = DateTimeOffset.UtcNow.AddSeconds(expiresIn);
         }
@@ -332,7 +332,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
 
         // Try to extract principal name from various claims
-        var principalName = ExtractPrincipalName(accessToken, root);
+        string principalName = ExtractPrincipalName(accessToken, root);
 
         return new OAuthBearerToken
         {
@@ -361,11 +361,11 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     private static string ExtractPrincipalName(string accessToken, JsonElement tokenResponse)
     {
         // First, try to get from token response (some providers include it)
-        foreach (var responseClaim in TokenResponsePrincipalClaims)
+        foreach (string responseClaim in TokenResponsePrincipalClaims)
         {
-            if (tokenResponse.TryGetProperty(responseClaim, out var responseClaimElement))
+            if (tokenResponse.TryGetProperty(responseClaim, out JsonElement responseClaimElement))
             {
-                var value = responseClaimElement.GetString();
+                string? value = responseClaimElement.GetString();
                 if (!string.IsNullOrEmpty(value))
                 {
                     return value!;
@@ -374,16 +374,16 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
 
         // Try to decode JWT and extract subject claim
-        var parts = accessToken.Split('.');
+        string[] parts = accessToken.Split('.');
         if (parts.Length == 3)
         {
             try
             {
                 // Decode the payload (second part)
-                var payload = parts[1];
+                string payload = parts[1];
 
                 // Add padding if needed
-                var paddingNeeded = payload.Length % 4;
+                int paddingNeeded = payload.Length % 4;
                 if (paddingNeeded > 0)
                 {
                     payload += new string('=', 4 - paddingNeeded);
@@ -392,16 +392,16 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 // Convert from base64url to base64
                 payload = payload.Replace('-', '+').Replace('_', '/');
 
-                var payloadBytes = Convert.FromBase64String(payload);
+                byte[] payloadBytes = Convert.FromBase64String(payload);
                 using var payloadDoc = JsonDocument.Parse(payloadBytes);
-                var payloadRoot = payloadDoc.RootElement;
+                JsonElement payloadRoot = payloadDoc.RootElement;
 
                 // Try 'sub' claim first, then 'azp' (authorized party), then 'client_id'
-                foreach (var claim in JwtPrincipalClaims)
+                foreach (string claim in JwtPrincipalClaims)
                 {
-                    if (payloadRoot.TryGetProperty(claim, out var claimElement))
+                    if (payloadRoot.TryGetProperty(claim, out JsonElement claimElement))
                     {
-                        var value = claimElement.GetString();
+                        string? value = claimElement.GetString();
                         if (!string.IsNullOrEmpty(value))
                         {
                             return value!;

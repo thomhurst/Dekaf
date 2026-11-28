@@ -37,8 +37,8 @@ public class OutboxSparseTransportCommitBenchmarks
             "SortedSet" => new SortedSet<int>(buckets),
             _ => new SetAdapter(buckets)
         };
-        var type = typeof(IOutboxNotificationTransport).Assembly.GetType("Dekaf.Outbox.OutboxRemoteNotifications")!;
-        var buffer = Activator.CreateInstance(type, BucketCount)!;
+        Type type = typeof(IOutboxNotificationTransport).Assembly.GetType("Dekaf.Outbox.OutboxRemoteNotifications")!;
+        object buffer = Activator.CreateInstance(type, BucketCount)!;
         _notify = type.GetMethod("Notify", [typeof(IReadOnlySet<int>)])!
             .CreateDelegate<Action<IReadOnlySet<int>>>(buffer);
         _notify(_committed);

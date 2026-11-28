@@ -61,7 +61,7 @@ public sealed class DeleteShareGroupOffsetsRequestTopic
 
     public static DeleteShareGroupOffsetsRequestTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicName = reader.ReadCompactNonNullableString();
+        string topicName = reader.ReadCompactNonNullableString();
 
         reader.SkipTaggedFields();
 

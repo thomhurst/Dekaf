@@ -30,10 +30,10 @@ public sealed class UpdateFeaturesResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var results = version <= 1
+        string? errorMessage = reader.ReadCompactString();
+        UpdateFeatureResult[] results = version <= 1
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r) => UpdateFeatureResult.Read(ref r),
                 minElementSize: 5,

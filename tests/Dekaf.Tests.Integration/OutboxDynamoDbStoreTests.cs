@@ -17,8 +17,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task EnqueuedMessage_RoundTripsEveryField()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         var message = new OutboxMessage
@@ -34,7 +34,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         };
 
         await writer.EnqueueAsync(message);
-        var read = (await store.GetNextBatchAsync(3, 10)).Single();
+        OutboxMessage read = (await store.GetNextBatchAsync(3, 10)).Single();
 
         await Assert.That(read.MessageId).IsEqualTo(message.MessageId);
         await Assert.That(read.Bucket).IsEqualTo(3);
@@ -50,8 +50,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task NullAndEmptyPayloads_StayDistinct()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
 
@@ -59,7 +59,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         // tombstone is a null value, which an empty value must not turn into.
         await writer.EnqueueAsync(Message(0, key: [], value: []));
         await writer.EnqueueAsync(Message(0, key: null, value: null));
-        var read = await store.GetNextBatchAsync(0, 10);
+        IReadOnlyList<OutboxMessage> read = await store.GetNextBatchAsync(0, 10);
 
         await Assert.That(read[0].Key).IsNotNull();
         await Assert.That(read[0].Key!.Length).IsEqualTo(0);
@@ -74,13 +74,13 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Bucket_ComesBackInEnqueueOrder_AcrossSeparateAndBatchedWrites()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         var expected = new List<Guid>();
 
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             expected.Add(await EnqueueOneAsync(writer, bucket: 5));
         }
@@ -90,7 +90,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         expected.AddRange(batch.Where(message => message.Bucket == 5).Select(message => message.MessageId));
         expected.Add(await EnqueueOneAsync(writer, bucket: 5));
 
-        var read = await store.GetNextBatchAsync(5, 100);
+        IReadOnlyList<OutboxMessage> read = await store.GetNextBatchAsync(5, 100);
 
         await Assert.That(read.Select(message => message.MessageId).SequenceEqual(expected)).IsTrue();
         await Assert.That(read.Select(message => message.Id).SequenceEqual(read.Select(message => message.Id).Order())).IsTrue();
@@ -100,16 +100,16 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ConcurrentWriters_NeverOverwriteEachOther()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var store = new DynamoDbOutboxStore(client, options);
         // Separate writers, as separate pods: the counter is the only thing they share.
-        var writers = Enumerable.Range(0, 4).Select(_ => new DynamoDbOutboxWriter(client, options)).ToArray();
+        DynamoDbOutboxWriter[] writers = Enumerable.Range(0, 4).Select(_ => new DynamoDbOutboxWriter(client, options)).ToArray();
 
-        var ids = await Task.WhenAll(Enumerable.Range(0, 80).Select(index =>
+        Guid[] ids = await Task.WhenAll(Enumerable.Range(0, 80).Select(index =>
             Task.Run(() => EnqueueOneAsync(writers[index % writers.Length], bucket: 1))));
 
-        var read = await store.GetNextBatchAsync(1, 200);
+        IReadOnlyList<OutboxMessage> read = await store.GetNextBatchAsync(1, 200);
         await Assert.That(read.Count).IsEqualTo(80);
         await Assert.That(read.Select(message => message.MessageId).Order().SequenceEqual(ids.Order())).IsTrue();
         await Assert.That(read.Select(message => message.Id).Distinct().Count()).IsEqualTo(80);
@@ -118,8 +118,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task OutboxItem_CommitsOrRollsBack_WithTheBusinessWrite()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
 
@@ -141,11 +141,11 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task RefusedPut_ReportsTheMessageThatHoldsTheNumber_InsideATransactionToo()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         OutboxMessage[] messages = [Message(2), Message(5)];
-        var items = await writer.CreateTransactWriteItemsAsync(messages);
+        IReadOnlyList<TransactWriteItem> items = await writer.CreateTransactWriteItemsAsync(messages);
         await client.TransactWriteItemsAsync(new TransactWriteItemsRequest { TransactItems = [.. items] });
 
         // The same puts again under a new token: what a retry looks like once DynamoDB no
@@ -163,7 +163,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
 
         await Assert.That(canceled).IsNotNull();
         await Assert.That(canceled!.CancellationReasons.Count).IsEqualTo(2);
-        for (var index = 0; index < messages.Length; index++)
+        for (int index = 0; index < messages.Length; index++)
         {
             await Assert.That(canceled.CancellationReasons[index].Code).IsEqualTo("ConditionalCheckFailed");
             await Assert.That(Guid.Parse(canceled.CancellationReasons[index].Item["MessageId"].S))
@@ -174,11 +174,11 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ResetSequenceCounter_FailsTheWrite_InsteadOfOverwritingAPendingMessage()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
-        var pending = await EnqueueOneAsync(writer, bucket: 0);
+        Guid pending = await EnqueueOneAsync(writer, bucket: 0);
 
         await client.DeleteItemAsync(options.TableName, new Dictionary<string, AttributeValue>
         {
@@ -193,26 +193,26 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task AbandonedReservations_LeaveGaps_ThatHoldNothingBack()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
 
-        var first = await EnqueueOneAsync(writer, bucket: 3);
+        Guid first = await EnqueueOneAsync(writer, bucket: 3);
         // Reserved for transactions that failed: sequence numbers 2 and 4 never commit.
         await writer.CreateTransactWriteItemAsync(Message(3));
-        var third = await EnqueueOneAsync(writer, bucket: 3);
+        Guid third = await EnqueueOneAsync(writer, bucket: 3);
         await writer.CreateTransactWriteItemAsync(Message(3));
-        var fifth = await EnqueueOneAsync(writer, bucket: 3);
+        Guid fifth = await EnqueueOneAsync(writer, bucket: 3);
 
         // The store probes each gap for a message that committed behind its query. These
         // gaps stay empty, so the batch comes back whole, and a gap at the head of the next
         // fetch is no obstacle either.
-        var batch = await store.GetNextBatchAsync(3, 2);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(3, 2);
         await Assert.That(batch.Select(message => message.MessageId).SequenceEqual([first, third])).IsTrue();
         await store.MarkPublishedAsync(3, batch);
 
-        var rest = await store.GetNextBatchAsync(3, 10);
+        IReadOnlyList<OutboxMessage> rest = await store.GetNextBatchAsync(3, 10);
         await Assert.That(rest.Single().MessageId).IsEqualTo(fifth);
         await Assert.That(rest.Single().Id).IsEqualTo(5);
     }
@@ -220,24 +220,24 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task StoreThatTakesABucketOver_FetchesFromADrainedBucketsHead()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var previousOwner = new DynamoDbOutboxStore(client, options);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             await EnqueueOneAsync(writer, bucket: 6);
         }
 
         await previousOwner.MarkPublishedAsync(6, await previousOwner.GetNextBatchAsync(6, 10));
-        var fourth = await EnqueueOneAsync(writer, bucket: 6);
-        var fifth = await EnqueueOneAsync(writer, bucket: 6);
+        Guid fourth = await EnqueueOneAsync(writer, bucket: 6);
+        Guid fifth = await EnqueueOneAsync(writer, bucket: 6);
 
         // A new owner knows no previous batch, so it probes everything below the head for a
         // message that committed behind its query. Here that range was published and deleted
         // long ago: the probe finds nothing and the batch stands.
         var newOwner = new DynamoDbOutboxStore(client, options);
-        var batch = await newOwner.GetNextBatchAsync(6, 10);
+        IReadOnlyList<OutboxMessage> batch = await newOwner.GetNextBatchAsync(6, 10);
 
         await Assert.That(batch.Select(message => message.MessageId).SequenceEqual([fourth, fifth])).IsTrue();
         await Assert.That(batch[0].Id).IsEqualTo(4);
@@ -246,17 +246,17 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task MarkPublished_DeletesOnlyThePublishedPrefix_AcrossBatchWriteChunks()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         await writer.EnqueueAsync(Enumerable.Range(0, 70).Select(_ => Message(6)).ToArray());
-        var batch = await store.GetNextBatchAsync(6, 70);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(6, 70);
 
         // 60 rows need three BatchWriteItem requests of at most 25.
         await store.MarkPublishedAsync(6, [.. batch.Take(60)]);
 
-        var remaining = await store.GetNextBatchAsync(6, 70);
+        IReadOnlyList<OutboxMessage> remaining = await store.GetNextBatchAsync(6, 70);
         await Assert.That(remaining.Select(message => message.MessageId)
             .SequenceEqual(batch.Skip(60).Select(message => message.MessageId))).IsTrue();
     }
@@ -264,12 +264,12 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task GetNextBatch_HonoursMaxCount_AndReadsPastTheOneMegabytePage()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
-        var value = new byte[300 * 1024];
-        for (var index = 0; index < 6; index++)
+        byte[] value = new byte[300 * 1024];
+        for (int index = 0; index < 6; index++)
         {
             await writer.EnqueueAsync(Message(1, value: value));
         }
@@ -282,8 +282,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task PendingProbe_ReportsOnlyBucketsWithMessages_InAscendingOrder()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         await writer.EnqueueAsync([Message(6), Message(1), Message(6)]);
@@ -296,11 +296,11 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task PendingMetrics_CountTheBacklog_AndReportTheOldestBucketHead()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
-        var empty = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? empty = await store.GetPendingMetricsAsync();
         await Assert.That(empty!.PendingCount).IsEqualTo(0);
         await Assert.That(empty.OldestCreatedAtUtc).IsNull();
 
@@ -309,7 +309,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         await writer.EnqueueAsync(Message(5, createdAt: oldest));
         await writer.EnqueueAsync(Message(5, createdAt: oldest.AddHours(2)));
 
-        var sample = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? sample = await store.GetPendingMetricsAsync();
         await Assert.That(sample!.PendingCount).IsEqualTo(3);
         await Assert.That(sample.OldestCreatedAtUtc).IsEqualTo(oldest);
     }
@@ -317,15 +317,15 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task PendingMetrics_StopCountingABucketAtTheLimit()
     {
-        using var client = dynamoDb.CreateClient();
-        var table = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions table = await DynamoDbLocalContainer.CreateTableAsync(client);
         var options = new DynamoDbOutboxOptions { TableName = table.TableName, PendingCountLimit = 10 };
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         await writer.EnqueueAsync(Enumerable.Range(0, 25).Select(_ => Message(0)).ToArray());
         await writer.EnqueueAsync(Enumerable.Range(0, 4).Select(_ => Message(1)).ToArray());
 
-        var sample = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? sample = await store.GetPendingMetricsAsync();
 
         await Assert.That(sample!.PendingCount).IsEqualTo(14);
     }
@@ -333,8 +333,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task MessageFromAWriterWithAnotherBucketCount_FaultsTheRelay()
     {
-        using var client = dynamoDb.CreateClient();
-        var table = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions table = await DynamoDbLocalContainer.CreateTableAsync(client);
         var misconfigured = new DynamoDbOutboxOptions { TableName = table.TableName, BucketCount = 16 };
         await new DynamoDbOutboxWriter(client, misconfigured).EnqueueAsync(Message(3));
         var store = new DynamoDbOutboxStore(client, table);
@@ -345,8 +345,8 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task Writer_RejectsAMessageOutsideItsBucketRange_BeforeAnyRequest()
     {
-        using var client = dynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client);
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
 
         await Assert.That(async () => await writer.EnqueueAsync(Message(8))).Throws<ArgumentException>();
@@ -358,7 +358,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task TwoOutboxes_ShareATableWithCustomKeyNames_WithoutSeeingEachOther()
     {
-        using var client = dynamoDb.CreateClient();
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
         var orders = new DynamoDbOutboxOptions
         {
             TableName = $"shared-{Guid.NewGuid():N}",
@@ -394,7 +394,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     public async Task ExistingTableWithAnotherKeySchema_FailsSetup_InsteadOfEveryLaterRequest(
         string partitionKey, string sortKey, string sortKeyType)
     {
-        using var client = dynamoDb.CreateClient();
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
         var options = new DynamoDbOutboxOptions { TableName = $"foreign-{Guid.NewGuid():N}" };
         await client.CreateTableAsync(new CreateTableRequest
         {
@@ -416,7 +416,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     [Test]
     public async Task ExistingTableWithTheConfiguredKeyNames_PassesSetup()
     {
-        using var client = dynamoDb.CreateClient();
+        using AmazonDynamoDBClient client = dynamoDb.CreateClient();
         var options = new DynamoDbOutboxOptions
         {
             TableName = $"named-{Guid.NewGuid():N}",
@@ -448,7 +448,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
 
     private static async Task<Guid> EnqueueOneAsync(IDynamoDbOutboxWriter writer, int bucket)
     {
-        var message = Message(bucket);
+        OutboxMessage message = Message(bucket);
         await writer.EnqueueAsync(message);
         return message.MessageId;
     }

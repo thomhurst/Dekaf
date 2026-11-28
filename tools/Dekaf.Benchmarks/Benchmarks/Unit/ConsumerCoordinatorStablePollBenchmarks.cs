@@ -33,7 +33,7 @@ public class ConsumerCoordinatorStablePollBenchmarks
         CoordinatorSubscription.Set(_coordinator, _topics);
         typeof(ConsumerCoordinator).GetField("_state", flags)!.SetValue(_coordinator, CoordinatorState.Stable);
 
-        var pending = EnsureActiveGroup();
+        ValueTask pending = EnsureActiveGroup();
         if (!pending.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("The stable EnsureActiveGroupAsync path did not complete synchronously.");

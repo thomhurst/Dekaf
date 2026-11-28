@@ -20,9 +20,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Arrange - Configure a short linger so the batch sends after the timer expires,
         // even though we only send one small message (batch is far from full).
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-linger-expiry")
             .WithLinger(TimeSpan.FromMilliseconds(100))
@@ -31,7 +31,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         // Act - Send a single small message via fire-and-forget, then wait for linger to expire
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "linger-key",
@@ -40,14 +40,14 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
 
         // The message should be delivered after the linger timer expires (~100ms),
         // not after the batch fills up.
-        var metadata = await produceTask;
+        RecordMetadata metadata = await produceTask;
 
         // Assert - Message was delivered successfully despite not filling the batch
         await Assert.That(metadata.Topic).IsEqualTo(topic);
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify the message is actually readable from Kafka
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -55,7 +55,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         consumer.Assign(new TopicPartition(topic, metadata.Partition));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("linger-key");
@@ -67,8 +67,8 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         const int partitionCount = 2;
         const int recordsPerPartition = 256;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-deferred-linger-multiple-partitions")
             .WithLinger(TimeSpan.FromMilliseconds(50))
@@ -77,11 +77,11 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var remaining = partitionCount * recordsPerPartition;
-        var value = new string('x', 128);
-        for (var i = 0; i < recordsPerPartition; i++)
+        int remaining = partitionCount * recordsPerPartition;
+        string value = new string('x', 128);
+        for (int i = 0; i < recordsPerPartition; i++)
         {
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
                 await producer.FireAsync(new ProducerMessage<string, string>
                 {
@@ -107,18 +107,18 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await Assert.That(Volatile.Read(ref remaining)).IsEqualTo(0);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
         consumer.Assign(Enumerable.Range(0, partitionCount).Select(p => new TopicPartition(topic, p)).ToArray());
-        var messages = await ConsumeMessagesAsync(consumer, partitionCount * recordsPerPartition);
-        for (var partition = 0; partition < partitionCount; partition++)
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, partitionCount * recordsPerPartition);
+        for (int partition = 0; partition < partitionCount; partition++)
         {
-            var keys = messages.Where(message => message.Partition == partition)
+            string[] keys = messages.Where(message => message.Partition == partition)
                 .Select(message => message.Key!).ToArray();
             await Assert.That(keys.Length).IsEqualTo(recordsPerPartition);
-            for (var i = 0; i < recordsPerPartition; i++)
+            for (int i = 0; i < recordsPerPartition; i++)
             {
                 await Assert.That(keys[i]).IsEqualTo($"key-{i}");
             }
@@ -133,9 +133,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         // the dedicated resolution exception rather than hanging.
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        var exception = await Assert.ThrowsAsync<BootstrapResolutionException>(async () =>
+        BootstrapResolutionException? exception = await Assert.ThrowsAsync<BootstrapResolutionException>(async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers("invalid-host-that-does-not-exist:9092")
                 .WithDnsResolver(new ClientDnsEndpointResolver(new FailingDnsLookup()))
                 .WithClientId("test-bootstrap-resolve-timeout")
@@ -160,9 +160,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Arrange - Cancel the token before calling ProduceAsync.
         // Per CLAUDE.md: "Cancellation before append - message NOT sent"
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-before-append")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -191,7 +191,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             Value = "sentinel-value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -201,7 +201,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var messages = new List<ConsumeResult<string, string>>();
 
-        await foreach (var msg in consumer.ConsumeAsync(consumeCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(consumeCts.Token))
         {
             messages.Add(msg);
             // We expect only the sentinel message at offset 0
@@ -222,9 +222,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Arrange - Send multiple fire-and-forget messages with a long linger,
         // then flush and verify all messages are delivered.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-waits")
             .WithLinger(TimeSpan.FromMilliseconds(100))
@@ -234,7 +234,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         const int messageCount = 25;
 
         // Send fire-and-forget messages
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -248,7 +248,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Assert - All messages should be consumable after flush returns
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -258,7 +258,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -270,7 +270,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         // Verify message ordering is preserved
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i].Key).IsEqualTo($"flush-key-{i}");
             await Assert.That(messages[i].Value).IsEqualTo($"flush-value-{i}");
@@ -284,9 +284,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         // moment. Another task keeps producing to several partitions for the whole flush.
         const int partitionCount = 3;
         const int messagesBeforeFlush = 60;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-checkpoint-concurrent")
             .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -294,10 +294,10 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         using var stopProducing = new CancellationTokenSource();
-        var concurrentProduced = 0L;
+        long concurrentProduced = 0L;
         var concurrentProducer = Task.Run(async () =>
         {
-            var i = 0;
+            int i = 0;
             while (!stopProducing.IsCancellationRequested)
             {
                 await producer.FireAsync(new ProducerMessage<string, string>
@@ -325,9 +325,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             // show what the flush waited for. ProduceAsync tasks are not used here: with tracing
             // or metrics listeners attached (as in this test host) they complete in a queued
             // continuation that can run after the flush's own continuation.
-            var delivered = 0;
-            var failed = 0;
-            for (var i = 0; i < messagesBeforeFlush; i++)
+            int delivered = 0;
+            int failed = 0;
+            for (int i = 0; i < messagesBeforeFlush; i++)
             {
                 // Awaiting FireAsync returns once the record is appended (or handed off under
                 // backpressure), so the record precedes the flush.
@@ -352,7 +352,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
 
             await producer.FlushWithTimeoutAsync();
 
-            var deliveredAtFlushReturn = Volatile.Read(ref delivered);
+            int deliveredAtFlushReturn = Volatile.Read(ref delivered);
             await Assert.That(concurrentProducer.IsCompleted).IsFalse()
                 .Because("production continued for the whole flush");
             await Assert.That(Volatile.Read(ref failed)).IsEqualTo(0);
@@ -371,9 +371,9 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Arrange - Send messages with a long linger, then cancel the flush.
         // Per CLAUDE.md: "Cancelling stops the caller from waiting, but batches continue sending in background."
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-cancel-stops-waiting")
             .WithLinger(TimeSpan.FromSeconds(30)) // Very long linger to guarantee batch won't send on its own
@@ -381,7 +381,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         // Send messages via fire-and-forget
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -416,7 +416,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         // Flush again without cancellation to ensure all messages are delivered before consuming.
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -426,7 +426,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<ConsumeResult<string, string>>();
         using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(consumeCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(consumeCts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 10)

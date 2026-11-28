@@ -20,8 +20,8 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
     [Arguments(AutoOffsetReset.None)]
     public async Task FollowerCannotServeOffset_LeaderRetryDoesNotReplayOrSkip(AutoOffsetReset reset)
     {
-        var topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All).BuildAsync();
         await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -32,9 +32,9 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
             Value = "0"
         });
 
-        var clientId = $"follower-offset-{Guid.NewGuid():N}";
+        string clientId = $"follower-offset-{Guid.NewGuid():N}";
         var pool = new FollowerErrorPool(new ConnectionPool(clientId, new ConnectionOptions()), topic);
-        var servers = kafka.BootstrapServers.Split(',');
+        string[] servers = kafka.BootstrapServers.Split(',');
         var metadata = new MetadataManager(pool, servers);
         await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
         {
@@ -50,7 +50,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
 
         try
         {
-            var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+            ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
             await Assert.That(first).IsNotNull();
             await Assert.That(first!.Value.Offset).IsEqualTo(0);
             await pool.FollowerFetchStarted.Task.WaitAsync(timeout.Token);
@@ -58,7 +58,7 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
             // The real leader selected rack-local broker 2. Hold that broker's offset-1
             // response until offsets 1 and 2 are acknowledged by the replicated cluster.
             // Inject only its error; all metadata, leader fetches and records are real.
-            for (var offset = 1; offset <= 2; offset++)
+            for (int offset = 1; offset <= 2; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -71,9 +71,9 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
 
             pool.ReleaseFollowerError.TrySetResult();
 
-            for (var expected = 1; expected <= 2; expected++)
+            for (int expected = 1; expected <= 2; expected++)
             {
-                var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+                ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
                 await Assert.That(record).IsNotNull();
                 await Assert.That(record!.Value.Offset).IsEqualTo(expected);
                 await Assert.That(record.Value.Value).IsEqualTo(expected.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -155,14 +155,14 @@ public sealed class ConsumerFollowerOffsetRetryIntegrationTests(RackAwareKafkaCo
         {
             if (request is FetchRequest fetch)
             {
-                foreach (var requestedTopic in fetch.Topics)
+                foreach (FetchRequestTopic requestedTopic in fetch.Topics)
                 {
                     if (requestedTopic.Topic != topic)
                     {
                         continue;
                     }
 
-                    foreach (var partition in requestedTopic.Partitions)
+                    foreach (FetchRequestPartition partition in requestedTopic.Partitions)
                     {
                         if (partition.Partition != 0)
                         {

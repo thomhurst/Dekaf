@@ -10,9 +10,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         IEnumerable<NewTopic> topics, CreateTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new CreateTopicsOptions();
+        CreateTopicsOptions opts = options ?? new CreateTopicsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var items = SnapshotDetailedTopics(topics);
+        List<CreateTopicData> items = SnapshotDetailedTopics(topics);
         return ExecuteDetailedMutationAsync<string, CreateTopicData, CreateTopicsRequest, CreateTopicsResponse>(
             items, static item => item.Name,
             new(ApiKey.CreateTopics, CreateTopicsRequest.LowestSupportedVersion, CreateTopicsRequest.HighestSupportedVersion, nameof(CreateTopicsAsync)),
@@ -27,9 +27,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         IEnumerable<string> topicNames, DeleteTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var names = SnapshotMutationKeys(topicNames, nameof(topicNames), static name => ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames)));
+        List<string> names = SnapshotMutationKeys(topicNames, nameof(topicNames), static name => ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames)));
         return ExecuteDetailedMutationAsync<string, string, DeleteTopicsRequest, DeleteTopicsResponse>(
             names, static name => name,
             new(ApiKey.DeleteTopics, DeleteTopicsRequest.LowestSupportedVersion, DeleteTopicsRequest.HighestSupportedVersion, nameof(DeleteTopicsAsync)),
@@ -46,9 +46,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         IEnumerable<Guid> topicIds, DeleteTopicsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var timeout = options?.TimeoutMs ?? 30000;
+        int timeout = options?.TimeoutMs ?? 30000;
         ArgumentOutOfRangeException.ThrowIfNegative(timeout);
-        var ids = SnapshotMutationKeys(topicIds, nameof(topicIds), static id =>
+        List<Guid> ids = SnapshotMutationKeys(topicIds, nameof(topicIds), static id =>
         {
             if (id == Guid.Empty)
             {
@@ -70,7 +70,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
     {
         ArgumentNullException.ThrowIfNull(newPartitionCounts);
         cancellationToken.ThrowIfCancellationRequested();
-        var topics = BuildPartitionCountTopics(newPartitionCounts);
+        Dictionary<string, NewPartitions> topics = BuildPartitionCountTopics(newPartitionCounts);
         return CreatePartitionsDetailedAsync(topics, cancellationToken: cancellationToken);
     }
 
@@ -81,9 +81,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
     {
         ArgumentNullException.ThrowIfNull(newPartitions);
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new CreatePartitionsOptions();
+        CreatePartitionsOptions opts = options ?? new CreatePartitionsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var topics = BuildPartitionExpansionTopics(newPartitions);
+        List<CreatePartitionsTopic> topics = BuildPartitionExpansionTopics(newPartitions);
         return ExecuteDetailedMutationAsync<string, CreatePartitionsTopic, CreatePartitionsRequest, CreatePartitionsResponse>(
             topics, static item => item.Name,
             new(ApiKey.CreatePartitions, CreatePartitionsRequest.LowestSupportedVersion, CreatePartitionsRequest.HighestSupportedVersion, nameof(CreatePartitionsAsync)),
@@ -99,9 +99,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         AlterPartitionReassignmentsOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new AlterPartitionReassignmentsOptions();
+        AlterPartitionReassignmentsOptions opts = options ?? new AlterPartitionReassignmentsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var items = SnapshotDetailedReassignments(reassignments);
+        List<KeyValuePair<TopicPartition, int[]?>> items = SnapshotDetailedReassignments(reassignments);
         return ExecuteDetailedMutationAsync<TopicPartition, KeyValuePair<TopicPartition, int[]?>,
             AlterPartitionReassignmentsRequest, AlterPartitionReassignmentsResponse>(
             items, static item => item.Key,
@@ -119,7 +119,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                 var results = new Dictionary<TopicPartition, AdminMutationResult>();
                 if (response.ErrorCode != ErrorCode.None)
                 {
-                    foreach (var item in pending)
+                    foreach (KeyValuePair<TopicPartition, int[]?> item in pending)
                     {
                         results.Add(item.Key, AdminMutationResult.FromResponse(response.ErrorCode, response.ErrorMessage));
                     }
@@ -127,9 +127,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                     return results;
                 }
 
-                foreach (var topic in response.Responses)
+                foreach (AlterPartitionReassignmentsResponseTopic topic in response.Responses)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (AlterPartitionReassignmentsResponsePartition partition in topic.Partitions)
                     {
                         AddMutationResult(results, new(topic.Name, partition.PartitionIndex),
                             AdminMutationResult.FromResponse(partition.ErrorCode, partition.ErrorMessage));
@@ -145,7 +145,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         ArgumentNullException.ThrowIfNull(keys, parameterName);
         var result = new List<TKey>();
         var seen = new HashSet<TKey>();
-        foreach (var key in keys)
+        foreach (TKey key in keys)
         {
             validate(key);
             if (!seen.Add(key))
@@ -164,7 +164,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         ArgumentNullException.ThrowIfNull(topics);
         var result = new List<CreateTopicData>();
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var topic in topics)
+        foreach (NewTopic topic in topics)
         {
             ArgumentNullException.ThrowIfNull(topic);
             ArgumentException.ThrowIfNullOrWhiteSpace(topic.Name);
@@ -173,7 +173,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                 throw new ArgumentException("Topic names must be distinct.", nameof(topics));
             }
 
-            var hasAssignments = topic.ReplicaAssignments is { Count: > 0 };
+            bool hasAssignments = topic.ReplicaAssignments is { Count: > 0 };
             if (!hasAssignments && (topic.NumPartitions < -1 || topic.NumPartitions == 0))
             {
                 throw new ArgumentOutOfRangeException(nameof(topics), "Partition count must be positive or -1 for broker defaults.");
@@ -188,7 +188,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             if (topic.ReplicaAssignments is { } requested)
             {
                 assignments = new(requested.Count);
-                foreach (var pair in requested)
+                foreach (KeyValuePair<int, IReadOnlyList<int>> pair in requested)
                 {
                     ArgumentOutOfRangeException.ThrowIfNegative(pair.Key);
                     assignments.Add(new() { PartitionIndex = pair.Key, BrokerIds = CopyMutationReplicas(pair.Value) });
@@ -213,14 +213,14 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
     {
         ArgumentNullException.ThrowIfNull(reassignments);
         var result = new List<KeyValuePair<TopicPartition, int[]?>>(reassignments.Count);
-        foreach (var pair in reassignments)
+        foreach (KeyValuePair<TopicPartition, Optional<NewPartitionReassignment>> pair in reassignments)
         {
             ValidateTopicPartition(pair.Key);
             int[]? replicas = null;
             if (pair.Value.HasValue)
             {
                 ArgumentNullException.ThrowIfNull(pair.Value.Value);
-                var requested = pair.Value.Value.TargetReplicas;
+                IReadOnlyList<int> requested = pair.Value.Value.TargetReplicas;
                 ArgumentNullException.ThrowIfNull(requested);
                 if (requested.Count != 0)
                 {
@@ -242,9 +242,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             throw new ArgumentException("Replica assignments cannot be empty.", nameof(replicas));
         }
 
-        var copy = new int[replicas.Count];
+        int[] copy = new int[replicas.Count];
         var seen = new HashSet<int>();
-        for (var i = 0; i < copy.Length; i++)
+        for (int i = 0; i < copy.Length; i++)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(replicas[i]);
             if (!seen.Add(replicas[i]))
@@ -262,9 +262,9 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         List<KeyValuePair<TopicPartition, int[]?>> items)
     {
         var topics = new Dictionary<string, List<AlterPartitionReassignmentsRequestPartition>>(StringComparer.Ordinal);
-        foreach (var item in items)
+        foreach (KeyValuePair<TopicPartition, int[]?> item in items)
         {
-            if (!topics.TryGetValue(item.Key.Topic, out var partitions))
+            if (!topics.TryGetValue(item.Key.Topic, out List<AlterPartitionReassignmentsRequestPartition>? partitions))
             {
                 topics.Add(item.Key.Topic, partitions = new());
             }
@@ -273,7 +273,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         }
 
         var result = new List<AlterPartitionReassignmentsRequestTopic>(topics.Count);
-        foreach (var topic in topics)
+        foreach (KeyValuePair<string, List<AlterPartitionReassignmentsRequestPartition>> topic in topics)
         {
             result.Add(new() { Name = topic.Key, Partitions = topic.Value });
         }

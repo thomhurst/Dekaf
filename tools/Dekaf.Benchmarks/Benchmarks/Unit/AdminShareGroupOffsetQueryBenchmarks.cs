@@ -39,9 +39,9 @@ public class AdminShareGroupOffsetQueryBenchmarks
         var coordinators = new Coordinator[Groups];
         var individual = new Dictionary<string, DescribeShareGroupOffsetsResponse>(Groups, StringComparer.Ordinal);
         _specs = new(Groups, StringComparer.Ordinal);
-        for (var index = 0; index < Groups; index++)
+        for (int index = 0; index < Groups; index++)
         {
-            var groupId = $"group-{index}";
+            string groupId = $"group-{index}";
             _specs.Add(groupId, new());
             coordinators[index] = new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092 };
             groups[index] = new()
@@ -65,11 +65,11 @@ public class AdminShareGroupOffsetQueryBenchmarks
         _metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 6);
         _metadata.SetApiVersion(ApiKey.DescribeShareGroupOffsets, 0, Version);
         _admin = new(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
-        var results = _admin.ListShareGroupOffsetsAsync(_specs).GetAwaiter().GetResult();
-        foreach (var (groupId, result) in results)
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = _admin.ListShareGroupOffsetsAsync(_specs).GetAwaiter().GetResult();
+        foreach ((string groupId, ShareGroupOffsetsResult result) in results)
         {
-            var single = _admin.DescribeShareGroupOffsetsAsync(groupId).GetAwaiter().GetResult();
-            var offset = result.Offsets[new("input", 0)];
+            IReadOnlyList<ShareGroupOffsetDescription> single = _admin.DescribeShareGroupOffsetsAsync(groupId).GetAwaiter().GetResult();
+            ShareGroupOffsetDescription offset = result.Offsets[new("input", 0)];
             if (result.ErrorCode != ErrorCode.None || single.Count != 1 || offset.StartOffset != 42 ||
                 single[0].StartOffset != offset.StartOffset || offset.LeaderEpoch != 7 || offset.Lag != (Version == 0 ? -1 : 9))
             {
@@ -92,8 +92,8 @@ public class AdminShareGroupOffsetQueryBenchmarks
     [Benchmark(Baseline = true)]
     public async ValueTask<int> Individual()
     {
-        var completed = 0;
-        foreach (var groupId in _specs.Keys)
+        int completed = 0;
+        foreach (string groupId in _specs.Keys)
         {
             completed += (await _admin.DescribeShareGroupOffsetsAsync(groupId)).Count;
         }

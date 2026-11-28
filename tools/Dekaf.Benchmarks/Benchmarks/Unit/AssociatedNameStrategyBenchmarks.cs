@@ -82,10 +82,10 @@ public class AssociatedNameStrategyBenchmarks
             });
         _jsonDeserializerPreparer = _jsonDeserializer;
         _jsonPayload = "42"u8.ToArray();
-        var jsonHeaders = new Headers(33).Add(
+        Headers jsonHeaders = new Headers(33).Add(
             SchemaIdentityHeaderNames.Value,
             SchemaIdentityFraming.CreateSchemaGuidFrame(AssociationHandler.SchemaGuid));
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             jsonHeaders.Add(new Header($"noise-{index}", ReadOnlyMemory<byte>.Empty));
         }
@@ -204,8 +204,8 @@ public class AssociatedNameStrategyBenchmarks
             CancellationToken cancellationToken)
         {
             await Task.CompletedTask.ConfigureAwait(false);
-            var path = request.RequestUri!.AbsolutePath;
-            var content = path switch
+            string path = request.RequestUri!.AbsolutePath;
+            string content = path switch
             {
                 var value when value.Contains("/schemas/guids/", StringComparison.Ordinal) =>
                     """{"schemaType":"JSON","schema":"{\"type\":\"integer\"}"}""",

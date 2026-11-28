@@ -49,7 +49,7 @@ public class BinaryKeyDispatchBenchmarks
     private static ConsumeResult<TKey, string>[] CreateRecords<TKey>(IDeserializer<TKey> deserializer)
     {
         var result = new ConsumeResult<TKey, string>[RecordCount];
-        for (var i = 0; i < result.Length; i++)
+        for (int i = 0; i < result.Length; i++)
         {
             // Distinct deserializer inputs reproduce separately fetched copies of one wire key.
             result[i] = new ConsumeResult<TKey, string>("topic", 0, i,
@@ -80,11 +80,11 @@ public class BinaryKeyDispatchBenchmarks
                 context.MarkProcessed(batch[0]);
             });
         // Reserve before publication, matching the candidate's manual-completion contract.
-        var completionBatch = lane.CreateCompletionBatch(records.Length);
-        var published = 0;
+        OffsetCompletionBatch? completionBatch = lane.CreateCompletionBatch(records.Length);
+        int published = 0;
         try
         {
-            for (var i = 0; i < records.Length; i++)
+            for (int i = 0; i < records.Length; i++)
             {
                 if (!lane.TryEnqueue(records[i], completionBatch))
                 {
@@ -100,8 +100,8 @@ public class BinaryKeyDispatchBenchmarks
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan).ConfigureAwait(false);
-        var running = dispatcher.RunAsync(CancellationToken.None);
-        var bufferedKeys = dispatcher.LaneCount;
+        ValueTask running = dispatcher.RunAsync(CancellationToken.None);
+        int bufferedKeys = dispatcher.LaneCount;
         releaseFirst.SetResult();
         await running.ConfigureAwait(false);
         if (holdAllWorkers && bufferedKeys != (expectedKeyCount == 0 ? records.Length : expectedKeyCount))
@@ -161,9 +161,9 @@ public class DistinctBinaryKeyDispatchBenchmarks
     private ConsumeResult<TKey, string>[] CreateRecords<TKey>(IDeserializer<TKey> deserializer)
     {
         var result = new ConsumeResult<TKey, string>[RecordCount];
-        for (var index = 0; index < result.Length; index++)
+        for (int index = 0; index < result.Length; index++)
         {
-            var key = new byte[KeySize];
+            byte[] key = new byte[KeySize];
             key.AsSpan().Fill(0x61);
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(KeySize - sizeof(int)), index);
             result[index] = new ConsumeResult<TKey, string>("topic", 0, index,
@@ -201,10 +201,10 @@ public class SharedSuffixBinaryKeyDispatchBenchmarks
     public void Setup()
     {
         _records = new ConsumeResult<ReadOnlyMemory<byte>, string>[RecordCount];
-        for (var index = 0; index < _records.Length; index++)
+        for (int index = 0; index < _records.Length; index++)
         {
-            var small = HoldSmallKeys && index < 2;
-            var key = new byte[small ? 8 : KeySize];
+            bool small = HoldSmallKeys && index < 2;
+            byte[] key = new byte[small ? 8 : KeySize];
             key.AsSpan().Fill(0x61);
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(small ? key.Length - sizeof(int) : key.Length - 32), index);
             _records[index] = new ConsumeResult<ReadOnlyMemory<byte>, string>("topic", 0, index,

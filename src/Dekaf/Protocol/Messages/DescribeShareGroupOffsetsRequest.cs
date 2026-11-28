@@ -67,11 +67,11 @@ public sealed class DescribeShareGroupOffsetsRequestGroup
 
     public static DescribeShareGroupOffsetsRequestGroup Read(ref KafkaProtocolReader reader)
     {
-        var groupId = reader.ReadCompactNonNullableString();
+        string groupId = reader.ReadCompactNonNullableString();
 
         // Topics is nullable: null = describe all topics, empty = no topics.
         // ReadCompactArray cannot distinguish null from empty, so read the length manually.
-        var topicsLength = reader.ReadUnsignedVarInt() - 1;
+        int topicsLength = reader.ReadUnsignedVarInt() - 1;
         IReadOnlyList<DescribeShareGroupOffsetsRequestTopic>? topics = null;
         if (topicsLength >= 0)
         {
@@ -132,9 +132,9 @@ public sealed class DescribeShareGroupOffsetsRequestTopic
 
     public static DescribeShareGroupOffsetsRequestTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicName = reader.ReadCompactNonNullableString();
+        string topicName = reader.ReadCompactNonNullableString();
 
-        var partitions = reader.ReadCompactArray(
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: DescribeShareGroupOffsetsRequest.MaxPartitionCount);

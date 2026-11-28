@@ -94,7 +94,7 @@ public class MpscFetchBufferSignalBenchmarks
     [Benchmark]
     public bool SignalPendingWait()
     {
-        var expectedVersion = Volatile.Read(ref _completionVersion) + 1;
+        int expectedVersion = Volatile.Read(ref _completionVersion) + 1;
         _completionException = null;
         _signaled = false;
         _pendingWait = _buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
@@ -110,7 +110,7 @@ public class MpscFetchBufferSignalBenchmarks
             throw new InvalidOperationException("Benchmark item could not be written.");
         }
 
-        var deadline = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+        long deadline = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
         var spin = new SpinWait();
         while (Volatile.Read(ref _completionVersion) != expectedVersion)
         {
@@ -132,7 +132,7 @@ public class MpscFetchBufferSignalBenchmarks
             throw new InvalidOperationException("Read wait completed without a data signal.");
         }
 
-        if (!_buffer.TryRead(out var item) || !ReferenceEquals(item, _item))
+        if (!_buffer.TryRead(out PendingFetchData? item) || !ReferenceEquals(item, _item))
         {
             throw new InvalidOperationException("Benchmark item could not be read.");
         }

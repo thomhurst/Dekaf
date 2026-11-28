@@ -8,7 +8,7 @@ internal static class SchemaRegistryOperationTimeout
         string timeoutMessage)
     {
         using var timeoutSource = new CancellationTokenSource(timeout);
-        var operation = operationFactory(timeoutSource.Token);
+        Task<T> operation = operationFactory(timeoutSource.Token);
         try
         {
             return await operation.WaitAsync(timeoutSource.Token).ConfigureAwait(false);

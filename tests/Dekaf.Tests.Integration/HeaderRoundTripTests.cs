@@ -11,15 +11,15 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task ProduceWithHeaders_ConsumePreservesHeaders()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("content-type", "application/json")
             .Add("trace-id", "abc-123");
 
@@ -31,7 +31,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -40,31 +40,31 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         // >= 2 because TUnit's ActivityListener may inject a traceparent header
         await Assert.That(result!.Value.Headers.Count).IsGreaterThanOrEqualTo(2);
 
-        var contentType = result.Value.Headers.First(h => h.Key == "content-type");
+        Header contentType = result.Value.Headers.First(h => h.Key == "content-type");
         await Assert.That(Encoding.UTF8.GetString(contentType.Value.Span)).IsEqualTo("application/json");
 
-        var traceId = result.Value.Headers.First(h => h.Key == "trace-id");
+        Header traceId = result.Value.Headers.First(h => h.Key == "trace-id");
         await Assert.That(Encoding.UTF8.GetString(traceId.Value.Span)).IsEqualTo("abc-123");
     }
 
     [Test]
     public async Task MultipleHeadersWithSameKey_AllPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("tag", "value1")
             .Add("tag", "value2")
             .Add("tag", "value3");
@@ -77,7 +77,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -86,7 +86,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         var allTags = result!.Value.Headers.Where(h => h.Key == "tag").ToList();
@@ -99,15 +99,15 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task NullHeaderValue_Preserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("null-header", (byte[]?)null)
             .Add("normal-header", "has-value");
 
@@ -119,7 +119,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -128,26 +128,26 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var nullHeader = result!.Value.Headers.First(h => h.Key == "null-header");
+        Header nullHeader = result!.Value.Headers.First(h => h.Key == "null-header");
         await Assert.That(nullHeader.IsValueNull).IsTrue();
 
-        var normalHeader = result.Value.Headers.First(h => h.Key == "normal-header");
+        Header normalHeader = result.Value.Headers.First(h => h.Key == "normal-header");
         await Assert.That(Encoding.UTF8.GetString(normalHeader.Value.Span)).IsEqualTo("has-value");
     }
 
     [Test]
     public async Task ConsumeRawBatch_HeadersAndLeaderEpoch_DecodeFromBrokerFetch()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("null-header", (byte[]?)null)
             .Add("normal-header", "has-value");
 
@@ -160,7 +160,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(1)
@@ -168,20 +168,20 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             .BuildAsync();
         consumer.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeRawBatchAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var batch = batches.Current;
-        using var records = batch.GetEnumerator();
+        ConsumeRawBatch batch = batches.Current;
+        using ConsumeRawBatch.Enumerator records = batch.GetEnumerator();
         await Assert.That(records.MoveNext()).IsTrue();
-        var record = records.Current;
-        var decodedHeaders = record.Headers;
-        var leaderEpoch = record.LeaderEpoch;
-        var sawNullHeader = false;
+        ConsumeRawRecord record = records.Current;
+        ReadOnlyMemory<Header> decodedHeaders = record.Headers;
+        int? leaderEpoch = record.LeaderEpoch;
+        bool sawNullHeader = false;
         string? normalHeaderValue = null;
-        for (var index = 0; index < decodedHeaders.Length; index++)
+        for (int index = 0; index < decodedHeaders.Length; index++)
         {
-            var header = decodedHeaders.Span[index];
+            Header header = decodedHeaders.Span[index];
             if (header.Key == "null-header")
             {
                 sawNullHeader = header.IsValueNull;
@@ -203,15 +203,15 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task EmptyHeaderValue_Preserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("empty-header", Array.Empty<byte>());
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -222,7 +222,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -231,10 +231,10 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var emptyHeader = result!.Value.Headers.First(h => h.Key == "empty-header");
+        Header emptyHeader = result!.Value.Headers.First(h => h.Key == "empty-header");
         await Assert.That(emptyHeader.IsValueNull).IsFalse();
         await Assert.That(emptyHeader.Value.Length).IsEqualTo(0);
     }
@@ -242,15 +242,15 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
     [Test]
     public async Task UnicodeHeaderValue_Preserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("unicode", "日本語テスト");
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -261,7 +261,7 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
             Headers = headers
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -270,10 +270,10 @@ public class HeaderRoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTe
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var unicodeHeader = result!.Value.Headers.First(h => h.Key == "unicode");
+        Header unicodeHeader = result!.Value.Headers.First(h => h.Key == "unicode");
         await Assert.That(Encoding.UTF8.GetString(unicodeHeader.Value.Span)).IsEqualTo("日本語テスト");
     }
 }

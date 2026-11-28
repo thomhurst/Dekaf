@@ -57,14 +57,14 @@ public class HostedShareConsumerProcessingBenchmarks
     private async ValueTask<long> ProcessRecords(int count)
     {
         _consumer.RecordsToSupply = count;
-        var before = _consumer.Accepted;
+        long before = _consumer.Accepted;
         _consumer.Available.Signal();
         if (HandlerSuspends)
         {
             // Each handler suspends on a reusable IValueTaskSource. The caller then completes
             // it, so the production service exercises asynchronous completion without adding
             // application Task allocations or artificial thread-pool work to the measurement.
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 if (!await _handler.Entered.WaitAsync(30_000))
                 {
@@ -179,7 +179,7 @@ public class HostedShareConsumerProcessingBenchmarks
             while (!cancellationToken.IsCancellationRequested)
             {
                 await Available.WaitAsync(Timeout.Infinite);
-                for (var index = 0; index < RecordsToSupply; index++)
+                for (int index = 0; index < RecordsToSupply; index++)
                 {
                     yield return _record;
                 }

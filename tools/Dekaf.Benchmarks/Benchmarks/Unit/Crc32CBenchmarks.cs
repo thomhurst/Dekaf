@@ -23,7 +23,7 @@ public class Crc32CBenchmarks
     public void Setup()
     {
         _data = new byte[Size];
-        for (var i = 0; i < _data.Length; i++)
+        for (int i = 0; i < _data.Length; i++)
         {
             _data[i] = (byte)((i * 251) + (Size * 17));
         }

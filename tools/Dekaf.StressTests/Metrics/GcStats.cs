@@ -105,8 +105,8 @@ internal sealed class GcStats : IDisposable
 
     private void SampleAllocationCore()
     {
-        var current = _readAllocatedBytes();
-        var delta = current - _lastAllocatedBytes;
+        long current = _readAllocatedBytes();
+        long delta = current - _lastAllocatedBytes;
         if (delta >= 0)
         {
             _allocatedBytes += delta;

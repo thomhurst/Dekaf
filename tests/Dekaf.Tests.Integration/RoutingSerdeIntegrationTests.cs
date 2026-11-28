@@ -44,28 +44,28 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
     [Test]
     public async Task SchemaIdRouter_ConsumesMultipleVersionsAndProvidesRawKey(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(registry);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
 
-        var v1Record = CreateRecord(EventV1Schema, 1, "one");
-        var v2Record = CreateRecord(EventV2Schema, 2, "two", "priority");
-        var v1SchemaId = await serializer.WarmupAsync(topic, v1Record, cancellationToken: cancellationToken);
-        var v2SchemaId = await serializer.WarmupAsync(topic, v2Record, cancellationToken: cancellationToken);
+        GenericRecord v1Record = CreateRecord(EventV1Schema, 1, "one");
+        GenericRecord v2Record = CreateRecord(EventV2Schema, 2, "two", "priority");
+        int v1SchemaId = await serializer.WarmupAsync(topic, v1Record, cancellationToken: cancellationToken);
+        int v2SchemaId = await serializer.WarmupAsync(topic, v2Record, cancellationToken: cancellationToken);
         await deserializer.WarmupAsync(v1SchemaId, cancellationToken);
         await deserializer.WarmupAsync(v2SchemaId, cancellationToken);
-        var v1Bytes = Serialize(serializer, topic, v1Record);
-        var v2Bytes = Serialize(serializer, topic, v2Record);
+        byte[] v1Bytes = Serialize(serializer, topic, v1Record);
+        byte[] v2Bytes = Serialize(serializer, topic, v2Record);
 
         var v1Route = new AvroRouteDeserializer<V1Event>(deserializer, static (record, key) =>
             new V1Event((long)record["id"]!, key));
         var v2Route = new AvroRouteDeserializer<V2Event>(deserializer, static (record, key) =>
             new V2Event((long)record["id"]!, (string)record["category"]!, key));
-        var incompleteRouter = new SchemaIdRoutingDeserializer<RoutedEvent>()
+        SchemaIdRoutingDeserializer<RoutedEvent> incompleteRouter = new SchemaIdRoutingDeserializer<RoutedEvent>()
             .Register(v1SchemaId, v1Route)
             .Freeze();
-        var router = new SchemaIdRoutingDeserializer<RoutedEvent>()
+        SchemaIdRoutingDeserializer<RoutedEvent> router = new SchemaIdRoutingDeserializer<RoutedEvent>()
             .Register(v1SchemaId, v1Route)
             .Register(v2SchemaId, v2Route)
             .Freeze();
@@ -73,7 +73,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
         await Assert.That(() => incompleteRouter.Deserialize(v2Bytes, ValueContext(topic)))
             .Throws<SerializationException>();
 
-        await using (var producer = await Kafka.CreateProducer<string, byte[]>()
+        await using (IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("routing-serde-producer")
             .BuildAsync(cancellationToken))
@@ -83,7 +83,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
             await producer.FlushWithTimeoutAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, RoutedEvent>()
+        await using IKafkaConsumer<string, RoutedEvent> consumer = await Kafka.CreateConsumer<string, RoutedEvent>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("routing-serde-consumer")
             .WithGroupId($"routing-serde-{Guid.NewGuid():N}")
@@ -94,7 +94,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var events = new List<RoutedEvent>(2);
-        await foreach (var message in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, RoutedEvent> message in consumer.ConsumeAsync(timeout.Token))
         {
             events.Add(message.Value);
             if (events.Count == 2)
@@ -114,18 +114,18 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
     [Test]
     public async Task TopicRouter_PreparesAsyncSubjectStrategyWithoutWarmup(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        var subject = $"routed-{topic}";
+        string topic = await testInfra.CreateTestTopicAsync();
+        string subject = $"routed-{topic}";
         using var registry = new SchemaRegistryClient(new SchemaRegistryConfig { Url = testInfra.RegistryUrl });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             registry,
             new AvroSerializerConfig { AsyncSubjectNameStrategy = new YieldingSubjectNameStrategy(subject) });
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
-        var router = new TopicRoutingSerializer<GenericRecord>()
+        TopicRoutingSerializer<GenericRecord> router = new TopicRoutingSerializer<GenericRecord>()
             .Register(topic, serializer)
             .Freeze();
 
-        await using (var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using (IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("routing-prepare-producer")
             .WithValueSerializer(router)
@@ -134,7 +134,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
             await producer.ProduceAsync(topic, "key", CreateRecord(EventV1Schema, 7, "seven"), cancellationToken);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("routing-prepare-consumer")
             .WithGroupId($"routing-prepare-{Guid.NewGuid():N}")
@@ -144,7 +144,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
         consumer.Subscribe(topic);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var message in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, GenericRecord> message in consumer.ConsumeAsync(timeout.Token))
         {
             await Assert.That((long)message.Value["id"]!).IsEqualTo(7L);
             await Assert.That(await registry.GetAllSubjectsAsync(cancellationToken)).Contains(subject);
@@ -178,7 +178,7 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
         GenericRecord record)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        var context = ValueContext(topic);
+        SerializationContext context = ValueContext(topic);
         serializer.Serialize(record, ref buffer, context);
         return buffer.WrittenSpan.ToArray();
     }
@@ -227,8 +227,8 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
     {
         public TEvent Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            var record = inner.Deserialize(data, context);
-            var key = Serializers.String.Deserialize(context.KeyData, context);
+            GenericRecord record = inner.Deserialize(data, context);
+            string key = Serializers.String.Deserialize(context.KeyData, context);
             return create(record, key);
         }
     }

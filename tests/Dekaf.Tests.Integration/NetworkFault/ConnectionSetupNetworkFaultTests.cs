@@ -25,7 +25,7 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
     public async Task ConnectionDisconnect_WithMultiplePipelinedRequests_FailsEveryRequestPromptly()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
+        CancellationToken cancellationToken = testTimeout.Token;
         var endpoint = new Uri($"tcp://{kafka.ProducerBootstrapServers}");
         await using var connection = new KafkaConnection(endpoint.Host, endpoint.Port,
             options: new ConnectionOptions { RequestTimeout = SetupTimeout });
@@ -37,9 +37,9 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
             // Keep responses pending without delaying the writes. Two requests per shard
             // exercise the inline completion that removes entries during connection teardown.
             await kafka.AddTimeoutAsync(ToxiproxyLane.Producer, cancellationToken);
-            for (var i = 0; i < 32; i++)
+            for (int i = 0; i < 32; i++)
             {
-                var response = await ((IKafkaPipelinedWriteCompletionConnection)connection)
+                PipelinedResponse<ApiVersionsResponse> response = await ((IKafkaPipelinedWriteCompletionConnection)connection)
                     .SendPipelinedAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
                         new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
                         apiVersion: 3, cancellationToken);
@@ -50,9 +50,9 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
             await kafka.DisableLaneAsync(ToxiproxyLane.Producer, cancellationToken);
             using var failureBound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             failureBound.CancelAfter(DisposalBound);
-            foreach (var request in requests)
+            foreach (Task<ApiVersionsResponse> request in requests)
             {
-                var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+                KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
                     await request.WaitAsync(failureBound.Token));
                 await Assert.That(exception!.IsRetriable).IsTrue();
                 await Assert.That(exception.ErrorCode).IsEqualTo(ErrorCode.NetworkException);
@@ -70,17 +70,17 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
     public async Task AdminDisposeAsync_DuringABlackHoledHandshake_EndsTheSetupAndThePendingCallPromptly()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
+        CancellationToken cancellationToken = testTimeout.Token;
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
-        var admin = Kafka.CreateAdminClient()
+        Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithConnectionTimeout(SetupTimeout)
             .WithConnectionTimeoutMax(SetupTimeout)
             .WithLoggerFactory(loggerFactory)
             .Build();
-        var disposed = false;
+        bool disposed = false;
 
         try
         {
@@ -107,10 +107,10 @@ public sealed class ConnectionSetupNetworkFaultTests(TransactionFaultKafkaContai
 
             await kafka.HealNetworkFaultsAsync(cancellationToken);
             await kafka.AddTimeoutAsync(ToxiproxyLane.Producer, cancellationToken);
-            var baseline = handshakes.Handshakes;
+            int baseline = handshakes.Handshakes;
 
             // No token of its own, like the admin and metadata paths that pass CancellationToken.None.
-            var pending = admin.ListConsumerGroupsAsync(cancellationToken: CancellationToken.None).AsTask();
+            Task<IReadOnlyList<Admin.GroupListing>> pending = admin.ListConsumerGroupsAsync(cancellationToken: CancellationToken.None).AsTask();
             await handshakes.WaitForHandshakeAfterAsync(baseline, cancellationToken);
 
             var stopwatch = Stopwatch.StartNew();

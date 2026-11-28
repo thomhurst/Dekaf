@@ -27,17 +27,17 @@ internal sealed class ClientDnsEndpointResolver
         ClientDnsLookup lookup,
         CancellationToken cancellationToken)
     {
-        if (IPAddress.TryParse(host, out var address))
+        if (IPAddress.TryParse(host, out IPAddress? address))
         {
             return [new ClientDnsEndpoint(address, port, host)];
         }
 
-        var targetHost = host;
+        string targetHost = host;
         IPAddress[] addresses;
 
         if (lookup == ClientDnsLookup.ResolveCanonicalBootstrapServersOnly)
         {
-            var entry = await _dnsLookup.GetHostEntryAsync(host, cancellationToken).ConfigureAwait(false);
+            IPHostEntry entry = await _dnsLookup.GetHostEntryAsync(host, cancellationToken).ConfigureAwait(false);
             targetHost = string.IsNullOrWhiteSpace(entry.HostName) ? host : entry.HostName;
             addresses = entry.AddressList;
         }
@@ -57,9 +57,9 @@ internal sealed class ClientDnsEndpointResolver
         }
 
         var seen = new HashSet<IPAddress>();
-        for (var index = 0; index < addresses.Length; index++)
+        for (int index = 0; index < addresses.Length; index++)
         {
-            var candidate = addresses[index];
+            IPAddress candidate = addresses[index];
             if (IsSupportedAddress(candidate))
             {
                 seen.Add(candidate);
@@ -73,10 +73,10 @@ internal sealed class ClientDnsEndpointResolver
 
         // Size by unique supported addresses, then retain their original DNS order.
         var endpoints = new ClientDnsEndpoint[seen.Count];
-        var count = 0;
-        for (var index = 0; index < addresses.Length; index++)
+        int count = 0;
+        for (int index = 0; index < addresses.Length; index++)
         {
-            var candidate = addresses[index];
+            IPAddress candidate = addresses[index];
             if (IsSupportedAddress(candidate) && seen.Remove(candidate))
             {
                 endpoints[count++] = new ClientDnsEndpoint(candidate, port, targetHost);
@@ -88,8 +88,8 @@ internal sealed class ClientDnsEndpointResolver
         }
 
         var key = new EndpointCacheKey(host, port, lookup);
-        var hash = key.GetHashCode();
-        var bucket = Volatile.Read(ref _successfulPreferences[hash & (PreferenceBucketCount - 1)]);
+        int hash = key.GetHashCode();
+        PreferenceBucket? bucket = Volatile.Read(ref _successfulPreferences[hash & (PreferenceBucketCount - 1)]);
         if (bucket?.GetAddress(key, hash) is { } lastSuccessful)
         {
             MoveAddressToFront(endpoints, lastSuccessful);
@@ -101,9 +101,9 @@ internal sealed class ClientDnsEndpointResolver
     public void MarkSuccessful(string host, int port, ClientDnsLookup lookup, IPAddress address)
     {
         var key = new EndpointCacheKey(host, port, lookup);
-        var hash = key.GetHashCode();
-        var index = hash & (PreferenceBucketCount - 1);
-        var bucket = Volatile.Read(ref _successfulPreferences[index]);
+        int hash = key.GetHashCode();
+        int index = hash & (PreferenceBucketCount - 1);
+        PreferenceBucket? bucket = Volatile.Read(ref _successfulPreferences[index]);
         if (bucket is null)
         {
             var created = new PreferenceBucket();
@@ -121,7 +121,7 @@ internal sealed class ClientDnsEndpointResolver
 
     private static void MoveAddressToFront(ClientDnsEndpoint[] endpoints, IPAddress address)
     {
-        for (var index = 0; index < endpoints.Length; index++)
+        for (int index = 0; index < endpoints.Length; index++)
         {
             if (!endpoints[index].Address.Equals(address))
             {
@@ -130,7 +130,7 @@ internal sealed class ClientDnsEndpointResolver
 
             if (index > 0)
             {
-                var selected = endpoints[index];
+                ClientDnsEndpoint selected = endpoints[index];
                 Array.Copy(endpoints, 0, endpoints, 1, index);
                 endpoints[0] = selected;
             }
@@ -153,7 +153,7 @@ internal sealed class ClientDnsEndpointResolver
             // keeps a reused slot's endpoint key and address coherent for concurrent clients.
             lock (this)
             {
-                for (var index = 0; index < _count; index++)
+                for (int index = 0; index < _count; index++)
                 {
                     if (_entries[index].Hash == hash && _entries[index].Key == key)
                     {
@@ -169,7 +169,7 @@ internal sealed class ClientDnsEndpointResolver
         {
             lock (this)
             {
-                for (var index = 0; index < _count; index++)
+                for (int index = 0; index < _count; index++)
                 {
                     if (_entries[index].Hash == hash && _entries[index].Key == key)
                     {

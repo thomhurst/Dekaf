@@ -43,7 +43,7 @@ public sealed class AddPartitionsToTxnResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         if (version >= 4)
         {
@@ -59,17 +59,17 @@ public sealed class AddPartitionsToTxnResponse : IKafkaResponse
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         // ResultsByTransaction compact array — unwrap the first (and typically only) transaction result
-        var transactionCount = reader.ReadUnsignedVarInt() - 1;
+        int transactionCount = reader.ReadUnsignedVarInt() - 1;
         var results = new List<AddPartitionsToTxnTopicResult>();
 
-        for (var t = 0; t < transactionCount; t++)
+        for (int t = 0; t < transactionCount; t++)
         {
             // TransactionalId (we skip it — we only send one transaction at a time)
             _ = reader.ReadCompactNonNullableString();
 
             // TopicResults compact array
-            var topicCount = reader.ReadUnsignedVarInt() - 1;
-            for (var i = 0; i < topicCount; i++)
+            int topicCount = reader.ReadUnsignedVarInt() - 1;
+            for (int i = 0; i < topicCount; i++)
             {
                 results.Add(AddPartitionsToTxnTopicResult.Read(ref reader, 4));
             }
@@ -91,7 +91,7 @@ public sealed class AddPartitionsToTxnResponse : IKafkaResponse
 
     private static IKafkaResponse ReadV0ToV3(ref KafkaProtocolReader reader, short version, int throttleTimeMs)
     {
-        var results = reader.ReadCompactArray(
+        AddPartitionsToTxnTopicResult[] results = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => AddPartitionsToTxnTopicResult.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -123,9 +123,9 @@ public sealed class AddPartitionsToTxnTopicResult
 
     public static AddPartitionsToTxnTopicResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactNonNullableString();
+        string name = reader.ReadCompactNonNullableString();
 
-        var partitions = reader.ReadCompactArray(
+        AddPartitionsToTxnPartitionResult[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => AddPartitionsToTxnPartitionResult.Read(ref r, v),
             version,
             minElementSize: 7,
@@ -157,7 +157,7 @@ public sealed class AddPartitionsToTxnPartitionResult
 
     public static AddPartitionsToTxnPartitionResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
+        int partitionIndex = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
         reader.SkipTaggedFields();

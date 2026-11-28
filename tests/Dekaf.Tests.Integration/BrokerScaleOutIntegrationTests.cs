@@ -22,10 +22,10 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
     {
         const int messagesBeforeScaleOut = 20;
         const int messagesAfterScaleOut = 20;
-        var topic = $"broker-scale-out-{Guid.NewGuid():N}";
+        string topic = $"broker-scale-out-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
 
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithMetadataMaxAge(TimeSpan.FromMilliseconds(250))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -54,11 +54,11 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
             expectedLeader: 1,
             cancellationToken).ConfigureAwait(false);
 
-        var initialCluster = await admin.DescribeClusterAsync(cancellationToken).ConfigureAwait(false);
+        ClusterDescription initialCluster = await admin.DescribeClusterAsync(cancellationToken).ConfigureAwait(false);
         await Assert.That(initialCluster.Nodes.Select(static node => node.NodeId))
             .IsEquivalentTo(InitialReplicas);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"scale-out-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -67,7 +67,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
             .WithDeliveryTimeout(TimeSpan.FromSeconds(45))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken).ConfigureAwait(false);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"scale-out-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -92,7 +92,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         await WaitUntilAsync(
             async token =>
             {
-                var cluster = await admin.DescribeClusterAsync(token).ConfigureAwait(false);
+                ClusterDescription cluster = await admin.DescribeClusterAsync(token).ConfigureAwait(false);
                 return cluster.Nodes.Any(static node => node.NodeId == 3);
             },
             "The running admin client did not discover broker 3.",
@@ -125,7 +125,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
             count: messagesAfterScaleOut,
             cancellationToken).ConfigureAwait(false);
 
-        var duplicate = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+        ConsumeResult<string, string>? duplicate = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
             .ConfigureAwait(false);
         await Assert.That(duplicate).IsNull();
     }
@@ -137,9 +137,9 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         int count,
         CancellationToken cancellationToken)
     {
-        for (var sequence = start; sequence < start + count; sequence++)
+        for (int sequence = start; sequence < start + count; sequence++)
         {
-            var value = sequence.ToString();
+            string value = sequence.ToString();
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -157,17 +157,17 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         int count,
         CancellationToken cancellationToken)
     {
-        for (var sequence = start; sequence < start + count; sequence++)
+        for (int sequence = start; sequence < start + count; sequence++)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken)
                 .ConfigureAwait(false);
             if (result is null)
             {
                 throw new InvalidOperationException($"Timed out waiting for {topic}-0@{sequence}.");
             }
 
-            var record = result.Value;
-            var expected = sequence.ToString();
+            ConsumeResult<string, string> record = result.Value;
+            string expected = sequence.ToString();
             if (record.Topic != topic || record.Partition != 0 || record.Offset != sequence ||
                 record.Key != expected || record.Value != expected)
             {
@@ -188,7 +188,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
         return WaitUntilAsync(
             async token =>
             {
-                var active = await admin.ListPartitionReassignmentsAsync(
+                IReadOnlyDictionary<TopicPartition, PartitionReassignment> active = await admin.ListPartitionReassignmentsAsync(
                     [new TopicPartition(topic, 0)],
                     cancellationToken: token).ConfigureAwait(false);
                 if (active.Count != 0)
@@ -196,8 +196,8 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
                     return false;
                 }
 
-                var descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
-                var partition = descriptions[topic].Partitions.Single();
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
+                Metadata.PartitionInfo partition = descriptions[topic].Partitions.Single();
                 return partition.LeaderId == expectedLeader &&
                        partition.ReplicaNodes.SequenceEqual(expectedReplicas) &&
                        expectedReplicas.All(partition.IsrNodes.Contains);

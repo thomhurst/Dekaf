@@ -14,12 +14,12 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_EmptyPartitionCompletesWithoutWaiting()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
         consumer.Partitions.Assign(new TopicPartition(topic, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        var records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
+        List<ConsumeResult<string, string>> records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(records).IsEmpty();
     }
@@ -27,10 +27,10 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task SeekToTailAndSnapshot_MultiplePartitionsReturnFinalOffsetsWithPrefetch()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 5).ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 1, count: 5).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
         var partition0 = new TopicPartition(topic, 0);
         var partition1 = new TopicPartition(topic, 1);
         consumer.Partitions.Assign(partition0, partition1);
@@ -38,7 +38,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         await consumer.SeekToTailAsync(partition1, 2).ConfigureAwait(false);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
+        List<ConsumeResult<string, string>> records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(records).Count().IsEqualTo(4);
         await Assert.That(records.Where(record => record.Partition == 0).Select(record => record.Offset))
@@ -50,20 +50,20 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_RecordAppendedAfterCaptureIsLeftForNormalConsumption()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 2).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
         consumer.Partitions.Assign(new TopicPartition(topic, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
-        var first = snapshot.Current;
+        ConsumeResult<string, string> first = snapshot.Current;
         await ProduceRangeAsync(topic, partition: 0, start: 2, count: 1).ConfigureAwait(false);
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
-        var second = snapshot.Current;
+        ConsumeResult<string, string> second = snapshot.Current;
         await Assert.That(await snapshot.MoveNextAsync()).IsFalse();
-        var appended = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
+        ConsumeResult<string, string>? appended = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
             .ConfigureAwait(false);
 
         await Assert.That(new[] { first.Offset, second.Offset }).IsEquivalentTo([0L, 1L]);
@@ -74,15 +74,15 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_PrefetchedCursorAheadUsesDeliveredPosition()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 5).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
         consumer.Partitions.Assign(new TopicPartition(topic, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
             .ConfigureAwait(false);
-        var remaining = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
+        List<ConsumeResult<string, string>> remaining = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(0L);
@@ -93,12 +93,12 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_EarlyDisposeDoesNotLeakSnapshotEofToNormalConsume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 5).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 10).ConfigureAwait(false);
         consumer.Partitions.Assign(new TopicPartition(topic, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         await Assert.That(snapshot.Current.Offset).IsEqualTo(0L);
@@ -106,9 +106,9 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         await ProduceRangeAsync(topic, partition: 0, start: 5, count: 1).ConfigureAwait(false);
 
         var offsets = new List<long>();
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
                 .ConfigureAwait(false);
             await Assert.That(result).IsNotNull();
             await Assert.That(result!.Value.IsPartitionEof).IsFalse();
@@ -121,13 +121,13 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_SeekDuringEnumerationThrows()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 2).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 1).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 1).ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
         consumer.Partitions.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
         await Assert.That(() => consumer.Seek(new TopicPartitionOffset(topic, 0, 0)))
@@ -141,10 +141,10 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_PauseDuringAsyncDeserializationDoesNotAdvance()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 1).ConfigureAwait(false);
         var deserializer = new BlockingAsyncDeserializer(blockOnCall: 1);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(1)
@@ -154,8 +154,8 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         var partition = new TopicPartition(topic, 0);
         consumer.Partitions.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilBlockedAsync(timeout.Token).ConfigureAwait(false);
 
         consumer.Partitions.Pause(partition);
@@ -169,10 +169,10 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_PauseDuringSynchronousDeserializationDoesNotAdvance()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 1).ConfigureAwait(false);
         var deserializer = new CallbackDeserializer();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(1)
@@ -183,7 +183,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         consumer.Partitions.Assign(partition);
         deserializer.SetCallback(() => consumer.Partitions.Pause(partition));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(async () => await snapshot.MoveNextAsync().AsTask().ConfigureAwait(false))
             .Throws<InvalidOperationException>();
@@ -193,13 +193,13 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_StateChangeAfterFinalYieldThrows()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 1).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(queuedMinMessages: 1).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(queuedMinMessages: 1).ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
         consumer.Partitions.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
         consumer.Partitions.Pause(partition);
@@ -211,11 +211,11 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_CanceledStartProvesPriorDelivery()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 2).ConfigureAwait(false);
-        var groupId = $"snapshot-prior-delivery-{Guid.NewGuid():N}";
+        string groupId = $"snapshot-prior-delivery-{Guid.NewGuid():N}";
         var deserializer = new BlockingAsyncDeserializer(blockOnCall: 2);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -226,15 +226,15 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         var partition = new TopicPartition(topic, 0);
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using (var normal = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ConsumeResult<string, string>> normal = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator())
         {
             await Assert.That(await normal.MoveNextAsync()).IsTrue();
             await Assert.That(normal.Current.Offset).IsEqualTo(0L);
         }
 
         using var snapshotCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        await using var snapshot = consumer.ConsumeSnapshotAsync(snapshotCancellation.Token).GetAsyncEnumerator();
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(snapshotCancellation.Token).GetAsyncEnumerator();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilBlockedAsync(timeout.Token).ConfigureAwait(false);
         await Assert.That(moveNext.IsCompleted).IsFalse();
         snapshotCancellation.Cancel();
@@ -252,24 +252,24 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         }
 
         await consumer.CommitAsync(timeout.Token).ConfigureAwait(false);
-        var committed = await consumer.GetCommittedOffsetAsync(partition, timeout.Token).ConfigureAwait(false);
+        long? committed = await consumer.GetCommittedOffsetAsync(partition, timeout.Token).ConfigureAwait(false);
         await Assert.That(committed).IsEqualTo(1L);
     }
 
     [Test]
     public async Task ConsumeSnapshotAsync_ReadCommittedAbortedOnlyLogCompletesWithoutRecords()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"snapshot-abort-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
         await producer.InitTransactionsAsync().ConfigureAwait(false);
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await transaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -283,19 +283,19 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             await transaction.AbortAsync().ConfigureAwait(false);
         }
 
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             queuedMinMessages: 1,
             isolationLevel: IsolationLevel.ReadCommitted).ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
         consumer.Partitions.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var capturedWatermarks = await WaitForConditionAsync(
+        WatermarkOffsets capturedWatermarks = await WaitForConditionAsync(
             async () => await consumer.Offsets.QueryWatermarkOffsetsAsync(partition, timeout.Token)
                 .ConfigureAwait(false),
             static watermarks => watermarks.High >= 4,
             description: "aborted transaction watermark visibility").ConfigureAwait(false);
 
-        var records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
+        List<ConsumeResult<string, string>> records = await CollectAsync(consumer.ConsumeSnapshotAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(records).IsEmpty();
         await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(capturedWatermarks.High);
@@ -304,24 +304,24 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_RetentionGapResetsAndCompletesAtCapturedEnd()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 10, valueSize: 8 * 1024).ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             queuedMinMessages: 1,
             maxPartitionFetchBytes: 9 * 1024).ConfigureAwait(false);
         consumer.Partitions.Assign(partition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         var offsets = new List<long> { snapshot.Current.Offset };
 
-        await using (var admin = new AdminClientBuilder()
+        await using (IAdminClient admin = new AdminClientBuilder()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                          .Build())
         {
-            var deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
+            IReadOnlyDictionary<TopicPartition, long> deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
             {
                 [partition] = 5
             }).ConfigureAwait(false);
@@ -340,12 +340,12 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task ConsumeSnapshotAsync_GroupRebalanceInvalidatesCapturedAssignment()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 0, count: 3).ConfigureAwait(false);
         await ProduceRangeAsync(topic, partition: 1, count: 3).ConfigureAwait(false);
-        var groupId = $"snapshot-rebalance-{Guid.NewGuid():N}";
+        string groupId = $"snapshot-rebalance-{Guid.NewGuid():N}";
         var rebalanceListener = new RevocationListener();
-        await using var firstConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> firstConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -355,10 +355,10 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .BuildAsync().ConfigureAwait(false);
         firstConsumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using var snapshot = firstConsumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = firstConsumer.ConsumeSnapshotAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
-        await using var secondConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> secondConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -366,7 +366,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
         secondConsumer.Subscribe(topic);
-        var secondResult = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token)
+        ConsumeResult<string, string>? secondResult = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token)
             .ConfigureAwait(false);
         await Assert.That(secondResult).IsNotNull();
         await rebalanceListener.WaitForRevocationAsync(timeout.Token).ConfigureAwait(false);
@@ -380,7 +380,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         IsolationLevel isolationLevel = IsolationLevel.ReadUncommitted,
         int? maxPartitionFetchBytes = null)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(queuedMinMessages)
@@ -401,13 +401,13 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         int start = 0,
         int valueSize = 0)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
 
-        for (var i = start; i < start + count; i++)
+        for (int i = start; i < start + count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -423,7 +423,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         IAsyncEnumerable<ConsumeResult<string, string>> source)
     {
         var records = new List<ConsumeResult<string, string>>();
-        await foreach (var record in source.ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> record in source.ConfigureAwait(false))
         {
             records.Add(record);
         }

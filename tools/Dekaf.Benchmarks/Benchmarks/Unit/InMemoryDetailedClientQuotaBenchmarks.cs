@@ -32,13 +32,13 @@ public class InMemoryDetailedClientQuotaBenchmarks
             ClientQuotaEntity.ForUser($"user-{index}"), "consumer_byte_rate", 4096)).ToArray();
         _start = new Barrier(2);
         _concurrentCall = ConcurrentCallAsync;
-        var result = await Alter();
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> result = await Alter();
         if (result.Count != EntityCount || result.Values.Any(outcome => !outcome.IsSuccess))
         {
             throw new InvalidOperationException("In-memory quota fixture did not apply every entity.");
         }
 
-        foreach (var concurrentResult in await ContendedAlter())
+        foreach (IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> concurrentResult in await ContendedAlter())
         {
             if (concurrentResult.Count != EntityCount || concurrentResult.Values.Any(outcome => !outcome.IsSuccess))
             {
@@ -46,7 +46,7 @@ public class InMemoryDetailedClientQuotaBenchmarks
             }
         }
 
-        var stored = await _admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> stored = await _admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
         if (stored.Count != EntityCount || stored.Values.Any(quota => quota["consumer_byte_rate"] != 4096))
         {
             throw new InvalidOperationException("In-memory quota fixture stored incorrect values.");

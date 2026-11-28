@@ -17,18 +17,18 @@ internal static class ProducerWarmup
         ArgumentOutOfRangeException.ThrowIfLessThan(seconds, MinimumSeconds);
         var duration = TimeSpan.FromSeconds((double)seconds / CycleCount);
         var samples = new List<ProducerWarmupSample>(seconds + CycleCount * 2);
-        var completed = 0L;
-        var workloadSeconds = 0.0;
-        var elapsedSeconds = 0.0;
+        long completed = 0L;
+        double workloadSeconds = 0.0;
+        double elapsedSeconds = 0.0;
 
-        for (var cycle = 0; cycle < CycleCount; cycle++)
+        for (int cycle = 0; cycle < CycleCount; cycle++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var cycleThroughput = new ThroughputTracker();
-            using var deliveryErrors = deliveryErrorTopic is null
+            using DekafDeliveryErrorListener? deliveryErrors = deliveryErrorTopic is null
                 ? null : new DekafDeliveryErrorListener(cycleThroughput, deliveryErrorTopic);
-            var run = await runCycle(duration, cycleThroughput, cancellationToken).ConfigureAwait(false);
-            var throughput = run.Throughput;
+            ProducerWorkloadResult run = await runCycle(duration, cycleThroughput, cancellationToken).ConfigureAwait(false);
+            ThroughputSnapshot throughput = run.Throughput;
             if (run.WorkloadSeconds < duration.TotalSeconds || throughput.TotalMessages <= 0
                 || throughput.TotalErrors != 0 || throughput.TotalDeliveryErrors != 0)
             {
@@ -39,7 +39,7 @@ internal static class ProducerWarmup
             }
 
             AddSample(0, 0, throughput.RuntimeStart, drained: false);
-            foreach (var sample in throughput.IntervalSamples)
+            foreach (ThroughputIntervalSample sample in throughput.IntervalSamples)
             {
                 AddSample(sample.ElapsedSeconds, sample.AcceptedMessages, sample.Runtime, drained: false);
             }

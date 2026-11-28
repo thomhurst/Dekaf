@@ -138,7 +138,7 @@ internal sealed class ThroughputTracker
         string? operation,
         long? messageIndex)
     {
-        var errorNumber = Interlocked.Increment(ref _errorCount);
+        long errorNumber = Interlocked.Increment(ref _errorCount);
         AddErrorSample(errorNumber, errorType, message, details, operation, messageIndex);
     }
 
@@ -203,14 +203,14 @@ internal sealed class ThroughputTracker
 
     public void TakeSample()
     {
-        var now = Stopwatch.GetTimestamp();
-        var currentCount = MessageCount;
+        long now = Stopwatch.GetTimestamp();
+        long currentCount = MessageCount;
 
-        var elapsedSeconds = Stopwatch.GetElapsedTime(_lastSampleTimestamp, now).TotalSeconds;
+        double elapsedSeconds = Stopwatch.GetElapsedTime(_lastSampleTimestamp, now).TotalSeconds;
         if (elapsedSeconds > 0)
         {
-            var messagesInInterval = currentCount - _lastSampleMessageCount;
-            var rate = messagesInInterval / elapsedSeconds;
+            long messagesInInterval = currentCount - _lastSampleMessageCount;
+            double rate = messagesInInterval / elapsedSeconds;
 
             lock (_samplesLock)
             {

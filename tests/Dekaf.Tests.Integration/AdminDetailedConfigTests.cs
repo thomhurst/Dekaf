@@ -11,13 +11,13 @@ public class AdminDetailedConfigTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Arguments(true)]
     public async Task MixedResources_PreserveValidationAndAppliedConfig(bool incremental)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var invalid = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var admin = new AdminClientBuilder().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string invalid = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         var good = ConfigResource.Topic(topic);
         var bad = ConfigResource.Topic(invalid);
-        var before = (await admin.DescribeConfigsAsync([good]))[good].Single(static entry => entry.Name == "retention.ms").Value;
-        var value = before == "86400000" ? "172800000" : "86400000";
+        string? before = (await admin.DescribeConfigsAsync([good]))[good].Single(static entry => entry.Name == "retention.ms").Value;
+        string value = before == "86400000" ? "172800000" : "86400000";
         var changes = new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [good] = [ConfigAlter.Set("retention.ms", value)],
@@ -33,12 +33,12 @@ public class AdminDetailedConfigTests(KafkaTestContainer kafka) : KafkaIntegrati
                     new() { ValidateOnly = validateOnly });
         }
 
-        var validated = await Apply(true);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> validated = await Apply(true);
         await Assert.That(validated[good].IsSuccess).IsTrue();
         await Assert.That(validated[bad].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         await Assert.That(validated[bad].ErrorMessage).IsNotNull();
         await Assert.That((await admin.DescribeConfigsAsync([good]))[good].Single(static entry => entry.Name == "retention.ms").Value).IsEqualTo(before);
-        var applied = await Apply(false);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> applied = await Apply(false);
         await Assert.That(applied[good].IsSuccess).IsTrue();
         await Assert.That(applied[bad].ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         await WaitForConditionAsync(async () => (await admin.DescribeConfigsAsync([good]))[good],

@@ -29,15 +29,15 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     /// </summary>
     private void HandlePartitionFetchErrors(int brokerId, ShareFetchResponse response)
     {
-        var topics = response.Responses;
-        for (var topicIndex = 0; topicIndex < topics.Count; topicIndex++)
+        IReadOnlyList<ShareFetchResponseTopic> topics = response.Responses;
+        for (int topicIndex = 0; topicIndex < topics.Count; topicIndex++)
         {
-            var topic = topics[topicIndex];
-            var partitions = topic.Partitions;
+            ShareFetchResponseTopic topic = topics[topicIndex];
+            IReadOnlyList<ShareFetchResponsePartition> partitions = topic.Partitions;
             TopicInfoLookup lookup = default;
-            for (var partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+            for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
             {
-                var partition = partitions[partitionIndex];
+                ShareFetchResponsePartition partition = partitions[partitionIndex];
                 if (partition.ErrorCode == ErrorCode.None)
                 {
                     if (_partitionFetchErrors is { Count: > 0 } errors
@@ -80,14 +80,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         // A share session keeps a partition until the next request to that broker forgets it, and a
         // request already in flight can still report it. Once metadata routes the partition
         // elsewhere, a later error from the old broker is stale.
-        var leader = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
+        BrokerNode? leader = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
         if (leader is not null && leader.NodeId != brokerId)
         {
             return;
         }
 
-        var errorCode = partition.ErrorCode;
-        var currentLeader = partition.CurrentLeader;
+        ErrorCode errorCode = partition.ErrorCode;
+        ShareFetchLeaderIdAndEpoch currentLeader = partition.CurrentLeader;
         if (IsLeaderChangeError(errorCode)
             && TryApplyLeaderHint(topicPartition, currentLeader.LeaderId, currentLeader.LeaderEpoch,
                 FindNodeEndpoint(nodeEndpoints, currentLeader.LeaderId)))
@@ -97,8 +97,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return;
         }
 
-        var errors = _partitionFetchErrors ??= [];
-        var now = Stopwatch.GetTimestamp();
+        Dictionary<TopicPartition, PartitionFetchError> errors = _partitionFetchErrors ??= [];
+        long now = Stopwatch.GetTimestamp();
         // The broker's share session keeps a suspended partition while another partition on the
         // same broker is fetched, so it can report the error again during the backoff. Keep the
         // deadline and the requested refresh, so each partition refreshes at most once per backoff.
@@ -109,12 +109,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
         // An incremental response can omit a recovered partition, so an entry can outlive its
         // error. Continue a streak only when this error follows the previous retry promptly.
-        var streakWindow = (long)(_options.RetryBackoffMaxMs + _options.FetchMaxWaitMs) * Stopwatch.Frequency / 1000;
-        var consecutiveErrors = errors.TryGetValue(topicPartition, out var previous)
+        long streakWindow = (long)(_options.RetryBackoffMaxMs + _options.FetchMaxWaitMs) * Stopwatch.Frequency / 1000;
+        int consecutiveErrors = errors.TryGetValue(topicPartition, out PartitionFetchError previous)
             && previous.ErrorCode == errorCode && now - previous.RetryAtTimestamp <= streakWindow
                 ? previous.ConsecutiveErrors + 1
                 : 1;
-        var backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        int backoffMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             consecutiveErrors);
@@ -143,21 +143,21 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     /// </summary>
     private void ApplyAcknowledgeLeaderHints(ShareAcknowledgeResponse response)
     {
-        var topics = response.Responses;
-        for (var topicIndex = 0; topicIndex < topics.Count; topicIndex++)
+        IReadOnlyList<ShareAcknowledgeResponseTopic> topics = response.Responses;
+        for (int topicIndex = 0; topicIndex < topics.Count; topicIndex++)
         {
-            var topic = topics[topicIndex];
-            var partitions = topic.Partitions;
+            ShareAcknowledgeResponseTopic topic = topics[topicIndex];
+            IReadOnlyList<ShareAcknowledgeResponsePartition> partitions = topic.Partitions;
             TopicInfoLookup lookup = default;
-            for (var partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+            for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
             {
-                var partition = partitions[partitionIndex];
+                ShareAcknowledgeResponsePartition partition = partitions[partitionIndex];
                 if (!IsLeaderChangeError(partition.ErrorCode))
                 {
                     continue;
                 }
 
-                var currentLeader = partition.CurrentLeader;
+                ShareAcknowledgeLeaderIdAndEpoch currentLeader = partition.CurrentLeader;
                 if (lookup.Get(_metadataManager, topic.TopicId) is not { } topicInfo
                     || !TryApplyLeaderHint(
                         new TopicPartition(topicInfo.Name, partition.PartitionIndex),
@@ -183,9 +183,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private static NodeEndpoint? FindNodeEndpoint(IReadOnlyList<ShareFetchNodeEndpoint> endpoints, int nodeId)
     {
-        for (var index = 0; index < endpoints.Count; index++)
+        for (int index = 0; index < endpoints.Count; index++)
         {
-            var endpoint = endpoints[index];
+            ShareFetchNodeEndpoint endpoint = endpoints[index];
             if (endpoint.NodeId == nodeId)
             {
                 return new NodeEndpoint { NodeId = nodeId, Host = endpoint.Host, Port = endpoint.Port, Rack = endpoint.Rack };
@@ -197,9 +197,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private static NodeEndpoint? FindNodeEndpoint(IReadOnlyList<ShareAcknowledgeNodeEndpoint> endpoints, int nodeId)
     {
-        for (var index = 0; index < endpoints.Count; index++)
+        for (int index = 0; index < endpoints.Count; index++)
         {
-            var endpoint = endpoints[index];
+            ShareAcknowledgeNodeEndpoint endpoint = endpoints[index];
             if (endpoint.NodeId == nodeId)
             {
                 return new NodeEndpoint { NodeId = nodeId, Host = endpoint.Host, Port = endpoint.Port, Rack = endpoint.Rack };
@@ -238,7 +238,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private static bool IsPartitionFetchSuspended(
         Dictionary<TopicPartition, PartitionFetchError> errors, TopicPartition topicPartition, long now)
     {
-        return errors.TryGetValue(topicPartition, out var error) && error.RetryAtTimestamp > now;
+        return errors.TryGetValue(topicPartition, out PartitionFetchError error) && error.RetryAtTimestamp > now;
     }
 
     /// <summary>
@@ -252,7 +252,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         // `now` is the timestamp GroupPartitionsByLeader used, so exactly the skipped partitions match.
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? suspended = null;
-        foreach (var (topicPartition, batches) in pendingAcks)
+        foreach ((TopicPartition topicPartition, List<AcknowledgementBatchData>? batches) in pendingAcks)
         {
             if (IsPartitionFetchSuspended(errors, topicPartition, now))
             {
@@ -281,7 +281,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             _partitionFetchErrorsAssignment = assignment;
             List<TopicPartition>? revoked = null;
-            foreach (var topicPartition in errors.Keys)
+            foreach (TopicPartition topicPartition in errors.Keys)
             {
                 if (!assignment.Contains(topicPartition))
                 {
@@ -291,7 +291,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             if (revoked is not null)
             {
-                foreach (var topicPartition in revoked)
+                foreach (TopicPartition topicPartition in revoked)
                 {
                     errors.Remove(topicPartition);
                 }
@@ -312,16 +312,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return 0;
         }
 
-        var now = Stopwatch.GetTimestamp();
-        var earliest = long.MaxValue;
-        foreach (var topicPartition in assignment)
+        long now = Stopwatch.GetTimestamp();
+        long earliest = long.MaxValue;
+        foreach (TopicPartition topicPartition in assignment)
         {
             if (_metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition) is null)
             {
                 continue;
             }
 
-            if (!errors.TryGetValue(topicPartition, out var error) || error.RetryAtTimestamp <= now)
+            if (!errors.TryGetValue(topicPartition, out PartitionFetchError error) || error.RetryAtTimestamp <= now)
             {
                 return 0;
             }

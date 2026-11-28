@@ -33,7 +33,7 @@ public class HostedShareWorkloadTests
         var state = new HostedShareWorkloadState("topic", 16);
         var tracker = new ThroughputTracker();
         state.BeginCycle(tracker);
-        for (var sequence = 0; sequence < HostedShareWorkloadState.WindowSize; sequence++)
+        for (int sequence = 0; sequence < HostedShareWorkloadState.WindowSize; sequence++)
         {
             state.RecordProduced();
             if (sequence != 0)
@@ -56,7 +56,7 @@ public class HostedShareWorkloadTests
         var tracker = new ThroughputTracker();
         state.BeginCycle(tracker);
         state.RecordProduced();
-        var payload = Payload(0);
+        byte[] payload = Payload(0);
         await Task.WhenAll(Task.Run(() => state.Process(payload)), Task.Run(() => state.Process(payload)));
         await Assert.That(state.Completed).IsEqualTo(1L);
         await Assert.That(state.Duplicates).IsEqualTo(1L);
@@ -113,9 +113,9 @@ public class HostedShareWorkloadTests
             EnableProducerDeliveryDiagnostics = true,
             ProgressWatchdog = watchdog
         };
-        var builder = Kafka.CreateProducer<string, byte[]>().WithBootstrapServers(options.BootstrapServers);
+        ProducerBuilder<string, byte[]> builder = Kafka.CreateProducer<string, byte[]>().WithBootstrapServers(options.BootstrapServers);
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(builder, options);
-        await using var producer = builder.Build();
+        await using Producer.IKafkaProducer<string, byte[]> producer = builder.Build();
         var throughput = new ThroughputTracker();
         var latency = new LatencyTracker();
         using var gc = new GcStats();
@@ -126,7 +126,7 @@ public class HostedShareWorkloadTests
         gc.Capture();
         var run = new ProducerWorkloadResult(1, throughput.GetSnapshot(), gc.ToSnapshot());
 
-        var result = new HostedShareStressTest().CreateResult(options, DateTime.UtcNow, run, throughput, latency, producer);
+        Reporting.StressTestResult result = new HostedShareStressTest().CreateResult(options, DateTime.UtcNow, run, throughput, latency, producer);
         using var json = JsonDocument.Parse(result.ToJson());
 
         await Assert.That(json.RootElement.GetProperty("producerDeliveryDiagnostics").ValueKind).IsEqualTo(JsonValueKind.Object);
@@ -139,7 +139,7 @@ public class HostedShareWorkloadTests
 
     private static byte[] Payload(long sequence)
     {
-        var payload = new byte[16];
+        byte[] payload = new byte[16];
         BinaryPrimitives.WriteInt64LittleEndian(payload, sequence);
         BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(8), Stopwatch.GetTimestamp());
         return payload;

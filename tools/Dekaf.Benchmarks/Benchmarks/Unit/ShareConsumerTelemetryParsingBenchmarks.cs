@@ -40,13 +40,13 @@ public class ShareConsumerTelemetryParsingBenchmarks
 
         // Bind only during setup so this fixture also builds against the pre-feature
         // baseline, which has no built-in recorder. Timed methods use the same parsers.
-        foreach (var name in new[] { "_synchronousConsumer", "_preparedConsumer" })
+        foreach (string name in new[] { "_synchronousConsumer", "_preparedConsumer" })
         {
-            var consumer = typeof(ShareConsumerParsingBenchmarks)
+            object consumer = typeof(ShareConsumerParsingBenchmarks)
                 .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_parsing)!;
-            var collector = consumer.GetType().GetField("_telemetryMetricCollector",
+            object collector = consumer.GetType().GetField("_telemetryMetricCollector",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
-            var metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
+            object? metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
                 BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(collector);
             if (metrics is null)
             {
@@ -57,11 +57,11 @@ public class ShareConsumerTelemetryParsingBenchmarks
                 .Invoke(metrics, [MetricPrefixes]);
             metrics.GetType().GetMethod("FetchStarted", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(metrics, [1]);
-            var sample = metrics.GetType().GetMethod("GetFetchSample", BindingFlags.Instance | BindingFlags.NonPublic)!
+            object? sample = metrics.GetType().GetMethod("GetFetchSample", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(metrics, [1]);
             consumer.GetType().GetField("_activeTelemetryFetch", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(consumer, sample);
-            var reset = sample!.GetType().GetMethod("Reset", BindingFlags.Instance | BindingFlags.NonPublic)!
+            Action reset = sample!.GetType().GetMethod("Reset", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .CreateDelegate<Action>(sample);
             if (name == "_synchronousConsumer")
             {

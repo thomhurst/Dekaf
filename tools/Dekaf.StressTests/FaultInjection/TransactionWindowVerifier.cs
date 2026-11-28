@@ -48,7 +48,7 @@ internal static class TransactionWindowVerifier
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recordsPerTransaction);
 
         var kinds = new Dictionary<long, TransactionOutcomeKind>(outcomes.Count);
-        foreach (var outcome in outcomes)
+        foreach (TransactionOutcome outcome in outcomes)
         {
             if (!kinds.TryAdd(outcome.TransactionId, outcome.Kind))
             {
@@ -61,7 +61,7 @@ internal static class TransactionWindowVerifier
         var visibleIndexes = new Dictionary<long, HashSet<int>>();
         var duplicated = new SortedSet<long>();
         var unexpected = new SortedSet<long>();
-        foreach (var record in visibleRecords)
+        foreach (VisibleTransactionRecord record in visibleRecords)
         {
             if (!kinds.ContainsKey(record.TransactionId)
                 || record.Index < 0
@@ -71,7 +71,7 @@ internal static class TransactionWindowVerifier
                 continue;
             }
 
-            if (!visibleIndexes.TryGetValue(record.TransactionId, out var indexes))
+            if (!visibleIndexes.TryGetValue(record.TransactionId, out HashSet<int>? indexes))
             {
                 indexes = [];
                 visibleIndexes.Add(record.TransactionId, indexes);
@@ -87,9 +87,9 @@ internal static class TransactionWindowVerifier
         var abortedButVisible = new List<long>();
         var unknownButPartial = new List<long>();
         int committed = 0, aborted = 0, unknown = 0;
-        foreach (var (transactionId, kind) in kinds.OrderBy(pair => pair.Key))
+        foreach ((long transactionId, TransactionOutcomeKind kind) in kinds.OrderBy(pair => pair.Key))
         {
-            var visible = visibleIndexes.TryGetValue(transactionId, out var indexes) ? indexes.Count : 0;
+            int visible = visibleIndexes.TryGetValue(transactionId, out HashSet<int>? indexes) ? indexes.Count : 0;
             switch (kind)
             {
                 case TransactionOutcomeKind.Committed:
@@ -124,7 +124,7 @@ internal static class TransactionWindowVerifier
             }
         }
 
-        var succeeded = committedButIncomplete.Count == 0
+        bool succeeded = committedButIncomplete.Count == 0
             && abortedButVisible.Count == 0
             && unknownButPartial.Count == 0
             && duplicated.Count == 0

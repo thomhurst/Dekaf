@@ -21,9 +21,9 @@ internal sealed class LeaderHandoffSequenceOracle
         }
 
         long previousOffset = -1;
-        for (var index = 0; index < acknowledgements.Count; index++)
+        for (int index = 0; index < acknowledgements.Count; index++)
         {
-            var offset = acknowledgements[index].Offset;
+            long offset = acknowledgements[index].Offset;
             if (offset <= previousOffset || (enableIdempotence && offset != index))
             {
                 throw new InvalidOperationException(
@@ -45,7 +45,7 @@ internal sealed class LeaderHandoffSequenceOracle
             throw new InvalidOperationException($"Unexpected extra record at offset {offset}: {value}.");
         }
 
-        var expected = _nextSequence.ToString(CultureInfo.InvariantCulture);
+        string expected = _nextSequence.ToString(CultureInfo.InvariantCulture);
         if (partition != 0 || offset != _nextOffset || key != expected || value != expected)
         {
             throw new InvalidOperationException(

@@ -27,9 +27,9 @@ public class NetStandardBufferWriterBenchmarks
     public void Setup()
     {
         _loadContext = new AssemblyLoadContext("netstandard-buffer-writer", isCollectible: true);
-        var assembly = _loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
+        System.Reflection.Assembly assembly = _loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
             "compatibility", "netstandard2.0", "Dekaf.dll"));
-        var type = assembly.GetType("System.Buffers.ArrayBufferWriter`1", throwOnError: true)!
+        Type type = assembly.GetType("System.Buffers.ArrayBufferWriter`1", throwOnError: true)!
             .MakeGenericType(typeof(byte));
         _writer = (IBufferWriter<byte>)Activator.CreateInstance(type, PayloadSize)!;
         _reset = type.GetMethod("ResetWrittenCount")!.CreateDelegate<Action>(_writer);

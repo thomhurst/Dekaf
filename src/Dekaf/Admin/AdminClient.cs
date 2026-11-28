@@ -56,7 +56,7 @@ public sealed partial class AdminClient :
     {
         ValidateBootstrapOptions(options);
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             options.ReconnectBackoffMs,
             options.ReconnectBackoffMaxMs,
             options.IsReconnectBackoffMsConfigured,
@@ -190,7 +190,7 @@ public sealed partial class AdminClient :
     /// <inheritdoc />
     public KafkaClientStatus GetStatus()
     {
-        var stopped = Volatile.Read(ref _disposed) != 0;
+        bool stopped = Volatile.Read(ref _disposed) != 0;
         if (_controllerMetadataManager is not { } controllerMetadataManager)
         {
             return KafkaClientStatusFactory.Capture(
@@ -201,15 +201,15 @@ public sealed partial class AdminClient :
                 clientInstanceId: ClientInstanceId);
         }
 
-        var snapshot = controllerMetadataManager.Snapshot;
+        ControllerMetadataSnapshot snapshot = controllerMetadataManager.Snapshot;
         IReadOnlyList<BrokerConnectionStatus> brokers = Array.Empty<BrokerConnectionStatus>();
         if (_connectionPool is IConnectionPoolStatusSource statusSource)
         {
             var endpoints = new ConnectionStatusEndpoint[snapshot.Controllers.Count];
-            var index = 0;
-            foreach (var endpoint in snapshot.Controllers.Values)
+            int index = 0;
+            foreach (ControllerEndpoint endpoint in snapshot.Controllers.Values)
             {
-                snapshot.DiscoveryConnections.TryGetValue(endpoint.NodeId, out var aliases);
+                snapshot.DiscoveryConnections.TryGetValue(endpoint.NodeId, out ConnectionStatusEndpointAlias[]? aliases);
                 endpoints[index++] = new ConnectionStatusEndpoint(
                     endpoint.NodeId,
                     endpoint.Host,
@@ -277,8 +277,8 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyList<ClientMetricsResourceListing>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
             if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.ListClientMetricsResources))
             {
                 throw new Errors.BrokerVersionException($"Broker {connection.BrokerId} does not support ListClientMetricsResources (API key 74).");
@@ -286,13 +286,13 @@ public sealed partial class AdminClient :
 
             var request = new ListClientMetricsResourcesRequest();
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.ListClientMetricsResources,
                 ListClientMetricsResourcesRequest.LowestSupportedVersion,
                 ListClientMetricsResourcesRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<ListClientMetricsResourcesRequest, ListClientMetricsResourcesResponse>(
+            ListClientMetricsResourcesResponse response = await connection.SendAsync<ListClientMetricsResourcesRequest, ListClientMetricsResourcesResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -313,21 +313,21 @@ public sealed partial class AdminClient :
         ListConfigResourcesOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var resourceTypes = options?.ResourceTypes is { Count: > 0 } types
+        sbyte[] resourceTypes = options?.ResourceTypes is { Count: > 0 } types
             ? types.Select(static type => (sbyte)type).ToArray()
             : [];
 
         return await WithRetryAsync<IReadOnlyList<ConfigResourceListing>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
             if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.ListClientMetricsResources))
             {
                 throw new Errors.BrokerVersionException($"Broker {connection.BrokerId} does not support ListConfigResources (API key 74).");
             }
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.ListClientMetricsResources,
                 ListConfigResourcesRequest.LowestSupportedVersion,
@@ -338,7 +338,7 @@ public sealed partial class AdminClient :
                 ResourceTypes = resourceTypes
             };
 
-            var response = await connection.SendAsync<ListConfigResourcesRequest, ListConfigResourcesResponse>(
+            ListConfigResourcesResponse response = await connection.SendAsync<ListConfigResourcesRequest, ListConfigResourcesResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -364,7 +364,7 @@ public sealed partial class AdminClient :
         CreateTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new CreateTopicsOptions();
+        CreateTopicsOptions opts = options ?? new CreateTopicsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
         // Materialize before retry to avoid re-enumeration of potentially lazy sequences
@@ -391,7 +391,7 @@ public sealed partial class AdminClient :
         // reinterpreted. This is a heuristic: a topic created concurrently by another client
         // between attempts is also reported as success. Validate-only requests never mutate
         // cluster state, so they never arm the tolerance.
-        var pending = topicData;
+        List<CreateTopicData> pending = topicData;
         var ambiguousTopics = new HashSet<string>(StringComparer.Ordinal);
         var createdTopicNames = new List<string>(topicData.Count);
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
@@ -401,8 +401,8 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             if (pending.Count > 0)
             {
-                using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateTopics, attemptToken).ConfigureAwait(false);
-                var controller = controllerLease.Connection;
+                using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateTopics, attemptToken).ConfigureAwait(false);
+                IKafkaConnection controller = controllerLease.Connection;
 
                 var request = new CreateTopicsRequest
                 {
@@ -411,7 +411,7 @@ public sealed partial class AdminClient :
                     ValidateOnly = opts.ValidateOnly
                 };
 
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     controller,
                     Protocol.ApiKey.CreateTopics,
                     CreateTopicsRequest.LowestSupportedVersion,
@@ -431,7 +431,7 @@ public sealed partial class AdminClient :
                 {
                     if (!opts.ValidateOnly && writeContext.WriteStarted)
                     {
-                        foreach (var topic in pending)
+                        foreach (CreateTopicData topic in pending)
                         {
                             ambiguousTopics.Add(topic.Name);
                         }
@@ -445,7 +445,7 @@ public sealed partial class AdminClient :
                 KafkaException? definitiveFailure = null;
                 KafkaException? retryFailure = null;
                 HashSet<string>? retryTopics = null;
-                foreach (var topic in response.Topics)
+                foreach (CreateTopicsResponseTopic topic in response.Topics)
                 {
                     if (topic.ErrorCode == Protocol.ErrorCode.None ||
                         (topic.ErrorCode == Protocol.ErrorCode.TopicAlreadyExists && ambiguousTopics.Contains(topic.Name)))
@@ -507,7 +507,7 @@ public sealed partial class AdminClient :
         const int leaderWaitRetries = 5;
 
         KafkaException? notReady = null;
-        for (var attempt = 0; attempt < leaderWaitRetries; attempt++)
+        for (int attempt = 0; attempt < leaderWaitRetries; attempt++)
         {
             await _metadataManager.RefreshTopicMetadataAsync(topicNames, allowAutoTopicCreation: false, cancellationToken).ConfigureAwait(false);
 
@@ -519,7 +519,7 @@ public sealed partial class AdminClient :
 
             if (attempt + 1 < leaderWaitRetries)
             {
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     attempt + 1);
@@ -539,7 +539,7 @@ public sealed partial class AdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(topicNames);
-        var timeoutMs = options?.TimeoutMs ?? WaitForTopicsOptions.DefaultTimeoutMs;
+        int timeoutMs = options?.TimeoutMs ?? WaitForTopicsOptions.DefaultTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
         if (Volatile.Read(ref _disposed) != 0)
@@ -547,7 +547,7 @@ public sealed partial class AdminClient :
             throw new ObjectDisposedException(nameof(AdminClient));
         }
 
-        var names = SnapshotTopicNamesToWaitFor(topicNames);
+        List<string> names = SnapshotTopicNamesToWaitFor(topicNames);
         if (names.Count == 0)
         {
             return;
@@ -565,13 +565,13 @@ public sealed partial class AdminClient :
         // without a leader keeps waiting, as do retriable transport failures; a non-retriable topic
         // error (for example TOPIC_AUTHORIZATION_FAILED) ends the wait at once. Every refresh asks
         // the broker not to auto-create a missing topic, so the wait never creates one.
-        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(budget);
         Exception? lastFailure = null;
         try
         {
-            for (var attempt = 1; ; attempt++)
+            for (int attempt = 1; ; attempt++)
             {
                 try
                 {
@@ -588,7 +588,7 @@ public sealed partial class AdminClient :
                     lastFailure = ex;
                 }
 
-                var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                     _options.RetryBackoffMs,
                     _options.RetryBackoffMaxMs,
                     attempt);
@@ -612,19 +612,22 @@ public sealed partial class AdminClient :
 
     // A refresh that failed against every broker wraps its last transport failure; it keeps the
     // wait polling unless that cause is a non-retriable Kafka error such as an authentication failure.
-    private static bool IsRetriableTopicWaitFailure(Exception exception) => exception switch
+    private static bool IsRetriableTopicWaitFailure(Exception exception)
     {
-        OperationCanceledException => false,
-        MetadataRefreshFailedException refreshFailed =>
-            refreshFailed.InnerException is not KafkaException { IsRetriable: false },
-        _ => RetryHelper.IsRetriableBrokerFailure(exception),
-    };
+        return exception switch
+        {
+            OperationCanceledException => false,
+            MetadataRefreshFailedException refreshFailed =>
+                refreshFailed.InnerException is not KafkaException { IsRetriable: false },
+            _ => RetryHelper.IsRetriableBrokerFailure(exception),
+        };
+    }
 
     private static List<string> SnapshotTopicNamesToWaitFor(IEnumerable<string> topicNames)
     {
         var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in topicNames)
+        foreach (string name in topicNames)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(topicNames));
             if (seen.Add(name))
@@ -642,11 +645,11 @@ public sealed partial class AdminClient :
     // (for example TOPIC_AUTHORIZATION_FAILED) is thrown even when an earlier topic is not ready.
     private KafkaException? FindUnreadyTopic(List<string> topicNames)
     {
-        var metadata = _metadataManager.Metadata;
+        ClusterMetadata metadata = _metadataManager.Metadata;
         KafkaException? firstUnready = null;
-        foreach (var topicName in topicNames)
+        foreach (string topicName in topicNames)
         {
-            var topic = metadata.GetTopic(topicName);
+            TopicInfo? topic = metadata.GetTopic(topicName);
             if (topic is not null && topic.ErrorCode != Protocol.ErrorCode.None && !topic.ErrorCode.IsRetriable())
             {
                 throw new KafkaException(topic.ErrorCode,
@@ -679,7 +682,7 @@ public sealed partial class AdminClient :
                 $"Topic '{topicName}' has no partitions in cluster metadata yet.");
         }
 
-        foreach (var partition in topic.Partitions)
+        foreach (PartitionInfo partition in topic.Partitions)
         {
             if (partition.LeaderId < 0 ||
                 partition.ErrorCode is Protocol.ErrorCode.LeaderNotAvailable)
@@ -701,7 +704,7 @@ public sealed partial class AdminClient :
             forceRefresh: true,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        var topic = _metadataManager.Metadata.GetTopic(requested.Name);
+        TopicInfo? topic = _metadataManager.Metadata.GetTopic(requested.Name);
         if (topic is not { ErrorCode: Protocol.ErrorCode.None } || topic.PartitionCount < requested.Count)
         {
             return false;
@@ -712,23 +715,23 @@ public sealed partial class AdminClient :
             return true;
         }
 
-        var firstNewPartition = requested.Count - assignments.Count;
-        var matched = 0;
-        foreach (var partition in topic.Partitions)
+        int firstNewPartition = requested.Count - assignments.Count;
+        int matched = 0;
+        foreach (PartitionInfo partition in topic.Partitions)
         {
-            var assignmentIndex = partition.PartitionIndex - firstNewPartition;
+            int assignmentIndex = partition.PartitionIndex - firstNewPartition;
             if (assignmentIndex < 0 || assignmentIndex >= assignments.Count)
             {
                 continue;
             }
 
-            var expected = assignments[assignmentIndex].BrokerIds;
+            IReadOnlyList<int> expected = assignments[assignmentIndex].BrokerIds;
             if (partition.ErrorCode != Protocol.ErrorCode.None || partition.ReplicaNodes.Count != expected.Count)
             {
                 return false;
             }
 
-            for (var index = 0; index < expected.Count; index++)
+            for (int index = 0; index < expected.Count; index++)
             {
                 if (partition.ReplicaNodes[index] != expected[index])
                 {
@@ -747,17 +750,17 @@ public sealed partial class AdminClient :
         DeleteTopicsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new DeleteTopicsOptions();
+        DeleteTopicsOptions opts = options ?? new DeleteTopicsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         var names = topicNames.ToList();
         // Tracked per topic, as for CreateTopics: only a topic whose delete may have reached the
         // controller turns a later UNKNOWN_TOPIC_OR_PARTITION for that topic into success.
-        var pending = names;
+        List<string> pending = names;
         var ambiguousTopics = new HashSet<string>(StringComparer.Ordinal);
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
-        var budgetMs = OperationTimeoutBudget(opts.TimeoutMs) ?? DefaultApiTimeoutBudgetMs;
-        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        int budgetMs = OperationTimeoutBudget(opts.TimeoutMs) ?? DefaultApiTimeoutBudgetMs;
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
@@ -766,10 +769,10 @@ public sealed partial class AdminClient :
                 return;
             }
 
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteTopics, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteTopics, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DeleteTopics,
                 DeleteTopicsRequest.LowestSupportedVersion,
@@ -820,7 +823,7 @@ public sealed partial class AdminClient :
             KafkaException? definitiveFailure = null;
             KafkaException? retryFailure = null;
             HashSet<string>? retryTopics = null;
-            foreach (var topic in response.Responses)
+            foreach (DeleteTopicsResponseTopic topic in response.Responses)
             {
                 if (topic.ErrorCode == Protocol.ErrorCode.None ||
                     (topic.ErrorCode == Protocol.ErrorCode.UnknownTopicOrPartition && ambiguousTopics.Contains(topic.Name)))
@@ -872,37 +875,37 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(topicIds);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var ids = DistinctTopicIds(topicIds);
+        List<Guid> ids = DistinctTopicIds(topicIds);
         if (ids.Count == 0)
         {
             return;
         }
 
-        var opts = options ?? new DeleteTopicsOptions();
+        DeleteTopicsOptions opts = options ?? new DeleteTopicsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         var unresolvedIds = new HashSet<Guid>(ids);
         var ambiguousIds = new HashSet<Guid>();
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
-        var budgetMs = OperationTimeoutBudget(opts.TimeoutMs) ?? DefaultApiTimeoutBudgetMs;
-        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        int budgetMs = OperationTimeoutBudget(opts.TimeoutMs) ?? DefaultApiTimeoutBudgetMs;
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             var topics = new DeleteTopicState[unresolvedIds.Count];
             for (int sourceIndex = 0, destinationIndex = 0; sourceIndex < ids.Count; sourceIndex++)
             {
-                var topicId = ids[sourceIndex];
+                Guid topicId = ids[sourceIndex];
                 if (unresolvedIds.Contains(topicId))
                 {
                     topics[destinationIndex++] = new DeleteTopicState { TopicId = topicId };
                 }
             }
 
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteTopics, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteTopics, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
             const short minimumTopicIdVersion = 6;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DeleteTopics,
                 minimumTopicIdVersion,
@@ -933,10 +936,10 @@ public sealed partial class AdminClient :
             }
 
             KafkaException? failure = null;
-            for (var i = 0; i < response.Responses.Count; i++)
+            for (int i = 0; i < response.Responses.Count; i++)
             {
-                var topic = response.Responses[i];
-                var identifier = topic.TopicId;
+                DeleteTopicsResponseTopic topic = response.Responses[i];
+                Guid identifier = topic.TopicId;
                 if (identifier == Guid.Empty && i < topics.Length)
                 {
                     identifier = topics[i].TopicId;
@@ -951,7 +954,7 @@ public sealed partial class AdminClient :
                     continue;
                 }
 
-                var isRetriable = topic.ErrorCode.IsRetriable();
+                bool isRetriable = topic.ErrorCode.IsRetriable();
                 if (MayHaveAppliedDespiteError(topic.ErrorCode)
                     || topic.ErrorCode == Protocol.ErrorCode.NetworkException)
                 {
@@ -980,8 +983,8 @@ public sealed partial class AdminClient :
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
-        var topics = _metadataManager.Metadata.GetTopics();
-        var listInternal = options?.ListInternal ?? false;
+        IReadOnlyList<TopicInfo> topics = _metadataManager.Metadata.GetTopics();
+        bool listInternal = options?.ListInternal ?? false;
 
         // The cache also keeps entries for names a describe or readiness wait asked about that do
         // not exist (UNKNOWN_TOPIC_OR_PARTITION); those are not topics to list.
@@ -1032,9 +1035,9 @@ public sealed partial class AdminClient :
 
         var result = new Dictionary<string, TopicDescription>();
 
-        foreach (var name in topicNames)
+        foreach (string name in topicNames)
         {
-            var topic = _metadataManager.Metadata.GetTopic(name);
+            TopicInfo? topic = _metadataManager.Metadata.GetTopic(name);
             if (topic is null)
             {
                 continue;
@@ -1063,14 +1066,14 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(topicIds);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var ids = DistinctTopicIds(topicIds);
+        List<Guid> ids = DistinctTopicIds(topicIds);
         if (ids.Count == 0)
         {
             return new Dictionary<Guid, TopicDescription>();
         }
 
         var topics = new MetadataRequestTopic[ids.Count];
-        for (var i = 0; i < ids.Count; i++)
+        for (int i = 0; i < ids.Count; i++)
         {
             topics[i] = new MetadataRequestTopic { TopicId = ids[i] };
         }
@@ -1078,16 +1081,16 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = await LeaseAnyBrokerConnectionAsync(attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
             const short minimumTopicIdVersion = 10;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.Metadata,
                 minimumTopicIdVersion,
                 MetadataRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+            MetadataResponse response = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                 new MetadataRequest
                 {
                     Topics = topics,
@@ -1102,7 +1105,7 @@ public sealed partial class AdminClient :
             }
 
             var result = new Dictionary<Guid, TopicDescription>(response.Topics.Count);
-            foreach (var topic in response.Topics)
+            foreach (TopicMetadata topic in response.Topics)
             {
                 if (topic.TopicId != Guid.Empty)
                 {
@@ -1119,7 +1122,7 @@ public sealed partial class AdminClient :
         DescribeTopicPartitionsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new DescribeTopicPartitionsOptions();
+        DescribeTopicPartitionsOptions opts = options ?? new DescribeTopicPartitionsOptions();
         ArgumentOutOfRangeException.ThrowIfLessThan(opts.ResponsePartitionLimit, 1);
 
         var topicList = topicNames.ToList();
@@ -1148,7 +1151,7 @@ public sealed partial class AdminClient :
 
         do
         {
-            var page = await DescribeTopicPartitionsPageCoreAsync(
+            DescribeTopicPartitionsPage page = await DescribeTopicPartitionsPageCoreAsync(
                 topicList,
                 new DescribeTopicPartitionsPageOptions
                 {
@@ -1184,7 +1187,7 @@ public sealed partial class AdminClient :
         int? timeoutMs,
         CancellationToken cancellationToken)
     {
-        var opts = options ?? new DescribeTopicPartitionsPageOptions();
+        DescribeTopicPartitionsPageOptions opts = options ?? new DescribeTopicPartitionsPageOptions();
         ArgumentOutOfRangeException.ThrowIfLessThan(opts.ResponsePartitionLimit, 1);
 
         var topicList = topicNames.ToList();
@@ -1199,15 +1202,15 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(DescribeTopicPartitionsPageAsync)).ConfigureAwait(false);
-            var brokers = _metadataManager.Metadata.GetBrokers();
+            IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
             if (brokers.Count == 0)
             {
                 throw new InvalidOperationException("No brokers available");
             }
 
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(brokers[0].NodeId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokers[0].NodeId, attemptToken).ConfigureAwait(false);
 
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
             if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.DescribeTopicPartitions))
             {
                 throw new Errors.BrokerVersionException($"Broker {connection.BrokerId} does not support DescribeTopicPartitions (API key 75).");
@@ -1229,13 +1232,13 @@ public sealed partial class AdminClient :
                     }
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.DescribeTopicPartitions,
                 DescribeTopicPartitionsRequest.LowestSupportedVersion,
                 DescribeTopicPartitionsRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<DescribeTopicPartitionsRequest, DescribeTopicPartitionsResponse>(
+            DescribeTopicPartitionsResponse response = await connection.SendAsync<DescribeTopicPartitionsRequest, DescribeTopicPartitionsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -1272,7 +1275,7 @@ public sealed partial class AdminClient :
         if (_controllerMetadataManager is { } controllerMetadataManager)
         {
             ControllerMetadataManager.EnsureSupported(Protocol.ApiKey.DescribeCluster);
-            var snapshot = controllerMetadataManager.Snapshot;
+            ControllerMetadataSnapshot snapshot = controllerMetadataManager.Snapshot;
             return new ClusterDescription
             {
                 ClusterId = snapshot.ClusterId,
@@ -1313,16 +1316,16 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken, nameof(DescribeFeaturesAsync)).ConfigureAwait(false);
             // Use the leased node's metadata ID, not connection.BrokerId: a pooled connection can still
             // carry the bootstrap identity (-1), which ApiVersions v5 cannot pair with the cluster ID.
-            var brokerNodeId = _controllerMetadataManager is null ? GetAnyBrokerNodeId() : -1;
-            using var connectionLease = _controllerMetadataManager is null
+            int brokerNodeId = _controllerMetadataManager is null ? GetAnyBrokerNodeId() : -1;
+            using KafkaConnectionLease connectionLease = _controllerMetadataManager is null
                 ? await _connectionPool.LeaseConnectionAsync(brokerNodeId, attemptToken).ConfigureAwait(false)
                 : await LeaseControllerAsync(Protocol.ApiKey.ApiVersions, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
-            var request = CreateFeatureRequest(
+            IKafkaConnection connection = connectionLease.Connection;
+            ApiVersionsRequest request = CreateFeatureRequest(
                 connection,
                 _controllerMetadataManager?.Snapshot.ActiveControllerId ?? brokerNodeId,
-                out var apiVersion);
-            var response = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                out short apiVersion);
+            ApiVersionsResponse response = await connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 request, apiVersion, attemptToken).ConfigureAwait(false);
             return MapFeatureResponse(response);
         }, cancellationToken, timeoutMs, nameof(DescribeFeaturesAsync)).ConfigureAwait(false);
@@ -1339,7 +1342,7 @@ public sealed partial class AdminClient :
             ApiVersionsRequest.LowestSupportedVersion,
             ApiVersionsRequest.HighestSupportedVersion);
         // v5 sends the expected identity as a pair; with either half unknown, send the bootstrap identity.
-        var clusterId = apiVersion >= 5 && nodeId >= 0
+        string? clusterId = apiVersion >= 5 && nodeId >= 0
             ? _controllerMetadataManager?.Snapshot.ClusterId ?? _metadataManager.Metadata.ClusterId
             : null;
         return new ApiVersionsRequest
@@ -1365,8 +1368,8 @@ public sealed partial class AdminClient :
             _controllerMetadataManager?.Snapshot.ClusterId ?? _metadataManager.Metadata.ClusterId,
             capabilities);
         _metadataManager.GetClusterFinalizedFeatureMetadata(
-            out var finalizedFeaturesEpoch,
-            out var finalizedFeatureData);
+            out long finalizedFeaturesEpoch,
+            out IReadOnlyDictionary<string, (short MinVersion, short MaxVersion)> finalizedFeatureData);
 
         return new FeatureMetadata
         {
@@ -1394,7 +1397,7 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(updates);
 
         var updateData = new List<UpdateFeatureData>(updates.Count);
-        foreach (var update in updates)
+        foreach (KeyValuePair<string, FeatureUpdate> update in updates)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(update.Key);
             ArgumentNullException.ThrowIfNull(update.Value);
@@ -1414,15 +1417,15 @@ public sealed partial class AdminClient :
             });
         }
 
-        var opts = options ?? new UpdateFeaturesOptions();
+        UpdateFeaturesOptions opts = options ?? new UpdateFeaturesOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
         return await WithRetryAsync<IReadOnlyDictionary<string, FeatureUpdateResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UpdateFeatures, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UpdateFeatures, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.UpdateFeatures,
                 UpdateFeaturesRequest.LowestSupportedVersion,
@@ -1433,7 +1436,7 @@ public sealed partial class AdminClient :
                     "Validate-only feature updates require UpdateFeatures v1 or later.");
             }
 
-            var response = await controller.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
+            UpdateFeaturesResponse response = await controller.SendAsync<UpdateFeaturesRequest, UpdateFeaturesResponse>(
                 new UpdateFeaturesRequest
                 {
                     TimeoutMs = opts.TimeoutMs,
@@ -1474,9 +1477,9 @@ public sealed partial class AdminClient :
         Dictionary<string, List<PartitionInfo>> partitionAccumulator,
         IEnumerable<TopicDescription> pageTopics)
     {
-        foreach (var topic in pageTopics)
+        foreach (TopicDescription topic in pageTopics)
         {
-            if (!partitionAccumulator.TryGetValue(topic.Name, out var partitions))
+            if (!partitionAccumulator.TryGetValue(topic.Name, out List<PartitionInfo>? partitions))
             {
                 partitions = new List<PartitionInfo>(topic.Partitions);
                 partitionAccumulator[topic.Name] = partitions;
@@ -1548,7 +1551,7 @@ public sealed partial class AdminClient :
     {
         var result = new List<Guid>();
         var seen = new HashSet<Guid>();
-        foreach (var topicId in topicIds)
+        foreach (Guid topicId in topicIds)
         {
             if (topicId == Guid.Empty)
             {
@@ -1584,10 +1587,10 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken, nameof(DescribeConsumerGroupsAsync)).ConfigureAwait(false);
             // Find coordinator for each group and batch groups by coordinator.
             var groupsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var groupId in groupIdList)
+            foreach (string groupId in groupIdList)
             {
-                var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-                if (!groupsByCoordinator.TryGetValue(coordinatorId, out var groups))
+                int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+                if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? groups))
                 {
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
@@ -1606,17 +1609,17 @@ public sealed partial class AdminClient :
         IReadOnlyDictionary<int, List<string>> groupsByCoordinator,
         CancellationToken cancellationToken)
     {
-        var (descriptions, classicFallbackGroups) = await DescribeConsumerGroupsWithKip848Async(
+        (Dictionary<string, GroupDescription> descriptions, Dictionary<int, List<string>> classicFallbackGroups) = await DescribeConsumerGroupsWithKip848Async(
             groupsByCoordinator,
             cancellationToken).ConfigureAwait(false);
 
         if (classicFallbackGroups.Count > 0)
         {
-            var classicDescriptions = await DescribeConsumerGroupsWithClassicApiAsync(
+            IReadOnlyDictionary<string, GroupDescription> classicDescriptions = await DescribeConsumerGroupsWithClassicApiAsync(
                 classicFallbackGroups,
                 cancellationToken).ConfigureAwait(false);
 
-            foreach (var (groupId, description) in classicDescriptions)
+            foreach ((string? groupId, GroupDescription? description) in classicDescriptions)
             {
                 descriptions[groupId] = description;
             }
@@ -1632,17 +1635,17 @@ public sealed partial class AdminClient :
         var result = new Dictionary<string, GroupDescription>();
         var classicFallbackGroups = new Dictionary<int, List<string>>();
 
-        foreach (var (coordinatorId, groups) in groupsByCoordinator)
+        foreach ((int coordinatorId, List<string>? groups) in groupsByCoordinator)
         {
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
             if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.ConsumerGroupDescribe))
             {
                 classicFallbackGroups[coordinatorId] = groups;
                 continue;
             }
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.ConsumerGroupDescribe,
                 ConsumerGroupDescribeRequest.LowestSupportedVersion,
@@ -1654,16 +1657,16 @@ public sealed partial class AdminClient :
                 IncludeAuthorizedOperations = true
             };
 
-            var response = await connection.SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
+            ConsumerGroupDescribeResponse response = await connection.SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
                 request,
                 apiVersion,
                 cancellationToken).ConfigureAwait(false);
 
-            foreach (var group in response.Groups)
+            foreach (ConsumerGroupDescribeGroup group in response.Groups)
             {
                 if (ShouldFallbackToClassicConsumerGroupApi(group.ErrorCode))
                 {
-                    if (!classicFallbackGroups.TryGetValue(coordinatorId, out var fallbackGroups))
+                    if (!classicFallbackGroups.TryGetValue(coordinatorId, out List<string>? fallbackGroups))
                     {
                         fallbackGroups = [];
                         classicFallbackGroups[coordinatorId] = fallbackGroups;
@@ -1675,7 +1678,7 @@ public sealed partial class AdminClient :
 
                 if (group.ErrorCode != Protocol.ErrorCode.None)
                 {
-                    var errorMessage = string.IsNullOrEmpty(group.ErrorMessage)
+                    string errorMessage = string.IsNullOrEmpty(group.ErrorMessage)
                         ? string.Empty
                         : $": {group.ErrorMessage}";
                     throw new Errors.GroupException(group.ErrorCode,
@@ -1729,11 +1732,11 @@ public sealed partial class AdminClient :
     {
         var result = new Dictionary<string, GroupDescription>();
 
-        foreach (var (coordinatorId, groups) in groupsByCoordinator)
+        foreach ((int coordinatorId, List<string>? groups) in groupsByCoordinator)
         {
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.DescribeGroups,
                 DescribeGroupsRequest.LowestSupportedVersion,
@@ -1745,16 +1748,16 @@ public sealed partial class AdminClient :
                 IncludeAuthorizedOperations = true
             };
 
-            var response = await connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
+            DescribeGroupsResponse response = await connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
                 request,
                 apiVersion,
                 cancellationToken).ConfigureAwait(false);
 
-            foreach (var group in response.Groups)
+            foreach (DescribeGroupsResponseGroup group in response.Groups)
             {
                 if (group.ErrorCode != Protocol.ErrorCode.None)
                 {
-                    var errorMessage = string.IsNullOrEmpty(group.ErrorMessage)
+                    string errorMessage = string.IsNullOrEmpty(group.ErrorMessage)
                         ? string.Empty
                         : $": {group.ErrorMessage}";
                     throw new Errors.GroupException(group.ErrorCode,
@@ -1791,7 +1794,7 @@ public sealed partial class AdminClient :
         ListConsumerGroupsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new ListConsumerGroupsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new ListConsumerGroupsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         return ListGroupsCoreAsync(
@@ -1808,22 +1811,22 @@ public sealed partial class AdminClient :
         ListTransactionsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new ListTransactionsOptions();
+        ListTransactionsOptions opts = options ?? new ListTransactionsOptions();
 
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var brokers = _metadataManager.Metadata.GetBrokers();
+            IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
             if (brokers.Count == 0)
             {
                 throw new InvalidOperationException("No brokers available");
             }
 
-            var responses = await Task.WhenAll(brokers.Select(async broker =>
+            (int CoordinatorId, ListTransactionsResponse Response)[] responses = await Task.WhenAll(brokers.Select(async broker =>
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(broker.NodeId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(broker.NodeId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.ListTransactions,
                     ListTransactionsRequest.LowestSupportedVersion,
@@ -1848,7 +1851,7 @@ public sealed partial class AdminClient :
                     DurationFilterMs = opts.DurationFilterMs,
                     TransactionalIdPattern = opts.TransactionalIdPattern
                 };
-                var response = await connection.SendAsync<ListTransactionsRequest, ListTransactionsResponse>(
+                ListTransactionsResponse response = await connection.SendAsync<ListTransactionsRequest, ListTransactionsResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
@@ -1866,14 +1869,14 @@ public sealed partial class AdminClient :
             var seenTransactionalIds = new HashSet<string>(StringComparer.Ordinal);
             var transactions = new List<TransactionListing>();
 
-            foreach (var (coordinatorId, response) in responses)
+            foreach ((int coordinatorId, ListTransactionsResponse? response) in responses)
             {
-                foreach (var unknownStateFilter in response.UnknownStateFilters)
+                foreach (string unknownStateFilter in response.UnknownStateFilters)
                 {
                     unknownStateFilters.Add(unknownStateFilter);
                 }
 
-                foreach (var state in response.TransactionStates)
+                foreach (ListTransactionsResponseState state in response.TransactionStates)
                 {
                     if (!seenTransactionalIds.Add(state.TransactionalId))
                     {
@@ -1914,10 +1917,10 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             var idsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var transactionalId in transactionalIdList)
+            foreach (string transactionalId in transactionalIdList)
             {
-                var coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
-                if (!idsByCoordinator.TryGetValue(coordinatorId, out var ids))
+                int coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
+                if (!idsByCoordinator.TryGetValue(coordinatorId, out List<string>? ids))
                 {
                     ids = [];
                     idsByCoordinator[coordinatorId] = ids;
@@ -1928,11 +1931,11 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<string, TransactionDescription>(StringComparer.Ordinal);
 
-            foreach (var (coordinatorId, ids) in idsByCoordinator)
+            foreach ((int coordinatorId, List<string>? ids) in idsByCoordinator)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DescribeTransactions,
                     DescribeTransactionsRequest.LowestSupportedVersion,
@@ -1942,12 +1945,12 @@ public sealed partial class AdminClient :
                     TransactionalIds = ids
                 };
 
-                var response = await connection.SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
+                DescribeTransactionsResponse response = await connection.SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
 
-                foreach (var state in response.TransactionStates)
+                foreach (DescribeTransactionsResponseState state in response.TransactionStates)
                 {
                     if (state.ErrorCode.IsRetriable() || state.ErrorCode.RequiresMetadataRefresh())
                     {
@@ -1994,22 +1997,22 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             var partitionsByLeader = new Dictionary<int, List<DescribeProducersRequestTopic>>();
 
-            foreach (var topicPartition in partitionList)
+            foreach (TopicPartition topicPartition in partitionList)
             {
-                var leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
+                BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
                 if (leaderNode is null)
                 {
                     throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                         $"No leader available for {topicPartition.Topic}-{topicPartition.Partition}");
                 }
 
-                if (!partitionsByLeader.TryGetValue(leaderNode.NodeId, out var leaderTopics))
+                if (!partitionsByLeader.TryGetValue(leaderNode.NodeId, out List<DescribeProducersRequestTopic>? leaderTopics))
                 {
                     leaderTopics = [];
                     partitionsByLeader[leaderNode.NodeId] = leaderTopics;
                 }
 
-                var topicEntry = leaderTopics.FirstOrDefault(t => t.Name == topicPartition.Topic);
+                DescribeProducersRequestTopic? topicEntry = leaderTopics.FirstOrDefault(t => t.Name == topicPartition.Topic);
                 if (topicEntry is null)
                 {
                     topicEntry = new DescribeProducersRequestTopic
@@ -2025,11 +2028,11 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<TopicPartition, DescribeProducersResultInfo>();
 
-            foreach (var (leaderId, topics) in partitionsByLeader)
+            foreach ((int leaderId, List<DescribeProducersRequestTopic>? topics) in partitionsByLeader)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DescribeProducers,
                     DescribeProducersRequest.LowestSupportedVersion,
@@ -2039,14 +2042,14 @@ public sealed partial class AdminClient :
                     Topics = topics
                 };
 
-                var response = await connection.SendAsync<DescribeProducersRequest, DescribeProducersResponse>(
+                DescribeProducersResponse response = await connection.SendAsync<DescribeProducersRequest, DescribeProducersResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
 
-                foreach (var topic in response.Topics)
+                foreach (DescribeProducersResponseTopic topic in response.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (DescribeProducersResponsePartition partition in topic.Partitions)
                     {
                         if (partition.ErrorCode.IsRetriable() || partition.ErrorCode.RequiresMetadataRefresh())
                         {
@@ -2096,7 +2099,7 @@ public sealed partial class AdminClient :
             ArgumentOutOfRangeException.ThrowIfNegative(options.TimeoutMs);
         }
 
-        var transactionTimeoutMs = options?.TimeoutMs ?? _options.RequestTimeoutMs;
+        int transactionTimeoutMs = options?.TimeoutMs ?? _options.RequestTimeoutMs;
 
         // Kept across attempts. Each InitProducerId bumps the producer epoch, so an ID whose fence
         // a coordinator already answered is not looked up or sent again: a second bump could fence
@@ -2114,7 +2117,7 @@ public sealed partial class AdminClient :
             // those results, and a caller retrying the whole call would fence them again. The
             // results are returned instead: an ID whose fence was in flight already carries its
             // unknown outcome, and an ID never sent is marked OPERATION_NOT_ATTEMPTED.
-            foreach (var transactionalId in transactionalIdList)
+            foreach (string transactionalId in transactionalIdList)
             {
                 result.TryAdd(transactionalId, new FenceProducersResultInfo
                 {
@@ -2133,15 +2136,15 @@ public sealed partial class AdminClient :
                 {
                     await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
                     var idsByCoordinator = new Dictionary<int, List<string>>();
-                    foreach (var transactionalId in transactionalIdList)
+                    foreach (string transactionalId in transactionalIdList)
                     {
                         if (result.ContainsKey(transactionalId))
                         {
                             continue;
                         }
 
-                        var coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
-                        if (!idsByCoordinator.TryGetValue(coordinatorId, out var ids))
+                        int coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
+                        if (!idsByCoordinator.TryGetValue(coordinatorId, out List<string>? ids))
                         {
                             ids = [];
                             idsByCoordinator[coordinatorId] = ids;
@@ -2150,22 +2153,22 @@ public sealed partial class AdminClient :
                         ids.Add(transactionalId);
                     }
 
-                    foreach (var (coordinatorId, ids) in idsByCoordinator)
+                    foreach ((int coordinatorId, List<string>? ids) in idsByCoordinator)
                     {
-                        using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-                        var connection = connectionLease.Connection;
+                        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+                        IKafkaConnection connection = connectionLease.Connection;
                         if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.InitProducerId))
                         {
                             throw new Errors.BrokerVersionException($"Broker {coordinatorId} does not support InitProducerId (API key 22).");
                         }
 
-                        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                             connection,
                             Protocol.ApiKey.InitProducerId,
                             InitProducerIdRequest.LowestSupportedVersion,
                             InitProducerIdRequest.HighestSupportedVersion);
 
-                        foreach (var transactionalId in ids)
+                        foreach (string transactionalId in ids)
                         {
                             var request = new InitProducerIdRequest
                             {
@@ -2267,13 +2270,13 @@ public sealed partial class AdminClient :
             EnsureControllerOperationSupported(nameof(ForceTerminateTransactionAsync));
         }
 
-        var results = await FenceProducersAsync(
+        IReadOnlyDictionary<string, FenceProducersResultInfo> results = await FenceProducersAsync(
             [transactionalId],
             options?.TimeoutMs is { } configuredTimeoutMs
                 ? new FenceProducersOptions { TimeoutMs = configuredTimeoutMs }
                 : null,
             cancellationToken).ConfigureAwait(false);
-        var result = results[transactionalId];
+        FenceProducersResultInfo result = results[transactionalId];
         return new ForceTerminateTransactionResultInfo
         {
             TransactionalId = result.TransactionalId,
@@ -2293,8 +2296,8 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var topicPartition = transaction.TopicPartition;
-            var leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
+            TopicPartition topicPartition = transaction.TopicPartition;
+            BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(topicPartition.Topic, topicPartition.Partition);
             if (leaderNode is null)
             {
                 throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
@@ -2323,25 +2326,25 @@ public sealed partial class AdminClient :
                 ]
             };
 
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(leaderNode.NodeId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(leaderNode.NodeId, attemptToken).ConfigureAwait(false);
 
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
             if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.WriteTxnMarkers))
             {
                 throw new Errors.BrokerVersionException($"Broker {leaderNode.NodeId} does not support WriteTxnMarkers (API key 27).");
             }
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.WriteTxnMarkers,
                 WriteTxnMarkersRequest.LowestSupportedVersion,
                 WriteTxnMarkersRequest.HighestSupportedVersion);
-            var response = await connection.SendAsync<WriteTxnMarkersRequest, WriteTxnMarkersResponse>(
+            WriteTxnMarkersResponse response = await connection.SendAsync<WriteTxnMarkersRequest, WriteTxnMarkersResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 
-            var partitionResult = FindAbortTransactionPartition(response, transaction);
+            WriteTxnMarkersResponsePartition partitionResult = FindAbortTransactionPartition(response, transaction);
             if (partitionResult.ErrorCode.IsRetriable() || partitionResult.ErrorCode.RequiresMetadataRefresh())
             {
                 throw new KafkaException(partitionResult.ErrorCode,
@@ -2376,15 +2379,15 @@ public sealed partial class AdminClient :
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             // Find coordinator for each group and batch by coordinator
             var groupsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var groupId in groupIdList)
+            foreach (string groupId in groupIdList)
             {
                 if (deletedGroups.Contains(groupId))
                 {
                     continue;
                 }
 
-                var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-                if (!groupsByCoordinator.TryGetValue(coordinatorId, out var groups))
+                int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+                if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? groups))
                 {
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
@@ -2393,11 +2396,11 @@ public sealed partial class AdminClient :
                 groups.Add(groupId);
             }
 
-            foreach (var (coordinatorId, groups) in groupsByCoordinator)
+            foreach ((int coordinatorId, List<string>? groups) in groupsByCoordinator)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DeleteGroups,
                     DeleteGroupsRequest.LowestSupportedVersion,
@@ -2433,7 +2436,7 @@ public sealed partial class AdminClient :
                 // call now instead of waiting behind a sibling's retry.
                 Errors.GroupException? failure = null;
                 Errors.GroupException? definitiveFailure = null;
-                foreach (var groupResult in response.Results)
+                foreach (DeleteGroupsResponseResult groupResult in response.Results)
                 {
                     if (groupResult.ErrorCode == Protocol.ErrorCode.None ||
                         (groupResult.ErrorCode == Protocol.ErrorCode.GroupIdNotFound &&
@@ -2485,13 +2488,13 @@ public sealed partial class AdminClient :
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         ArgumentNullException.ThrowIfNull(members);
 
-        var memberList = members.ToArray();
+        ConsumerGroupMemberToRemove[] memberList = members.ToArray();
         if (memberList.Length == 0)
         {
             throw new ArgumentException("At least one static member is required.", nameof(members));
         }
 
-        foreach (var member in memberList)
+        foreach (ConsumerGroupMemberToRemove member in memberList)
         {
             ArgumentNullException.ThrowIfNull(member);
             ArgumentException.ThrowIfNullOrWhiteSpace(member.GroupInstanceId);
@@ -2504,7 +2507,7 @@ public sealed partial class AdminClient :
 #else
             var identities = new HashSet<string>(memberList.Length, StringComparer.Ordinal);
 #endif
-            foreach (var member in memberList)
+            foreach (ConsumerGroupMemberToRemove member in memberList)
             {
                 if (!identities.Add(member.GroupInstanceId))
                 {
@@ -2522,17 +2525,17 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.LeaveGroup,
                 LeaveGroupRequest.LowestSupportedVersion,
                 LeaveGroupRequest.HighestSupportedVersion);
             var requestMembers = new LeaveGroupRequestMember[memberList.Length];
-            for (var index = 0; index < memberList.Length; index++)
+            for (int index = 0; index < memberList.Length; index++)
             {
                 requestMembers[index] = new LeaveGroupRequestMember
                 {
@@ -2583,9 +2586,9 @@ public sealed partial class AdminClient :
             }
 
             var results = new ConsumerGroupMemberRemovalResult[response.Members.Count];
-            for (var index = 0; index < results.Length; index++)
+            for (int index = 0; index < results.Length; index++)
             {
-                var member = response.Members[index];
+                LeaveGroupResponseMember member = response.Members[index];
                 results[index] = new ConsumerGroupMemberRemovalResult
                 {
                     MemberId = member.MemberId,
@@ -2614,9 +2617,9 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             // Find group coordinator
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new OffsetFetchRequest
             {
@@ -2624,13 +2627,13 @@ public sealed partial class AdminClient :
                 Topics = null // Fetch all
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.OffsetFetch,
                 OffsetFetchRequest.LowestSupportedVersion,
                 OffsetFetchRequest.TopicIdVersion - 1); // Fetch-all has no request-local name-to-ID mapping.
 
-            var response = await connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
+            OffsetFetchResponse response = await connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -2647,10 +2650,10 @@ public sealed partial class AdminClient :
             if (apiVersion >= 8)
             {
                 OffsetFetchResponseGroup? matchedGroup = null;
-                var groups = response.Groups;
-                for (var index = 0; index < (groups?.Count ?? 0); index++)
+                IReadOnlyList<OffsetFetchResponseGroup>? groups = response.Groups;
+                for (int index = 0; index < (groups?.Count ?? 0); index++)
                 {
-                    var group = groups![index];
+                    OffsetFetchResponseGroup group = groups![index];
                     if (group.GroupId == groupId)
                     {
                         matchedGroup = group;
@@ -2673,13 +2676,13 @@ public sealed partial class AdminClient :
 
             if (topics is not null)
             {
-                for (var topicIndex = 0; topicIndex < topics.Count; topicIndex++)
+                for (int topicIndex = 0; topicIndex < topics.Count; topicIndex++)
                 {
-                    var topic = topics[topicIndex];
-                    var partitions = topic.Partitions;
-                    for (var partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+                    OffsetFetchResponseTopic topic = topics[topicIndex];
+                    IReadOnlyList<OffsetFetchResponsePartition> partitions = topic.Partitions;
+                    for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
                     {
-                        var partition = partitions[partitionIndex];
+                        OffsetFetchResponsePartition partition = partitions[partitionIndex];
                         if (partition.ErrorCode != Protocol.ErrorCode.None)
                         {
                             throw ConsumerGroupOffsetQueryError(groupId, partition.ErrorCode);
@@ -2717,11 +2720,11 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.OffsetCommit,
                 OffsetCommitRequest.LowestSupportedVersion,
@@ -2734,7 +2737,7 @@ public sealed partial class AdminClient :
             if (topicIdMap is not null)
             {
                 var topicIdOffsets = new List<OffsetCommitRequestTopic>(topicOffsets.Count);
-                foreach (var topic in topicOffsets)
+                foreach (OffsetCommitRequestTopic topic in topicOffsets)
                 {
                     topicIdOffsets.Add(new OffsetCommitRequestTopic
                     {
@@ -2755,24 +2758,24 @@ public sealed partial class AdminClient :
                 Topics = requestTopics
             };
 
-            var response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
+            OffsetCommitResponse response = await connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 
-            var responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
+            ClusterMetadataSnapshot? responseSnapshot = topicIdMap?.CaptureResponseSnapshot();
 
             // Check for errors
-            foreach (var topic in response.Topics)
+            foreach (OffsetCommitResponseTopic topic in response.Topics)
             {
-                var topicName = topicIdMap is null
+                string topicName = topicIdMap is null
                     ? topic.Name
                     : topicIdMap.MatchResponseTopic(
                         topic.TopicId,
                         responseSnapshot!,
                         "AlterConsumerGroupOffsets",
                         responseMismatchIsRetriable: false);
-                foreach (var partition in topic.Partitions)
+                foreach (OffsetCommitResponsePartition partition in topic.Partitions)
                 {
                     if (partition.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -2794,17 +2797,17 @@ public sealed partial class AdminClient :
             // Group offsets by partition leader
             var partitionsByLeader = new Dictionary<int, List<(TopicPartition Tp, long Offset)>>();
 
-            foreach (var (tp, offset) in offsets)
+            foreach ((TopicPartition tp, long offset) in offsets)
             {
-                var leaderNode = _metadataManager.Metadata.GetPartitionLeader(tp.Topic, tp.Partition);
+                BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(tp.Topic, tp.Partition);
                 if (leaderNode is null)
                 {
                     throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                         $"No leader available for {tp.Topic}-{tp.Partition}");
                 }
 
-                var leaderId = leaderNode.NodeId;
-                if (!partitionsByLeader.TryGetValue(leaderId, out var leaderOffsets))
+                int leaderId = leaderNode.NodeId;
+                if (!partitionsByLeader.TryGetValue(leaderId, out List<(TopicPartition Tp, long Offset)>? leaderOffsets))
                 {
                     leaderOffsets = [];
                     partitionsByLeader[leaderId] = leaderOffsets;
@@ -2815,11 +2818,11 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<TopicPartition, long>();
 
-            foreach (var (leaderId, leaderOffsets) in partitionsByLeader)
+            foreach ((int leaderId, List<(TopicPartition Tp, long Offset)>? leaderOffsets) in partitionsByLeader)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DeleteRecords,
                     DeleteRecordsRequest.LowestSupportedVersion,
@@ -2843,14 +2846,14 @@ public sealed partial class AdminClient :
                     Topics = topics
                 };
 
-                var response = await connection.SendAsync<DeleteRecordsRequest, DeleteRecordsResponse>(
+                DeleteRecordsResponse response = await connection.SendAsync<DeleteRecordsRequest, DeleteRecordsResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
 
-                foreach (var topic in response.Topics)
+                foreach (DeleteRecordsResponseTopic topic in response.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (DeleteRecordsResponsePartition partition in topic.Partitions)
                     {
                         var tp = new TopicPartition(topic.Name, partition.PartitionIndex);
 
@@ -2900,8 +2903,8 @@ public sealed partial class AdminClient :
                 return;
             }
 
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreatePartitions, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreatePartitions, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new CreatePartitionsRequest
             {
@@ -2910,7 +2913,7 @@ public sealed partial class AdminClient :
                 ValidateOnly = validateOnly
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.CreatePartitions,
                 CreatePartitionsRequest.LowestSupportedVersion,
@@ -2930,7 +2933,7 @@ public sealed partial class AdminClient :
             {
                 if (!validateOnly && writeContext.WriteStarted)
                 {
-                    foreach (var topic in topics)
+                    foreach (CreatePartitionsTopic topic in topics)
                     {
                         ambiguousTopics.Add(topic.Name);
                     }
@@ -2945,7 +2948,7 @@ public sealed partial class AdminClient :
             KafkaException? definitiveFailure = null;
             KafkaException? retryFailure = null;
             HashSet<string>? retryTopics = null;
-            foreach (var topicResult in response.Results)
+            foreach (CreatePartitionsResponseResult topicResult in response.Results)
             {
                 if (topicResult.ErrorCode == Protocol.ErrorCode.None)
                 {
@@ -3000,9 +3003,9 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(reassignments);
 
-        var opts = options ?? new AlterPartitionReassignmentsOptions();
+        AlterPartitionReassignmentsOptions opts = options ?? new AlterPartitionReassignmentsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var topics = BuildAlterPartitionReassignmentTopics(reassignments);
+        List<AlterPartitionReassignmentsRequestTopic> topics = BuildAlterPartitionReassignmentTopics(reassignments);
         if (topics.Count == 0)
         {
             return;
@@ -3023,8 +3026,8 @@ public sealed partial class AdminClient :
                 return;
             }
 
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AlterPartitionReassignments, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AlterPartitionReassignments, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new AlterPartitionReassignmentsRequest
             {
@@ -3033,7 +3036,7 @@ public sealed partial class AdminClient :
                 Topics = topics
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.AlterPartitionReassignments,
                 AlterPartitionReassignmentsRequest.LowestSupportedVersion,
@@ -3082,9 +3085,9 @@ public sealed partial class AdminClient :
             KafkaException? definitiveFailure = null;
             KafkaException? retryFailure = null;
             HashSet<TopicPartition>? retryPartitions = null;
-            foreach (var topic in response.Responses)
+            foreach (AlterPartitionReassignmentsResponseTopic topic in response.Responses)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (AlterPartitionReassignmentsResponsePartition partition in topic.Partitions)
                 {
                     var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
                     if (partition.ErrorCode == Protocol.ErrorCode.None ||
@@ -3131,9 +3134,9 @@ public sealed partial class AdminClient :
         HashSet<TopicPartition> partitions,
         IReadOnlyList<AlterPartitionReassignmentsRequestTopic> topics)
     {
-        foreach (var topic in topics)
+        foreach (AlterPartitionReassignmentsRequestTopic topic in topics)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (AlterPartitionReassignmentsRequestPartition partition in topic.Partitions)
             {
                 partitions.Add(new TopicPartition(topic.Name, partition.PartitionIndex));
             }
@@ -3144,9 +3147,9 @@ public sealed partial class AdminClient :
         HashSet<TopicPartition> partitions,
         IReadOnlyList<AlterPartitionReassignmentsRequestTopic> topics)
     {
-        foreach (var topic in topics)
+        foreach (AlterPartitionReassignmentsRequestTopic topic in topics)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (AlterPartitionReassignmentsRequestPartition partition in topic.Partitions)
             {
                 if (!partitions.Contains(new TopicPartition(topic.Name, partition.PartitionIndex)))
                 {
@@ -3164,10 +3167,10 @@ public sealed partial class AdminClient :
         HashSet<TopicPartition> keep)
     {
         var remaining = new List<AlterPartitionReassignmentsRequestTopic>(topics.Count);
-        foreach (var topic in topics)
+        foreach (AlterPartitionReassignmentsRequestTopic topic in topics)
         {
             var partitions = new List<AlterPartitionReassignmentsRequestPartition>(topic.Partitions.Count);
-            foreach (var partition in topic.Partitions)
+            foreach (AlterPartitionReassignmentsRequestPartition partition in topic.Partitions)
             {
                 if (keep.Contains(new TopicPartition(topic.Name, partition.PartitionIndex)))
                 {
@@ -3189,15 +3192,15 @@ public sealed partial class AdminClient :
         ListPartitionReassignmentsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new ListPartitionReassignmentsOptions();
+        ListPartitionReassignmentsOptions opts = options ?? new ListPartitionReassignmentsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var topics = partitions is null ? null : BuildListPartitionReassignmentTopics(partitions);
+        List<ListPartitionReassignmentsRequestTopic>? topics = partitions is null ? null : BuildListPartitionReassignmentTopics(partitions);
 
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, PartitionReassignment>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(ListPartitionReassignmentsAsync)).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ListPartitionReassignments, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ListPartitionReassignments, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new ListPartitionReassignmentsRequest
             {
@@ -3205,13 +3208,13 @@ public sealed partial class AdminClient :
                 Topics = topics
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.ListPartitionReassignments,
                 ListPartitionReassignmentsRequest.LowestSupportedVersion,
                 ListPartitionReassignmentsRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<ListPartitionReassignmentsRequest, ListPartitionReassignmentsResponse>(
+            ListPartitionReassignmentsResponse response = await controller.SendAsync<ListPartitionReassignmentsRequest, ListPartitionReassignmentsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -3223,9 +3226,9 @@ public sealed partial class AdminClient :
             }
 
             var result = new Dictionary<TopicPartition, PartitionReassignment>();
-            foreach (var topic in response.Topics)
+            foreach (ListPartitionReassignmentsResponseTopic topic in response.Topics)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (OngoingPartitionReassignmentData partition in topic.Partitions)
                 {
                     result[new TopicPartition(topic.Name, partition.PartitionIndex)] = new PartitionReassignment
                     {
@@ -3247,7 +3250,7 @@ public sealed partial class AdminClient :
             .Select(kvp =>
             {
                 ValidateTopicPartition(kvp.Key);
-                var targetReplicas = kvp.Value.HasValue ? kvp.Value.Value.TargetReplicas : null;
+                IReadOnlyList<int>? targetReplicas = kvp.Value.HasValue ? kvp.Value.Value.TargetReplicas : null;
                 return new
                 {
                     TopicPartition = kvp.Key,
@@ -3307,7 +3310,7 @@ public sealed partial class AdminClient :
         DescribeUserScramCredentialsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new DescribeUserScramCredentialsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new DescribeUserScramCredentialsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         var usersList = users?.Select(u => new UserName { Name = u }).ToList();
@@ -3315,21 +3318,21 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<string, IReadOnlyList<ScramCredentialInfo>>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeUserScramCredentials, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeUserScramCredentials, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new DescribeUserScramCredentialsRequest
             {
                 Users = usersList
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DescribeUserScramCredentials,
                 DescribeUserScramCredentialsRequest.LowestSupportedVersion,
                 DescribeUserScramCredentialsRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<DescribeUserScramCredentialsRequest, DescribeUserScramCredentialsResponse>(
+            DescribeUserScramCredentialsResponse response = await controller.SendAsync<DescribeUserScramCredentialsRequest, DescribeUserScramCredentialsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -3343,7 +3346,7 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<string, IReadOnlyList<ScramCredentialInfo>>();
 
-            foreach (var userResult in response.Results)
+            foreach (DescribeUserScramCredentialsResult userResult in response.Results)
             {
                 // A named user without credentials is absent from the result, not a failed request.
                 if (userResult.ErrorCode == Protocol.ErrorCode.ResourceNotFound)
@@ -3377,14 +3380,14 @@ public sealed partial class AdminClient :
         AlterUserScramCredentialsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new AlterUserScramCredentialsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new AlterUserScramCredentialsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         // Materialize before retry to avoid re-enumeration of potentially lazy sequences
         var deletions = new List<ScramCredentialDeletion>();
         var upsertions = new List<ScramCredentialUpsertion>();
 
-        foreach (var alteration in alterations)
+        foreach (UserScramCredentialAlteration alteration in alterations)
         {
             switch (alteration)
             {
@@ -3397,8 +3400,8 @@ public sealed partial class AdminClient :
                     break;
 
                 case UserScramCredentialUpsertion upsertion:
-                    var salt = upsertion.Salt ?? RandomNumberGenerator.GetBytes(32);
-                    var saltedPassword = ComputeSaltedPassword(
+                    byte[] salt = upsertion.Salt ?? RandomNumberGenerator.GetBytes(32);
+                    byte[] saltedPassword = ComputeSaltedPassword(
                         upsertion.Password,
                         salt,
                         upsertion.Iterations,
@@ -3424,14 +3427,14 @@ public sealed partial class AdminClient :
         // rejected and the upsertion never applied". A credential deleted concurrently by another
         // client is also reported as success.
         HashSet<string>? deletionOnlyUsers = null;
-        foreach (var deletion in deletions)
+        foreach (ScramCredentialDeletion deletion in deletions)
         {
             (deletionOnlyUsers ??= new HashSet<string>(StringComparer.Ordinal)).Add(deletion.Name);
         }
 
         if (deletionOnlyUsers is not null)
         {
-            foreach (var upsertion in upsertions)
+            foreach (ScramCredentialUpsertion upsertion in upsertions)
             {
                 deletionOnlyUsers.Remove(upsertion.Name);
             }
@@ -3440,12 +3443,12 @@ public sealed partial class AdminClient :
         // later RESOURCE_NOT_FOUND into success. Users settled by an earlier answer are not sent
         // again.
         var pendingUsers = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var deletion in deletions)
+        foreach (ScramCredentialDeletion deletion in deletions)
         {
             pendingUsers.Add(deletion.Name);
         }
 
-        foreach (var upsertion in upsertions)
+        foreach (ScramCredentialUpsertion upsertion in upsertions)
         {
             pendingUsers.Add(upsertion.Name);
         }
@@ -3461,8 +3464,8 @@ public sealed partial class AdminClient :
                 return;
             }
 
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AlterUserScramCredentials, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AlterUserScramCredentials, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new AlterUserScramCredentialsRequest
             {
@@ -3470,7 +3473,7 @@ public sealed partial class AdminClient :
                 Upsertions = upsertions.Where(upsertion => pendingUsers.Contains(upsertion.Name)).ToList()
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.AlterUserScramCredentials,
                 AlterUserScramCredentialsRequest.LowestSupportedVersion,
@@ -3500,7 +3503,7 @@ public sealed partial class AdminClient :
             // and only users with a retriable answer are sent again.
             KafkaException? definitiveFailure = null;
             KafkaException? retryFailure = null;
-            foreach (var result in response.Results)
+            foreach (AlterUserScramCredentialsResult result in response.Results)
             {
                 if (result.ErrorCode == Protocol.ErrorCode.None ||
                     (result.ErrorCode == Protocol.ErrorCode.ResourceNotFound &&
@@ -3547,18 +3550,18 @@ public sealed partial class AdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filter);
-        var timeoutMs = (options ?? new DescribeClientQuotasOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new DescribeClientQuotasOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
-        var components = BuildDescribeClientQuotaComponents(filter);
+        List<DescribeClientQuotasRequestComponent> components = BuildDescribeClientQuotaComponents(filter);
 
         return await WithRetryAsync<IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var connectionLease = await LeaseBrokerOrControllerConnectionAsync(
+            using KafkaConnectionLease connectionLease = await LeaseBrokerOrControllerConnectionAsync(
                 Protocol.ApiKey.DescribeClientQuotas,
                 attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new DescribeClientQuotasRequest
             {
@@ -3566,13 +3569,13 @@ public sealed partial class AdminClient :
                 Strict = filter.Strict
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.DescribeClientQuotas,
                 DescribeClientQuotasRequest.LowestSupportedVersion,
                 DescribeClientQuotasRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
+            DescribeClientQuotasResponse response = await connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -3584,9 +3587,9 @@ public sealed partial class AdminClient :
             }
 
             var result = new Dictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>>();
-            foreach (var entry in response.Entries ?? [])
+            foreach (DescribeClientQuotasResponseEntry entry in response.Entries ?? [])
             {
-                var entity = MapClientQuotaEntity(entry.Entity);
+                ClientQuotaEntity entity = MapClientQuotaEntity(entry.Entity);
                 result[entity] = MapClientQuotaValues(entry.Values);
             }
 
@@ -3600,10 +3603,10 @@ public sealed partial class AdminClient :
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(alterations);
-        var timeoutMs = (options ?? new AlterClientQuotasOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new AlterClientQuotasOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
-        var opts = options ?? new AlterClientQuotasOptions();
+        AlterClientQuotasOptions opts = options ?? new AlterClientQuotasOptions();
 
         // Materialize before retry so an ambiguous retriable failure resends the exact
         // same final-value set/remove operations.
@@ -3616,10 +3619,10 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var connectionLease = await LeaseBrokerOrControllerConnectionAsync(
+            using KafkaConnectionLease connectionLease = await LeaseBrokerOrControllerConnectionAsync(
                 Protocol.ApiKey.AlterClientQuotas,
                 attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new AlterClientQuotasRequest
             {
@@ -3627,18 +3630,18 @@ public sealed partial class AdminClient :
                 ValidateOnly = opts.ValidateOnly
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.AlterClientQuotas,
                 AlterClientQuotasRequest.LowestSupportedVersion,
                 AlterClientQuotasRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(
+            AlterClientQuotasResponse response = await connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 
-            foreach (var entry in response.Entries)
+            foreach (AlterClientQuotasResponseEntry entry in response.Entries)
             {
                 if (entry.ErrorCode != Protocol.ErrorCode.None)
                 {
@@ -3704,7 +3707,7 @@ public sealed partial class AdminClient :
     private static IReadOnlyDictionary<string, double> MapClientQuotaValues(IReadOnlyList<DescribeClientQuotasValueData> values)
     {
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var value in values)
+        foreach (DescribeClientQuotasValueData value in values)
         {
             result[value.Key] = value.Value;
         }
@@ -3730,7 +3733,7 @@ public sealed partial class AdminClient :
         {
             Components = entity.Select(component =>
             {
-                var (entityType, entityName) = selector(component);
+                (string entityType, string? entityName) = selector(component);
                 return new ClientQuotaEntityComponent
                 {
                     EntityType = ClientQuotaEntityTypeNames.FromProtocolName(entityType),
@@ -3754,7 +3757,7 @@ public sealed partial class AdminClient :
                 "This Admin API requires broker bootstrap endpoints and cannot use controller bootstrap endpoints.");
         }
 
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0)
         {
             throw new InvalidOperationException("No brokers available");
@@ -3781,9 +3784,9 @@ public sealed partial class AdminClient :
     private Dictionary<int, List<ConfigResource>> GroupConfigResourcesByEndpoint(IEnumerable<ConfigResource> resources)
     {
         var groups = new Dictionary<int, List<ConfigResource>>();
-        foreach (var resource in resources)
+        foreach (ConfigResource resource in resources)
         {
-            var endpoint = -1;
+            int endpoint = -1;
             if (_controllerMetadataManager is null &&
                 (resource.Type == ConfigResourceType.BrokerLogger ||
                  (resource.Type == ConfigResourceType.Broker && resource.Name.Length != 0)) &&
@@ -3795,7 +3798,7 @@ public sealed partial class AdminClient :
                     nameof(resources));
             }
 
-            if (!groups.TryGetValue(endpoint, out var group))
+            if (!groups.TryGetValue(endpoint, out List<ConfigResource>? group))
             {
                 groups.Add(endpoint, group = []);
             }
@@ -3821,14 +3824,14 @@ public sealed partial class AdminClient :
 
         ControllerMetadataManager.EnsureSupported(apiKey);
         int? requestedControllerId = null;
-        foreach (var resource in resources)
+        foreach (ConfigResource resource in resources)
         {
             if (resource.Type != ConfigResourceType.BrokerLogger)
             {
                 continue;
             }
 
-            if (!int.TryParse(resource.Name, out var controllerId))
+            if (!int.TryParse(resource.Name, out int controllerId))
             {
                 throw new ArgumentException(
                     $"BrokerLogger resource '{resource.Name}' must identify a controller node ID.",
@@ -3862,12 +3865,12 @@ public sealed partial class AdminClient :
 
         var renewerList = renewers?.ToList();
         var protocolRenewers = renewerList?.Select(ToProtocolPrincipal).ToList();
-        var ownerPrincipal = owner is { } value ? ToProtocolPrincipal(value) : null;
-        var maxLifetimeMs = ToKafkaMilliseconds(maxLifetime, nameof(maxLifetime));
+        DelegationTokenPrincipalData? ownerPrincipal = owner is { } value ? ToProtocolPrincipal(value) : null;
+        long maxLifetimeMs = ToKafkaMilliseconds(maxLifetime, nameof(maxLifetime));
 
         // CreateDelegationToken has no client idempotency key; do not auto-retry after the broker may have minted a token.
-        using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateDelegationToken, cancellationToken).ConfigureAwait(false);
-        var controller = controllerLease.Connection;
+        using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateDelegationToken, cancellationToken).ConfigureAwait(false);
+        IKafkaConnection controller = controllerLease.Connection;
         var request = new CreateDelegationTokenRequest
         {
             Owner = ownerPrincipal,
@@ -3875,7 +3878,7 @@ public sealed partial class AdminClient :
             MaxLifetimeMs = maxLifetimeMs
         };
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             controller,
             Protocol.ApiKey.CreateDelegationToken,
             CreateDelegationTokenRequest.LowestSupportedVersion,
@@ -3886,7 +3889,7 @@ public sealed partial class AdminClient :
             throw new NotSupportedException("CreateDelegationToken owner override requires CreateDelegationToken API v3 or later.");
         }
 
-        var response = await controller.SendAsync<CreateDelegationTokenRequest, CreateDelegationTokenResponse>(
+        CreateDelegationTokenResponse response = await controller.SendAsync<CreateDelegationTokenRequest, CreateDelegationTokenResponse>(
             request,
             apiVersion,
             cancellationToken).ConfigureAwait(false);
@@ -3906,7 +3909,7 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(hmac);
 
-        var renewPeriodMs = ToKafkaMilliseconds(renewPeriod, nameof(renewPeriod));
+        long renewPeriodMs = ToKafkaMilliseconds(renewPeriod, nameof(renewPeriod));
 
         // A replay after a lost response renews again from the broker's later clock, which is the
         // result a successful call made at that moment would have had. The broker caps the expiry
@@ -3914,21 +3917,21 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<DateTimeOffset>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.RenewDelegationToken, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.RenewDelegationToken, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
             var request = new RenewDelegationTokenRequest
             {
                 Hmac = hmac,
                 RenewPeriodMs = renewPeriodMs
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.RenewDelegationToken,
                 RenewDelegationTokenRequest.LowestSupportedVersion,
                 RenewDelegationTokenRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<RenewDelegationTokenRequest, RenewDelegationTokenResponse>(
+            RenewDelegationTokenResponse response = await controller.SendAsync<RenewDelegationTokenRequest, RenewDelegationTokenResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -3949,28 +3952,28 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(hmac);
 
-        var expiryTimePeriodMs = ToKafkaMilliseconds(expiryTimePeriod, nameof(expiryTimePeriod));
+        long expiryTimePeriodMs = ToKafkaMilliseconds(expiryTimePeriod, nameof(expiryTimePeriod));
 
         // A negative period expires the token immediately and the broker deletes it, so a replay
         // after a lost response answers DELEGATION_TOKEN_NOT_FOUND. After a send that may have
         // applied, that answer means the token is gone as requested; it expired no later than
         // now. A replay with a non-negative period only moves the expiry and needs no handling.
-        var expireMayHaveApplied = false;
+        bool expireMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         return await WithRetryAsync<DateTimeOffset>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = expireMayHaveApplied;
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ExpireDelegationToken, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            bool isRetryAttempt = expireMayHaveApplied;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ExpireDelegationToken, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
             var request = new ExpireDelegationTokenRequest
             {
                 Hmac = hmac,
                 ExpiryTimePeriodMs = expiryTimePeriodMs
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.ExpireDelegationToken,
                 ExpireDelegationTokenRequest.LowestSupportedVersion,
@@ -4022,20 +4025,20 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyList<DelegationToken>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeDelegationToken, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeDelegationToken, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
             var request = new DescribeDelegationTokenRequest
             {
                 Owners = ownerList
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DescribeDelegationToken,
                 DescribeDelegationTokenRequest.LowestSupportedVersion,
                 DescribeDelegationTokenRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<DescribeDelegationTokenRequest, DescribeDelegationTokenResponse>(
+            DescribeDelegationTokenResponse response = await controller.SendAsync<DescribeDelegationTokenRequest, DescribeDelegationTokenResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -4077,7 +4080,7 @@ public sealed partial class AdminClient :
         CreateDelegationTokenResponse response,
         IReadOnlyList<DelegationTokenPrincipal>? renewers)
     {
-        var requester = response.TokenRequesterPrincipalType is not null && response.TokenRequesterPrincipalName is not null
+        DelegationTokenPrincipal? requester = response.TokenRequesterPrincipalType is not null && response.TokenRequesterPrincipalName is not null
             ? new DelegationTokenPrincipal(response.TokenRequesterPrincipalType, response.TokenRequesterPrincipalName)
             : (DelegationTokenPrincipal?)null;
 
@@ -4096,7 +4099,7 @@ public sealed partial class AdminClient :
 
     private static DelegationToken MapDelegationToken(DescribedDelegationTokenData token)
     {
-        var requester = token.TokenRequesterPrincipalType is not null && token.TokenRequesterPrincipalName is not null
+        DelegationTokenPrincipal? requester = token.TokenRequesterPrincipalType is not null && token.TokenRequesterPrincipalName is not null
             ? new DelegationTokenPrincipal(token.TokenRequesterPrincipalType, token.TokenRequesterPrincipalName)
             : (DelegationTokenPrincipal?)null;
 
@@ -4122,11 +4125,11 @@ public sealed partial class AdminClient :
 
     private static byte[] ComputeSaltedPassword(string password, byte[] salt, int iterations, ScramMechanism mechanism)
     {
-        var hashAlgorithm = mechanism == ScramMechanism.ScramSha256
+        HashAlgorithmName hashAlgorithm = mechanism == ScramMechanism.ScramSha256
             ? HashAlgorithmName.SHA256
             : HashAlgorithmName.SHA512;
 
-        var hashSize = mechanism == ScramMechanism.ScramSha256 ? 32 : 64;
+        int hashSize = mechanism == ScramMechanism.ScramSha256 ? 32 : 64;
 
         return Rfc2898DeriveBytes.Pbkdf2(
             Encoding.UTF8.GetBytes(password),
@@ -4141,15 +4144,15 @@ public sealed partial class AdminClient :
         DescribeConfigsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new DescribeConfigsOptions();
+        DescribeConfigsOptions opts = options ?? new DescribeConfigsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var groups = GroupConfigResourcesByEndpoint(resources);
+        Dictionary<int, List<ConfigResource>> groups = GroupConfigResourcesByEndpoint(resources);
 
         return await WithRetryAsync<IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(DescribeConfigsAsync)).ConfigureAwait(false);
             var result = new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>();
-            foreach (var group in groups)
+            foreach (KeyValuePair<int, List<ConfigResource>> group in groups)
             {
                 await DescribeConfigsOnEndpointAsync(group.Key, group.Value, opts, result, attemptToken).ConfigureAwait(false);
             }
@@ -4165,13 +4168,13 @@ public sealed partial class AdminClient :
         Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result,
         CancellationToken attemptToken)
     {
-        using var connectionLease = await LeaseConfigEndpointAsync(
+        using KafkaConnectionLease connectionLease = await LeaseConfigEndpointAsync(
             endpoint,
             resourceList,
             Protocol.ApiKey.DescribeConfigs,
             attemptToken).ConfigureAwait(false);
 
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
         var request = new DescribeConfigsRequest
         {
@@ -4185,18 +4188,18 @@ public sealed partial class AdminClient :
             IncludeDocumentation = opts.IncludeDocumentation
         };
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             Protocol.ApiKey.DescribeConfigs,
             DescribeConfigsRequest.LowestSupportedVersion,
             DescribeConfigsRequest.HighestSupportedVersion);
 
-        var response = await connection.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
+        DescribeConfigsResponse response = await connection.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
             request,
             apiVersion,
             attemptToken).ConfigureAwait(false);
 
-        foreach (var resourceResult in response.Results)
+        foreach (DescribeConfigsResult resourceResult in response.Results)
         {
             if (resourceResult.ErrorCode != Protocol.ErrorCode.None)
             {
@@ -4237,17 +4240,17 @@ public sealed partial class AdminClient :
         AlterConfigsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new AlterConfigsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new AlterConfigsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
-        var opts = options ?? new AlterConfigsOptions();
-        var groups = GroupConfigResourcesByEndpoint(configs.Keys);
+        AlterConfigsOptions opts = options ?? new AlterConfigsOptions();
+        Dictionary<int, List<ConfigResource>> groups = GroupConfigResourcesByEndpoint(configs.Keys);
 
         // Replaying every endpoint after a failure is safe: a replacement is idempotent.
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            foreach (var group in groups)
+            foreach (KeyValuePair<int, List<ConfigResource>> group in groups)
             {
                 await AlterConfigsOnEndpointAsync(group.Key, group.Value, configs, opts, attemptToken).ConfigureAwait(false);
             }
@@ -4261,13 +4264,13 @@ public sealed partial class AdminClient :
         AlterConfigsOptions opts,
         CancellationToken attemptToken)
     {
-        using var connectionLease = await LeaseConfigEndpointAsync(
+        using KafkaConnectionLease connectionLease = await LeaseConfigEndpointAsync(
             endpoint,
             resources,
             Protocol.ApiKey.AlterConfigs,
             attemptToken).ConfigureAwait(false);
 
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
         var request = new AlterConfigsRequest
         {
@@ -4284,19 +4287,19 @@ public sealed partial class AdminClient :
             ValidateOnly = opts.ValidateOnly
         };
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             Protocol.ApiKey.AlterConfigs,
             AlterConfigsRequest.LowestSupportedVersion,
             AlterConfigsRequest.HighestSupportedVersion);
 
-        var response = await connection.SendAsync<AlterConfigsRequest, AlterConfigsResponse>(
+        AlterConfigsResponse response = await connection.SendAsync<AlterConfigsRequest, AlterConfigsResponse>(
             request,
             apiVersion,
             attemptToken).ConfigureAwait(false);
 
         // Check for errors
-        foreach (var resourceResponse in response.Responses)
+        foreach (AlterConfigsResourceResponse resourceResponse in response.Responses)
         {
             if (resourceResponse.ErrorCode != Protocol.ErrorCode.None)
             {
@@ -4312,11 +4315,11 @@ public sealed partial class AdminClient :
         IncrementalAlterConfigsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new IncrementalAlterConfigsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new IncrementalAlterConfigsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
-        var opts = options ?? new IncrementalAlterConfigsOptions();
-        var groups = GroupConfigResourcesByEndpoint(configs.Keys);
+        IncrementalAlterConfigsOptions opts = options ?? new IncrementalAlterConfigsOptions();
+        Dictionary<int, List<ConfigResource>> groups = GroupConfigResourcesByEndpoint(configs.Keys);
 
         // Replaying after a lost response, including endpoints that already succeeded, is safe:
         // SET and DELETE are idempotent, and the controller treats list values as a set, so a
@@ -4324,7 +4327,7 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            foreach (var group in groups)
+            foreach (KeyValuePair<int, List<ConfigResource>> group in groups)
             {
                 await IncrementalAlterConfigsOnEndpointAsync(group.Key, group.Value, configs, opts, attemptToken).ConfigureAwait(false);
             }
@@ -4338,13 +4341,13 @@ public sealed partial class AdminClient :
         IncrementalAlterConfigsOptions opts,
         CancellationToken attemptToken)
     {
-        using var connectionLease = await LeaseConfigEndpointAsync(
+        using KafkaConnectionLease connectionLease = await LeaseConfigEndpointAsync(
             endpoint,
             resources,
             Protocol.ApiKey.IncrementalAlterConfigs,
             attemptToken).ConfigureAwait(false);
 
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
         var request = new IncrementalAlterConfigsRequest
         {
@@ -4362,19 +4365,19 @@ public sealed partial class AdminClient :
             ValidateOnly = opts.ValidateOnly
         };
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             Protocol.ApiKey.IncrementalAlterConfigs,
             IncrementalAlterConfigsRequest.LowestSupportedVersion,
             IncrementalAlterConfigsRequest.HighestSupportedVersion);
 
-        var response = await connection.SendAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(
+        IncrementalAlterConfigsResponse response = await connection.SendAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(
             request,
             apiVersion,
             attemptToken).ConfigureAwait(false);
 
         // Check for errors
-        foreach (var resourceResponse in response.Responses)
+        foreach (IncrementalAlterConfigsResourceResponse resourceResponse in response.Responses)
         {
             if (resourceResponse.ErrorCode != Protocol.ErrorCode.None)
             {
@@ -4390,7 +4393,7 @@ public sealed partial class AdminClient :
         CreateAclsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new CreateAclsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new CreateAclsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         var bindings = aclBindings.ToList();
@@ -4413,32 +4416,32 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateAcls, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.CreateAcls, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new CreateAclsRequest
             {
                 Creations = creations
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.CreateAcls,
                 CreateAclsRequest.LowestSupportedVersion,
                 CreateAclsRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<CreateAclsRequest, CreateAclsResponse>(
+            CreateAclsResponse response = await controller.SendAsync<CreateAclsRequest, CreateAclsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 
             // Check for errors
-            for (var i = 0; i < response.Results.Count; i++)
+            for (int i = 0; i < response.Results.Count; i++)
             {
-                var result = response.Results[i];
+                AclCreationResult result = response.Results[i];
                 if (result.ErrorCode != Protocol.ErrorCode.None)
                 {
-                    var binding = bindings[i];
+                    AclBinding binding = bindings[i];
                     throw new KafkaException(result.ErrorCode,
                         $"Failed to create ACL for {binding.Pattern.Type}:{binding.Pattern.Name}: {result.ErrorMessage ?? result.ErrorCode.ToString()}");
                 }
@@ -4451,7 +4454,7 @@ public sealed partial class AdminClient :
         DeleteAclsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new DeleteAclsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new DeleteAclsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         var filterList = filters.ToList();
@@ -4478,15 +4481,15 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyList<AclBinding>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(DeleteAclsAsync)).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteAcls, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DeleteAcls, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new DeleteAclsRequest
             {
                 Filters = deleteFilters
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DeleteAcls,
                 DeleteAclsRequest.LowestSupportedVersion,
@@ -4526,8 +4529,8 @@ public sealed partial class AdminClient :
             // Check for errors and collect deleted ACLs. Every filter is read before a failure is
             // reported, because the answer decides whether the request may be sent again.
             KafkaException? failure = null;
-            var outcomeUnknown = false;
-            foreach (var filterResult in response.FilterResults)
+            bool outcomeUnknown = false;
+            foreach (DeleteAclsFilterResult filterResult in response.FilterResults)
             {
                 if (filterResult.ErrorCode != Protocol.ErrorCode.None)
                 {
@@ -4537,7 +4540,7 @@ public sealed partial class AdminClient :
                     continue;
                 }
 
-                foreach (var matchingAcl in filterResult.MatchingAcls)
+                foreach (DeleteAclsMatchingAcl matchingAcl in filterResult.MatchingAcls)
                 {
                     if (matchingAcl.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -4592,14 +4595,14 @@ public sealed partial class AdminClient :
         DescribeAclsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var timeoutMs = (options ?? new DescribeAclsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new DescribeAclsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         return await WithRetryAsync<IReadOnlyList<AclBinding>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(DescribeAclsAsync)).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeAcls, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeAcls, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new DescribeAclsRequest
             {
@@ -4612,13 +4615,13 @@ public sealed partial class AdminClient :
                 PermissionType = (sbyte)filter.Permission
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DescribeAcls,
                 DescribeAclsRequest.LowestSupportedVersion,
                 DescribeAclsRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<DescribeAclsRequest, DescribeAclsResponse>(
+            DescribeAclsResponse response = await controller.SendAsync<DescribeAclsRequest, DescribeAclsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -4631,9 +4634,9 @@ public sealed partial class AdminClient :
 
             var bindings = new List<AclBinding>();
 
-            foreach (var resource in response.Resources)
+            foreach (DescribeAclsResource resource in response.Resources)
             {
-                foreach (var acl in resource.Acls)
+                foreach (AclDescription acl in resource.Acls)
                 {
                     bindings.Add(new AclBinding
                     {
@@ -4666,7 +4669,7 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(groupId);
         ArgumentNullException.ThrowIfNull(partitions);
-        var timeoutMs = (options ?? new DeleteConsumerGroupOffsetsOptions()).TimeoutMs;
+        int timeoutMs = (options ?? new DeleteConsumerGroupOffsetsOptions()).TimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs);
 
         // Group partitions by topic — materialize before retry to avoid re-enumeration
@@ -4681,16 +4684,16 @@ public sealed partial class AdminClient :
                 }).ToList()
             })
             .ToList();
-        var deleteMayHaveApplied = false;
+        bool deleteMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = deleteMayHaveApplied;
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            bool isRetryAttempt = deleteMayHaveApplied;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new OffsetDeleteRequest
             {
@@ -4698,7 +4701,7 @@ public sealed partial class AdminClient :
                 Topics = topicPartitions
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.OffsetDelete,
                 OffsetDeleteRequest.LowestSupportedVersion,
@@ -4741,9 +4744,9 @@ public sealed partial class AdminClient :
             }
 
             // Check for per-partition errors
-            foreach (var topic in response.Topics)
+            foreach (OffsetDeleteResponseTopic topic in response.Topics)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (OffsetDeleteResponsePartition partition in topic.Partitions)
                 {
                     if (partition.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -4768,7 +4771,7 @@ public sealed partial class AdminClient :
         ListOffsetsOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new ListOffsetsOptions();
+        ListOffsetsOptions opts = options ?? new ListOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         var specList = specs.ToList();
 
@@ -4778,19 +4781,19 @@ public sealed partial class AdminClient :
             // Get partition leaders from metadata and group specs by leader
             var requestsByLeader = new Dictionary<int, ListOffsetsLeaderRequest>();
 
-            foreach (var spec in specList)
+            foreach (TopicPartitionOffsetSpec spec in specList)
             {
-                var leaderNode = _metadataManager.Metadata.GetPartitionLeader(spec.TopicPartition.Topic, spec.TopicPartition.Partition);
+                BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(spec.TopicPartition.Topic, spec.TopicPartition.Partition);
                 if (leaderNode is null)
                 {
                     throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                         $"No leader available for {spec.TopicPartition.Topic}-{spec.TopicPartition.Partition}");
                 }
 
-                var leaderId = leaderNode.NodeId;
-                var query = GetListOffsetsQuery(spec);
+                int leaderId = leaderNode.NodeId;
+                ListOffsetsQuery query = GetListOffsetsQuery(spec);
 
-                if (!requestsByLeader.TryGetValue(leaderId, out var leaderRequest))
+                if (!requestsByLeader.TryGetValue(leaderId, out ListOffsetsLeaderRequest? leaderRequest))
                 {
                     leaderRequest = new ListOffsetsLeaderRequest();
                     requestsByLeader[leaderId] = leaderRequest;
@@ -4802,7 +4805,7 @@ public sealed partial class AdminClient :
                     leaderRequest.RequiredSpec = spec.Spec;
                 }
 
-                var topicEntry = leaderRequest.Topics.FirstOrDefault(t => t.Name == spec.TopicPartition.Topic);
+                ListOffsetsRequestTopic? topicEntry = leaderRequest.Topics.FirstOrDefault(t => t.Name == spec.TopicPartition.Topic);
                 if (topicEntry is null)
                 {
                     topicEntry = new ListOffsetsRequestTopic
@@ -4826,12 +4829,12 @@ public sealed partial class AdminClient :
             var result = new Dictionary<TopicPartition, ListOffsetsResultInfo>();
 
             // Send requests to each leader
-            foreach (var (leaderId, leaderRequest) in requestsByLeader)
+            foreach ((int leaderId, ListOffsetsLeaderRequest? leaderRequest) in requestsByLeader)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(leaderId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
 
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.ListOffsets,
                     ListOffsetsRequest.LowestSupportedVersion,
@@ -4851,14 +4854,14 @@ public sealed partial class AdminClient :
                     TimeoutMs = opts.TimeoutMs
                 };
 
-                var response = await connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
+                ListOffsetsResponse response = await connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
 
-                foreach (var topic in response.Topics)
+                foreach (ListOffsetsResponseTopic topic in response.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (ListOffsetsResponsePartition partition in topic.Partitions)
                     {
                         var tp = new TopicPartition(topic.Name, partition.PartitionIndex);
 
@@ -4926,7 +4929,7 @@ public sealed partial class AdminClient :
         ElectLeadersOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var opts = options ?? new ElectLeadersOptions();
+        ElectLeadersOptions opts = options ?? new ElectLeadersOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
         // Materialize before retry to avoid re-enumeration of potentially lazy sequences
@@ -4950,8 +4953,8 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ElectLeaders, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.ElectLeaders, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
 
             var request = new ElectLeadersRequest
             {
@@ -4960,13 +4963,13 @@ public sealed partial class AdminClient :
                 TimeoutMs = opts.TimeoutMs
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.ElectLeaders,
                 ElectLeadersRequest.LowestSupportedVersion,
                 ElectLeadersRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<ElectLeadersRequest, ElectLeadersResponse>(
+            ElectLeadersResponse response = await controller.SendAsync<ElectLeadersRequest, ElectLeadersResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -4979,12 +4982,12 @@ public sealed partial class AdminClient :
 
             // Build results
             var results = new Dictionary<TopicPartition, ElectLeadersResultInfo>();
-            foreach (var topic in response.ReplicaElectionResults)
+            foreach (ElectLeadersResponseTopic topic in response.ReplicaElectionResults)
             {
-                foreach (var partition in topic.PartitionResult)
+                foreach (ElectLeadersResponsePartition partition in topic.PartitionResult)
                 {
                     var tp = new TopicPartition(topic.Topic, partition.PartitionId);
-                    var errorCode = partition.ErrorCode == Protocol.ErrorCode.ElectionNotNeeded
+                    ErrorCode errorCode = partition.ErrorCode == Protocol.ErrorCode.ElectionNotNeeded
                         ? Protocol.ErrorCode.None
                         : partition.ErrorCode;
 
@@ -5016,15 +5019,15 @@ public sealed partial class AdminClient :
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(DescribeMetadataQuorumAsync)).ConfigureAwait(false);
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeQuorum, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.DescribeQuorum, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.DescribeQuorum,
                 DescribeQuorumRequest.LowestSupportedVersion,
                 DescribeQuorumRequest.HighestSupportedVersion);
 
-            var response = await controller.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(
+            DescribeQuorumResponse response = await controller.SendAsync<DescribeQuorumRequest, DescribeQuorumResponse>(
                 new DescribeQuorumRequest
                 {
                     Topics =
@@ -5052,8 +5055,8 @@ public sealed partial class AdminClient :
                     response.ErrorMessage ?? $"DescribeQuorum failed: {response.ErrorCode}");
             }
 
-            var topic = response.Topics.FirstOrDefault(static t => string.Equals(t.TopicName, MetadataQuorumTopic, StringComparison.Ordinal));
-            var partition = topic?.Partitions.FirstOrDefault(static p => p.PartitionIndex == MetadataQuorumPartition);
+            DescribeQuorumResponseTopic? topic = response.Topics.FirstOrDefault(static t => string.Equals(t.TopicName, MetadataQuorumTopic, StringComparison.Ordinal));
+            DescribeQuorumResponsePartition? partition = topic?.Partitions.FirstOrDefault(static p => p.PartitionIndex == MetadataQuorumPartition);
             if (partition is null)
             {
                 throw new KafkaException(
@@ -5093,23 +5096,23 @@ public sealed partial class AdminClient :
             throw new ArgumentException("Voter directory ID must not be empty.", nameof(voterDirectoryId));
         }
 
-        var listenerData = BuildRaftVoterEndpoints(endpoints);
-        var opts = options ?? new AddRaftVoterOptions();
+        IReadOnlyList<RaftVoterEndpointData> listenerData = BuildRaftVoterEndpoints(endpoints);
+        AddRaftVoterOptions opts = options ?? new AddRaftVoterOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
 
         // A replay after a lost response answers DUPLICATE_VOTER. The leader checks only the
         // voter ID, so after a send that may have applied the voter set is read back and the
         // replay counts as success only when it holds this exact voter (ID and directory).
-        var addMayHaveApplied = false;
+        bool addMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = addMayHaveApplied;
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AddRaftVoter, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            bool isRetryAttempt = addMayHaveApplied;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.AddRaftVoter, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.AddRaftVoter,
                 AddRaftVoterRequest.LowestSupportedVersion,
@@ -5178,21 +5181,21 @@ public sealed partial class AdminClient :
             throw new ArgumentException("Voter directory ID must not be empty.", nameof(voterDirectoryId));
         }
 
-        var opts = options ?? new RemoveRaftVoterOptions();
+        RemoveRaftVoterOptions opts = options ?? new RemoveRaftVoterOptions();
 
         // A replay after a lost response answers VOTER_NOT_FOUND. The lost response may itself have
         // been that rejection (a stale directory ID), so after a send that may have applied, the
         // answer counts as success only when the quorum no longer holds this voter ID.
-        var removeMayHaveApplied = false;
+        bool removeMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = removeMayHaveApplied;
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.RemoveRaftVoter, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            bool isRetryAttempt = removeMayHaveApplied;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.RemoveRaftVoter, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.RemoveRaftVoter,
                 RemoveRaftVoterRequest.LowestSupportedVersion,
@@ -5249,16 +5252,16 @@ public sealed partial class AdminClient :
         // A replay after a lost response answers BROKER_ID_NOT_REGISTERED. After a send that
         // may have applied, that is the requested outcome. A registration removed concurrently
         // by another client is also reported as success.
-        var unregisterMayHaveApplied = false;
+        bool unregisterMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = unregisterMayHaveApplied;
-            using var controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UnregisterBroker, attemptToken).ConfigureAwait(false);
-            var controller = controllerLease.Connection;
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            bool isRetryAttempt = unregisterMayHaveApplied;
+            using KafkaConnectionLease controllerLease = await LeaseControllerAsync(Protocol.ApiKey.UnregisterBroker, attemptToken).ConfigureAwait(false);
+            IKafkaConnection controller = controllerLease.Connection;
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 controller,
                 Protocol.ApiKey.UnregisterBroker,
                 UnregisterBrokerRequest.LowestSupportedVersion,
@@ -5306,8 +5309,8 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(brokerIds);
 
-        var brokerIdList = brokerIds.Distinct().ToArray();
-        foreach (var brokerId in brokerIdList)
+        int[] brokerIdList = brokerIds.Distinct().ToArray();
+        foreach (int brokerId in brokerIdList)
         {
             if (brokerId < 0)
             {
@@ -5315,7 +5318,7 @@ public sealed partial class AdminClient :
             }
         }
 
-        var topicFilters = BuildDescribeLogDirsTopics(partitions);
+        IReadOnlyList<DescribeLogDirsRequestTopic>? topicFilters = BuildDescribeLogDirsTopics(partitions);
         if (brokerIdList.Length == 0)
         {
             return new Dictionary<int, IReadOnlyDictionary<string, LogDirDescription>>();
@@ -5325,16 +5328,16 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             // Fan out to all requested brokers in parallel.
-            var brokerResults = await Task.WhenAll(brokerIdList.Select(async brokerId =>
+            (int BrokerId, Dictionary<string, LogDirDescription> Result)[] brokerResults = await Task.WhenAll(brokerIdList.Select(async brokerId =>
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DescribeLogDirs,
                     DescribeLogDirsRequest.LowestSupportedVersion,
                     DescribeLogDirsRequest.HighestSupportedVersion);
-                var response = await connection.SendAsync<DescribeLogDirsRequest, DescribeLogDirsResponse>(
+                DescribeLogDirsResponse response = await connection.SendAsync<DescribeLogDirsRequest, DescribeLogDirsResponse>(
                     new DescribeLogDirsRequest { Topics = topicFilters },
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
@@ -5346,12 +5349,12 @@ public sealed partial class AdminClient :
                 }
 
                 var brokerResult = new Dictionary<string, LogDirDescription>();
-                foreach (var dir in response.Results)
+                foreach (DescribeLogDirsResponseDir dir in response.Results)
                 {
                     var replicas = new Dictionary<TopicPartition, ReplicaLogDirInfo>();
-                    foreach (var topic in dir.Topics)
+                    foreach (DescribeLogDirsResponseTopic topic in dir.Topics)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (DescribeLogDirsResponsePartition partition in topic.Partitions)
                         {
                             var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
                             replicas[topicPartition] = new ReplicaLogDirInfo
@@ -5377,7 +5380,7 @@ public sealed partial class AdminClient :
             })).ConfigureAwait(false);
 
             var results = new Dictionary<int, IReadOnlyDictionary<string, LogDirDescription>>(brokerResults.Length);
-            foreach (var brokerResult in brokerResults)
+            foreach ((int BrokerId, Dictionary<string, LogDirDescription> Result) brokerResult in brokerResults)
             {
                 results[brokerResult.BrokerId] = brokerResult.Result;
             }
@@ -5393,7 +5396,7 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(replicaAssignments);
 
         var assignments = new List<ReplicaLogDirAssignment>(replicaAssignments.Count);
-        foreach (var (replica, logDir) in replicaAssignments)
+        foreach ((TopicPartitionReplica replica, string? logDir) in replicaAssignments)
         {
             ValidateTopicPartitionReplica(replica, nameof(replicaAssignments));
             if (string.IsNullOrWhiteSpace(logDir))
@@ -5409,18 +5412,18 @@ public sealed partial class AdminClient :
             return new Dictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo>();
         }
 
-        var assignmentsByBroker = assignments.GroupBy(static a => a.Replica.BrokerId).ToArray();
+        IGrouping<int, ReplicaLogDirAssignment>[] assignmentsByBroker = assignments.GroupBy(static a => a.Replica.BrokerId).ToArray();
 
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             // Fan out to all target brokers in parallel.
-            var brokerResults = await Task.WhenAll(assignmentsByBroker.Select(async brokerAssignments =>
+            Dictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo>[] brokerResults = await Task.WhenAll(assignmentsByBroker.Select(async brokerAssignments =>
             {
-                var brokerId = brokerAssignments.Key;
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                int brokerId = brokerAssignments.Key;
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.AlterReplicaLogDirs,
                     AlterReplicaLogDirsRequest.LowestSupportedVersion,
@@ -5430,15 +5433,15 @@ public sealed partial class AdminClient :
                     Dirs = BuildAlterReplicaLogDirsRequestDirs(brokerAssignments)
                 };
 
-                var response = await connection.SendAsync<AlterReplicaLogDirsRequest, AlterReplicaLogDirsResponse>(
+                AlterReplicaLogDirsResponse response = await connection.SendAsync<AlterReplicaLogDirsRequest, AlterReplicaLogDirsResponse>(
                     request,
                     apiVersion,
                     attemptToken).ConfigureAwait(false);
 
                 var brokerResult = new Dictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo>();
-                foreach (var topic in response.Results)
+                foreach (AlterReplicaLogDirsResponseTopic topic in response.Results)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (AlterReplicaLogDirsResponsePartition partition in topic.Partitions)
                     {
                         var replica = new TopicPartitionReplica(topic.TopicName, partition.PartitionIndex, brokerId);
                         brokerResult[replica] = new AlterReplicaLogDirResultInfo
@@ -5453,9 +5456,9 @@ public sealed partial class AdminClient :
             })).ConfigureAwait(false);
 
             var results = new Dictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo>(replicaAssignments.Count);
-            foreach (var brokerResult in brokerResults)
+            foreach (Dictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo> brokerResult in brokerResults)
             {
-                foreach (var (replica, result) in brokerResult)
+                foreach ((TopicPartitionReplica replica, AlterReplicaLogDirResultInfo? result) in brokerResult)
                 {
                     results[replica] = result;
                 }
@@ -5472,7 +5475,7 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(replicas);
 
         var distinctReplicas = new HashSet<TopicPartitionReplica>();
-        foreach (var replica in replicas)
+        foreach (TopicPartitionReplica replica in replicas)
         {
             ValidateTopicPartitionReplica(replica, nameof(replicas));
             distinctReplicas.Add(replica);
@@ -5483,22 +5486,22 @@ public sealed partial class AdminClient :
             return new Dictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>();
         }
 
-        var replicasByBroker = distinctReplicas.GroupBy(static replica => replica.BrokerId).ToArray();
+        IGrouping<int, TopicPartitionReplica>[] replicasByBroker = distinctReplicas.GroupBy(static replica => replica.BrokerId).ToArray();
         return await WithRetryAsync<IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var brokerResults = await Task.WhenAll(replicasByBroker.Select(async brokerReplicas =>
+            Dictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>[] brokerResults = await Task.WhenAll(replicasByBroker.Select(async brokerReplicas =>
             {
-                var brokerId = brokerReplicas.Key;
-                var brokerReplicaList = brokerReplicas.ToArray();
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                int brokerId = brokerReplicas.Key;
+                TopicPartitionReplica[] brokerReplicaList = brokerReplicas.ToArray();
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokerId, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DescribeLogDirs,
                     DescribeLogDirsRequest.LowestSupportedVersion,
                     DescribeLogDirsRequest.HighestSupportedVersion);
-                var response = await connection.SendAsync<DescribeLogDirsRequest, DescribeLogDirsResponse>(
+                DescribeLogDirsResponse response = await connection.SendAsync<DescribeLogDirsRequest, DescribeLogDirsResponse>(
                     new DescribeLogDirsRequest
                     {
                         Topics = BuildDescribeReplicaLogDirsTopics(brokerReplicaList)
@@ -5507,21 +5510,21 @@ public sealed partial class AdminClient :
                     attemptToken).ConfigureAwait(false);
 
                 var replicaInfos = new Dictionary<TopicPartition, ReplicaLogDirAccumulator>(brokerReplicaList.Length);
-                foreach (var replica in brokerReplicaList)
+                foreach (TopicPartitionReplica replica in brokerReplicaList)
                 {
                     replicaInfos[replica.TopicPartition] = new ReplicaLogDirAccumulator();
                 }
 
                 if (response.ErrorCode == Protocol.ErrorCode.None)
                 {
-                    foreach (var directory in response.Results)
+                    foreach (DescribeLogDirsResponseDir directory in response.Results)
                     {
-                        foreach (var topic in directory.Topics)
+                        foreach (DescribeLogDirsResponseTopic topic in directory.Topics)
                         {
-                            foreach (var partition in topic.Partitions)
+                            foreach (DescribeLogDirsResponsePartition partition in topic.Partitions)
                             {
                                 var topicPartition = new TopicPartition(topic.Name, partition.PartitionIndex);
-                                if (!replicaInfos.TryGetValue(topicPartition, out var accumulator))
+                                if (!replicaInfos.TryGetValue(topicPartition, out ReplicaLogDirAccumulator? accumulator))
                                 {
                                     continue;
                                 }
@@ -5546,9 +5549,9 @@ public sealed partial class AdminClient :
                 }
 
                 var brokerResult = new Dictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>(brokerReplicaList.Length);
-                foreach (var replica in brokerReplicaList)
+                foreach (TopicPartitionReplica replica in brokerReplicaList)
                 {
-                    var accumulator = replicaInfos[replica.TopicPartition];
+                    ReplicaLogDirAccumulator accumulator = replicaInfos[replica.TopicPartition];
                     brokerResult[replica] = new DescribeReplicaLogDirResultInfo
                     {
                         TopicPartitionReplica = replica,
@@ -5566,9 +5569,9 @@ public sealed partial class AdminClient :
             })).ConfigureAwait(false);
 
             var results = new Dictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo>(distinctReplicas.Count);
-            foreach (var brokerResult in brokerResults)
+            foreach (Dictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> brokerResult in brokerResults)
             {
-                foreach (var (replica, result) in brokerResult)
+                foreach ((TopicPartitionReplica replica, DescribeReplicaLogDirResultInfo? result) in brokerResult)
                 {
                     results[replica] = result;
                 }
@@ -5582,10 +5585,10 @@ public sealed partial class AdminClient :
         IReadOnlyList<TopicPartitionReplica> replicas)
     {
         var topics = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        for (var index = 0; index < replicas.Count; index++)
+        for (int index = 0; index < replicas.Count; index++)
         {
-            var replica = replicas[index];
-            if (!topics.TryGetValue(replica.Topic, out var partitions))
+            TopicPartitionReplica replica = replicas[index];
+            if (!topics.TryGetValue(replica.Topic, out List<int>? partitions))
             {
                 partitions = [];
                 topics[replica.Topic] = partitions;
@@ -5611,10 +5614,10 @@ public sealed partial class AdminClient :
         }
 
         var topics = new Dictionary<string, List<int>>();
-        foreach (var topicPartition in partitions)
+        foreach (TopicPartition topicPartition in partitions)
         {
             ValidateTopicPartition(topicPartition, nameof(partitions));
-            if (!topics.TryGetValue(topicPartition.Topic, out var topicPartitions))
+            if (!topics.TryGetValue(topicPartition.Topic, out List<int>? topicPartitions))
             {
                 topicPartitions = [];
                 topics[topicPartition.Topic] = topicPartitions;
@@ -5639,15 +5642,15 @@ public sealed partial class AdminClient :
         IEnumerable<ReplicaLogDirAssignment> assignments)
     {
         var dirs = new Dictionary<string, Dictionary<string, List<int>>>();
-        foreach (var assignment in assignments)
+        foreach (ReplicaLogDirAssignment assignment in assignments)
         {
-            if (!dirs.TryGetValue(assignment.LogDir, out var topics))
+            if (!dirs.TryGetValue(assignment.LogDir, out Dictionary<string, List<int>>? topics))
             {
                 topics = [];
                 dirs[assignment.LogDir] = topics;
             }
 
-            if (!topics.TryGetValue(assignment.Replica.Topic, out var partitions))
+            if (!topics.TryGetValue(assignment.Replica.Topic, out List<int>? partitions))
             {
                 partitions = [];
                 topics[assignment.Replica.Topic] = partitions;
@@ -5736,19 +5739,19 @@ public sealed partial class AdminClient :
         CancellationToken cancellationToken = default)
     {
         var groupIdList = groupIds.ToList();
-        var includeTopologyDescription = options?.IncludeTopologyDescription ?? false;
+        bool includeTopologyDescription = options?.IncludeTopologyDescription ?? false;
 
         return await WithRetryAsync<IReadOnlyDictionary<string, StreamsGroupDescription>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var coordinatorTasks = groupIdList
+            IEnumerable<Task<(string GroupId, int CoordinatorId)>> coordinatorTasks = groupIdList
                 .Select(async g => (GroupId: g, CoordinatorId: await FindGroupCoordinatorAsync(g, attemptToken).ConfigureAwait(false)));
-            var coordinatorResults = await Task.WhenAll(coordinatorTasks).ConfigureAwait(false);
+            (string GroupId, int CoordinatorId)[] coordinatorResults = await Task.WhenAll(coordinatorTasks).ConfigureAwait(false);
 
             var groupsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var (groupId, coordinatorId) in coordinatorResults)
+            foreach ((string? groupId, int coordinatorId) in coordinatorResults)
             {
-                if (!groupsByCoordinator.TryGetValue(coordinatorId, out var groups))
+                if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? groups))
                 {
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
@@ -5757,11 +5760,11 @@ public sealed partial class AdminClient :
                 groups.Add(groupId);
             }
 
-            var describeResponses = await Task.WhenAll(groupsByCoordinator.Select(async kvp =>
+            StreamsGroupDescribeResponse[] describeResponses = await Task.WhenAll(groupsByCoordinator.Select(async kvp =>
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(kvp.Key, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(kvp.Key, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.StreamsGroupDescribe,
                     StreamsGroupDescribeRequest.LowestSupportedVersion,
@@ -5787,9 +5790,9 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<string, StreamsGroupDescription>();
 
-            foreach (var response in describeResponses)
+            foreach (StreamsGroupDescribeResponse response in describeResponses)
             {
-                foreach (var group in response.Groups)
+                foreach (StreamsGroupDescribeGroup group in response.Groups)
                 {
                     if (group.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -5982,14 +5985,14 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             // Find coordinators for all groups in parallel
-            var coordinatorTasks = groupIdList
+            IEnumerable<Task<(string GroupId, int CoordinatorId)>> coordinatorTasks = groupIdList
                 .Select(async g => (GroupId: g, CoordinatorId: await FindGroupCoordinatorAsync(g, attemptToken).ConfigureAwait(false)));
-            var coordinatorResults = await Task.WhenAll(coordinatorTasks).ConfigureAwait(false);
+            (string GroupId, int CoordinatorId)[] coordinatorResults = await Task.WhenAll(coordinatorTasks).ConfigureAwait(false);
 
             var groupsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var (groupId, coordinatorId) in coordinatorResults)
+            foreach ((string? groupId, int coordinatorId) in coordinatorResults)
             {
-                if (!groupsByCoordinator.TryGetValue(coordinatorId, out var groups))
+                if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? groups))
                 {
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
@@ -5999,11 +6002,11 @@ public sealed partial class AdminClient :
             }
 
             // Fan out ShareGroupDescribe requests to all coordinators in parallel
-            var describeResponses = await Task.WhenAll(groupsByCoordinator.Select(async kvp =>
+            ShareGroupDescribeResponse[] describeResponses = await Task.WhenAll(groupsByCoordinator.Select(async kvp =>
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(kvp.Key, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(kvp.Key, attemptToken).ConfigureAwait(false);
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.ShareGroupDescribe,
                     ShareGroupDescribeRequest.LowestSupportedVersion,
@@ -6023,9 +6026,9 @@ public sealed partial class AdminClient :
 
             var result = new Dictionary<string, ShareGroupDescription>();
 
-            foreach (var response in describeResponses)
+            foreach (ShareGroupDescribeResponse response in describeResponses)
             {
-                foreach (var group in response.Groups)
+                foreach (ShareGroupDescribeGroup group in response.Groups)
                 {
                     if (group.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -6079,9 +6082,9 @@ public sealed partial class AdminClient :
         ArgumentNullException.ThrowIfNull(groupIds);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var groupIdList = groupIds.ToArray();
+        string[] groupIdList = groupIds.ToArray();
         var uniqueGroupIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var groupId in groupIdList)
+        foreach (string groupId in groupIdList)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             if (!uniqueGroupIds.Add(groupId))
@@ -6105,7 +6108,7 @@ public sealed partial class AdminClient :
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
             var groupsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var groupId in groupIdList)
+            foreach (string groupId in groupIdList)
             {
                 if (results.ContainsKey(groupId))
                 {
@@ -6131,7 +6134,7 @@ public sealed partial class AdminClient :
                     continue;
                 }
 
-                if (!groupsByCoordinator.TryGetValue(coordinatorId, out var coordinatorGroups))
+                if (!groupsByCoordinator.TryGetValue(coordinatorId, out List<string>? coordinatorGroups))
                 {
                     coordinatorGroups = [];
                     groupsByCoordinator[coordinatorId] = coordinatorGroups;
@@ -6141,13 +6144,13 @@ public sealed partial class AdminClient :
             }
 
             Exception? retryFailure = null;
-            foreach (var (coordinatorId, coordinatorGroups) in groupsByCoordinator)
+            foreach ((int coordinatorId, List<string>? coordinatorGroups) in groupsByCoordinator)
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
                     coordinatorId,
                     attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.DeleteGroups,
                     DeleteGroupsRequest.LowestSupportedVersion,
@@ -6177,7 +6180,7 @@ public sealed partial class AdminClient :
 
                 var coordinatorGroupIds = new HashSet<string>(coordinatorGroups, StringComparer.Ordinal);
                 var responseGroupIds = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var groupResult in response.Results)
+                foreach (DeleteGroupsResponseResult groupResult in response.Results)
                 {
                     if (!coordinatorGroupIds.Contains(groupResult.GroupId))
                     {
@@ -6185,7 +6188,7 @@ public sealed partial class AdminClient :
                     }
 
                     responseGroupIds.Add(groupResult.GroupId);
-                    var errorCode = groupResult.ErrorCode;
+                    ErrorCode errorCode = groupResult.ErrorCode;
                     if (errorCode.IsRetriable() || errorCode.RequiresMetadataRefresh())
                     {
                         if (MayHaveAppliedDespiteError(errorCode))
@@ -6216,7 +6219,7 @@ public sealed partial class AdminClient :
                     };
                 }
 
-                foreach (var groupId in coordinatorGroups)
+                foreach (string groupId in coordinatorGroups)
                 {
                     if (!responseGroupIds.Contains(groupId))
                     {
@@ -6235,7 +6238,7 @@ public sealed partial class AdminClient :
             }
 
             var orderedResults = new Dictionary<string, DeleteShareGroupResult>(groupIdList.Length, StringComparer.Ordinal);
-            foreach (var groupId in groupIdList)
+            foreach (string groupId in groupIdList)
             {
                 orderedResults[groupId] = results[groupId];
             }
@@ -6254,9 +6257,9 @@ public sealed partial class AdminClient :
         return await WithRetryAsync<IReadOnlyList<ShareGroupOffsetDescription>>(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
             // Build topics filter from partitions list, or null for all
             IReadOnlyList<DescribeShareGroupOffsetsRequestTopic>? requestTopics = null;
@@ -6284,20 +6287,20 @@ public sealed partial class AdminClient :
                 ]
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.DescribeShareGroupOffsets,
                 DescribeShareGroupOffsetsRequest.LowestSupportedVersion,
                 DescribeShareGroupOffsetsRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
+            DescribeShareGroupOffsetsResponse response = await connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
 
             var result = new List<ShareGroupOffsetDescription>();
 
-            foreach (var group in response.Groups)
+            foreach (DescribeShareGroupOffsetsResponseGroup group in response.Groups)
             {
                 if (group.ErrorCode != Protocol.ErrorCode.None)
                 {
@@ -6308,9 +6311,9 @@ public sealed partial class AdminClient :
                     };
                 }
 
-                foreach (var topic in group.Topics)
+                foreach (DescribeShareGroupOffsetsResponseTopic topic in group.Topics)
                 {
-                    foreach (var partition in topic.Partitions)
+                    foreach (DescribeShareGroupOffsetsResponsePartition partition in topic.Partitions)
                     {
                         result.Add(new ShareGroupOffsetDescription
                         {
@@ -6352,9 +6355,9 @@ public sealed partial class AdminClient :
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new AlterShareGroupOffsetsRequest
             {
@@ -6362,13 +6365,13 @@ public sealed partial class AdminClient :
                 Topics = topicData
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.AlterShareGroupOffsets,
                 AlterShareGroupOffsetsRequest.LowestSupportedVersion,
                 AlterShareGroupOffsetsRequest.HighestSupportedVersion);
 
-            var response = await connection.SendAsync<AlterShareGroupOffsetsRequest, AlterShareGroupOffsetsResponse>(
+            AlterShareGroupOffsetsResponse response = await connection.SendAsync<AlterShareGroupOffsetsRequest, AlterShareGroupOffsetsResponse>(
                 request,
                 apiVersion,
                 attemptToken).ConfigureAwait(false);
@@ -6382,9 +6385,9 @@ public sealed partial class AdminClient :
                 };
             }
 
-            foreach (var topic in response.Responses)
+            foreach (AlterShareGroupOffsetsResponseTopic topic in response.Responses)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (AlterShareGroupOffsetsResponsePartition partition in topic.Partitions)
                 {
                     if (partition.ErrorCode != Protocol.ErrorCode.None)
                     {
@@ -6408,16 +6411,16 @@ public sealed partial class AdminClient :
         var topicData = topics
             .Select(t => new DeleteShareGroupOffsetsRequestTopic { TopicName = t })
             .ToList();
-        var deleteMayHaveApplied = false;
+        bool deleteMayHaveApplied = false;
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
         await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var isRetryAttempt = deleteMayHaveApplied;
-            var coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
-            using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-            var connection = connectionLease.Connection;
+            bool isRetryAttempt = deleteMayHaveApplied;
+            int coordinatorId = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
+            using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+            IKafkaConnection connection = connectionLease.Connection;
 
             var request = new DeleteShareGroupOffsetsRequest
             {
@@ -6425,7 +6428,7 @@ public sealed partial class AdminClient :
                 Topics = topicData
             };
 
-            var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+            short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                 connection,
                 Protocol.ApiKey.DeleteShareGroupOffsets,
                 DeleteShareGroupOffsetsRequest.LowestSupportedVersion,
@@ -6466,7 +6469,7 @@ public sealed partial class AdminClient :
                 };
             }
 
-            foreach (var topic in response.Responses)
+            foreach (DeleteShareGroupOffsetsResponseTopic topic in response.Responses)
             {
                 if (topic.ErrorCode != Protocol.ErrorCode.None)
                 {
@@ -6520,7 +6523,7 @@ public sealed partial class AdminClient :
         Exception? lastFailure = null;
         try
         {
-            for (var attempt = 1; ; attempt++)
+            for (int attempt = 1; ; attempt++)
             {
                 try
                 {
@@ -6530,7 +6533,7 @@ public sealed partial class AdminClient :
                 catch (Exception exception) when (!deadlineToken.IsCancellationRequested && HasSocketLevelCause(exception))
                 {
                     lastFailure = exception;
-                    var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                    int delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
                         _options.RetryBackoffMs,
                         _options.RetryBackoffMaxMs,
                         attempt);
@@ -6550,7 +6553,7 @@ public sealed partial class AdminClient :
 
         static bool HasSocketLevelCause(Exception exception)
         {
-            for (var current = exception; current is not null; current = current.InnerException)
+            for (Exception? current = exception; current is not null; current = current.InnerException)
             {
                 if (TransportFailureClassifier.IsSocketLevelFailure(current))
                 {
@@ -6567,7 +6570,7 @@ public sealed partial class AdminClient :
     // kept, so the timeout the deadline owner raises names the failure rather than the wait.
     private static OperationCanceledException CancellationWithCause(Exception failure, CancellationToken token)
     {
-        var cause = failure is OperationCanceledException canceled ? canceled.InnerException : failure;
+        Exception? cause = failure is OperationCanceledException canceled ? canceled.InnerException : failure;
         return cause is null
             ? new OperationCanceledException(token)
             : new OperationCanceledException(cause.Message, cause, token);
@@ -6670,7 +6673,7 @@ public sealed partial class AdminClient :
         int budgetMs,
         CancellationToken cancellationToken)
     {
-        var remaining = TimeSpan.FromMilliseconds(budgetMs) - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
+        TimeSpan remaining = TimeSpan.FromMilliseconds(budgetMs) - System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
         if (remaining <= TimeSpan.Zero)
         {
             return;
@@ -6721,7 +6724,7 @@ public sealed partial class AdminClient :
         {
             // A completed operation, successful or faulted, is observed here: a fault throws
             // straight into the retry loop without another async frame or exception rethrow.
-            var pending = voidOperation(attemptToken);
+            ValueTask pending = voidOperation(attemptToken);
             if (!pending.IsCompleted)
             {
                 return AwaitOperationAsync(pending);
@@ -6772,8 +6775,8 @@ public sealed partial class AdminClient :
                     $"{operationName} timed out after 0 ms.")));
         }
 
-        var budgetMs = timeoutMs ?? DefaultApiTimeoutBudgetMs;
-        var deadline = CreateRetryDeadline(operationName, budgetMs);
+        int budgetMs = timeoutMs ?? DefaultApiTimeoutBudgetMs;
+        RetryDeadline deadline = CreateRetryDeadline(operationName, budgetMs);
         if (budgetMs == Timeout.Infinite)
         {
             return RetryHelper.WithRetryUntilDeadlineAsync(
@@ -6800,10 +6803,10 @@ public sealed partial class AdminClient :
         string operationName,
         CancellationToken cancellationToken)
     {
-        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         var apiTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         apiTimeout.CancelAfter(budgetMs);
-        var attemptToken = apiTimeout.Token;
+        CancellationToken attemptToken = apiTimeout.Token;
 
         try
         {
@@ -6823,7 +6826,7 @@ public sealed partial class AdminClient :
             // The API timeout ended an attempt still in flight, a recovery or a backoff. The
             // retry loop attaches the last failure it saw as the inner exception; with none, the
             // broker accepted the request and never answered.
-            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
             throw ex.InnerException is { } lastFailure
                 ? new Errors.KafkaTimeoutException(
                     Errors.TimeoutKind.Api,
@@ -6971,22 +6974,22 @@ public sealed partial class AdminClient :
         WriteTxnMarkersResponse response,
         AbortTransactionSpec transaction)
     {
-        var topicPartition = transaction.TopicPartition;
-        foreach (var marker in response.Markers)
+        TopicPartition topicPartition = transaction.TopicPartition;
+        foreach (WriteTxnMarkersResponseMarker marker in response.Markers)
         {
             if (marker.ProducerId != transaction.ProducerId)
             {
                 continue;
             }
 
-            foreach (var topic in marker.Topics)
+            foreach (WriteTxnMarkersResponseTopic topic in marker.Topics)
             {
                 if (!string.Equals(topic.Name, topicPartition.Topic, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                foreach (var partition in topic.Partitions)
+                foreach (WriteTxnMarkersResponsePartition partition in topic.Partitions)
                 {
                     if (partition.PartitionIndex == topicPartition.Partition)
                     {
@@ -7010,7 +7013,7 @@ public sealed partial class AdminClient :
                 .ConfigureAwait(false);
         }
 
-        var controllerId = _metadataManager.Metadata.ControllerId;
+        int controllerId = _metadataManager.Metadata.ControllerId;
         if (controllerId < 0)
         {
             throw new Errors.ControllerUnavailableException();
@@ -7032,8 +7035,8 @@ public sealed partial class AdminClient :
         IReadOnlyList<RaftVoterEndpointData>? expectedListeners = null)
     {
         // Runs inside the mutation's attempt, whose token already carries the call's deadline.
-        var quorum = await DescribeMetadataQuorumCoreAsync(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
-        foreach (var voter in quorum.CurrentVoters)
+        MetadataQuorumDescription quorum = await DescribeMetadataQuorumCoreAsync(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+        foreach (QuorumReplicaState voter in quorum.CurrentVoters)
         {
             if (voter.ReplicaId != voterId)
             {
@@ -7068,7 +7071,7 @@ public sealed partial class AdminClient :
         int nodeId,
         IReadOnlyList<RaftVoterEndpointData> expected)
     {
-        foreach (var node in nodes)
+        foreach (QuorumNode node in nodes)
         {
             if (node.NodeId != nodeId)
             {
@@ -7080,10 +7083,10 @@ public sealed partial class AdminClient :
                 return false;
             }
 
-            foreach (var listener in expected)
+            foreach (RaftVoterEndpointData listener in expected)
             {
-                var found = false;
-                foreach (var advertised in node.Listeners)
+                bool found = false;
+                foreach (RaftVoterEndpoint advertised in node.Listeners)
                 {
                     if (string.Equals(advertised.Name, listener.Name, StringComparison.Ordinal) &&
                         string.Equals(advertised.Host, listener.Host, StringComparison.OrdinalIgnoreCase) &&
@@ -7141,7 +7144,7 @@ public sealed partial class AdminClient :
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var result = endpoints.Select(endpoint =>
+        RaftVoterEndpointData[] result = endpoints.Select(endpoint =>
         {
             ArgumentNullException.ThrowIfNull(endpoint);
             ArgumentException.ThrowIfNullOrWhiteSpace(endpoint.Name);
@@ -7169,7 +7172,7 @@ public sealed partial class AdminClient :
 
     private async ValueTask<int> FindGroupCoordinatorAsync(string groupId, CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0)
         {
             throw new InvalidOperationException("No brokers available");
@@ -7182,20 +7185,20 @@ public sealed partial class AdminClient :
         };
         Exception? lastFailure = null;
 
-        foreach (var broker in brokers)
+        foreach (BrokerNode broker in brokers)
         {
             try
             {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(
+                using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(
                     broker.NodeId,
                     cancellationToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+                IKafkaConnection connection = connectionLease.Connection;
+                short apiVersion = _metadataManager.GetNegotiatedApiVersion(
                     connection,
                     Protocol.ApiKey.FindCoordinator,
                     FindCoordinatorRequest.LowestSupportedVersion,
                     FindCoordinatorRequest.HighestSupportedVersion);
-                var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+                FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                     request,
                     apiVersion,
                     cancellationToken).ConfigureAwait(false);
@@ -7208,7 +7211,7 @@ public sealed partial class AdminClient :
                     continue;
                 }
 
-                var coordinator = response.Coordinators[0];
+                Coordinator coordinator = response.Coordinators[0];
                 if (coordinator.ErrorCode is Protocol.ErrorCode.CoordinatorNotAvailable
                     or Protocol.ErrorCode.CoordinatorLoadInProgress)
                 {
@@ -7242,15 +7245,15 @@ public sealed partial class AdminClient :
 
     private async ValueTask<int> FindTransactionCoordinatorAsync(string transactionalId, CancellationToken cancellationToken)
     {
-        var brokers = _metadataManager.Metadata.GetBrokers();
+        IReadOnlyList<BrokerNode> brokers = _metadataManager.Metadata.GetBrokers();
         if (brokers.Count == 0)
         {
             throw new InvalidOperationException("No brokers available");
         }
 
-        using var connectionLease = await _connectionPool.LeaseConnectionAsync(brokers[0].NodeId, cancellationToken).ConfigureAwait(false);
+        using KafkaConnectionLease connectionLease = await _connectionPool.LeaseConnectionAsync(brokers[0].NodeId, cancellationToken).ConfigureAwait(false);
 
-        var connection = connectionLease.Connection;
+        IKafkaConnection connection = connectionLease.Connection;
 
         var request = new FindCoordinatorRequest
         {
@@ -7258,13 +7261,13 @@ public sealed partial class AdminClient :
             KeyType = CoordinatorType.Transaction
         };
 
-        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
+        short apiVersion = _metadataManager.GetNegotiatedApiVersion(
             connection,
             Protocol.ApiKey.FindCoordinator,
             FindCoordinatorRequest.LowestSupportedVersion,
             FindCoordinatorRequest.HighestSupportedVersion);
 
-        var response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
+        FindCoordinatorResponse response = await connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
             request,
             apiVersion,
             cancellationToken).ConfigureAwait(false);
@@ -7275,7 +7278,7 @@ public sealed partial class AdminClient :
                 "FindCoordinator returned an empty Coordinators array");
         }
 
-        var coordinator = response.Coordinators[0];
+        Coordinator coordinator = response.Coordinators[0];
         if (coordinator.ErrorCode != Protocol.ErrorCode.None)
         {
             throw new KafkaException(coordinator.ErrorCode,
@@ -7301,13 +7304,13 @@ public sealed partial class AdminClient :
             // UserData: nullable bytes (the length field is required)
             var reader = new Protocol.KafkaProtocolReader(assignmentBytes);
 
-            var version = reader.ReadInt16();
+            short version = reader.ReadInt16();
             if (version < 0)
             {
                 return null;
             }
 
-            var topicCount = reader.ReadInt32();
+            int topicCount = reader.ReadInt32();
             // Each topic needs a non-empty string and a partition-count field.
             // Bound the topic count by the encoded frame before reading entries.
             if (topicCount < 0 || topicCount > reader.Remaining / 7)
@@ -7317,17 +7320,17 @@ public sealed partial class AdminClient :
 
             List<TopicPartition>? assignments = null;
 
-            for (var i = 0; i < topicCount; i++)
+            for (int i = 0; i < topicCount; i++)
             {
-                var topicLength = reader.ReadInt16();
+                short topicLength = reader.ReadInt16();
                 if (topicLength <= 0)
                 {
                     return null;
                 }
 
-                var topicOffset = (int)reader.Consumed;
+                int topicOffset = (int)reader.Consumed;
                 reader.Skip(topicLength);
-                var partitionCount = reader.ReadInt32();
+                int partitionCount = reader.ReadInt32();
                 if (partitionCount < 0 || partitionCount > reader.Remaining / sizeof(int))
                 {
                     return null;
@@ -7339,11 +7342,11 @@ public sealed partial class AdminClient :
                 }
                 // Empty assignments do not expose the topic name. Decode only names
                 // that are retained in the result, after validating the wire bounds.
-                var topic = Encoding.UTF8.GetString(assignmentBytes.AsSpan(topicOffset, topicLength));
+                string topic = Encoding.UTF8.GetString(assignmentBytes.AsSpan(topicOffset, topicLength));
                 assignments ??= new List<TopicPartition>(partitionCount);
-                for (var j = 0; j < partitionCount; j++)
+                for (int j = 0; j < partitionCount; j++)
                 {
-                    var partition = reader.ReadInt32();
+                    int partition = reader.ReadInt32();
                     if (partition < 0)
                     {
                         return null;
@@ -7358,7 +7361,7 @@ public sealed partial class AdminClient :
                 return null;
             }
 
-            var userDataLength = reader.ReadInt32();
+            int userDataLength = reader.ReadInt32();
             if (userDataLength < -1 || userDataLength > reader.Remaining)
             {
                 return null;
@@ -7397,7 +7400,7 @@ public sealed partial class AdminClient :
             return;
         }
 
-        var telemetryStopMs = Math.Max(1, Math.Min(_options.RequestTimeoutMs, 5000));
+        int telemetryStopMs = Math.Max(1, Math.Min(_options.RequestTimeoutMs, 5000));
         await _telemetryManager.StopAsync(TimeSpan.FromMilliseconds(telemetryStopMs)).ConfigureAwait(false);
         await _telemetryManager.DisposeAsync().ConfigureAwait(false);
 
@@ -8430,7 +8433,7 @@ public sealed class AdminClientBuilder
                 "Bootstrap servers and bootstrap controllers are mutually exclusive.");
         }
 
-        var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
+        int reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
             _reconnectBackoffConfigured,

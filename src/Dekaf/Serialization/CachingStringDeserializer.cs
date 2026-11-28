@@ -86,8 +86,8 @@ internal sealed class CachingStringDeserializer : ISerde<string>
         // Reuse-detection radius matches the cache capacity: evidence for cycles longer
         // than the cache could hold would promote a cache doomed to a sub-threshold hit
         // rate, demote it one window later, and flap between the modes indefinitely.
-        var desiredSlots = Math.Clamp(maxCachedEntries, 2, ObserveTableMaxSlots);
-        var slots = (int)BitOperations.RoundUpToPowerOf2((uint)desiredSlots);
+        int desiredSlots = Math.Clamp(maxCachedEntries, 2, ObserveTableMaxSlots);
+        int slots = (int)BitOperations.RoundUpToPowerOf2((uint)desiredSlots);
         if (slots > desiredSlots)
         {
             slots >>= 1;
@@ -139,16 +139,16 @@ internal sealed class CachingStringDeserializer : ISerde<string>
             return _configuredInner.Deserialize(data, context);
         }
 
-        var hash = ComputeHash(data.Span);
-        var cache = Volatile.Read(ref _cache);
+        Hash128Key hash = ComputeHash(data.Span);
+        CacheGeneration cache = Volatile.Read(ref _cache);
 
-        if (cache.Entries.TryGetValue(hash, out var cachedValue))
+        if (cache.Entries.TryGetValue(hash, out string? cachedValue))
         {
             return cachedValue;
         }
 
         _cachedMisses++;
-        var result = _configuredInner.Deserialize(data, context);
+        string result = _configuredInner.Deserialize(data, context);
 
         // Soft cap: concurrent threads may each read count < max and add simultaneously,
         // transiently overshooting by the number of racing threads. Bounded and acceptable.
@@ -170,7 +170,7 @@ internal sealed class CachingStringDeserializer : ISerde<string>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool EvaluateCachedWindow()
     {
-        var productive = DemoteWindowLookups - _cachedMisses + _cachedFills;
+        int productive = DemoteWindowLookups - _cachedMisses + _cachedFills;
         _cachedWindowRemaining = DemoteWindowLookups;
         _cachedMisses = 0;
         _cachedFills = 0;
@@ -198,13 +198,13 @@ internal sealed class CachingStringDeserializer : ISerde<string>
     {
         _observeStride = ObserveSampleStride;
 
-        var hash = XxHash3.HashToUInt64(data);
-        var table = _observeTable;
+        ulong hash = XxHash3.HashToUInt64(data);
+        uint[] table = _observeTable;
         // Slot from the low hash bits, tag from the high bits: a tag collision only
         // miscounts reuse evidence. Masking with the array's own length lets the JIT
         // drop the bounds checks (the length is a power of two by construction).
-        var slot = (int)hash & (table.Length - 1);
-        var tag = (uint)(hash >> 32);
+        int slot = (int)hash & (table.Length - 1);
+        uint tag = (uint)(hash >> 32);
         if (table[slot] == tag)
         {
             if (++_observeHits >= PromoteSampledHits)

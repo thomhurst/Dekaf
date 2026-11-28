@@ -267,8 +267,8 @@ public sealed class SchemaRegistrySerializer<T> :
         bool isKey = false,
         CancellationToken cancellationToken = default)
     {
-        var cache = Volatile.Read(ref _subjectSchemaIdCache);
-        if (cache.TryGet(topic, isKey, out var cached))
+        SubjectSchemaIdCache cache = Volatile.Read(ref _subjectSchemaIdCache);
+        if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
         }
@@ -282,7 +282,7 @@ public sealed class SchemaRegistrySerializer<T> :
         SerializationContext context,
         CancellationToken cancellationToken = default)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -307,7 +307,7 @@ public sealed class SchemaRegistrySerializer<T> :
             SerializationContext context,
             CancellationToken cancellationToken)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -327,14 +327,14 @@ public sealed class SchemaRegistrySerializer<T> :
         where TWriter : IBufferWriter<byte>
         , allows ref struct
     {
-        var schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
-        var schemaId = schemaEntry.SchemaId;
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
+        int schemaId = schemaEntry.SchemaId;
 
         using var payloadLease = new SchemaRegistryBuffers.Lease();
-        var payloadBuffer = payloadLease.Buffer;
+        ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
         _serialize(value, payloadBuffer);
 
-        var payload = payloadBuffer.WrittenMemory;
+        ReadOnlyMemory<byte> payload = payloadBuffer.WrittenMemory;
         if (_ruleExecutor is not null)
         {
             var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -354,8 +354,8 @@ public sealed class SchemaRegistrySerializer<T> :
             }
         }
 
-        var totalSize = 1 + 4 + payload.Length;
-        var span = destination.GetSpan(totalSize);
+        int totalSize = 1 + 4 + payload.Length;
+        Span<byte> span = destination.GetSpan(totalSize);
         span[0] = MagicByte;
         BinaryPrimitives.WriteInt32BigEndian(span.Slice(1, 4), schemaId);
         payload.Span.CopyTo(span.Slice(5));
@@ -368,7 +368,7 @@ public sealed class SchemaRegistrySerializer<T> :
         SerializationContext context,
         in SerializerPreparationAdmission admission)
     {
-        var schemaEntry = SubjectSchemaIdCache.FromAdmission(
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = SubjectSchemaIdCache.FromAdmission(
             context.Topic,
             context.Component == SerializationComponent.Key,
             admission);
@@ -385,13 +385,13 @@ public sealed class SchemaRegistrySerializer<T> :
         where TWriter : IBufferWriter<byte>
         , allows ref struct
     {
-        var schemaId = schemaEntry.SchemaId;
+        int schemaId = schemaEntry.SchemaId;
 
         using var payloadLease = new SchemaRegistryBuffers.Lease();
-        var payloadBuffer = payloadLease.Buffer;
+        ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
         _serialize(value, payloadBuffer);
 
-        var payload = payloadBuffer.WrittenMemory;
+        ReadOnlyMemory<byte> payload = payloadBuffer.WrittenMemory;
         if (_ruleExecutor is not null)
         {
             var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -412,8 +412,8 @@ public sealed class SchemaRegistrySerializer<T> :
         }
 
         // Write wire format: [0x00] [schema ID] [payload]
-        var totalSize = 1 + 4 + payload.Length;
-        var span = destination.GetSpan(totalSize);
+        int totalSize = 1 + 4 + payload.Length;
+        Span<byte> span = destination.GetSpan(totalSize);
 
         span[0] = MagicByte;
         BinaryPrimitives.WriteInt32BigEndian(span.Slice(1, 4), schemaId);
@@ -451,8 +451,8 @@ public sealed class SchemaRegistrySerializer<T> :
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry ResolveSchema(string topic, bool isKey)
     {
-        var resolved = ResolveSubjectAndSchema(topic, isKey);
-        var value = ResolveSchemaCached(resolved.Subject, resolved.Schema);
+        ResolvedSubjectSchema resolved = ResolveSubjectAndSchema(topic, isKey);
+        SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = ResolveSchemaCached(resolved.Subject, resolved.Schema);
         return new SubjectSchemaIdCache.SubjectSchemaIdCacheEntry(
             new SubjectSchemaIdCache.SubjectSchemaIdCacheKey(topic, isKey),
             resolved.Subject,
@@ -472,14 +472,14 @@ public sealed class SchemaRegistrySerializer<T> :
             return PrepareAssociatedCoreAsync(topic, isKey, cache, cancellationToken);
         }
 
-        var resolved = ResolveSubjectAndSchema(topic, isKey);
-        var resolution = ResolveSchemaAsync(
+        ResolvedSubjectSchema resolved = ResolveSubjectAndSchema(topic, isKey);
+        ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolution = ResolveSchemaAsync(
             resolved.Subject,
             resolved.Schema,
             cancellationToken);
         if (resolution.IsCompletedSuccessfully)
         {
-            var value = resolution.Result;
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = resolution.Result;
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(
                 cache.CacheEntry(
                     topic,
@@ -497,7 +497,7 @@ public sealed class SchemaRegistrySerializer<T> :
             SubjectSchemaIdCache cache,
             ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolution)
         {
-            var value = await resolution.ConfigureAwait(false);
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await resolution.ConfigureAwait(false);
             return ToResolvedContext(cache.CacheEntry(
                 topic,
                 isKey,
@@ -512,15 +512,15 @@ public sealed class SchemaRegistrySerializer<T> :
         SubjectSchemaIdCache cache,
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
+        for (int attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
         {
-            var resolved = await ResolveAssociatedSubjectAndSchemaAsync(topic, isKey, cancellationToken)
+            ResolvedSubjectSchema resolved = await ResolveAssociatedSubjectAndSchemaAsync(topic, isKey, cancellationToken)
                 .ConfigureAwait(false);
-            var value = await ResolveSchemaAsync(resolved.Subject, resolved.Schema, cancellationToken)
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await ResolveSchemaAsync(resolved.Subject, resolved.Schema, cancellationToken)
                 .ConfigureAwait(false);
             if (ReferenceEquals(cache, Volatile.Read(ref _subjectSchemaIdCache)))
             {
-                var preparedEntry = cache.CacheEntry(
+                SubjectSchemaIdCache.SubjectSchemaIdCacheEntry preparedEntry = cache.CacheEntry(
                     topic,
                     isKey,
                     resolved.Subject,
@@ -532,7 +532,7 @@ public sealed class SchemaRegistrySerializer<T> :
             }
 
             cache = Volatile.Read(ref _subjectSchemaIdCache);
-            if (cache.TryGet(topic, isKey, out var cached))
+            if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
             {
                 return ToResolvedContext(cached);
             }
@@ -547,19 +547,19 @@ public sealed class SchemaRegistrySerializer<T> :
         bool isKey,
         CancellationToken cancellationToken)
     {
-        var fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
-        var subject = await _asyncSubjectNameStrategy!.GetSubjectNameAsync(
+        string fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
+        string subject = await _asyncSubjectNameStrategy!.GetSubjectNameAsync(
             topic,
             fallbackRecordName,
             isKey,
             cancellationToken).ConfigureAwait(false);
 
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            var factorySchema = GetSchema(subject, fallbackRecordName);
-            var schema = factorySchema.Schema;
-            var recordName = factorySchema.RecordName;
-            var resolvedSubject = string.Equals(recordName, fallbackRecordName, StringComparison.Ordinal)
+            FactorySchema factorySchema = GetSchema(subject, fallbackRecordName);
+            Schema schema = factorySchema.Schema;
+            string recordName = factorySchema.RecordName;
+            string resolvedSubject = string.Equals(recordName, fallbackRecordName, StringComparison.Ordinal)
                 ? subject
                 : await _asyncSubjectNameStrategy.GetSubjectNameAsync(
                     topic,
@@ -580,15 +580,15 @@ public sealed class SchemaRegistrySerializer<T> :
 
     private ResolvedSubjectSchema ResolveSubjectAndSchema(string topic, bool isKey)
     {
-        var fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
-        var subject = GetSubjectName(topic, fallbackRecordName, isKey);
+        string fallbackRecordName = typeof(T).FullName ?? typeof(T).Name;
+        string subject = GetSubjectName(topic, fallbackRecordName, isKey);
 
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            var factorySchema = GetSchema(subject, fallbackRecordName);
-            var schema = factorySchema.Schema;
-            var recordName = factorySchema.RecordName;
-            var resolvedSubject = string.Equals(recordName, fallbackRecordName, StringComparison.Ordinal)
+            FactorySchema factorySchema = GetSchema(subject, fallbackRecordName);
+            Schema schema = factorySchema.Schema;
+            string recordName = factorySchema.RecordName;
+            string resolvedSubject = string.Equals(recordName, fallbackRecordName, StringComparison.Ordinal)
                 ? subject
                 : GetSubjectName(topic, recordName, isKey);
 
@@ -610,13 +610,13 @@ public sealed class SchemaRegistrySerializer<T> :
             return _subjectSchemaCache!.GetOrAdd(subject, fallbackRecordName, _getSchema);
         }
 
-        var cached = Volatile.Read(ref _subjectIndependentSchema);
+        CachedFactorySchema? cached = Volatile.Read(ref _subjectIndependentSchema);
         if (cached is not null)
         {
             return cached.Value;
         }
 
-        var schema = _getSchema(subject);
+        Schema schema = _getSchema(subject);
         var candidate = new CachedFactorySchema(new FactorySchema(
             schema,
             SubjectNameResolver.GetRecordName(schema, fallbackRecordName)));
@@ -639,7 +639,7 @@ public sealed class SchemaRegistrySerializer<T> :
             string fallbackRecordName,
             Func<string, Schema> schemaFactory)
         {
-            if (_cache.TryGetValue(subject, out var cached))
+            if (_cache.TryGetValue(subject, out FactorySchema cached))
             {
                 return cached;
             }
@@ -649,7 +649,7 @@ public sealed class SchemaRegistrySerializer<T> :
                 return cached;
             }
 
-            var schema = schemaFactory(subject);
+            Schema schema = schemaFactory(subject);
             var factorySchema = new FactorySchema(
                 schema,
                 SubjectNameResolver.GetRecordName(schema, fallbackRecordName));
@@ -671,9 +671,9 @@ public sealed class SchemaRegistrySerializer<T> :
 
         private bool TryGetOverflow(string subject, out FactorySchema factorySchema)
         {
-            for (var index = 0; index < FixedOverflowCapacity; index++)
+            for (int index = 0; index < FixedOverflowCapacity; index++)
             {
-                var cached = Volatile.Read(ref _overflow[index]);
+                CachedSubjectSchema? cached = Volatile.Read(ref _overflow[index]);
                 if (cached is not null && string.Equals(cached.Subject, subject, StringComparison.Ordinal))
                 {
                     factorySchema = cached.Value;
@@ -681,7 +681,7 @@ public sealed class SchemaRegistrySerializer<T> :
                 }
             }
 
-            for (var index = 0; index < TurnoverCapacity; index++)
+            for (int index = 0; index < TurnoverCapacity; index++)
             {
                 if (_turnover[index].TryGet(subject, out factorySchema))
                 {
@@ -695,7 +695,7 @@ public sealed class SchemaRegistrySerializer<T> :
         [MethodImpl(MethodImplOptions.NoInlining)]
         private bool TryGetRetainedOverflow(string subject, out FactorySchema factorySchema)
         {
-            for (var index = 0; index < TurnoverCapacity; index++)
+            for (int index = 0; index < TurnoverCapacity; index++)
             {
                 if (_turnover[index].TryGetRetained(subject, out factorySchema))
                 {
@@ -710,9 +710,9 @@ public sealed class SchemaRegistrySerializer<T> :
         private FactorySchema PublishOverflow(string subject, FactorySchema factorySchema)
         {
             CachedSubjectSchema? candidate = null;
-            for (var index = 0; index < FixedOverflowCapacity; index++)
+            for (int index = 0; index < FixedOverflowCapacity; index++)
             {
-                var cached = Volatile.Read(ref _overflow[index]);
+                CachedSubjectSchema? cached = Volatile.Read(ref _overflow[index]);
                 if (cached is null)
                 {
                     candidate ??= new CachedSubjectSchema(subject, factorySchema);
@@ -731,15 +731,15 @@ public sealed class SchemaRegistrySerializer<T> :
 
             if (Volatile.Read(ref _turnoverCount) >= TurnoverCapacity)
             {
-                for (var index = 0; index < TurnoverCapacity; index++)
+                for (int index = 0; index < TurnoverCapacity; index++)
                 {
-                    if (_turnover[index].TryGet(subject, out var cached))
+                    if (_turnover[index].TryGet(subject, out FactorySchema cached))
                     {
                         return cached;
                     }
                 }
 
-                if (TryGetRetainedOverflow(subject, out var retained))
+                if (TryGetRetainedOverflow(subject, out FactorySchema retained))
                 {
                     return retained;
                 }
@@ -747,10 +747,10 @@ public sealed class SchemaRegistrySerializer<T> :
                 return PublishTurnover(subject, factorySchema);
             }
 
-            for (var index = 0; index < TurnoverCapacity; index++)
+            for (int index = 0; index < TurnoverCapacity; index++)
             {
-                var turnover = _turnover[index];
-                if (turnover.TryGet(subject, out var cached))
+                TurnoverSubjectSchema turnover = _turnover[index];
+                if (turnover.TryGet(subject, out FactorySchema cached))
                 {
                     return cached;
                 }
@@ -772,10 +772,10 @@ public sealed class SchemaRegistrySerializer<T> :
 
         private FactorySchema PublishTurnover(string subject, FactorySchema factorySchema)
         {
-            var startIndex = Interlocked.Increment(ref _turnoverCursor);
-            for (var attempt = 0; attempt < TurnoverCapacity; attempt++)
+            int startIndex = Interlocked.Increment(ref _turnoverCursor);
+            for (int attempt = 0; attempt < TurnoverCapacity; attempt++)
             {
-                var index = (startIndex + attempt) & (TurnoverCapacity - 1);
+                int index = (startIndex + attempt) & (TurnoverCapacity - 1);
                 if (_turnover[index].TryPublish(subject, factorySchema))
                 {
                     break;
@@ -788,7 +788,7 @@ public sealed class SchemaRegistrySerializer<T> :
         private static TurnoverSubjectSchema[] CreateTurnoverSlots()
         {
             var slots = new TurnoverSubjectSchema[TurnoverCapacity];
-            for (var index = 0; index < slots.Length; index++)
+            for (int index = 0; index < slots.Length; index++)
             {
                 slots[index] = new TurnoverSubjectSchema();
             }
@@ -800,7 +800,7 @@ public sealed class SchemaRegistrySerializer<T> :
         {
             while (true)
             {
-                var count = Volatile.Read(ref _cacheCount);
+                int count = Volatile.Read(ref _cacheCount);
                 if (count >= SubjectSchemaIdCache.MaxCachedEntries)
                 {
                     return false;
@@ -847,16 +847,16 @@ public sealed class SchemaRegistrySerializer<T> :
 
         internal bool TryGet(string subject, out FactorySchema value)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if (version is 0 or 1)
             {
                 value = default;
                 return false;
             }
 
-            var activeIndex = Volatile.Read(ref _activeIndex);
-            var candidateSubject = activeIndex == 0 ? _firstSubject : _secondSubject;
-            var candidateValue = activeIndex == 0 ? _firstValue : _secondValue;
+            int activeIndex = Volatile.Read(ref _activeIndex);
+            string? candidateSubject = activeIndex == 0 ? _firstSubject : _secondSubject;
+            FactorySchema candidateValue = activeIndex == 0 ? _firstValue : _secondValue;
             if (activeIndex != Volatile.Read(ref _activeIndex)
                 || version != Volatile.Read(ref _version)
                 || !string.Equals(candidateSubject, subject, StringComparison.Ordinal))
@@ -871,17 +871,17 @@ public sealed class SchemaRegistrySerializer<T> :
 
         internal bool TryGetRetained(string subject, out FactorySchema value)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if (version == 0 || (version & 1) != 0)
             {
                 value = default;
                 return false;
             }
 
-            var activeIndex = Volatile.Read(ref _activeIndex);
-            var retainedIndex = activeIndex ^ 1;
-            var candidateSubject = retainedIndex == 0 ? _firstSubject : _secondSubject;
-            var candidateValue = retainedIndex == 0 ? _firstValue : _secondValue;
+            int activeIndex = Volatile.Read(ref _activeIndex);
+            int retainedIndex = activeIndex ^ 1;
+            string? candidateSubject = retainedIndex == 0 ? _firstSubject : _secondSubject;
+            FactorySchema candidateValue = retainedIndex == 0 ? _firstValue : _secondValue;
             if (activeIndex != Volatile.Read(ref _activeIndex)
                 || version != Volatile.Read(ref _version)
                 || !string.Equals(candidateSubject, subject, StringComparison.Ordinal))
@@ -896,7 +896,7 @@ public sealed class SchemaRegistrySerializer<T> :
 
         internal bool TryPublish(string subject, FactorySchema value)
         {
-            var version = Volatile.Read(ref _version);
+            int version = Volatile.Read(ref _version);
             if ((version & 1) != 0
                 || Interlocked.CompareExchange(ref _version, unchecked(version + 1), version) != version)
             {
@@ -904,7 +904,7 @@ public sealed class SchemaRegistrySerializer<T> :
             }
 
             // Readers keep using the active buffer while this inactive buffer is populated.
-            var nextIndex = Volatile.Read(ref _activeIndex) ^ 1;
+            int nextIndex = Volatile.Read(ref _activeIndex) ^ 1;
             if (nextIndex == 0)
             {
                 _firstSubject = subject;
@@ -917,7 +917,7 @@ public sealed class SchemaRegistrySerializer<T> :
             }
 
             Volatile.Write(ref _activeIndex, nextIndex);
-            var publishedVersion = unchecked(version + 2);
+            int publishedVersion = unchecked(version + 2);
             Volatile.Write(ref _version, publishedVersion == 0 ? 2 : publishedVersion);
             return true;
         }
@@ -979,7 +979,7 @@ public sealed class SchemaRegistrySerializer<T> :
     {
         if (_autoRegisterSchemas)
         {
-            var schemaId = _normalizeSchemas
+            int schemaId = _normalizeSchemas
                 ? await _schemaRegistry.GetOrRegisterSchemaAsync(
                     subject,
                     schema,
@@ -989,13 +989,13 @@ public sealed class SchemaRegistrySerializer<T> :
                     subject,
                     schema,
                     cancellationToken).ConfigureAwait(false);
-            var registeredSchema = _ruleExecutor is SchemaRegistryRuleExecutor
+            Schema registeredSchema = _ruleExecutor is SchemaRegistryRuleExecutor
                 ? await _schemaRegistry.GetSchemaAsync(schemaId, subject, cancellationToken).ConfigureAwait(false)
                 : schema;
             return new SubjectSchemaIdCache.SubjectSchemaIdCacheValue(schemaId, registeredSchema);
         }
 
-        var registered = await _schemaRegistry.GetSchemaBySubjectAsync(
+        RegisteredSchema registered = await _schemaRegistry.GetSchemaBySubjectAsync(
                 subject,
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -1198,7 +1198,7 @@ public sealed class SchemaRegistryDeserializer<T> :
         if (context is { IsNull: true, Component: SerializationComponent.Value }
             || _ruleExecutor is null
             || _subjectNames is not { RequiresPreparation: true }
-            || !DeserializerSubjectNameCache.TryReadSchemaId(data, out var schemaId))
+            || !DeserializerSubjectNameCache.TryReadSchemaId(data, out int schemaId))
         {
             return default;
         }
@@ -1226,13 +1226,13 @@ public sealed class SchemaRegistryDeserializer<T> :
         string? preparedSubject = null;
         if (_ruleExecutor is not null
             && _subjectNames is { RequiresPreparation: true } subjectNames
-            && DeserializerSubjectNameCache.TryReadSchemaId(data, out var schemaId))
+            && DeserializerSubjectNameCache.TryReadSchemaId(data, out int schemaId))
         {
             if (!subjectNames.TryGetPreparedSubject(
                     schemaId,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    out var prepared))
+                    out DeserializerSubjectNameCache.PreparedSubject prepared))
             {
                 value = default!;
                 return false;
@@ -1254,7 +1254,7 @@ public sealed class SchemaRegistryDeserializer<T> :
             return default!;
         }
 
-        var span = data.Span;
+        ReadOnlySpan<byte> span = data.Span;
 
         if (span.Length < 5)
         {
@@ -1266,9 +1266,9 @@ public sealed class SchemaRegistryDeserializer<T> :
             throw new InvalidOperationException($"Unknown magic byte: {span[0]}. Expected Schema Registry format.");
         }
 
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
 
-        var payload = data.Slice(5);
+        ReadOnlyMemory<byte> payload = data.Slice(5);
         Schema schema;
         if (_ruleExecutor is not null)
         {
@@ -1306,7 +1306,7 @@ public sealed class SchemaRegistryDeserializer<T> :
             }
             else
             {
-                var migration = _migrationRunner.Transform(
+                SchemaRegistryMigrationRunner.MigrationResult migration = _migrationRunner.Transform(
                     payload,
                     schemaId,
                     subject,
@@ -1335,7 +1335,7 @@ public sealed class SchemaRegistryDeserializer<T> :
             return default!;
         }
 
-        var span = data.Span;
+        ReadOnlySpan<byte> span = data.Span;
 
         if (span.Length < 5)
         {
@@ -1347,9 +1347,9 @@ public sealed class SchemaRegistryDeserializer<T> :
             throw new InvalidOperationException($"Unknown magic byte: {span[0]}. Expected Schema Registry format.");
         }
 
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
-        var payload = data.Slice(5);
-        var schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(span.Slice(1, 4));
+        ReadOnlyMemory<byte> payload = data.Slice(5);
+        Schema schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
         if (_migrationRunner is null)
         {
             var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -1370,7 +1370,7 @@ public sealed class SchemaRegistryDeserializer<T> :
         }
         else
         {
-            var migration = _migrationRunner.Transform(
+            SchemaRegistryMigrationRunner.MigrationResult migration = _migrationRunner.Transform(
                 payload,
                 schemaId,
                 subject,
@@ -1386,7 +1386,7 @@ public sealed class SchemaRegistryDeserializer<T> :
 
     private string GetSubjectName(int schemaId, Schema schema, SerializationContext context)
     {
-        var isKey = context.Component == SerializationComponent.Key;
+        bool isKey = context.Component == SerializationComponent.Key;
         return _subjectNames?.GetSubjectName(
                 schemaId,
                 schema,

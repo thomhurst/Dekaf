@@ -16,9 +16,9 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_EmptyTopic_ConsumeOneReturnsNull()
     {
         // Arrange - create topic but produce nothing
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-empty-topic")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -28,7 +28,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
 
         // Act - try to consume from empty topic with short timeout
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token).ConfigureAwait(false);
 
         // Assert - should return null since no messages exist
         await Assert.That(result).IsNull();
@@ -38,12 +38,12 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_DoubleSubscribe_ReplacesSubscription()
     {
         // Arrange
-        var topic1 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var topic2 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic1 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic2 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce a message to topic2
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-double-sub")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -56,7 +56,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
             Value = "from-topic2"
         }, CancellationToken.None).ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-double-sub")
             .WithGroupId(groupId)
@@ -75,7 +75,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
 
         // Verify we can consume from the replaced subscription
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Topic).IsEqualTo(topic2);
@@ -86,7 +86,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_ConsumeWithoutSubscribe_ReturnsNoMessages()
     {
         // Arrange - create consumer without subscribing or assigning
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-sub")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -94,7 +94,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
 
         // Act - try to consume with no subscription
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(3), cts.Token).ConfigureAwait(false);
 
         // Assert - should return null (no subscription means no partitions assigned)
         await Assert.That(result).IsNull();
@@ -105,10 +105,10 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
     {
         // AutoOffsetReset.None with no committed offsets should throw KafkaException
         // when seeking to an invalid offset on a manually-assigned partition
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
         // Produce a message so the topic isn't empty
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-offset-none")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -122,7 +122,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Use manual assignment to avoid group coordinator delays
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-offset-none")
             .WithAutoOffsetReset(AutoOffsetReset.None)
@@ -139,7 +139,7 @@ public sealed class ConsumerErrorHandlingTests(KafkaTestContainer kafka) : Kafka
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
             {
                 // Should throw before yielding any messages
             }

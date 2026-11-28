@@ -26,7 +26,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         _hostedProcessing = true;
         _hostedRequestCancellationToken = requestCancellationToken;
-        var applicationCallback = _acknowledgementCommitCallback;
+        ShareAcknowledgementCommitCallback? applicationCallback = _acknowledgementCommitCallback;
         _acknowledgementCommitCallback = results =>
         {
             observer(results);
@@ -49,8 +49,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             return null;
         }
 
-        var contexts = _hostedRequestContexts ??= [];
-        if (!contexts.TryGetValue(brokerId, out var context))
+        Dictionary<int, KafkaRequestWriteContext> contexts = _hostedRequestContexts ??= [];
+        if (!contexts.TryGetValue(brokerId, out KafkaRequestWriteContext? context))
         {
             context = new KafkaRequestWriteContext(_hostedRequestCancellationToken);
             contexts.Add(brokerId, context);
@@ -118,7 +118,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     bool IRawShareRecordAccessor.TryGetRawRecord(TopicPartitionOffset record, out byte[]? key, out byte[]? value)
     {
-        if (_rawRecords is not null && _rawRecords.TryGetValue(record, out var raw))
+        if (_rawRecords is not null && _rawRecords.TryGetValue(record, out (int Start, int KeyLength, int ValueLength) raw))
         {
             key = raw.KeyLength < 0 ? null : _rawBuffer!.WrittenMemory.Slice(raw.Start, raw.KeyLength).ToArray();
             value = raw.ValueLength < 0 ? null : _rawBuffer!.WrittenMemory
@@ -135,9 +135,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         // Reuse scratch storage per poll round. Successful processing allocates no raw arrays;
         // only a failed record requesting a durable copy materializes its key and value.
-        var start = _rawBuffer!.WrittenCount;
-        var length = (key?.Length ?? 0) + (value?.Length ?? 0);
-        var destination = _rawBuffer.GetSpan(length);
+        int start = _rawBuffer!.WrittenCount;
+        int length = (key?.Length ?? 0) + (value?.Length ?? 0);
+        Span<byte> destination = _rawBuffer.GetSpan(length);
         key.GetValueOrDefault().Span.CopyTo(destination);
         value.GetValueOrDefault().Span.CopyTo(destination[(key?.Length ?? 0)..]);
         _rawBuffer.Advance(length);

@@ -14,9 +14,9 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task Producer_SmallBufferMemory_AllMessagesDelivered()
     {
         // Arrange - use small buffer memory (1MB) to force backpressure
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-small-buffer")
             .WithIdempotence(false)
@@ -27,11 +27,11 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
             .BuildAsync();
 
         // Act - send more than 1MB of data (2MB+)
-        var messageValue = new string('x', 1000); // 1KB per message
+        string messageValue = new string('x', 1000); // 1KB per message
         const int messageCount = 2500; // ~2.5MB total
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -42,14 +42,14 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in produceTasks)
+        foreach (ValueTask<RecordMetadata> task in produceTasks)
         {
             results.Add(await task.ConfigureAwait(false));
         }
 
         // Assert - all messages should eventually be delivered
         await Assert.That(results).Count().IsEqualTo(messageCount);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -60,9 +60,9 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task Consumer_PausePartition_TracksStateCorrectly()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-pause")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -95,16 +95,16 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task Consumer_PauseAndResume_ResumesFromCorrectOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-pause-resume")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 10 messages
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -114,7 +114,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
             }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-pause-resume")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -126,7 +126,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
         // Consume first 3 messages
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts1.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts1.Token).ConfigureAwait(false))
         {
             consumed.Add(msg);
             if (consumed.Count >= 3)
@@ -147,7 +147,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         // Should continue from offset 3
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var afterResume = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? afterResume = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token).ConfigureAwait(false);
 
         await Assert.That(afterResume).IsNotNull();
         await Assert.That(afterResume!.Value.Offset).IsEqualTo(3);
@@ -158,9 +158,9 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
     public async Task Consumer_HighThroughputPreset_ConsumesLargerBatches()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-high-throughput")
             .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -169,7 +169,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         // Produce messages
         const int messageCount = 500;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.FireAsync(topic, $"key-{i}", $"value-{i}");
         }
@@ -177,7 +177,7 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
         await producer.FlushWithTimeoutAsync();
 
         // Act - consume with high throughput preset
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-high-throughput")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -187,10 +187,10 @@ public sealed class BackpressureTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         consumer.Subscribe(topic);
 
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
             if (consumedCount >= messageCount)

@@ -42,9 +42,9 @@ public class SchemaRegistrySubjectNameBenchmarks
             isKey: false,
             fallbackRecordName: "FallbackRecord");
 
-        for (var i = 0; i < _highCardinalityTopics.Length; i++)
+        for (int i = 0; i < _highCardinalityTopics.Length; i++)
         {
-            var topic = _highCardinalityTopics[i];
+            string topic = _highCardinalityTopics[i];
             SubjectNameResolver.GetTopicSubjectName(topic, isKey: false);
             _recordSubjectNames.GetSubjectName(
                 schemaId: 1,
@@ -54,7 +54,7 @@ public class SchemaRegistrySubjectNameBenchmarks
                 fallbackRecordName: "FallbackRecord");
         }
 
-        for (var schemaId = 0; schemaId < 65; schemaId++)
+        for (int schemaId = 0; schemaId < 65; schemaId++)
         {
             _recordSubjectNames.GetSubjectName(
                 schemaId,
@@ -68,14 +68,14 @@ public class SchemaRegistrySubjectNameBenchmarks
     [Benchmark]
     public string ResolveFromDistinctEqualTopicInstance()
     {
-        var topic = _equalTopics[_topicIndex++ & 1];
+        string topic = _equalTopics[_topicIndex++ & 1];
         return SubjectNameResolver.GetTopicSubjectName(topic, isKey: false);
     }
 
     [Benchmark]
     public string ResolveConfiguredSubjectFromDistinctEqualTopicInstance()
     {
-        var topic = _equalTopics[_topicIndex++ & 1];
+        string topic = _equalTopics[_topicIndex++ & 1];
         return _recordSubjectNames.GetSubjectName(
             schemaId: 1,
             _schema,
@@ -93,14 +93,14 @@ public class SchemaRegistrySubjectNameBenchmarks
     [Benchmark]
     public string ResolveTopicSubjectFromNewEqualTopicInstance()
     {
-        var topic = new string("benchmark-topic".AsSpan());
+        string topic = new string("benchmark-topic".AsSpan());
         return SubjectNameResolver.GetTopicSubjectName(topic, isKey: false);
     }
 
     [Benchmark]
     public string ResolveConfiguredSubjectFromNewEqualTopicInstance()
     {
-        var topic = new string("benchmark-topic".AsSpan());
+        string topic = new string("benchmark-topic".AsSpan());
         return _recordSubjectNames.GetSubjectName(
             schemaId: 1,
             _schema,
@@ -112,14 +112,14 @@ public class SchemaRegistrySubjectNameBenchmarks
     [Benchmark]
     public string ResolveTopicSubjectAcrossMoreThanCacheCapacity()
     {
-        var topic = _highCardinalityTopics[_topicIndex++ & (HighCardinalityTopicCount - 1)];
+        string topic = _highCardinalityTopics[_topicIndex++ & (HighCardinalityTopicCount - 1)];
         return SubjectNameResolver.GetTopicSubjectName(topic, isKey: false);
     }
 
     [Benchmark]
     public string ResolveConfiguredSubjectAcrossMoreThanCacheCapacity()
     {
-        var topic = _highCardinalityTopics[_topicIndex++ & (HighCardinalityTopicCount - 1)];
+        string topic = _highCardinalityTopics[_topicIndex++ & (HighCardinalityTopicCount - 1)];
         return _recordSubjectNames.GetSubjectName(
             schemaId: 1,
             _schema,
@@ -131,8 +131,8 @@ public class SchemaRegistrySubjectNameBenchmarks
     [Benchmark(OperationsPerInvoke = 65)]
     public string ResolveConfiguredSubjectAcross65SchemaIds()
     {
-        var subject = string.Empty;
-        for (var schemaId = 0; schemaId < 65; schemaId++)
+        string subject = string.Empty;
+        for (int schemaId = 0; schemaId < 65; schemaId++)
         {
             subject = _recordSubjectNames.GetSubjectName(
                 schemaId,
@@ -147,8 +147,8 @@ public class SchemaRegistrySubjectNameBenchmarks
 
     private static string[] CreateTopics()
     {
-        var topics = new string[HighCardinalityTopicCount];
-        for (var i = 0; i < topics.Length; i++)
+        string[] topics = new string[HighCardinalityTopicCount];
+        for (int i = 0; i < topics.Length; i++)
         {
             topics[i] = $"benchmark-topic-{i}";
         }

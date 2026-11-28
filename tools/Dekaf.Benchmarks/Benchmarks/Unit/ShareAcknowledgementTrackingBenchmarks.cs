@@ -23,7 +23,7 @@ public class ShareAcknowledgementTrackingBenchmarks
     [Benchmark]
     public bool TrackDelivery()
     {
-        var offset = ++_offset;
+        long offset = ++_offset;
         _tracker.TrackDeliveredRecords(_partition, offset, offset);
         return _tracker.HasPending;
     }

@@ -40,7 +40,7 @@ public class ConsumerBatchCheckpointBenchmarks
     public async Task Setup()
     {
         _records = [new Record[RecordCount]];
-        for (var i = 0; i < RecordCount; i++)
+        for (int i = 0; i < RecordCount; i++)
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
@@ -67,16 +67,16 @@ public class ConsumerBatchCheckpointBenchmarks
     {
         BufferedConsumerHarness.ReseedPendingFetches(_consumer, Topic, 0, _records, 1, RecordCount);
         long next = 0;
-        await foreach (var batch in _consumer.ConsumeBatchAsync())
+        await foreach (ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch in _consumer.ConsumeBatchAsync())
         {
-            foreach (var record in batch)
+            foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in batch)
             {
                 next = record.Offset + 1;
             }
 
             if (Capture && _typedCapture is { } capture)
             {
-                if (!capture(batch, out var checkpoint))
+                if (!capture(batch, out TopicPartitionOffset checkpoint))
                 {
                     throw new InvalidOperationException("A fully traversed window must provide a checkpoint.");
                 }
@@ -98,16 +98,16 @@ public class ConsumerBatchCheckpointBenchmarks
     {
         BufferedConsumerHarness.ReseedPendingFetches(_consumer, Topic, 0, _records, 1, RecordCount);
         long next = 0;
-        await foreach (var batch in _consumer.ConsumeRawBatchAsync())
+        await foreach (ConsumeRawBatch batch in _consumer.ConsumeRawBatchAsync())
         {
-            foreach (var record in batch)
+            foreach (ConsumeRawRecord record in batch)
             {
                 next = record.Offset + 1;
             }
 
             if (Capture && _rawCapture is { } capture)
             {
-                if (!capture(batch, out var checkpoint))
+                if (!capture(batch, out TopicPartitionOffset checkpoint))
                 {
                     throw new InvalidOperationException("A fully traversed window must provide a checkpoint.");
                 }

@@ -167,11 +167,3 @@ dotnet_diagnostic.IDE1006.severity = warning
 # Raise a rule back to warning once its violations are fixed.
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
-
-# IDE0008 (explicit types instead of var) is fixed in tests/Dekaf.Tests.Unit (#4233), so it
-# stays a warning there. These directories still violate it (#4232, #4234).
-[{src,samples,tools}/**.cs]
-dotnet_diagnostic.IDE0008.severity = suggestion
-
-[tests/{Dekaf.DocTests,Dekaf.Tests.Aot,Dekaf.Tests.Aot.AvroPoco,Dekaf.Tests.Aot.DependencyInjection,Dekaf.Tests.Aspire.Hosting,Dekaf.Tests.Aspire.Hosting.AppHost,Dekaf.Tests.Compatibility.LegacyConsumer,Dekaf.Tests.Integration,Shared}/**.cs]
-dotnet_diagnostic.IDE0008.severity = suggestion

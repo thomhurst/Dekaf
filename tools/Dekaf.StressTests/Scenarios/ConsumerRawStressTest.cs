@@ -23,7 +23,7 @@ internal sealed class ConsumerRawStressTest : IStressTestScenario
         // A live feeder would compete with the consumer for CPU and cap throughput at the
         // feeder's rate, measuring the feeder instead of the consumer.
         // Consumer uses Ignore for key (don't care) and ReadOnlyMemory<byte> for zero-copy value access
-        await using var consumer = await Kafka.CreateConsumer<Ignore, ReadOnlyMemory<byte>>()
+        await using IKafkaConsumer<Ignore, ReadOnlyMemory<byte>> consumer = await Kafka.CreateConsumer<Ignore, ReadOnlyMemory<byte>>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-consumer-raw-dekaf")
@@ -34,11 +34,11 @@ internal sealed class ConsumerRawStressTest : IStressTestScenario
 
         consumer.Subscribe(options.Topic);
 
-        var partitions = Enumerable.Range(0, options.Partitions)
+        TopicPartition[] partitions = Enumerable.Range(0, options.Partitions)
             .Select(p => new TopicPartition(options.Topic, p))
             .ToArray();
 
-        var endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken);
+        long[] endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken);
         var replay = new PartitionReplayTracker(endOffsets);
 
         Console.WriteLine($"  Consuming pre-seeded topic in a loop ({endOffsets.Sum():N0} messages per pass)");
@@ -47,7 +47,7 @@ internal sealed class ConsumerRawStressTest : IStressTestScenario
             async (throughput, token) =>
             {
                 var progress = new PeriodicProgressReporter(throughput);
-                await foreach (var record in consumer.ConsumeAsync(token).ConfigureAwait(false))
+                await foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in consumer.ConsumeAsync(token).ConfigureAwait(false))
                 {
                     throughput.RecordMessage(record.Value.Length);
                     progress.RecordMessage();

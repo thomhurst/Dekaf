@@ -19,13 +19,13 @@ public sealed class AwsContainerCredentialsIntegrationTests
             "AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
             "AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_EC2_METADATA_DISABLED"
         ];
-        var snapshot = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        Dictionary<string, string?> snapshot = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         Task<string[]>? server = null;
         try
         {
-            foreach (var name in names)
+            foreach (string name in names)
             {
                 Environment.SetEnvironmentVariable(name, null);
             }
@@ -34,13 +34,13 @@ public sealed class AwsContainerCredentialsIntegrationTests
             Environment.SetEnvironmentVariable("AWS_EC2_METADATA_DISABLED", "true");
             Environment.SetEnvironmentVariable("AWS_CONTAINER_AUTHORIZATION_TOKEN", "container-token");
             listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             Environment.SetEnvironmentVariable("AWS_CONTAINER_CREDENTIALS_FULL_URI", $"http://127.0.0.1:{port}/credentials");
             server = ServeCredentialsAsync(listener, timeout.Token);
             var provider = new AwsMskIamDefaultCredentialsProvider();
 
-            var credentials = await provider.GetCredentialsAsync(timeout.Token);
-            var request = await server;
+            AwsCredentials credentials = await provider.GetCredentialsAsync(timeout.Token);
+            string[] request = await server;
 
             await Assert.That(credentials.AccessKeyId).IsEqualTo("loopback-access");
             await Assert.That(credentials.SecretAccessKey).IsEqualTo("loopback-secret");
@@ -68,7 +68,7 @@ public sealed class AwsContainerCredentialsIntegrationTests
             }
             finally
             {
-                foreach (var (name, value) in snapshot)
+                foreach ((string name, string? value) in snapshot)
                 {
                     Environment.SetEnvironmentVariable(name, value);
                 }
@@ -78,8 +78,8 @@ public sealed class AwsContainerCredentialsIntegrationTests
 
     private static async Task<string[]> ServeCredentialsAsync(TcpListener listener, CancellationToken cancellationToken)
     {
-        using var client = await listener.AcceptTcpClientAsync(cancellationToken);
-        await using var stream = client.GetStream();
+        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
+        await using NetworkStream stream = client.GetStream();
         using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
         var headers = new List<string>();
         while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } line)
@@ -90,7 +90,7 @@ public sealed class AwsContainerCredentialsIntegrationTests
         const string json = """
             {"AccessKeyId":"loopback-access","SecretAccessKey":"loopback-secret","Token":"loopback-token","Expiration":"2099-01-01T00:00:00Z"}
             """;
-        var response = Encoding.ASCII.GetBytes(
+        byte[] response = Encoding.ASCII.GetBytes(
             $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.ASCII.GetByteCount(json)}\r\nConnection: close\r\n\r\n{json}");
         await stream.WriteAsync(response, cancellationToken);
         return headers.ToArray();

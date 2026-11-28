@@ -27,15 +27,15 @@ public class PartitionedConsumerWideLimitsBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var budget = Limits is LimitMode.Buffer or LimitMode.Both
+        PartitionedBufferBudget? budget = Limits is LimitMode.Buffer or LimitMode.Both
             ? new PartitionedBufferBudget(Count * 2, static () =>
             {
             }, static () =>
             {
             })
             : null;
-        var handlers = Limits is LimitMode.Handlers or LimitMode.Both ? new HandlerSlotLimiter(4) : null;
-        var limits = budget is null && handlers is null ? null : new PartitionedProcessingLimits(budget, handlers);
+        HandlerSlotLimiter? handlers = Limits is LimitMode.Handlers or LimitMode.Both ? new HandlerSlotLimiter(4) : null;
+        PartitionedProcessingLimits? limits = budget is null && handlers is null ? null : new PartitionedProcessingLimits(budget, handlers);
         _lane = new PartitionLane<int, int>(
             new TopicPartition("consumer-wide-limits", 0),
             Count,
@@ -51,7 +51,7 @@ public class PartitionedConsumerWideLimitsBenchmarks
     [Benchmark(OperationsPerInvoke = Count)]
     public void EnqueueAndRead()
     {
-        for (var offset = 0; offset < Count; offset++)
+        for (int offset = 0; offset < Count; offset++)
         {
             var record = new ConsumeResult<int, int>("consumer-wide-limits", 0, offset, offset, 0,
                 null, 0, TimestampType.CreateTime, 7);
@@ -61,15 +61,15 @@ public class PartitionedConsumerWideLimitsBenchmarks
             }
         }
 
-        var slot = _slot;
-        for (var index = 0; index < Count; index++)
+        AsyncHandlerSlotWaiter? slot = _slot;
+        for (int index = 0; index < Count; index++)
         {
             if (slot is not null && !slot.TryAcquire())
             {
                 throw new InvalidOperationException("The handler limit was reached.");
             }
 
-            if (!_lane.TryReadMessage(out var message))
+            if (!_lane.TryReadMessage(out ConsumeResult<int, int> message))
             {
                 throw new InvalidOperationException("Missing record.");
             }

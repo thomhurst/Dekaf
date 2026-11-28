@@ -22,13 +22,13 @@ public class ConsumerObservationTests
             ProgressWatchdog = watchdog
         };
         var tracker = new ThroughputTracker();
-        var cycle = await StressTestHelpers.RunConsumerCycleAsync(options, new KeyedConsumerStressTest(),
+        (Reporting.StressTestResult Result, double WorkloadSeconds) cycle = await StressTestHelpers.RunConsumerCycleAsync(options, new KeyedConsumerStressTest(),
             async (throughput, ingress) =>
             {
                 // Expire ingress before recording the final pass's completion. The
                 // observer must sample this completion before the pass may return.
                 var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var registration = ingress.Register(() => expired.TrySetResult());
+                using CancellationTokenRegistration registration = ingress.Register(() => expired.TrySetResult());
                 await expired.Task.WaitAsync(timeout.Token);
                 throughput.RecordMessage(8);
                 while (throughput.GetSnapshot().IntervalSamples.Count == 0)

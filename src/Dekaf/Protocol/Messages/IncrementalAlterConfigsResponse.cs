@@ -30,7 +30,7 @@ public sealed class IncrementalAlterConfigsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         IReadOnlyList<IncrementalAlterConfigsResourceResponse> responses;
         responses = reader.ReadCompactArray(
@@ -93,7 +93,7 @@ public sealed class IncrementalAlterConfigsResourceResponse
         string? errorMessage;
         errorMessage = reader.ReadCompactString();
 
-        var resourceType = reader.ReadInt8();
+        sbyte resourceType = reader.ReadInt8();
 
         string resourceName;
         resourceName = reader.ReadCompactString() ?? string.Empty;

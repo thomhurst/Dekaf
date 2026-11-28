@@ -251,7 +251,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!_cluster.TryGetTopicPartitionCount(topic, out var partitionCount))
+        if (!_cluster.TryGetTopicPartitionCount(topic, out int partitionCount))
         {
             throw KafkaException.FromErrorCode(
                 ErrorCode.UnknownTopicOrPartition,
@@ -259,7 +259,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
 
         var result = new ProducerPartitionMetadata[partitionCount];
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             result[i] = new ProducerPartitionMetadata
             {
@@ -366,7 +366,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         ArgumentNullException.ThrowIfNull(messages);
 
         var result = new List<RecordMetadata>();
-        foreach (var message in messages)
+        foreach (ProducerMessage<TKey, TValue> message in messages)
         {
             result.Add(await ProduceAsync(message, cancellationToken).ConfigureAwait(false));
         }
@@ -383,7 +383,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         ArgumentNullException.ThrowIfNull(messages);
 
         var result = new List<RecordMetadata>();
-        foreach (var (key, value) in messages)
+        foreach ((TKey? key, TValue value) in messages)
         {
             result.Add(await ProduceAsync(topic, key, value, cancellationToken).ConfigureAwait(false));
         }
@@ -494,7 +494,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 new KafkaFaultScope(KafkaFaultOperation.InitializeTransactions),
                 cancellationToken).ConfigureAwait(false);
 
-            var transaction = _cluster.GetPreparedTransaction(_transactionalIdentity);
+            IInMemoryPreparedTransaction? transaction = _cluster.GetPreparedTransaction(_transactionalIdentity);
             lock (_transactionGate)
             {
                 Volatile.Write(ref _pendingPreparedTransaction, transaction);
@@ -712,8 +712,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 cancellationToken);
         }
 
-        var keyBytes = Serialize(_keySerializer, key, topic, SerializationComponent.Key, headers, out var isKeyNull);
-        var valueBytes = Serialize(_valueSerializer, value, topic, SerializationComponent.Value, headers, out var isValueNull);
+        byte[] keyBytes = Serialize(_keySerializer, key, topic, SerializationComponent.Key, headers, out bool isKeyNull);
+        byte[] valueBytes = Serialize(_valueSerializer, value, topic, SerializationComponent.Value, headers, out bool isValueNull);
 
         return ObserveFatalAsync(_cluster.AppendAsync(
             topic,
@@ -766,7 +766,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         CancellationToken cancellationToken)
     {
         // Null components skip their serializer entirely, matching the synchronous path.
-        var isKeyNull = key is null;
+        bool isKeyNull = key is null;
         byte[] keyBytes = isKeyNull
             ? []
             : await SerializeAsync(
@@ -778,7 +778,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 headers,
                 cancellationToken).ConfigureAwait(false);
 
-        var isValueNull = value is null;
+        bool isValueNull = value is null;
         byte[] valueBytes = isValueNull
             ? []
             : await SerializeAsync(
@@ -946,7 +946,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
         else if (serializer is IAsyncSerializerPreparationAdmission<T> admissionSerializer)
         {
-            var admission = await admissionSerializer.PrepareForSerializationAsync(value, context, cancellationToken)
+            SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(value, context, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (admission.IsPrepared)
@@ -1015,7 +1015,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
     private void ThrowIfProducerCannotProduce()
     {
         ThrowIfDisposingOrDisposed();
-        var transactionsInitialized = Volatile.Read(ref _transactionsInitialized);
+        bool transactionsInitialized = Volatile.Read(ref _transactionsInitialized);
         if (_transactionalId is not null || transactionsInitialized)
         {
             throw new TransactionException(ErrorCode.InvalidTxnState,
@@ -1077,14 +1077,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
             ProducerMessage<TKey, TValue> message,
             CancellationToken cancellationToken = default)
         {
-            if (!TryEnterMutation("Cannot produce", out var admissionException))
+            if (!TryEnterMutation("Cannot produce", out Exception admissionException))
             {
                 return ValueTask.FromException<RecordMetadata>(admissionException);
             }
 
             try
             {
-                var operation = _producer.ProduceTransactionAsync(this, message, cancellationToken);
+                ValueTask<RecordMetadata> operation = _producer.ProduceTransactionAsync(this, message, cancellationToken);
                 if (!operation.IsCompletedSuccessfully)
                 {
                     return CompleteProduceAsync(operation);
@@ -1117,14 +1117,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
             TValue value,
             CancellationToken cancellationToken = default)
         {
-            if (!TryEnterMutation("Cannot produce", out var admissionException))
+            if (!TryEnterMutation("Cannot produce", out Exception admissionException))
             {
                 return ValueTask.FromException<RecordMetadata>(admissionException);
             }
 
             try
             {
-                var operation = _producer.ProduceTransactionAsync(this, topic, key, value, cancellationToken);
+                ValueTask<RecordMetadata> operation = _producer.ProduceTransactionAsync(this, topic, key, value, cancellationToken);
                 if (!operation.IsCompletedSuccessfully)
                 {
                     return CompleteProduceAsync(operation);
@@ -1155,7 +1155,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             OperationCanceledException exception,
             CancellationToken cancellationToken)
         {
-            var canceledToken = exception.CancellationToken.IsCancellationRequested
+            CancellationToken canceledToken = exception.CancellationToken.IsCancellationRequested
                 ? exception.CancellationToken
                 : cancellationToken.IsCancellationRequested
                     ? cancellationToken
@@ -1188,7 +1188,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         public async ValueTask CommitAsync(CancellationToken cancellationToken = default)
         {
-            var previousState = EnterCompletion("Cannot commit transaction", allowAbortable: false);
+            TransactionLifecycleState previousState = EnterCompletion("Cannot commit transaction", allowAbortable: false);
             try
             {
                 await _producer.ApplyFaultAsync(
@@ -1236,7 +1236,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         public async ValueTask AbortAsync(CancellationToken cancellationToken = default)
         {
-            var previousState = EnterCompletion("Cannot abort transaction", allowAbortable: true);
+            TransactionLifecycleState previousState = EnterCompletion("Cannot abort transaction", allowAbortable: true);
             try
             {
                 await _producer.ApplyFaultAsync(
@@ -1265,7 +1265,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             ArgumentNullException.ThrowIfNull(offsets);
             ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroupId);
-            var snapshot = offsets.ToArray();
+            TopicPartitionOffset[] snapshot = offsets.ToArray();
             EnterMutation("Cannot send offsets to transaction");
             try
             {
@@ -1296,7 +1296,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             ArgumentNullException.ThrowIfNull(offsets);
             ArgumentNullException.ThrowIfNull(consumerGroupMetadata);
             ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroupMetadata.GroupId);
-            var snapshot = offsets.ToArray();
+            TopicPartitionOffset[] snapshot = offsets.ToArray();
             EnterMutation("Cannot send offsets to transaction");
             try
             {
@@ -1326,7 +1326,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 // Fault plans accept arbitrary exceptions. Disposal is best-effort and must release the
                 // producer slot after any injected abort failure without a generic catch clause.
                 await AbortAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                if (TryEnterDisposalCompletion(out var ownedCompletion, out var mutationCompletion))
+                if (TryEnterDisposalCompletion(out Task? ownedCompletion, out Task? mutationCompletion))
                 {
                     if (mutationCompletion is not null)
                     {
@@ -1352,7 +1352,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             CancellationToken cancellationToken)
         {
             recoveryContext.ThrowIfFatalTransactionError();
-            var previousState = EnterCompletion(
+            TransactionLifecycleState previousState = EnterCompletion(
                 "Cannot complete prepared transaction",
                 allowAbortable: !committed,
                 recoveryContext);
@@ -1431,7 +1431,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         private void EnterMutation(string operation)
         {
-            if (!TryEnterMutation(operation, out var exception))
+            if (!TryEnterMutation(operation, out Exception exception))
             {
                 throw exception;
             }
@@ -1454,8 +1454,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
             while (true)
             {
-                var lifecycle = Volatile.Read(ref _lifecycle);
-                var state = GetState(lifecycle);
+                long lifecycle = Volatile.Read(ref _lifecycle);
+                TransactionLifecycleState state = GetState(lifecycle);
                 if (state != TransactionLifecycleState.Active)
                 {
                     exception = ExceptionForState(operation, state);
@@ -1479,7 +1479,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         private void ExitMutation()
         {
-            var lifecycle = Interlocked.Decrement(ref _lifecycle);
+            long lifecycle = Interlocked.Decrement(ref _lifecycle);
             if (GetState(lifecycle) == TransactionLifecycleState.Completing &&
                 (lifecycle & MutationCountMask) == 0)
             {
@@ -1494,8 +1494,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
             while (true)
             {
-                var lifecycle = Volatile.Read(ref _lifecycle);
-                var state = GetState(lifecycle);
+                long lifecycle = Volatile.Read(ref _lifecycle);
+                TransactionLifecycleState state = GetState(lifecycle);
                 if (state != TransactionLifecycleState.Active)
                 {
                     ThrowForState("Cannot prepare transaction", state);
@@ -1519,8 +1519,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
 
         private void EnsureMutationActive(string operation)
         {
-            var lifecycle = Volatile.Read(ref _lifecycle);
-            var state = GetState(lifecycle);
+            long lifecycle = Volatile.Read(ref _lifecycle);
+            TransactionLifecycleState state = GetState(lifecycle);
             if (state == TransactionLifecycleState.Active ||
                 (state == TransactionLifecycleState.Completing &&
                  (lifecycle & MutationCountMask) != 0))
@@ -1550,8 +1550,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 while (true)
                 {
-                    var lifecycle = Volatile.Read(ref _lifecycle);
-                    var state = GetState(lifecycle);
+                    long lifecycle = Volatile.Read(ref _lifecycle);
+                    TransactionLifecycleState state = GetState(lifecycle);
                     if (state is not (TransactionLifecycleState.Active or TransactionLifecycleState.Prepared) &&
                         !(allowAbortable && state == TransactionLifecycleState.Abortable))
                     {
@@ -1604,8 +1604,8 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 while (true)
                 {
-                    var lifecycle = Volatile.Read(ref _lifecycle);
-                    var state = GetState(lifecycle);
+                    long lifecycle = Volatile.Read(ref _lifecycle);
+                    TransactionLifecycleState state = GetState(lifecycle);
                     if (state == TransactionLifecycleState.Completing)
                     {
                         ownedCompletion = _completionAttempt!.Task;
@@ -1660,7 +1660,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             lock (_completionGate)
             {
                 SetStatePreservingMutationCount(TransactionLifecycleState.Completed);
-                var completion = _completionAttempt;
+                TaskCompletionSource? completion = _completionAttempt;
                 _completionAttempt = null;
                 Volatile.Write(ref _mutationCompletion, null);
                 completion?.TrySetResult();
@@ -1672,13 +1672,13 @@ public sealed class InMemoryProducer<TKey, TValue> :
             _abortableException = exception;
             while (true)
             {
-                var lifecycle = Volatile.Read(ref _lifecycle);
+                long lifecycle = Volatile.Read(ref _lifecycle);
                 if (GetState(lifecycle) != TransactionLifecycleState.Active)
                 {
                     return;
                 }
 
-                var abortable = Pack(TransactionLifecycleState.Abortable) | (lifecycle & MutationCountMask);
+                long abortable = Pack(TransactionLifecycleState.Abortable) | (lifecycle & MutationCountMask);
                 if (Interlocked.CompareExchange(ref _lifecycle, abortable, lifecycle) == lifecycle)
                 {
                     return;
@@ -1690,13 +1690,13 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             while (true)
             {
-                var lifecycle = Volatile.Read(ref _lifecycle);
+                long lifecycle = Volatile.Read(ref _lifecycle);
                 if (GetState(lifecycle) == state)
                 {
                     return;
                 }
 
-                var updated = Pack(state) | (lifecycle & MutationCountMask);
+                long updated = Pack(state) | (lifecycle & MutationCountMask);
                 if (Interlocked.CompareExchange(ref _lifecycle, updated, lifecycle) == lifecycle)
                 {
                     return;
@@ -1878,7 +1878,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             ArgumentNullException.ThrowIfNull(messages);
 
-            var producerMessages = messages.Select(message => new ProducerMessage<TKey, TValue>
+            IEnumerable<ProducerMessage<TKey, TValue>> producerMessages = messages.Select(message => new ProducerMessage<TKey, TValue>
             {
                 Topic = Topic,
                 Partition = message.Partition,

@@ -23,12 +23,12 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
     [Test]
     public async Task JaggedArrays_InteroperateWithConfluentBothDirections(CancellationToken cancellationToken)
     {
-        var topic = $"avro-poco-jagged-{Guid.NewGuid():N}";
+        string topic = $"avro-poco-jagged-{Guid.NewGuid():N}";
         using var dekafRegistry = new DekafRegistryClient(new DekafRegistryConfig { Url = testInfra.RegistryUrl });
         using var confluentRegistry = new CachedSchemaRegistryClient(
             new Confluent.SchemaRegistry.SchemaRegistryConfig { Url = testInfra.RegistryUrl });
-        await using var serializer = PocoJaggedInteropRecord.CreateAvroSerializer(dekafRegistry);
-        await using var deserializer = PocoJaggedInteropRecord.CreateAvroDeserializer(dekafRegistry);
+        await using AvroPocoSchemaRegistrySerializer<PocoJaggedInteropRecord, PocoJaggedInteropRecord.AvroCodec> serializer = PocoJaggedInteropRecord.CreateAvroSerializer(dekafRegistry);
+        await using AvroPocoSchemaRegistryDeserializer<PocoJaggedInteropRecord, PocoJaggedInteropRecord.AvroCodec> deserializer = PocoJaggedInteropRecord.CreateAvroDeserializer(dekafRegistry);
         var confluentSerializer = new AvroSerializer<GenericRecord>(confluentRegistry);
         var confluentDeserializer = new AvroDeserializer<GenericRecord>(confluentRegistry);
         var context = new DekafSerializationContext { Topic = topic, Component = SerializationComponent.Value };
@@ -38,9 +38,9 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(expected, ref buffer, context);
 
-        var generic = await confluentDeserializer.DeserializeAsync(buffer.WrittenMemory, isNull: false, confluentContext);
-        var bytes = (object[])generic["Bytes"]!;
-        var values = (object[])generic["Values"]!;
+        GenericRecord generic = await confluentDeserializer.DeserializeAsync(buffer.WrittenMemory, isNull: false, confluentContext);
+        object[] bytes = (object[])generic["Bytes"]!;
+        object[] values = (object[])generic["Values"]!;
         await Assert.That(bytes.Length).IsEqualTo(2);
         await Assert.That((byte[])bytes[0]).IsEquivalentTo(expected.Bytes[0]);
         await Assert.That((byte[])bytes[1]).IsEmpty();
@@ -52,9 +52,9 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
         var confluentValue = new GenericRecord(schema);
         confluentValue.Add("Bytes", new object[] { new byte[] { 5, 6 }, Array.Empty<byte>() });
         confluentValue.Add("Values", new object[] { new object[] { 7, -8 }, Array.Empty<object>() });
-        var wire = await confluentSerializer.SerializeAsync(confluentValue, confluentContext);
+        byte[] wire = await confluentSerializer.SerializeAsync(confluentValue, confluentContext);
         await deserializer.WarmupAsync(BinaryPrimitives.ReadInt32BigEndian(wire.AsSpan(1, 4)), cancellationToken);
-        var actual = deserializer.Deserialize(wire, context);
+        PocoJaggedInteropRecord actual = deserializer.Deserialize(wire, context);
 
         await Assert.That(actual.Bytes.Length).IsEqualTo(2);
         await Assert.That(actual.Bytes[0]).IsEquivalentTo(new byte[] { 5, 6 });
@@ -67,14 +67,14 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
     [Test]
     public async Task GeneratedPoco_InteroperatesWithConfluentGenericRecordBothDirections(CancellationToken cancellationToken)
     {
-        var topic = $"avro-poco-interop-{Guid.NewGuid():N}";
+        string topic = $"avro-poco-interop-{Guid.NewGuid():N}";
         using var dekafRegistry = new DekafRegistryClient(new DekafRegistryConfig { Url = testInfra.RegistryUrl });
         using var dekafConsumerRegistry = new DekafRegistryClient(
             new DekafRegistryConfig { Url = testInfra.RegistryUrl });
         using var confluentRegistry = new CachedSchemaRegistryClient(
             new Confluent.SchemaRegistry.SchemaRegistryConfig { Url = testInfra.RegistryUrl });
-        await using var dekafSerializer = PocoInteropRecord.CreateAvroSerializer(dekafRegistry);
-        await using var dekafDeserializer = PocoInteropRecord.CreateAvroDeserializer(dekafConsumerRegistry);
+        await using AvroPocoSchemaRegistrySerializer<PocoInteropRecord, PocoInteropRecord.AvroCodec> dekafSerializer = PocoInteropRecord.CreateAvroSerializer(dekafRegistry);
+        await using AvroPocoSchemaRegistryDeserializer<PocoInteropRecord, PocoInteropRecord.AvroCodec> dekafDeserializer = PocoInteropRecord.CreateAvroDeserializer(dekafConsumerRegistry);
         var confluentSerializer = new AvroSerializer<GenericRecord>(confluentRegistry);
         var confluentDeserializer = new AvroDeserializer<GenericRecord>(confluentRegistry);
         var dekafContext = new DekafSerializationContext
@@ -89,7 +89,7 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
         var buffer = new ArrayBufferWriter<byte>();
         dekafSerializer.Serialize(poco, ref buffer, dekafContext);
 
-        var confluentValue = await confluentDeserializer.DeserializeAsync(
+        GenericRecord confluentValue = await confluentDeserializer.DeserializeAsync(
             buffer.WrittenMemory,
             isNull: false,
             confluentContext);
@@ -106,11 +106,11 @@ public sealed class AvroPocoInteropIntegrationTests(KafkaWithSchemaRegistryConta
         generic.Add("name", "Confluent");
         generic.Add("note", "to-dekaf");
         generic.Add("amount", new Avro.AvroDecimal(new BigInteger(7890), 2));
-        var confluentBytes = await confluentSerializer.SerializeAsync(generic, confluentContext);
+        byte[] confluentBytes = await confluentSerializer.SerializeAsync(generic, confluentContext);
 
-        var confluentSchemaId = BinaryPrimitives.ReadInt32BigEndian(confluentBytes.AsSpan(1, 4));
+        int confluentSchemaId = BinaryPrimitives.ReadInt32BigEndian(confluentBytes.AsSpan(1, 4));
         await dekafDeserializer.WarmupAsync(confluentSchemaId, cancellationToken);
-        var dekafValue = dekafDeserializer.Deserialize(confluentBytes, dekafContext);
+        PocoInteropRecord dekafValue = dekafDeserializer.Deserialize(confluentBytes, dekafContext);
         await Assert.That(dekafValue.Id).IsEqualTo(84);
         await Assert.That(dekafValue.Name).IsEqualTo("Confluent");
         await Assert.That(dekafValue.Note).IsEqualTo("to-dekaf");

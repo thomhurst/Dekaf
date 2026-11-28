@@ -89,7 +89,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
         _auth = new(_config.CreateClientOptions(_targetHost));
 
         // Get the initial token
-        var outgoingBlob = _auth.GetOutgoingBlob(ReadOnlySpan<byte>.Empty, out var statusCode);
+        byte[]? outgoingBlob = _auth.GetOutgoingBlob(ReadOnlySpan<byte>.Empty, out NegotiateAuthenticationStatusCode statusCode);
 
         if (statusCode != NegotiateAuthenticationStatusCode.ContinueNeeded &&
             statusCode != NegotiateAuthenticationStatusCode.Completed)
@@ -126,7 +126,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
         if (_state == GssapiState.SecurityLayer)
         {
             var unwrapped = new ArrayBufferWriter<byte>(4);
-            var unwrapStatus = _auth.Unwrap(challenge, unwrapped, out _);
+            NegotiateAuthenticationStatusCode unwrapStatus = _auth.Unwrap(challenge, unwrapped, out _);
             if (unwrapStatus != NegotiateAuthenticationStatusCode.Completed)
             {
                 throw new AuthenticationException($"GSSAPI security-layer offer verification failed: {unwrapStatus}");
@@ -137,7 +137,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
             // Kafka uses SASL for authentication only. Select no post-authentication
             // security layer and a zero receive buffer; omit the authorization identity.
             var wrapped = new ArrayBufferWriter<byte>();
-            var wrapStatus = _auth.Wrap([1, 0, 0, 0], wrapped, requestEncryption: false, out var encrypted);
+            NegotiateAuthenticationStatusCode wrapStatus = _auth.Wrap([1, 0, 0, 0], wrapped, requestEncryption: false, out bool encrypted);
             if (wrapStatus != NegotiateAuthenticationStatusCode.Completed || encrypted)
             {
                 throw new AuthenticationException($"GSSAPI security-layer selection failed: {wrapStatus}");
@@ -147,7 +147,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
             return wrapped.WrittenSpan.ToArray();
         }
 
-        var outgoingBlob = _auth.GetOutgoingBlob(challenge, out var statusCode);
+        byte[]? outgoingBlob = _auth.GetOutgoingBlob(challenge, out NegotiateAuthenticationStatusCode statusCode);
 
         if (statusCode == NegotiateAuthenticationStatusCode.Completed)
         {

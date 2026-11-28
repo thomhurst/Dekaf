@@ -59,14 +59,14 @@ public class ConsumeAsyncBufferedFastPathBenchmarks
                 "MessageCount must stay off the poll-refresh boundary so cancellation lands after final fetch cleanup.");
         }
 
-        var value = Encoding.UTF8.GetBytes(new string('x', MessageSize));
+        byte[] value = Encoding.UTF8.GetBytes(new string('x', MessageSize));
         _batchRecords = new Record[SeedArrayCount][];
-        for (var batchIndex = 0; batchIndex < SeedArrayCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < SeedArrayCount; batchIndex++)
         {
             var records = new Record[RecordsPerBatch];
-            for (var recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
+            for (int recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
             {
-                var messageIndex = batchIndex * RecordsPerBatch + recordIndex;
+                int messageIndex = batchIndex * RecordsPerBatch + recordIndex;
                 records[recordIndex] = new Record
                 {
                     OffsetDelta = recordIndex,
@@ -124,10 +124,10 @@ public class ConsumeAsyncBufferedFastPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount)]
     public async Task<int> ConsumeBufferedStream()
     {
-        var count = 0;
+        int count = 0;
         try
         {
-            await foreach (var _ in _consumer.ConsumeAsync(_iterationCancellation.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> _ in _consumer.ConsumeAsync(_iterationCancellation.Token).ConfigureAwait(false))
             {
                 if (++count == MessageCount)
                 {
@@ -147,10 +147,10 @@ public class ConsumeAsyncBufferedFastPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount)]
     public async Task<int> ConsumeSnapshotBufferedStream()
     {
-        var count = 0;
+        int count = 0;
         try
         {
-            await foreach (var _ in _consumer.ConsumeAsync(_iterationCancellation.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> _ in _consumer.ConsumeAsync(_iterationCancellation.Token).ConfigureAwait(false))
             {
                 if (++count == MessageCount)
                 {

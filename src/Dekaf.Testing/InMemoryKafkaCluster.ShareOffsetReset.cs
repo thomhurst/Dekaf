@@ -35,25 +35,25 @@ public sealed partial class InMemoryKafkaCluster
     // establishes the delivery window, so subsequent polls and members must reuse this offset.
     private long GetOrInitializeShareOffsetUnderLock(string groupId, TopicPartition partition)
     {
-        if (_shareGroupOffsets.TryGetValue(groupId, out var offsets) &&
-            offsets.TryGetValue(partition, out var existing))
+        if (_shareGroupOffsets.TryGetValue(groupId, out Dictionary<TopicPartition, TopicPartitionOffset>? offsets) &&
+            offsets.TryGetValue(partition, out TopicPartitionOffset existing))
         {
             return existing.Offset;
         }
 
-        var isolationLevel = GetShareIsolationUnderLock(groupId);
-        var watermarks = GetWatermarks(partition, isolationLevel);
-        _shareOffsetResetOptions.TryGetValue(groupId, out var options);
-        var offset = watermarks.High;
+        Protocol.Messages.IsolationLevel isolationLevel = GetShareIsolationUnderLock(groupId);
+        WatermarkOffsets watermarks = GetWatermarks(partition, isolationLevel);
+        _shareOffsetResetOptions.TryGetValue(groupId, out InMemoryShareConsumerOptions? options);
+        long offset = watermarks.High;
         switch (options?.AutoOffsetReset)
         {
             case AutoOffsetReset.Earliest:
                 offset = watermarks.Low;
                 break;
             case AutoOffsetReset.ByDuration:
-                var timestamp = AutoOffsetResetStrategy.GetByDurationTimestamp(
+                long timestamp = AutoOffsetResetStrategy.GetByDurationTimestamp(
                     options.AutoOffsetResetDuration, DateTimeOffset.UtcNow);
-                var timestampOffset = GetOffsetForTimestamp(partition, timestamp, isolationLevel);
+                long timestampOffset = GetOffsetForTimestamp(partition, timestamp, isolationLevel);
                 if (timestampOffset >= 0)
                 {
                     offset = timestampOffset;

@@ -11,13 +11,13 @@ internal static class OutboxIdlePhase
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
         var samples = new List<OutboxIdleSample>((int)Math.Ceiling(duration.TotalSeconds) + 2);
-        var operationsStart = readOperations();
+        OutboxOperationCounts operationsStart = readOperations();
         var runtimeStart = RuntimeObservation.Capture();
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         samples.Add(new OutboxIdleSample(0, runtimeStart, operationsStart));
         while (true)
         {
-            var remaining = duration - Stopwatch.GetElapsedTime(started);
+            TimeSpan remaining = duration - Stopwatch.GetElapsedTime(started);
             if (remaining <= TimeSpan.Zero)
             {
                 break;
@@ -33,11 +33,11 @@ internal static class OutboxIdlePhase
             samples.Add(new OutboxIdleSample(Stopwatch.GetElapsedTime(started).TotalSeconds, RuntimeObservation.Capture(), readOperations()));
         }
 
-        var elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
+        double elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
         var end = RuntimeObservation.Capture();
-        var operations = readOperations();
+        OutboxOperationCounts operations = readOperations();
         samples.Add(new OutboxIdleSample(elapsed, end, operations));
-        var delta = operations.Since(operationsStart);
+        OutboxOperationCounts delta = operations.Since(operationsStart);
         if (delta.Probes == 0 || delta.Published != 0 || delta.Errors != 0)
         {
             throw new InvalidOperationException("The idle phase did not exercise a healthy empty relay.");

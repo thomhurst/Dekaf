@@ -105,8 +105,8 @@ public sealed class ShareAcknowledgeTopic
 
     public static ShareAcknowledgeTopic Read(ref KafkaProtocolReader reader)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        ShareAcknowledgePartition[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareAcknowledgePartition.Read(ref r));
 
         reader.SkipTaggedFields();
@@ -151,8 +151,8 @@ public sealed class ShareAcknowledgePartition
 
     public static ShareAcknowledgePartition Read(ref KafkaProtocolReader reader)
     {
-        var partitionIndex = reader.ReadInt32();
-        var acknowledgementBatches = reader.ReadCompactArray(
+        int partitionIndex = reader.ReadInt32();
+        ShareAcknowledgeBatch[] acknowledgementBatches = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => ShareAcknowledgeBatch.Read(ref r));
 
         reader.SkipTaggedFields();
@@ -208,9 +208,9 @@ public sealed class ShareAcknowledgeBatch
 
     public static ShareAcknowledgeBatch Read(ref KafkaProtocolReader reader)
     {
-        var firstOffset = reader.ReadInt64();
-        var lastOffset = reader.ReadInt64();
-        var acknowledgeTypes = reader.ReadCompactArray(
+        long firstOffset = reader.ReadInt64();
+        long lastOffset = reader.ReadInt64();
+        byte[] acknowledgeTypes = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => (byte)r.ReadInt8());
 
         reader.SkipTaggedFields();

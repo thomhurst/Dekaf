@@ -49,7 +49,7 @@ public sealed partial class OutboxRelayService
         {
             // A store that ignores its token must not hold the loop, and with it the release,
             // past the deadline: the wait is abandoned there and a late fault stays observed.
-            var mark = _store.MarkPublishedAsync(bucket, published, deadline.Token).AsTask();
+            Task mark = _store.MarkPublishedAsync(bucket, published, deadline.Token).AsTask();
             _ = mark.ContinueWith(static completed => _ = completed.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
@@ -64,7 +64,7 @@ public sealed partial class OutboxRelayService
 
     private async Task ReleaseLeasesAsync(CancellationToken cancellationToken)
     {
-        var executeTask = ExecuteTask;
+        Task? executeTask = ExecuteTask;
         if (_ownershipStore is null || executeTask is null)
         {
             return;
@@ -103,7 +103,7 @@ public sealed partial class OutboxRelayService
             // Until here the stop was bounded by the shutdown deadline whatever the store does.
             // A release that ignores its token must not be the first call to hold the host
             // past it, so the wait is abandoned at the deadline and a late fault stays observed.
-            var release = _ownershipStore.ReleaseBucketLeasesAsync(_leaseRequest, _previousBuckets, cancellationToken)
+            Task release = _ownershipStore.ReleaseBucketLeasesAsync(_leaseRequest, _previousBuckets, cancellationToken)
                 .AsTask();
             _ = release.ContinueWith(static completed => _ = completed.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
@@ -128,7 +128,7 @@ public sealed partial class OutboxRelayService
 
     private void CancelRenewalDelay()
     {
-        using var cancellation = Interlocked.Exchange(ref _renewalDelayCancellation, null);
+        using CancellationTokenSource? cancellation = Interlocked.Exchange(ref _renewalDelayCancellation, null);
         _renewalDelay = null;
         cancellation?.Cancel();
     }
@@ -154,7 +154,7 @@ public sealed partial class OutboxRelayService
 
     private bool OwnsBucket(int bucket)
     {
-        for (var i = 0; i < _ownedBuckets.Count; i++)
+        for (int i = 0; i < _ownedBuckets.Count; i++)
         {
             if (_ownedBuckets[i] == bucket)
             {
@@ -167,8 +167,8 @@ public sealed partial class OutboxRelayService
 
     private ValueTask<bool> PreparePublishLeaseAsync(int bucket, CancellationToken cancellationToken)
     {
-        var ownsBucket = _renewalStore is not null || OwnsBucket(bucket);
-        var leaseAge = LeaseAge();
+        bool ownsBucket = _renewalStore is not null || OwnsBucket(bucket);
+        TimeSpan leaseAge = LeaseAge();
         // A stalled fetch must not publish under an expired lease. Use the same
         // observation for expiry and the remaining whole-call publication budget.
         if (leaseAge >= _options.LeaseDuration)
@@ -184,8 +184,8 @@ public sealed partial class OutboxRelayService
                 ? RenewOwnedLeasesAsync(cancellationToken) : new ValueTask<bool>(true);
         }
 
-        var publishBudget = _options.MaxPublishDuration!.Value;
-        var latestStart = _options.LeaseDuration - publishBudget - _options.LeaseRenewInterval;
+        TimeSpan publishBudget = _options.MaxPublishDuration!.Value;
+        TimeSpan latestStart = _options.LeaseDuration - publishBudget - _options.LeaseRenewInterval;
         if (leaseAge >= latestStart)
         {
             return RefreshPublishLeaseAsync(bucket, publishBudget, latestStart, cancellationToken);
@@ -226,10 +226,10 @@ public sealed partial class OutboxRelayService
             return false;
         }
 
-        var previousTimestamp = _leaseTimestamp;
-        var timestamp = _timeProvider.GetTimestamp();
+        long previousTimestamp = _leaseTimestamp;
+        long timestamp = _timeProvider.GetTimestamp();
         _leaseCallInFlight = true;
-        var renewed = await _renewalStore!.RenewBucketLeasesAsync(_leaseRequest, _ownedBuckets, cancellationToken)
+        bool renewed = await _renewalStore!.RenewBucketLeasesAsync(_leaseRequest, _ownedBuckets, cancellationToken)
             .ConfigureAwait(false);
         _leaseCallInFlight = false;
         // A response arriving after the old lease expired cannot prove continuous

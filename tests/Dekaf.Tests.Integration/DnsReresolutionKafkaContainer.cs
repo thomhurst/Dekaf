@@ -205,7 +205,7 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
 
             _stopping.Cancel();
             _listener.Stop();
-            foreach (var client in _clients.Values)
+            foreach (TcpClient client in _clients.Values)
             {
                 client.Dispose();
             }
@@ -225,11 +225,11 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
             {
                 while (!_stopping.IsCancellationRequested)
                 {
-                    var client = await _listener.AcceptTcpClientAsync(_stopping.Token).ConfigureAwait(false);
-                    var id = Interlocked.Increment(ref _nextConnectionId);
+                    TcpClient client = await _listener.AcceptTcpClientAsync(_stopping.Token).ConfigureAwait(false);
+                    long id = Interlocked.Increment(ref _nextConnectionId);
                     _clients[id] = client;
                     Interlocked.Increment(ref _acceptedConnections);
-                    var task = RelayAsync(id, client);
+                    Task task = RelayAsync(id, client);
                     _connections[id] = task;
                 }
             }
@@ -248,14 +248,14 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
             {
                 try
                 {
-                    var targetHost = _targetHost ?? throw new InvalidOperationException("Relay target not ready");
+                    string targetHost = _targetHost ?? throw new InvalidOperationException("Relay target not ready");
                     await outbound.ConnectAsync(targetHost, _targetPort, _stopping.Token).ConfigureAwait(false);
                     _clients[-id] = outbound;
 
-                    var inboundStream = inbound.GetStream();
-                    var outboundStream = outbound.GetStream();
-                    var upstream = inboundStream.CopyToAsync(outboundStream, _stopping.Token);
-                    var downstream = outboundStream.CopyToAsync(inboundStream, _stopping.Token);
+                    NetworkStream inboundStream = inbound.GetStream();
+                    NetworkStream outboundStream = outbound.GetStream();
+                    Task upstream = inboundStream.CopyToAsync(outboundStream, _stopping.Token);
+                    Task downstream = outboundStream.CopyToAsync(inboundStream, _stopping.Token);
                     await Task.WhenAny(upstream, downstream).ConfigureAwait(false);
                     inbound.Dispose();
                     outbound.Dispose();

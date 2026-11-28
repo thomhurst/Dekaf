@@ -43,11 +43,11 @@ public sealed class EndTxnResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
-        var producerId = version >= 5 ? reader.ReadInt64() : -1L;
-        var producerEpoch = version >= 5 ? reader.ReadInt16() : (short)-1;
+        long producerId = version >= 5 ? reader.ReadInt64() : -1L;
+        short producerEpoch = version >= 5 ? reader.ReadInt16() : (short)-1;
         reader.SkipTaggedFields();
 
         return new EndTxnResponse

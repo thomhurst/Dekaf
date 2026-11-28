@@ -18,16 +18,16 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         // batch cut at the byte limit. PollBatchesAsync must skip that tail and fetch it again.
         const int messageCount = 12;
         const int payloadSize = 128 * 1024;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-truncated-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-truncated-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await using (var producer = await Kafka.CreateProducer<int, byte[]>()
+        await using (IKafkaProducer<int, byte[]> producer = await Kafka.CreateProducer<int, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(timeout.Token))
         {
-            for (var index = 0; index < messageCount; index++)
+            for (int index = 0; index < messageCount; index++)
             {
-                var value = new byte[payloadSize];
+                byte[] value = new byte[payloadSize];
                 value.AsSpan().Fill((byte)index);
                 await producer.ProduceAsync(new ProducerMessage<int, byte[]>
                 {
@@ -39,7 +39,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             }
         }
 
-        await using var consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
+        await using IKafkaShareConsumer<int, ReadOnlyMemory<byte>> consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithValueDeserializer(Serializers.RawBytes)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -47,9 +47,9 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             .BuildAsync(timeout.Token);
         consumer.Subscribe(topic);
         var received = new HashSet<int>();
-        await foreach (var batch in consumer.PollBatchesAsync(timeout.Token))
+        await foreach (ShareConsumeBatch<int, ReadOnlyMemory<byte>> batch in consumer.PollBatchesAsync(timeout.Token))
         {
-            foreach (var record in batch)
+            foreach (ShareBatchRecord<int, ReadOnlyMemory<byte>> record in batch)
             {
                 await Assert.That(record.Value.Length).IsEqualTo(payloadSize);
                 await Assert.That(record.Value.Span[payloadSize - 1]).IsEqualTo((byte)record.Key);
@@ -72,17 +72,17 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task LongHeaderRouting_ResumesColdPreparationAndPreservesBorrowedHeaders()
     {
         const int messageCount = 16;
-        var name = new string('r', 512);
-        var nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
-        var unrelatedName = new string('u', 4096);
-        var unrelatedNameBytes = System.Text.Encoding.UTF8.GetBytes(unrelatedName);
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-routing-{Guid.NewGuid():N}";
+        string name = new string('r', 512);
+        byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+        string unrelatedName = new string('u', 4096);
+        byte[] unrelatedNameBytes = System.Text.Encoding.UTF8.GetBytes(unrelatedName);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-routing-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<int, int>()
+        await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
-        for (var index = 0; index < messageCount; index++)
+        for (int index = 0; index < messageCount; index++)
         {
             await producer.FireAsync(new ProducerMessage<int, int>
             {
@@ -103,20 +103,20 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         var preparer = new MidBatchPreparer();
         var router = new HeaderRoutingDeserializer<int>(name, new UnexpectedRouteDeserializer(),
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), preparer));
-        await using var consumer = await Kafka.CreateShareConsumer<int, int>()
+        await using IKafkaShareConsumer<int, int> consumer = await Kafka.CreateShareConsumer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithValueDeserializer(router).WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
             .BuildAsync(timeout.Token);
         consumer.Subscribe(topic);
-        var received = 0;
-        await foreach (var batch in consumer.PollBatchesAsync(timeout.Token))
+        int received = 0;
+        await foreach (ShareConsumeBatch<int, int> batch in consumer.PollBatchesAsync(timeout.Token))
         {
-            foreach (var record in batch)
+            foreach (ShareBatchRecord<int, int> record in batch)
             {
                 await Assert.That(record.Value).IsEqualTo(received++);
-                var matched = 0;
-                var unrelated = 0;
-                foreach (var header in record.Headers)
+                int matched = 0;
+                int unrelated = 0;
+                foreach (ShareBatchHeader header in record.Headers)
                 {
                     if (header.KeyUtf8.Span.SequenceEqual(nameBytes))
                     {
@@ -154,13 +154,13 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task ColdPreparation_ResumesWithinProducerBatch(bool prepareKey)
     {
         const int messageCount = 16;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-preparation-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-preparation-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<int, int>()
+        await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).WithBatchSize(1024 * 1024).BuildAsync();
-        for (var index = 0; index < messageCount; index++)
+        for (int index = 0; index < messageCount; index++)
         {
             await producer.FireAsync(new ProducerMessage<int, int>
             {
@@ -176,24 +176,24 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         await producer.FlushAsync(timeout.Token);
 
         var preparer = new MidBatchPreparer();
-        await using var consumer = await Kafka.CreateShareConsumer<int, int>()
+        await using IKafkaShareConsumer<int, int> consumer = await Kafka.CreateShareConsumer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithKeyDeserializer(prepareKey ? preparer : Serializers.Int32)
             .WithValueDeserializer(prepareKey ? Serializers.Int32 : preparer)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
             .WithMaxPollRecords(messageCount).BuildAsync(timeout.Token);
         consumer.Subscribe(topic);
-        var received = 0;
-        var largestBatch = 0;
-        await foreach (var batch in consumer.PollBatchesAsync(timeout.Token))
+        int received = 0;
+        int largestBatch = 0;
+        await foreach (ShareConsumeBatch<int, int> batch in consumer.PollBatchesAsync(timeout.Token))
         {
             largestBatch = Math.Max(largestBatch, batch.Count);
-            foreach (var record in batch)
+            foreach (ShareBatchRecord<int, int> record in batch)
             {
                 await Assert.That(record.Key).IsEqualTo(received);
                 await Assert.That(record.Value).IsEqualTo(received);
-                var identityHeaders = 0;
-                foreach (var header in record.Headers)
+                int identityHeaders = 0;
+                foreach (ShareBatchHeader header in record.Headers)
                 {
                     // The producer may also propagate the test runner's trace context.
                     if (!header.KeyUtf8.Span.SequenceEqual("identity"u8))
@@ -227,20 +227,20 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task Unsubscribe_RedeliversUnparsedProducerBatchesBeforeLockExpiry()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-unsubscribe-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-unsubscribe-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         // Await each delivery to create distinct producer batches before fetching.
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
-        await using var first = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> first = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync();
         first.Subscribe(topic);
         using var initialTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var poll = first.PollBatchesAsync(initialTimeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = first.PollBatchesAsync(initialTimeout.Token).GetAsyncEnumerator();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         await Assert.That(poll.Current.Count).IsEqualTo(1);
         first.Unsubscribe();
@@ -249,12 +249,12 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Keep the first consumer alive: Dispose/Close must not mask a missed release.
         // The broker's acquisition timeout is 30 seconds; release must happen sooner.
         using var releaseTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var second = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> second = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync(releaseTimeout.Token);
         second.Subscribe(topic);
         var values = new HashSet<string?>();
-        await foreach (var record in second.PollAsync(releaseTimeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in second.PollAsync(releaseTimeout.Token))
         {
             values.Add(record.Value);
             second.Acknowledge(record);
@@ -276,13 +276,13 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Arguments(true, AcknowledgeType.Reject)]
     public async Task Unsubscribe_SendsExplicitOutcomeAndReleasesRemainingRecords(bool batches, AcknowledgeType type)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-unsubscribe-explicit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-unsubscribe-explicit-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
-        await using var first = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> first = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync();
@@ -291,15 +291,15 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         string? acknowledgedValue;
         // Keep both enumerators alive until the end: disposing a poll must not mask the
         // outcome Unsubscribe sends.
-        await using var recordPoll = first.PollAsync(initialTimeout.Token).GetAsyncEnumerator();
-        await using var batchPoll = first.PollBatchesAsync(initialTimeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> recordPoll = first.PollAsync(initialTimeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batchPoll = first.PollBatchesAsync(initialTimeout.Token).GetAsyncEnumerator();
         if (batches)
         {
             await Assert.That(await batchPoll.MoveNextAsync()).IsTrue();
-            var batch = batchPoll.Current;
+            ShareConsumeBatch<string, string> batch = batchPoll.Current;
             await Assert.That(batch.Count).IsEqualTo(1);
             acknowledgedValue = null;
-            foreach (var record in batch)
+            foreach (ShareBatchRecord<string, string> record in batch)
             {
                 acknowledgedValue = record.Value;
                 batch.Acknowledge(record, type);
@@ -318,12 +318,12 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         // The broker's acquisition timeout is 30 seconds; release must happen sooner.
         using var releaseTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var second = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> second = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync(releaseTimeout.Token);
         second.Subscribe(topic);
         var values = new List<string?>();
-        await foreach (var record in second.PollAsync(releaseTimeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in second.PollAsync(releaseTimeout.Token))
         {
             values.Add(record.Value);
             second.Acknowledge(record);
@@ -343,13 +343,13 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Arguments(4)]
     public async Task NativeResponsePayload_RemainsReadableThroughBatchDelivery(int messageCount)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-native-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-native-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        var values = new string[messageCount];
-        for (var index = 0; index < messageCount; index++)
+        string[] values = new string[messageCount];
+        for (int index = 0; index < messageCount; index++)
         {
             values[index] = new string((char)('a' + index), 128 * 1024);
             await producer.ProduceAsync(new Dekaf.Producer.ProducerMessage<string, string>
@@ -362,18 +362,18 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         await producer.FlushAsync();
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).WithMaxPollRecords(messageCount)
             .BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var received = new HashSet<int>();
-        await foreach (var batch in consumer.PollBatchesAsync(timeout.Token))
+        await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(timeout.Token))
         {
-            foreach (var record in batch)
+            foreach (ShareBatchRecord<string, string> record in batch)
             {
-                var index = int.Parse(record.Key!);
+                int index = int.Parse(record.Key!);
                 await Assert.That(received.Add(index)).IsTrue();
                 await Assert.That(record.Value).IsEqualTo(values[index]);
                 batch.Acknowledge(record);
@@ -395,19 +395,19 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Arguments(ShareAcknowledgementMode.Explicit)]
     public async Task UnreadBatch_DisposingPollReleasesLocalTracking(ShareAcknowledgementMode mode)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-unread-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-unread-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(mode).BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ShareBatchAcknowledgements<string, string>? tracker = null;
-        await foreach (var batch in consumer.PollBatchesAsync(timeout.Token))
+        await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(timeout.Token))
         {
             await Assert.That(batch.Count).IsGreaterThan(0);
             tracker = batch.Storage.Tracker;
@@ -427,12 +427,12 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     [SupportsKafka(430)]
     public async Task RenewedBatch_ReplaysBorrowedPayloadThroughNewLease(int payloadBytes)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-batch-renew-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-batch-renew-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        var payload = new string('x', payloadBytes);
+        string payload = new string('x', payloadBytes);
         await producer.ProduceAsync(new Dekaf.Producer.ProducerMessage<string, string>
         {
             Topic = topic,
@@ -442,34 +442,34 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             Headers = new Dekaf.Serialization.Headers { { "batch-identity", "retained"u8.ToArray() } }
         });
         await producer.FlushAsync();
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).WithMaxPollRecords(1).BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var poll = consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> poll = consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
-        var first = poll.Current;
-        var records = first.GetEnumerator();
+        ShareConsumeBatch<string, string> first = poll.Current;
+        ShareConsumeBatch<string, string>.Enumerator records = first.GetEnumerator();
         await Assert.That(records.MoveNext()).IsTrue();
-        var original = records.Current;
-        var offset = original.Offset;
-        var value = original.Value;
-        var deliveryCount = original.DeliveryCount;
+        ShareBatchRecord<string, string> original = records.Current;
+        long offset = original.Offset;
+        string value = original.Value;
+        int deliveryCount = original.DeliveryCount;
         first.Acknowledge(original, AcknowledgeType.Renew);
         await consumer.CommitAsync(timeout.Token);
         await Assert.That(consumer.AcquisitionLockTimeoutMs).IsNotNull();
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         await Assert.That(() => original.Value).Throws<ObjectDisposedException>();
-        var renewed = poll.Current;
-        var replays = renewed.GetEnumerator();
+        ShareConsumeBatch<string, string> renewed = poll.Current;
+        ShareConsumeBatch<string, string>.Enumerator replays = renewed.GetEnumerator();
         await Assert.That(replays.MoveNext()).IsTrue();
         await Assert.That(replays.Current.Offset).IsEqualTo(offset);
         await Assert.That(replays.Current.Value).IsEqualTo(value);
         await Assert.That(replays.Current.KeyBytes.Span.SequenceEqual("key-0"u8)).IsTrue();
         await Assert.That(replays.Current.ValueBytes.Span.SequenceEqual(System.Text.Encoding.UTF8.GetBytes(payload))).IsTrue();
-        var foundHeader = false;
-        foreach (var header in replays.Current.Headers)
+        bool foundHeader = false;
+        foreach (ShareBatchHeader header in replays.Current.Headers)
         {
             if (!header.KeyUtf8.Span.SequenceEqual("batch-identity"u8))
             {
@@ -494,26 +494,26 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task PartialBatch_ClosePreservesDispositionAndRedeliversRemainingRecords(
         bool explicitAcknowledgement, AcknowledgeType type)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"share-batch-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-batch-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         string? firstValue = null;
         ShareBatchRecord<string, string> firstRecord = default;
-        await using (var first = await Kafka.CreateShareConsumer<string, string>()
+        await using (IKafkaShareConsumer<string, string> first = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(explicitAcknowledgement
                 ? ShareAcknowledgementMode.Explicit : ShareAcknowledgementMode.Implicit)
             .BuildAsync())
         {
             first.Subscribe(topic);
-            await foreach (var batch in first.PollBatchesAsync(timeout.Token))
+            await foreach (ShareConsumeBatch<string, string> batch in first.PollBatchesAsync(timeout.Token))
             {
-                foreach (var record in batch)
+                foreach (ShareBatchRecord<string, string> record in batch)
                 {
                     firstRecord = record;
                     firstValue = record.Value;
@@ -532,13 +532,13 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         await Assert.That(firstValue).IsNotNull();
         await Assert.That(() => firstRecord.Value).Throws<ObjectDisposedException>();
-        await using var second = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> second = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group).BuildAsync();
         second.Subscribe(topic);
-        var terminal = explicitAcknowledgement && type is AcknowledgeType.Accept or AcknowledgeType.Reject;
-        var expectedCount = terminal ? 2 : 3;
+        bool terminal = explicitAcknowledgement && type is AcknowledgeType.Accept or AcknowledgeType.Reject;
+        int expectedCount = terminal ? 2 : 3;
         var values = new List<string?>();
-        await foreach (var record in second.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in second.PollAsync(timeout.Token))
         {
             values.Add(record.Value);
             second.Acknowledge(record);
@@ -549,7 +549,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         string?[] producedValues = ["value-0", "value-1", "value-2"];
-        var expected = terminal ? producedValues.Where(value => value != firstValue) : producedValues;
+        IEnumerable<string?> expected = terminal ? producedValues.Where(value => value != firstValue) : producedValues;
         await Assert.That(values).IsEquivalentTo(expected);
         await second.CommitAsync(timeout.Token);
     }
@@ -588,7 +588,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
 
     private async Task ConfigureEarliestAsync(string group)
     {
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {

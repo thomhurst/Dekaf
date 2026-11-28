@@ -20,23 +20,23 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
     public async Task JoinTimeout_DoesNotStopHost_AndNextPollConsumesFromKafka()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-share-retry-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-share-retry-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         }, cancellationToken: timeout.Token);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(timeout.Token);
         await producer.ProduceAsync(topic, "key", "queued-before-join", timeout.Token);
         var consumer = new JoinTimeoutConsumer(Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).Build());
         await using var worker = new Worker(consumer, topic);
-        using var host = Host.CreateDefaultBuilder()
+        using IHost host = Host.CreateDefaultBuilder()
             .ConfigureServices(services => services.AddSingleton<IHostedService>(worker)).Build();
         await host.StartAsync(timeout.Token);
         await worker.Processed.Task.WaitAsync(timeout.Token);
@@ -127,7 +127,7 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
                     TimeSpan.FromSeconds(45), "Failed to join share group within timeout");
             }
 
-            await foreach (var record in inner.PollAsync(cancellationToken))
+            await foreach (ShareConsumeResult<string, string> record in inner.PollAsync(cancellationToken))
             {
                 yield return record;
             }

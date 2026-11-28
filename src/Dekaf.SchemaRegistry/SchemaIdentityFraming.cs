@@ -137,7 +137,7 @@ internal static class SchemaIdentityFraming
 
     internal static byte[] CreateSchemaGuidFrame(Guid schemaGuid)
     {
-        var frame = GC.AllocateUninitializedArray<byte>(SchemaGuidFrameSize);
+        byte[] frame = GC.AllocateUninitializedArray<byte>(SchemaGuidFrameSize);
         WriteSchemaGuid(frame, schemaGuid);
         return frame;
     }
@@ -163,7 +163,7 @@ internal static class SchemaIdentityFraming
             ThrowUnknownPrefixMagicByte(payload[0]);
         }
 
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(payload[1..]);
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(payload[1..]);
         if (schemaId < 0)
         {
             ThrowNegativeSchemaId(schemaId);
@@ -227,7 +227,7 @@ internal static class SchemaIdentityFraming
         ReadOnlyMemory<byte> value,
         out ReadOnlyMemory<byte> trailingHeaderData)
     {
-        var span = value.Span;
+        ReadOnlySpan<byte> span = value.Span;
         if (span.Length >= SchemaGuidFrameSize && span[0] == SchemaGuidMagicByte)
         {
             var schemaGuid = new Guid(span[1..SchemaGuidFrameSize], bigEndian: true);
@@ -268,7 +268,7 @@ internal static class SchemaIdentityFraming
         ReadOnlyMemory<byte> value,
         out ReadOnlyMemory<byte> trailingHeaderData)
     {
-        var source = value.Span;
+        ReadOnlySpan<byte> source = value.Span;
         if (source.IsEmpty)
         {
             throw new InvalidDataException("The Schema Registry identity is empty.");
@@ -279,7 +279,7 @@ internal static class SchemaIdentityFraming
             throw new InvalidDataException($"Unknown Schema Registry header magic byte: {source[0]}.");
         }
 
-        var parsed = ReadSchemaGuid(source);
+        IdentityFrame parsed = ReadSchemaGuid(source);
         trailingHeaderData = value[parsed.BytesConsumed..];
         return parsed.Identity;
     }
@@ -379,7 +379,7 @@ internal static class SchemaIdentityResolution
                 $"Schema Registry resolved ID {registeredSchema.Id}; expected schema ID {schemaId}.");
         }
 
-        if (!Guid.TryParse(registeredSchema.Guid, out var schemaGuid) || schemaGuid == Guid.Empty)
+        if (!Guid.TryParse(registeredSchema.Guid, out Guid schemaGuid) || schemaGuid == Guid.Empty)
         {
             throw new InvalidDataException(
                 $"Schema Registry did not return a valid GUID for schema ID {schemaId}.");
@@ -402,7 +402,7 @@ internal static class BoundedSchemaIdentityCache
         int maxCachedEntries)
         where TKey : notnull
     {
-        if (!cache.TryGetValue(key, out var entry))
+        if (!cache.TryGetValue(key, out TValue? entry))
         {
             return;
         }
@@ -410,7 +410,7 @@ internal static class BoundedSchemaIdentityCache
         Interlocked.Increment(ref cachedCount);
         evictionQueue.Enqueue(new KeyValuePair<TKey, TValue>(key, entry));
         while (Volatile.Read(ref cachedCount) > maxCachedEntries
-               && evictionQueue.TryDequeue(out var oldest))
+               && evictionQueue.TryDequeue(out KeyValuePair<TKey, TValue> oldest))
         {
             if (((ICollection<KeyValuePair<TKey, TValue>>)cache).Remove(oldest))
             {
@@ -452,7 +452,7 @@ internal static class SchemaIdentitySerialization
                 "Header schema identity framing requires a record Headers collection.");
         }
 
-        var encodedSchemaGuid = schemaEntry.SchemaGuidFrame;
+        byte[]? encodedSchemaGuid = schemaEntry.SchemaGuidFrame;
         if (encodedSchemaGuid is null)
         {
             throw new InvalidDataException(

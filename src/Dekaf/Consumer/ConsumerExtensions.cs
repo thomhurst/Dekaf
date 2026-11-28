@@ -31,7 +31,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(predicate);
 
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (predicate(item))
             {
@@ -67,7 +67,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(onFiltered);
 
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (predicate(item))
             {
@@ -97,7 +97,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(selector);
 
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             yield return selector(item);
         }
@@ -125,8 +125,8 @@ public static class ConsumerExtensions
             yield break;
         }
 
-        var taken = 0;
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        int taken = 0;
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             yield return item;
             if (++taken >= count)
@@ -174,7 +174,7 @@ public static class ConsumerExtensions
 
         if (source is KafkaConsumer<TKey, TValue>.ConsumeStream stream)
         {
-            await foreach (var buffered in stream.Batch(batchSize).WithCancellation(cancellationToken).ConfigureAwait(false))
+            await foreach (IReadOnlyList<ConsumeResult<TKey, TValue>> buffered in stream.Batch(batchSize).WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 yield return buffered;
             }
@@ -184,7 +184,7 @@ public static class ConsumerExtensions
 
         var batch = new List<ConsumeResult<TKey, TValue>>(batchSize);
 
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             batch.Add(item);
             if (batch.Count >= batchSize)
@@ -223,8 +223,8 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(predicate);
 
-        var skipping = true;
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        bool skipping = true;
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (skipping && predicate(item))
             {
@@ -258,7 +258,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(predicate);
 
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (!predicate(item))
             {
@@ -286,7 +286,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(consumer);
         ArgumentNullException.ThrowIfNull(processor);
 
-        await foreach (var result in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> result in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
         {
             await processor(result).ConfigureAwait(false);
         }
@@ -309,7 +309,7 @@ public static class ConsumerExtensions
         ArgumentNullException.ThrowIfNull(consumer);
         ArgumentNullException.ThrowIfNull(processor);
 
-        await foreach (var result in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+        await foreach (ConsumeResult<TKey, TValue> result in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
         {
             processor(result);
         }

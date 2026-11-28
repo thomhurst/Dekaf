@@ -89,8 +89,8 @@ internal sealed class SaslSessionState
                 return null;
             }
 
-            var authenticationTimeUtc = _authenticationTime.ToUniversalTime();
-            var availableTicks = DateTimeOffset.MaxValue.Ticks - authenticationTimeUtc.Ticks;
+            DateTimeOffset authenticationTimeUtc = _authenticationTime.ToUniversalTime();
+            long availableTicks = DateTimeOffset.MaxValue.Ticks - authenticationTimeUtc.Ticks;
             if (_sessionLifetimeMs > availableTicks / TimeSpan.TicksPerMillisecond)
             {
                 return DateTimeOffset.MaxValue;
@@ -112,7 +112,7 @@ internal sealed class SaslSessionState
             return false;
         }
 
-        var currentTime = now ?? DateTimeOffset.UtcNow;
+        DateTimeOffset currentTime = now ?? DateTimeOffset.UtcNow;
         return currentTime >= ReauthenticationDeadline;
     }
 
@@ -131,7 +131,7 @@ internal sealed class SaslSessionState
         }
 
         // Calculate the delay as a fraction of session lifetime
-        var delay = (long)(_sessionLifetimeMs * _reauthenticationThreshold);
+        long delay = (long)(_sessionLifetimeMs * _reauthenticationThreshold);
 
         // Ensure the delay is at least 1ms if we're doing re-auth, and no longer than Timer allows
         return Math.Clamp(delay, 1, MaxReauthenticationDelayMs);

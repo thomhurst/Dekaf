@@ -8,13 +8,13 @@ public sealed partial class InMemoryKafkaCluster
     {
         lock (_gate)
         {
-            if (_consumerGroupMembers.TryGetValue(groupId, out var members) && members.Count != 0)
+            if (_consumerGroupMembers.TryGetValue(groupId, out Dictionary<string, ConsumerGroupMemberState>? members) && members.Count != 0)
             {
                 return ErrorCode.UnknownMemberId;
             }
 
             var partition = new TopicPartition(offset.Topic, offset.Partition);
-            var error = GetTopicPartitionErrorUnderLock(partition);
+            ErrorCode error = GetTopicPartitionErrorUnderLock(partition);
             if (error != ErrorCode.None)
             {
                 return ConsumerOffsetError(error);

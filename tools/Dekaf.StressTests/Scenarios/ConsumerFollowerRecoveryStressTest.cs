@@ -18,7 +18,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
             throw new ArgumentException("Follower recovery requires the three-broker rack-aware environment.", nameof(options));
         }
 
-        var servers = options.BootstrapServers.Split(',');
+        string[] servers = options.BootstrapServers.Split(',');
         const int connections = 3;
         const string clientId = "stress-follower-recovery";
         var pool = new FollowerRecoveryPool(new ConnectionPool(clientId, new ConnectionOptions(),
@@ -44,12 +44,12 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
             FetchMaxBytes = 16 * 1024 * 1024
         }, Serializers.String, Serializers.String, pool, metadata, StressClientLogging.LoggerFactory);
         await consumer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        var endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken).ConfigureAwait(false);
+        long[] endOffsets = await StressTestHelpers.QueryEndOffsetsAsync(consumer, options.Topic, options.Partitions, cancellationToken).ConfigureAwait(false);
         var oracle = new FollowerRecoveryOracle(endOffsets);
         pool.Oracle = oracle;
         var partitions = new TopicPartition[options.Partitions];
         var assignments = new TopicPartitionOffset[options.Partitions];
-        for (var p = 0; p < partitions.Length; p++)
+        for (int p = 0; p < partitions.Length; p++)
         {
             partitions[p] = new TopicPartition(options.Topic, p);
             assignments[p] = new TopicPartitionOffset(options.Topic, p, 0);
@@ -58,17 +58,17 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
         consumer.IncrementalAssign(assignments);
         FollowerRecoverySnapshot? measured = null;
 
-        var result = await StressTestHelpers.RunConsumerAsync(options, this,
+        StressTestResult result = await StressTestHelpers.RunConsumerAsync(options, this,
             async (throughput, token) =>
             {
                 oracle.BeginPhase();
-                var start = oracle.Snapshot();
+                FollowerRecoverySnapshot start = oracle.Snapshot();
                 var progress = new PeriodicProgressReporter(throughput);
                 try
                 {
-                    await foreach (var record in consumer.ConsumeAsync(token).ConfigureAwait(false))
+                    await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(token).ConfigureAwait(false))
                     {
-                        var rewind = oracle.RecordConsumed(record.Partition, record.Offset);
+                        bool rewind = oracle.RecordConsumed(record.Partition, record.Offset);
                         throughput.RecordMessage(record.Value?.Length ?? 0);
                         progress.RecordMessage();
                         if (rewind)
@@ -80,7 +80,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
                 }
                 finally
                 {
-                    var snapshot = oracle.Snapshot();
+                    FollowerRecoverySnapshot snapshot = oracle.Snapshot();
                     measured = snapshot.Since(start);
                     Console.WriteLine($"  Follower recovery: faults={measured.InjectedFaults}, matching leader responses={measured.MatchingLeaderResponses}, leader responses after verified progress={measured.LeaderResponsesAfterVerifiedProgress}, complete passes={measured.CompletePasses}");
                     // A duration boundary can cancel the last pending retry. Require actual completed

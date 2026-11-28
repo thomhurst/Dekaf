@@ -100,14 +100,14 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
         _clientNonce = GenerateNonce();
 
         // Build client-first-message-bare: n=<username>,r=<nonce>[,tokenauth=true]
-        var saslName = SaslPrepUsername(_username);
+        string saslName = SaslPrepUsername(_username);
         _clientFirstMessageBare = _tokenAuth
             ? $"n={saslName},r={_clientNonce},tokenauth=true"
             : $"n={saslName},r={_clientNonce}";
 
         // client-first-message: gs2-header client-first-message-bare
         // gs2-header for no channel binding: n,,
-        var clientFirstMessage = $"n,,{_clientFirstMessageBare}";
+        string clientFirstMessage = $"n,,{_clientFirstMessageBare}";
 
         _state = ScramState.ClientFirstSent;
         return Encoding.UTF8.GetBytes(clientFirstMessage);
@@ -141,14 +141,14 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
     private byte[] HandleServerFirst(string serverFirstMessage)
     {
         // Parse server-first-message: r=<nonce>,s=<salt>,i=<iteration-count>
-        var parts = ParseMessage(serverFirstMessage.AsSpan(), serverFirst: true);
-        var serverNonce = parts.Nonce;
+        ParsedMessage parts = ParseMessage(serverFirstMessage.AsSpan(), serverFirst: true);
+        ReadOnlySpan<char> serverNonce = parts.Nonce;
         if (serverNonce.Length <= _clientNonce!.Length || !serverNonce.StartsWith(_clientNonce.AsSpan(), StringComparison.Ordinal))
         {
             throw new AuthenticationException("Server nonce must extend the client nonce");
         }
 
-        for (var index = 0; index < serverNonce.Length; index++)
+        for (int index = 0; index < serverNonce.Length; index++)
         {
             if (serverNonce[index] is < '!' or > '~')
             {
@@ -156,8 +156,8 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
             }
         }
 
-        var iterations = ParseIterationCount(parts.Iterations);
-        var salt = DecodeBase64(parts.Salt, "Invalid SCRAM salt encoding");
+        int iterations = ParseIterationCount(parts.Iterations);
+        byte[] salt = DecodeBase64(parts.Salt, "Invalid SCRAM salt encoding");
 
         // Compute salted password using PBKDF2
         _saltedPassword = Rfc2898DeriveBytes.Pbkdf2(
@@ -169,26 +169,26 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
 
         // Build client-final-message-without-proof
         // channel-binding: c=biws (base64 of "n,,")
-        var channelBinding = "biws"; // base64("n,,")
+        string channelBinding = "biws"; // base64("n,,")
 #if NET8_0_OR_GREATER
-        var clientFinalMessageWithoutProof = $"c={channelBinding},r={serverNonce}";
+        string clientFinalMessageWithoutProof = $"c={channelBinding},r={serverNonce}";
 #else
         // The netstandard2.0 interpolation fallback cannot format a ref struct directly.
-        var clientFinalMessageWithoutProof = $"c={channelBinding},r={serverNonce.ToString()}";
+        string clientFinalMessageWithoutProof = $"c={channelBinding},r={serverNonce.ToString()}";
 #endif
 
         // Build auth message
         _authMessage = $"{_clientFirstMessageBare},{serverFirstMessage},{clientFinalMessageWithoutProof}";
 
         // Compute proof
-        var clientKey = Hmac(_saltedPassword, "Client Key");
-        var storedKey = Hash(clientKey);
-        var clientSignature = Hmac(storedKey, _authMessage);
-        var clientProof = Xor(clientKey, clientSignature);
+        byte[] clientKey = Hmac(_saltedPassword, "Client Key");
+        byte[] storedKey = Hash(clientKey);
+        byte[] clientSignature = Hmac(storedKey, _authMessage);
+        byte[] clientProof = Xor(clientKey, clientSignature);
 
         // Build client-final-message
-        var proof = Convert.ToBase64String(clientProof);
-        var clientFinalMessage = $"{clientFinalMessageWithoutProof},p={proof}";
+        string proof = Convert.ToBase64String(clientProof);
+        string clientFinalMessage = $"{clientFinalMessageWithoutProof},p={proof}";
 
         _state = ScramState.ClientFinalSent;
         return Encoding.UTF8.GetBytes(clientFinalMessage);
@@ -197,7 +197,7 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
     private byte[]? HandleServerFinal(string serverFinalMessage)
     {
         // Parse server-final-message: v=<verifier> or e=<error>
-        var parts = ParseMessage(serverFinalMessage.AsSpan(), serverFirst: false);
+        ParsedMessage parts = ParseMessage(serverFinalMessage.AsSpan(), serverFirst: false);
 
         if (!parts.Error.IsEmpty)
         {
@@ -206,15 +206,15 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
             throw new AuthenticationException($"SCRAM authentication failed: {GetServerError(parts.Error)}");
         }
 
-        var actualServerSignature = DecodeBase64(parts.Verifier, "Invalid SCRAM server signature encoding");
+        byte[] actualServerSignature = DecodeBase64(parts.Verifier, "Invalid SCRAM server signature encoding");
         if (actualServerSignature.Length != _hashSize)
         {
             throw new AuthenticationException("Invalid SCRAM server signature length");
         }
 
         // Verify server signature
-        var serverKey = Hmac(_saltedPassword!, "Server Key");
-        var expectedServerSignature = Hmac(serverKey, _authMessage!);
+        byte[] serverKey = Hmac(_saltedPassword!, "Server Key");
+        byte[] expectedServerSignature = Hmac(serverKey, _authMessage!);
 
         if (!CryptographicOperations.FixedTimeEquals(expectedServerSignature, actualServerSignature))
         {
@@ -227,7 +227,7 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
 
     private static string GenerateNonce()
     {
-        var bytes = RandomNumberGenerator.GetBytes(24);
+        byte[] bytes = RandomNumberGenerator.GetBytes(24);
         return Convert.ToBase64String(bytes);
     }
 
@@ -259,8 +259,8 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
 
     private static byte[] Xor(byte[] a, byte[] b)
     {
-        var result = new byte[a.Length];
-        for (var i = 0; i < a.Length; i++)
+        byte[] result = new byte[a.Length];
+        for (int i = 0; i < a.Length; i++)
         {
             result[i] = (byte)(a[i] ^ b[i]);
         }

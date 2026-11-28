@@ -174,7 +174,7 @@ public class SchemaRegistryRuleExecutorBenchmarks
     private static Schema CreatePassThroughSchema(int inactiveRuleCount)
     {
         var rules = new SchemaRule[inactiveRuleCount + 1];
-        for (var i = 0; i < inactiveRuleCount; i++)
+        for (int i = 0; i < inactiveRuleCount; i++)
         {
             rules[i] = new SchemaRule
             {
@@ -402,7 +402,7 @@ public class SchemaRegistryRuleContextBenchmarks
             static (value, writer) => writer.Write(value),
             static () => BenchmarkSchema,
             ruleExecutor: PassThroughRuleExecutor.Instance);
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(Payload, ref destination, _context);
         _encodedPayload = _destination.WrittenMemory.ToArray();
         _deserializer = new SchemaRegistryDeserializer<ReadOnlyMemory<byte>>(
@@ -417,7 +417,7 @@ public class SchemaRegistryRuleContextBenchmarks
     public void SerializeWithRuleExecutor()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(Payload, ref destination, _context);
     }
 
@@ -626,9 +626,9 @@ public class SchemaRegistryMigrationBenchmarks
     [Benchmark]
     public ReadOnlyMemory<byte> AlternatingWriterSchemas()
     {
-        var schemaId = _alternatingSchemaId;
+        int schemaId = _alternatingSchemaId;
         _alternatingSchemaId = schemaId == 1 ? 2 : 1;
-        var writer = schemaId == 1 ? _alternatingWriterOne : _alternatingWriterTwo;
+        Schema writer = schemaId == 1 ? _alternatingWriterOne : _alternatingWriterTwo;
         return _alternatingMigration.Transform(
             Payload,
             schemaId,
@@ -668,7 +668,7 @@ public class SchemaRegistryMigrationBenchmarks
         bool sameVersion)
     {
         var writer = new Schema { SchemaType = SchemaType.Json, SchemaString = "writer" };
-        var reader = sameVersion
+        Schema reader = sameVersion
             ? writer
             : new Schema
             {

@@ -13,11 +13,11 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
     {
         const int count = 128;
         const int keys = 7;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        await using var producer = await Kafka.CreateProducer<int, int>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             await producer.ProduceAsync(new ProducerMessage<int, int>
             {
@@ -28,7 +28,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             });
         }
 
-        await using var consumer = await Kafka.CreateConsumer<int, int>()
+        await using IKafkaConsumer<int, int> consumer = await Kafka.CreateConsumer<int, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"partitioned-churn-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -40,14 +40,14 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        var firstStarted = NewSignal();
-        var otherKeyProcessed = NewSignal();
-        var releaseFirst = NewSignal();
-        var allProcessed = NewSignal();
-        var seen = new int[count];
-        var lastByKey = new long[keys];
+        TaskCompletionSource firstStarted = NewSignal();
+        TaskCompletionSource otherKeyProcessed = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource allProcessed = NewSignal();
+        int[] seen = new int[count];
+        long[] lastByKey = new long[keys];
         Array.Fill(lastByKey, -1);
-        var handled = 0;
+        int handled = 0;
 
         async ValueTask HandleRecord(ConsumeResult<int, int> record, CancellationToken token)
         {
@@ -59,7 +59,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
 
             await Assert.That(record.Value).IsEqualTo(checked((int)record.Offset));
             await Assert.That(Interlocked.Exchange(ref seen[record.Value], 1)).IsEqualTo(0);
-            var previous = Interlocked.Exchange(ref lastByKey[record.Key], record.Offset);
+            long previous = Interlocked.Exchange(ref lastByKey[record.Key], record.Offset);
             await Assert.That(record.Offset).IsGreaterThan(previous);
             if (record.Key != 0)
             {
@@ -81,11 +81,11 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
             StopPolicy = PartitionStopPolicy.Drain
         };
-        var run = batches
+        Task run = batches
             ? consumer.RunPartitionedBatchesAsync(async (_, records, token) =>
             {
-                var key = records[0].Key;
-                for (var index = 0; index < records.Count; index++)
+                int key = records[0].Key;
+                for (int index = 0; index < records.Count; index++)
                 {
                     await Assert.That(records[index].Key).IsEqualTo(key);
                     await HandleRecord(records[index], token);

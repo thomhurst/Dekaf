@@ -81,7 +81,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
     public void NotifyCommitted(IReadOnlySet<int> buckets)
     {
         Volatile.Read(ref _remote)?.Notify(buckets);
-        var owned = Volatile.Read(ref _ownedBuckets);
+        int[]? owned = Volatile.Read(ref _ownedBuckets);
         if (owned is null)
         {
             if (buckets.Count > 0)
@@ -94,8 +94,8 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
 
         // Iterate the small immutable owned array, avoiding interface-enumerator
         // allocations and message-count work on each commit.
-        var relevant = false;
-        for (var index = 0; index < owned.Length; index++)
+        bool relevant = false;
+        for (int index = 0; index < owned.Length; index++)
         {
             if (buckets.Contains(owned[index]))
             {
@@ -125,7 +125,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
             return;
         }
 
-        var owned = Volatile.Read(ref _ownedBuckets);
+        int[]? owned = Volatile.Read(ref _ownedBuckets);
         // Keep the vectorized scan for small snapshots; large snapshots are sorted
         // once at acquisition so each received ID needs only logarithmic lookup.
         if (owned is null || (owned.Length <= 32
@@ -139,9 +139,9 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
 
     public void SetOwnedBuckets(IReadOnlyList<int> buckets)
     {
-        var snapshot = buckets.Count == 0 ? [] : new int[buckets.Count];
-        var sorted = true;
-        for (var index = 0; index < buckets.Count; index++)
+        int[] snapshot = buckets.Count == 0 ? [] : new int[buckets.Count];
+        bool sorted = true;
+        for (int index = 0; index < buckets.Count; index++)
         {
             snapshot[index] = buckets[index];
             if (index > 0 && snapshot[index - 1] > snapshot[index])

@@ -25,7 +25,7 @@ internal static class PendingAssignmentTopics
         Guid topicId,
         [NotNullWhen(true)] out string? name)
     {
-        if (snapshot.TopicsById.TryGetValue(topicId, out var topic))
+        if (snapshot.TopicsById.TryGetValue(topicId, out TopicInfo? topic))
         {
             name = topic.Name;
             return true;
@@ -46,7 +46,7 @@ internal static class PendingAssignmentTopics
     // only a non-empty different ID proves the topic was recreated.
     private static bool NamesAnotherTopic(ClusterMetadataSnapshot snapshot, string name, Guid topicId)
     {
-        return snapshot.Topics.TryGetValue(name, out var topic)
+        return snapshot.Topics.TryGetValue(name, out TopicInfo? topic)
         && topic.TopicId != Guid.Empty
         && topic.TopicId != topicId;
     }

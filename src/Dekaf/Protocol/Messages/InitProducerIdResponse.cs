@@ -60,11 +60,11 @@ public sealed class InitProducerIdResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var ongoingTransactionProducerId = -1L;
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        long ongoingTransactionProducerId = -1L;
         short ongoingTransactionProducerEpoch = -1;
 
         if (version >= 6)

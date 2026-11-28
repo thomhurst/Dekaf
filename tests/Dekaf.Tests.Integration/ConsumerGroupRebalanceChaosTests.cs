@@ -51,7 +51,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     public async Task DynamicMembers_ChurnUnderLoad_PreservesSequencesAndCommittedProgress(
         CancellationToken cancellationToken)
     {
-        foreach (var assignor in new[] { "uniform", "range" })
+        foreach (string assignor in new[] { "uniform", "range" })
         {
             await RunChurnScenarioAsync(assignor, cancellationToken);
         }
@@ -75,7 +75,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     public async Task SequenceOracle_BrokerObservedCommit_RejectsReplayBelowCommitFloor()
     {
         var oracle = new SequenceOracle("test-topic", partitionCount: 1, messagesPerPartition: 4, commitInterval: 2);
-        var second = CreateSequenceRecord(offset: 1);
+        ObservedRecord second = CreateSequenceRecord(offset: 1);
 
         oracle.Record("original", CreateSequenceRecord(offset: 0));
         oracle.Record("original", second);
@@ -107,12 +107,12 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken)
     {
         const string assignor = "uniform";
-        var (topic, groupId, oracle) = await CreateScenarioAsync("rebalance-chaos-static", cancellationToken);
+        (string topic, string groupId, SequenceOracle oracle) = await CreateScenarioAsync("rebalance-chaos-static", cancellationToken);
         await ConfigureAndVerifyConsumerGroupTimeoutsAsync(groupId, cancellationToken);
-        var anchorInstanceId = $"anchor-{Guid.NewGuid():N}";
-        var restartingInstanceId = $"restarting-{Guid.NewGuid():N}";
+        string anchorInstanceId = $"anchor-{Guid.NewGuid():N}";
+        string restartingInstanceId = $"restarting-{Guid.NewGuid():N}";
 
-        await using var anchor = await CreateDekafMemberAsync(
+        await using DekafConsumerMember anchor = await CreateDekafMemberAsync(
             topic,
             groupId,
             "static-anchor",
@@ -125,7 +125,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await anchor.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
         await anchor.WaitForObservedCountAsync(1, cancellationToken);
 
-        await using (var original = await CreateDekafMemberAsync(
+        await using (DekafConsumerMember original = await CreateDekafMemberAsync(
                          topic,
                          groupId,
                          "static-restarting-original",
@@ -143,10 +143,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await original.StopAsync();
         }
 
-        var withinTimeoutAnchorTarget = anchor.ObservedCount + StaticRestartProgressMessages;
+        int withinTimeoutAnchorTarget = anchor.ObservedCount + StaticRestartProgressMessages;
         anchor.Allow(StaticRestartProgressMessages);
 
-        await using (var withinTimeoutRestart = await CreateDekafMemberAsync(
+        await using (DekafConsumerMember withinTimeoutRestart = await CreateDekafMemberAsync(
                          topic,
                          groupId,
                          "static-restarting-within-timeout",
@@ -168,7 +168,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await withinTimeoutRestart.StopAsync();
         }
 
-        var beyondTimeoutAnchorTarget = anchor.ObservedCount + StaticRestartProgressMessages;
+        int beyondTimeoutAnchorTarget = anchor.ObservedCount + StaticRestartProgressMessages;
         anchor.Allow(StaticRestartProgressMessages);
         await anchor.WaitForObservedCountAsync(beyondTimeoutAnchorTarget, cancellationToken);
 
@@ -177,7 +177,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await anchor.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
         await AssertCommittedOffsetsAsync(groupId, oracle, cancellationToken);
 
-        await using var beyondTimeoutRestart = await CreateDekafMemberAsync(
+        await using DekafConsumerMember beyondTimeoutRestart = await CreateDekafMemberAsync(
             topic,
             groupId,
             "static-restarting-after-timeout",
@@ -209,7 +209,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         string groupId,
         CancellationToken cancellationToken)
     {
-        using var admin = new ConfluentKafka.AdminClientBuilder(new ConfluentKafka.AdminClientConfig
+        using ConfluentKafka.IAdminClient admin = new ConfluentKafka.AdminClientBuilder(new ConfluentKafka.AdminClientConfig
         {
             BootstrapServers = KafkaContainer.BootstrapServers
         }).Build();
@@ -218,9 +218,9 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             Type = ConfluentKafkaAdmin.ResourceType.Group,
             Name = groupId
         };
-        var sessionTimeout = ((int)StaticMemberSessionTimeout.TotalMilliseconds)
+        string sessionTimeout = ((int)StaticMemberSessionTimeout.TotalMilliseconds)
             .ToString(CultureInfo.InvariantCulture);
-        var heartbeatInterval = ((int)StaticMemberHeartbeatInterval.TotalMilliseconds)
+        string heartbeatInterval = ((int)StaticMemberHeartbeatInterval.TotalMilliseconds)
             .ToString(CultureInfo.InvariantCulture);
 
         await admin.IncrementalAlterConfigsAsync(new Dictionary<
@@ -245,12 +245,12 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         }).WaitAsync(cancellationToken);
 
         // The controller can acknowledge the alteration before the coordinator observes it.
-        for (var attempt = 0; attempt < GroupConfigVerificationAttempts; attempt++)
+        for (int attempt = 0; attempt < GroupConfigVerificationAttempts; attempt++)
         {
-            var results = await admin.DescribeConfigsAsync([resource]).WaitAsync(cancellationToken);
-            var entries = results.Single().Entries;
-            var sessionTimeoutMatches = entries["consumer.session.timeout.ms"].Value == sessionTimeout;
-            var heartbeatIntervalMatches = entries["consumer.heartbeat.interval.ms"].Value == heartbeatInterval;
+            List<ConfluentKafkaAdmin.DescribeConfigsResult> results = await admin.DescribeConfigsAsync([resource]).WaitAsync(cancellationToken);
+            Dictionary<string, ConfluentKafkaAdmin.ConfigEntryResult> entries = results.Single().Entries;
+            bool sessionTimeoutMatches = entries["consumer.session.timeout.ms"].Value == sessionTimeout;
+            bool heartbeatIntervalMatches = entries["consumer.heartbeat.interval.ms"].Value == heartbeatInterval;
 
             if (sessionTimeoutMatches && heartbeatIntervalMatches)
             {
@@ -314,7 +314,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     public async Task AbruptMemberLoss_AfterSessionExpiry_PreservesSequencesAndCommittedProgress(
         CancellationToken cancellationToken)
     {
-        foreach (var assignor in new[] { "uniform", "range" })
+        foreach (string assignor in new[] { "uniform", "range" })
         {
             await RunAbruptMemberLossScenarioAsync(assignor, cancellationToken);
         }
@@ -339,13 +339,13 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
     public async Task MaxPollIntervalEvictsStalledMemberWithoutAdvancingItsCommits(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
-        var groupId = $"rebalance-max-poll-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
+        string groupId = $"rebalance-max-poll-{Guid.NewGuid():N}";
         var oracle = new SequenceOracle(topic, PartitionCount, MessagesPerPartition, CommitInterval);
 
         await ProduceSequencedBacklogAsync(topic, cancellationToken);
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var stalled = await CreateDekafMemberAsync(
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using DekafConsumerMember stalled = await CreateDekafMemberAsync(
             topic,
             groupId,
             "max-poll-stalled",
@@ -358,7 +358,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await stalled.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
         await stalled.WaitForObservedCountAsync(1, cancellationToken);
 
-        await using var healthy = await CreateDekafMemberAsync(
+        await using DekafConsumerMember healthy = await CreateDekafMemberAsync(
             topic,
             groupId,
             "max-poll-healthy",
@@ -371,12 +371,12 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await healthy.WaitForObservedCountAsync(1, cancellationToken);
         await healthy.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
 
-        var descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
-        var description = descriptions[groupId];
+        IReadOnlyDictionary<string, GroupDescription> descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
+        GroupDescription description = descriptions[groupId];
         await Assert.That(description.Members).Count().IsEqualTo(1);
         await Assert.That(description.Members[0].ClientId).IsEqualTo("max-poll-healthy");
 
-        var staleCommit = await Assert.That(async () =>
+        GroupException? staleCommit = await Assert.That(async () =>
                 await stalled.CommitAsync(
                     new TopicPartitionOffset(topic, 0, MessagesPerPartition),
                     cancellationToken))
@@ -393,7 +393,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         await Assert.That(oracle.UniqueCount).IsEqualTo(PartitionCount * MessagesPerPartition);
         await Assert.That(oracle.DuplicateCount).IsLessThanOrEqualTo(CommitInterval);
-        var violations = oracle.Violations;
+        string[] violations = oracle.Violations;
         await Assert.That(violations).IsEmpty()
             .Because(string.Join(Environment.NewLine, violations));
         await AssertCommittedOffsetsAsync(groupId, oracle, cancellationToken);
@@ -404,7 +404,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
-        var protocol = assignor switch
+        MemberProtocol protocol = assignor switch
         {
             "uniform" => MemberProtocol.Kip848Uniform,
             "range" => MemberProtocol.Kip848Range,
@@ -427,16 +427,16 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         bool stopAnchorAfterJointPhase = false,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
-        var (topic, groupId, oracle) = await CreateScenarioAsync(
+        (string topic, string groupId, SequenceOracle oracle) = await CreateScenarioAsync(
             $"rebalance-chaos-{scenarioName}",
             cancellationToken);
-        var jointGroupProtocol = anchorProtocol == MemberProtocol.ClassicEagerRange
+        MemberProtocol jointGroupProtocol = anchorProtocol == MemberProtocol.ClassicEagerRange
             ? transientProtocol
             : anchorProtocol;
 
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
 
-        await using var anchor = await CreateMemberAsync(
+        await using IConsumerMember anchor = await CreateMemberAsync(
             topic,
             groupId,
             $"{scenarioName}-anchor",
@@ -449,10 +449,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await anchor.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
         await anchor.WaitForObservedCountAsync(1, cancellationToken);
 
-        for (var cycle = 0; cycle < ChurnCycles; cycle++)
+        for (int cycle = 0; cycle < ChurnCycles; cycle++)
         {
-            var anchorCountBeforeJoin = anchor.ObservedCount;
-            await using var transient = await CreateMemberAsync(
+            int anchorCountBeforeJoin = anchor.ObservedCount;
+            await using IConsumerMember transient = await CreateMemberAsync(
                 topic,
                 groupId,
                 $"{scenarioName}-transient-{cycle}",
@@ -468,8 +468,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await Assert.That(anchor.ObservedCount).IsEqualTo(anchorCountBeforeJoin)
                 .Because("group joins must not consume records without an anchor permit");
 
-            var anchorTarget = anchor.ObservedCount + JointPhaseMessagesPerMember;
-            var transientTarget = transient.ObservedCount + JointPhaseMessagesPerMember;
+            int anchorTarget = anchor.ObservedCount + JointPhaseMessagesPerMember;
+            int transientTarget = transient.ObservedCount + JointPhaseMessagesPerMember;
             anchor.Allow(JointPhaseMessagesPerMember);
             transient.Allow(JointPhaseMessagesPerMember);
 
@@ -489,7 +489,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     .Because("Consumer-to-Classic migration must not consume records without a permit");
                 await AssertCommittedOffsetsAsync(groupId, oracle, cancellationToken);
 
-                var downgradeRecoveryTarget = transient.ObservedCount + RecoveryPhaseMessages;
+                int downgradeRecoveryTarget = transient.ObservedCount + RecoveryPhaseMessages;
                 transient.Allow(RecoveryPhaseMessages);
                 await transient.WaitForObservedCountAsync(downgradeRecoveryTarget, cancellationToken);
 
@@ -509,7 +509,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await AssertGroupModeAsync(admin, groupId, anchorProtocol, cancellationToken);
             await Assert.That(anchor.ObservedCount).IsEqualTo(anchorTarget)
                 .Because("group leaves must not consume records without an anchor permit");
-            var recoveryTarget = anchor.ObservedCount + RecoveryPhaseMessages;
+            int recoveryTarget = anchor.ObservedCount + RecoveryPhaseMessages;
             anchor.Allow(RecoveryPhaseMessages);
             await anchor.WaitForObservedCountAsync(recoveryTarget, cancellationToken);
         }
@@ -553,8 +553,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         string groupIdPrefix,
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
-        var groupId = $"{groupIdPrefix}-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
+        string groupId = $"{groupIdPrefix}-{Guid.NewGuid():N}";
         var oracle = new SequenceOracle(topic, PartitionCount, MessagesPerPartition, CommitInterval);
 
         await ConfigureTopicRetentionAsync(topic, cancellationToken);
@@ -575,11 +575,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await Assert.That(oracle.DuplicateCount).IsLessThanOrEqualTo(maximum);
         }
 
-        var violations = oracle.Violations;
+        string[] violations = oracle.Violations;
         await Assert.That(violations).IsEmpty()
             .Because(string.Join(Environment.NewLine, violations));
 
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             await Assert.That(oracle.GetSeenOffsets(partition))
                 .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value));
@@ -590,7 +590,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
     private async Task ConfigureTopicRetentionAsync(string topic, CancellationToken cancellationToken)
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         await admin.IncrementalAlterConfigsAsync(
             new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -604,11 +604,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken,
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
-        var groupId = $"rebalance-crash-{assignor}-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: PartitionCount);
+        string groupId = $"rebalance-crash-{assignor}-{Guid.NewGuid():N}";
         var oracle = new SequenceOracle(topic, PartitionCount, MessagesPerPartition, CommitInterval);
 
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         await admin.IncrementalAlterConfigsAsync(
             new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -617,7 +617,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             cancellationToken: cancellationToken);
         await ProduceSequencedBacklogAsync(topic, cancellationToken);
 
-        await using var survivor = await CreateDekafMemberAsync(
+        await using DekafConsumerMember survivor = await CreateDekafMemberAsync(
             topic,
             groupId,
             $"{assignor}-survivor",
@@ -630,7 +630,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         await survivor.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
         await survivor.WaitForObservedCountAsync(1, cancellationToken);
 
-        var crashedClientId = $"{assignor}-crashed";
+        string crashedClientId = $"{assignor}-crashed";
         await using var crashedMember = ConsumerGroupCrashClientProcess.Start(
             KafkaContainer.BootstrapServers,
             topic,
@@ -638,7 +638,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             crashedClientId,
             assignor,
             offsetCommitMode);
-        var crashedObservation = await crashedMember.WaitUntilReadyAsync(
+        ConsumerGroupCrashObservation crashedObservation = await crashedMember.WaitUntilReadyAsync(
             CrashClientReadyTimeout,
             cancellationToken);
 
@@ -669,16 +669,16 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             offsetCommitMode,
             cancellationToken);
 
-        var survivorJointTarget = survivor.ObservedCount + JointPhaseMessagesPerMember;
+        int survivorJointTarget = survivor.ObservedCount + JointPhaseMessagesPerMember;
         survivor.Allow(JointPhaseMessagesPerMember);
         await survivor.WaitForObservedCountAsync(survivorJointTarget, cancellationToken);
 
-        var processingAcrossCrash = survivor.PauseNextRecord();
-        var crashPhaseProgressTarget = survivor.ObservedCount + CrashPhaseMessages;
+        RecordProcessingBarrier processingAcrossCrash = survivor.PauseNextRecord();
+        int crashPhaseProgressTarget = survivor.ObservedCount + CrashPhaseMessages;
         survivor.Allow(CrashPhaseMessages);
         await processingAcrossCrash.WaitUntilPausedAsync(cancellationToken);
 
-        var committedAtCrash = await CaptureAndAssertCommittedOffsetsAsync(
+        long[] committedAtCrash = await CaptureAndAssertCommittedOffsetsAsync(
             admin,
             groupId,
             oracle,
@@ -718,21 +718,21 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         // Start the post-expiry admin probe only after full reassignment shows the
         // coordinator transition has settled, then reuse it for both checkpoints.
-        await using var postExpiryAdmin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient postExpiryAdmin = KafkaContainer.CreateAdminClient();
         await AssertGroupMemberPresenceAsync(
             postExpiryAdmin,
             groupId,
             crashedClientId,
             expected: false,
             cancellationToken);
-        var committedAfterExpiry = await CaptureAndAssertCommittedOffsetsAsync(
+        long[] committedAfterExpiry = await CaptureAndAssertCommittedOffsetsAsync(
             postExpiryAdmin,
             groupId,
             oracle,
             cancellationToken,
             committedAtCrash);
 
-        var remainingPermits = PartitionCount * MessagesPerPartition * 2;
+        int remainingPermits = PartitionCount * MessagesPerPartition * 2;
         survivor.Allow(remainingPermits);
         await oracle.WaitForAllSequencesAsync(cancellationToken);
         if (offsetCommitMode == OffsetCommitMode.Manual)
@@ -759,11 +759,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             await Assert.That(oracle.DuplicateCount).IsLessThanOrEqualTo(MaxAutoCrashDuplicates);
         }
 
-        var violations = oracle.Violations;
+        string[] violations = oracle.Violations;
         await Assert.That(violations).IsEmpty()
             .Because(string.Join(Environment.NewLine, violations));
 
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             await Assert.That(oracle.GetSeenOffsets(partition))
                 .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value));
@@ -779,15 +779,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
     private async Task ProduceSequencedBacklogAsync(string topic, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("rebalance-chaos-seeder")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var sequence = 0; sequence < MessagesPerPartition; sequence++)
+        for (int sequence = 0; sequence < MessagesPerPartition; sequence++)
         {
-            for (var partition = 0; partition < PartitionCount; partition++)
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -841,7 +841,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
     {
         var assignments = new AssignmentTracker();
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId(clientId)
             .WithGroupId(groupId)
@@ -867,7 +867,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             builder.WithMaxPollInterval(interval);
         }
 
-        var consumer = await builder.BuildAsync(cancellationToken);
+        IKafkaConsumer<string, string> consumer = await builder.BuildAsync(cancellationToken);
 
         consumer.Subscribe(topic);
         return new DekafConsumerMember(
@@ -887,7 +887,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken)
     {
         var assignments = new AssignmentTracker();
-        var consumer = new ConfluentKafka.ConsumerBuilder<string, string>(new ConfluentKafka.ConsumerConfig
+        ConfluentKafka.IConsumer<string, string> consumer = new ConfluentKafka.ConsumerBuilder<string, string>(new ConfluentKafka.ConsumerConfig
         {
             BootstrapServers = KafkaContainer.BootstrapServers,
             ClientId = clientId,
@@ -920,15 +920,15 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         SequenceOracle oracle,
         CancellationToken cancellationToken)
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<TopicPartition, long> committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
 
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            var (confirmed, processed) = oracle.GetProgressBounds(partition);
+            (long confirmed, long processed) = oracle.GetProgressBounds(partition);
             if (!committedOffsets.TryGetValue(
                     new TopicPartition(oracle.Topic, partition),
-                    out var committed))
+                    out long committed))
             {
                 await Assert.That(confirmed).IsEqualTo(0)
                     .Because("a locally confirmed commit must exist on the broker");
@@ -966,11 +966,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
         {
-            var progress = string.Join(
+            string progress = string.Join(
                 ", ",
                 Enumerable.Range(0, PartitionCount).Select(partition =>
                 {
-                    var (committed, processed) = oracle.GetProgressBounds(partition);
+                    (long committed, long processed) = oracle.GetProgressBounds(partition);
                     return $"p{partition} committed={committed} processed={processed}";
                 }));
             throw new TimeoutException($"Final auto commits did not settle: {progress}");
@@ -984,13 +984,13 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken,
         IReadOnlyList<long>? previousBrokerOffsets = null)
     {
-        var committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
-        var actualOffsets = new long[PartitionCount];
+        IReadOnlyDictionary<TopicPartition, long> committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
+        long[] actualOffsets = new long[PartitionCount];
 
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            var (explicitCommit, processedExclusive) = oracle.GetProgressBounds(partition);
-            var actual = committedOffsets.GetValueOrDefault(
+            (long explicitCommit, long processedExclusive) = oracle.GetProgressBounds(partition);
+            long actual = committedOffsets.GetValueOrDefault(
                 new TopicPartition(oracle.Topic, partition),
                 0);
             actualOffsets[partition] = actual;
@@ -1026,8 +1026,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             .IsEqualTo(observation.CommittedOffset + 1)
             .Because("the crash record must immediately follow the child's first observed record");
 
-        var committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
-        var committedExclusive = committedOffsets.GetValueOrDefault(
+        IReadOnlyDictionary<TopicPartition, long> committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken);
+        long committedExclusive = committedOffsets.GetValueOrDefault(
             new TopicPartition(topic, observation.Partition),
             0);
         await Assert.That(committedExclusive)
@@ -1049,11 +1049,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         bool expected,
         CancellationToken cancellationToken)
     {
-        var descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
+        IReadOnlyDictionary<string, GroupDescription> descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
         await Assert.That(descriptions).ContainsKey(groupId);
 
-        var description = descriptions[groupId];
-        var containsMember = description.Members.Any(member =>
+        GroupDescription description = descriptions[groupId];
+        bool containsMember = description.Members.Any(member =>
             string.Equals(member.ClientId, clientId, StringComparison.Ordinal));
 
         await Assert.That(containsMember)
@@ -1067,10 +1067,10 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         MemberProtocol protocol,
         CancellationToken cancellationToken)
     {
-        var descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
+        IReadOnlyDictionary<string, GroupDescription> descriptions = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken);
         await Assert.That(descriptions).ContainsKey(groupId);
 
-        var description = descriptions[groupId];
+        GroupDescription description = descriptions[groupId];
         if (protocol == MemberProtocol.ClassicEagerRange)
         {
             await Assert.That(description.GroupEpoch).IsNull();
@@ -1088,7 +1088,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         string completionMessage,
         CancellationToken cancellationToken)
     {
-        var completed = await Task.WhenAny(signal, runTask).WaitAsync(cancellationToken);
+        Task completed = await Task.WhenAny(signal, runTask).WaitAsync(cancellationToken);
         if (ReferenceEquals(completed, runTask))
         {
             await runTask;
@@ -1293,7 +1293,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         protected async Task WaitForPendingRecordBarrierAsync()
         {
-            var barrier = Interlocked.Exchange(ref _nextRecordBarrier, null);
+            RecordProcessingBarrier? barrier = Interlocked.Exchange(ref _nextRecordBarrier, null);
             if (barrier is not null)
             {
                 await barrier.PauseAsync(StoppingToken);
@@ -1363,7 +1363,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             try
             {
-                await using var enumerator = _consumer
+                await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = _consumer
                     .ConsumeAsync(StoppingToken)
                     .GetAsyncEnumerator(StoppingToken);
 
@@ -1378,7 +1378,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                         throw new InvalidOperationException("Consumer stream completed before the sequence oracle");
                     }
 
-                    var result = enumerator.Current;
+                    ConsumeResult<string, string> result = enumerator.Current;
                     await WaitForPendingRecordBarrierAsync();
 
                     var record = new ObservedRecord(
@@ -1457,7 +1457,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     if (Permits.Wait(0))
                     {
                         ResumeCurrentAssignment();
-                        var result = _consumer.Consume(StoppingToken);
+                        ConfluentKafka.ConsumeResult<string, string> result = _consumer.Consume(StoppingToken);
                         await ObserveAsync(result);
                         if (PermitCount == 0)
                         {
@@ -1468,7 +1468,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     }
 
                     PauseCurrentAssignment();
-                    var eventResult = _consumer.Consume(EventPollInterval);
+                    ConfluentKafka.ConsumeResult<string, string> eventResult = _consumer.Consume(EventPollInterval);
                     if (eventResult is null)
                     {
                         continue;
@@ -1530,7 +1530,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         private void PauseCurrentAssignment()
         {
-            var assignment = _consumer.Assignment;
+            List<ConfluentKafka.TopicPartition> assignment = _consumer.Assignment;
             if (assignment.Count > 0)
             {
                 _consumer.Pause(assignment);
@@ -1539,7 +1539,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         private void ResumeCurrentAssignment()
         {
-            var assignment = _consumer.Assignment;
+            List<ConfluentKafka.TopicPartition> assignment = _consumer.Assignment;
             if (assignment.Count > 0)
             {
                 _consumer.Resume(assignment);
@@ -1639,7 +1639,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             get
             {
-                foreach (var state in _partitions)
+                foreach (PartitionState state in _partitions)
                 {
                     lock (state.Gate)
                     {
@@ -1688,7 +1688,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 return;
             }
 
-            if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var sequence))
+            if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out long sequence))
             {
                 AddViolation($"Partition {partition}: invalid sequence payload '{value}'");
                 return;
@@ -1705,8 +1705,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 return;
             }
 
-            var state = _partitions[partition];
-            var unique = false;
+            PartitionState state = _partitions[partition];
+            bool unique = false;
             lock (state.Gate)
             {
                 if (state.Seen.Add(offset))
@@ -1758,12 +1758,12 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             Func<TopicPartitionOffset, CancellationToken, ValueTask<bool>> tryCommitAsync,
             CancellationToken cancellationToken)
         {
-            var partition = result.Partition;
-            var commitLock = _commitLocks[partition];
+            int partition = result.Partition;
+            SemaphoreSlim commitLock = _commitLocks[partition];
             await commitLock.WaitAsync(cancellationToken);
             try
             {
-                var state = _partitions[partition];
+                PartitionState state = _partitions[partition];
                 long candidate;
                 lock (state.Gate)
                 {
@@ -1787,7 +1787,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                     return;
                 }
 
-                var finalCommit = false;
+                bool finalCommit = false;
                 lock (state.Gate)
                 {
                     if (candidate < state.CommittedExclusive)
@@ -1831,7 +1831,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public long[] GetSeenOffsets(int partition)
         {
-            var state = _partitions[partition];
+            PartitionState state = _partitions[partition];
             lock (state.Gate)
             {
                 return [.. state.Seen.Order()];
@@ -1840,7 +1840,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public (long ConfirmedCommit, long ProcessedExclusive) GetProgressBounds(int partition)
         {
-            var state = _partitions[partition];
+            PartitionState state = _partitions[partition];
             lock (state.Gate)
             {
                 return (state.CommittedExclusive, state.NextExpected);
@@ -1849,8 +1849,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public void ObserveCommittedOffset(int partition, long committedExclusive)
         {
-            var state = _partitions[partition];
-            var finalCommit = false;
+            PartitionState state = _partitions[partition];
+            bool finalCommit = false;
             lock (state.Gate)
             {
                 if (committedExclusive <= state.CommittedExclusive)
@@ -1883,9 +1883,9 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 throw new ArgumentException("A committed offset is required for every partition.", nameof(brokerCommittedOffsets));
             }
 
-            for (var partition = 0; partition < _partitions.Length; partition++)
+            for (int partition = 0; partition < _partitions.Length; partition++)
             {
-                var state = _partitions[partition];
+                PartitionState state = _partitions[partition];
                 lock (state.Gate)
                 {
                     state.CrashCommittedExclusive = brokerCommittedOffsets[partition];
@@ -1897,7 +1897,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public bool IsInCrashWindow(int partition, long offset)
         {
-            var state = _partitions[partition];
+            PartitionState state = _partitions[partition];
             lock (state.Gate)
             {
                 return state.CrashWindowActive &&
@@ -1908,7 +1908,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
         public bool WasDuplicatedAfterCrash(int partition, long offset)
         {
-            var state = _partitions[partition];
+            PartitionState state = _partitions[partition];
             lock (state.Gate)
             {
                 return state.PostCrashDuplicates.Contains(offset);
@@ -2074,7 +2074,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             List<TaskCompletionSource>? completed = null;
             lock (_gate)
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     if (assigned)
                     {
@@ -2088,9 +2088,9 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
                 _maxAssignmentCount = Math.Max(_maxAssignmentCount, _assigned.Count);
 
-                for (var index = _waiters.Count - 1; index >= 0; index--)
+                for (int index = _waiters.Count - 1; index >= 0; index--)
                 {
-                    var waiter = _waiters[index];
+                    AssignmentWaiter waiter = _waiters[index];
                     if (!waiter.Predicate(_assigned))
                     {
                         continue;
@@ -2107,7 +2107,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 return;
             }
 
-            foreach (var completion in completed)
+            foreach (TaskCompletionSource completion in completed)
             {
                 completion.TrySetResult();
             }
@@ -2163,9 +2163,9 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             lock (_gate)
             {
                 _value++;
-                for (var index = _waiters.Count - 1; index >= 0; index--)
+                for (int index = _waiters.Count - 1; index >= 0; index--)
                 {
-                    var waiter = _waiters[index];
+                    CounterWaiter waiter = _waiters[index];
                     if (_value < waiter.Target)
                     {
                         continue;
@@ -2182,7 +2182,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                 return;
             }
 
-            foreach (var completion in completed)
+            foreach (TaskCompletionSource completion in completed)
             {
                 completion.TrySetResult();
             }

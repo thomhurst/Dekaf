@@ -70,7 +70,7 @@ internal sealed class ConnectionHandshakeObserver : IDisposable
     {
         if (entry.CategoryName != typeof(KafkaConnection).FullName
             || entry.EventId.Id != KafkaConnection.SendingRequestEventId
-            || !entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey)
+            || !entry.TryGetProperty<ApiKey>("ApiKey", out ApiKey apiKey)
             || apiKey != ApiKey.ApiVersions)
         {
             return;
@@ -80,7 +80,7 @@ internal sealed class ConnectionHandshakeObserver : IDisposable
         lock (_sync)
         {
             _handshakes++;
-            for (var i = _waiters.Count - 1; i >= 0; i--)
+            for (int i = _waiters.Count - 1; i >= 0; i--)
             {
                 if (_handshakes > _waiters[i].Baseline)
                 {
@@ -95,7 +95,7 @@ internal sealed class ConnectionHandshakeObserver : IDisposable
             return;
         }
 
-        foreach (var waiter in ready)
+        foreach (Waiter waiter in ready)
         {
             waiter.Completion.TrySetResult();
         }

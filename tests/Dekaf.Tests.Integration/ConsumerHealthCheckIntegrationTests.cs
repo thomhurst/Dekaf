@@ -11,17 +11,17 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
     [Test]
     public async Task MoreConsumersThanPartitions_UnassignedMemberRemainsHealthy()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"health-check-standby-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"health-check-standby-{Guid.NewGuid():N}";
 
-        await using var first = await CreateConsumerAsync("health-check-first", groupId);
-        await using var second = await CreateConsumerAsync("health-check-second", groupId);
+        await using IKafkaConsumer<string, string> first = await CreateConsumerAsync("health-check-first", groupId);
+        await using IKafkaConsumer<string, string> second = await CreateConsumerAsync("health-check-second", groupId);
         first.Subscribe(topic);
         second.Subscribe(topic);
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var firstPoll = ConsumeUntilCancelledAsync(first, cancellation.Token);
-        var secondPoll = ConsumeUntilCancelledAsync(second, cancellation.Token);
+        Task firstPoll = ConsumeUntilCancelledAsync(first, cancellation.Token);
+        Task secondPoll = ConsumeUntilCancelledAsync(second, cancellation.Token);
 
         try
         {
@@ -32,12 +32,12 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
                 TimeSpan.FromSeconds(20),
                 description: "both consumers to join with one standby member");
 
-            var standby = first.Assignment.Count == 0 ? first : second;
+            IKafkaConsumer<string, string> standby = first.Assignment.Count == 0 ? first : second;
             var healthCheck = new DekafConsumerHealthCheck<string, string>(
                 standby,
                 new DekafConsumerHealthCheckOptions());
 
-            var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+            HealthCheckResult result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
 
             await Assert.That(standby.Assignment).IsEmpty();
             await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
@@ -67,7 +67,7 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
     {
         try
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellationToken))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cancellationToken))
             {
             }
         }
@@ -78,7 +78,7 @@ public sealed class ConsumerHealthCheckIntegrationTests(KafkaTestContainer kafka
 
     private static bool HasConfirmedHeartbeat(IKafkaConsumer<string, string> consumer)
     {
-        var liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
+        ConsumerGroupLiveness liveness = ((IConsumerGroupLiveness)consumer).GroupLiveness;
         return liveness.IsJoined && liveness.TimeSinceLastHeartbeat is not null;
     }
 }

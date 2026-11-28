@@ -108,7 +108,7 @@ public sealed class DeadLetterQueueBuilder
         }
 
         _retryTopicDelays.Clear();
-        foreach (var delay in delays)
+        foreach (TimeSpan delay in delays)
         {
             RetryTopicOptions.ValidateDelay(delay);
             _retryTopicDelays.Add(delay);

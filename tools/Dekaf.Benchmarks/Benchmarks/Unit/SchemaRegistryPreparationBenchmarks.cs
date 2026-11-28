@@ -61,7 +61,7 @@ public class SchemaRegistryPreparationBenchmarks
             registry,
             static (value, writer) =>
             {
-                var span = writer.GetSpan(sizeof(int));
+                Span<byte> span = writer.GetSpan(sizeof(int));
                 BinaryPrimitives.WriteInt32BigEndian(span, value);
                 writer.Advance(sizeof(int));
             },
@@ -70,7 +70,7 @@ public class SchemaRegistryPreparationBenchmarks
             registry,
             static (value, writer) =>
             {
-                var span = writer.GetSpan(sizeof(int));
+                Span<byte> span = writer.GetSpan(sizeof(int));
                 BinaryPrimitives.WriteInt32BigEndian(span, value);
                 writer.Advance(sizeof(int));
             },
@@ -83,9 +83,9 @@ public class SchemaRegistryPreparationBenchmarks
         _dataContractSchemaA = CreateDataContractSchema();
         _dataContractSchemaB = CreateDataContractSchema();
         _distinctDataContractSchemas = new Schema[DistinctDataContractCount];
-        for (var index = 0; index < _distinctDataContractSchemas.Length; index++)
+        for (int index = 0; index < _distinctDataContractSchemas.Length; index++)
         {
-            var schema = CreateDataContractSchema($"owner-{index}");
+            Schema schema = CreateDataContractSchema($"owner-{index}");
             _distinctDataContractSchemas[index] = schema;
             await _distinctDataContractCache.ResolveAsync(
                 "data-contract-value",
@@ -144,15 +144,15 @@ public class SchemaRegistryPreparationBenchmarks
             0,
             static (_, _, _) => Task.FromResult(1),
             CancellationToken.None).ConfigureAwait(false);
-        var genericDestination = _genericDestination;
+        ArrayBufferWriter<byte> genericDestination = _genericDestination;
         _genericSerializer.Serialize(42, ref genericDestination, _context);
-        var jsonDestination = _jsonDestination;
+        ArrayBufferWriter<byte> jsonDestination = _jsonDestination;
         _jsonSerializer.Serialize(_jsonValue, ref jsonDestination, _context);
     }
 
     private async Task InitializeGenericOverflowAsync()
     {
-        for (var index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
+        for (int index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
         {
             await _genericOverflowSerializer.PrepareAsync(
                 42,
@@ -169,7 +169,7 @@ public class SchemaRegistryPreparationBenchmarks
         _overflowContexts[2] = _overflowContextC;
         _overflowContexts[3] = _overflowContextD;
         _overflowContexts[4] = _overflowContextE;
-        for (var index = 5; index < _overflowContexts.Length; index++)
+        for (int index = 5; index < _overflowContexts.Length; index++)
         {
             _overflowContexts[index] = new SerializationContext
             {
@@ -178,7 +178,7 @@ public class SchemaRegistryPreparationBenchmarks
             };
         }
 
-        for (var index = 0; index < _overflowContexts.Length; index++)
+        for (int index = 0; index < _overflowContexts.Length; index++)
         {
             await _genericOverflowSerializer
                 .PrepareAsync(42, _overflowContexts[index])
@@ -189,7 +189,7 @@ public class SchemaRegistryPreparationBenchmarks
     private void InitializeSubjectTurnover()
     {
         _subjectTurnoverTopics = new string[SubjectTurnoverWorkingSetSize];
-        for (var index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
+        for (int index = 0; index < SubjectSchemaIdCache.MaxCachedEntries; index++)
         {
             _ = _subjectTurnoverCache.GetOrAdd(
                 $"subject-cache-seed-{index}",
@@ -199,9 +199,9 @@ public class SchemaRegistryPreparationBenchmarks
                 static (_, subject) => new SubjectSchemaIdCache.SubjectSchemaIdCacheValue(subject.Length, null));
         }
 
-        for (var index = 0; index < _subjectTurnoverTopics.Length; index++)
+        for (int index = 0; index < _subjectTurnoverTopics.Length; index++)
         {
-            var topic = $"subject-cache-overflow-{index}";
+            string topic = $"subject-cache-overflow-{index}";
             _subjectTurnoverTopics[index] = topic;
             _ = _subjectTurnoverCache.GetOrAdd(
                 topic,
@@ -215,9 +215,9 @@ public class SchemaRegistryPreparationBenchmarks
     private async Task InitializeResolutionTurnoverAsync()
     {
         _resolutionTurnoverSubjects = new string[ResolutionTurnoverWorkingSetSize];
-        for (var index = 0; index < _resolutionTurnoverSubjects.Length; index++)
+        for (int index = 0; index < _resolutionTurnoverSubjects.Length; index++)
         {
-            var subject = $"resolution-cache-turnover-{index}";
+            string subject = $"resolution-cache-turnover-{index}";
             _resolutionTurnoverSubjects[index] = subject;
             if (index < ResolutionTurnoverCapacity)
             {
@@ -248,7 +248,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask PrepareGenericAlternatingAfterSubjectCacheTurnover()
     {
-        var context = (_overflowContextIndex++ & 1) == 0
+        SerializationContext context = (_overflowContextIndex++ & 1) == 0
             ? _overflowContextA
             : _overflowContextB;
         return _genericOverflowSerializer.PrepareAsync(42, context);
@@ -257,7 +257,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask PrepareGenericThreeWayAfterSubjectCacheTurnover()
     {
-        var context = (_overflowContextIndex++ % 3) switch
+        SerializationContext context = (_overflowContextIndex++ % 3) switch
         {
             0 => _overflowContextA,
             1 => _overflowContextB,
@@ -275,7 +275,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask PrepareGenericFiveWayAfterSubjectCacheTurnover()
     {
-        var context = (_overflowContextIndex++ % 5) switch
+        SerializationContext context = (_overflowContextIndex++ % 5) switch
         {
             0 => _overflowContextA,
             1 => _overflowContextB,
@@ -289,21 +289,21 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask PrepareGenericThirteenWayAfterSubjectCacheTurnover()
     {
-        var context = _overflowContexts[_overflowContextIndex++ % 13];
+        SerializationContext context = _overflowContexts[_overflowContextIndex++ % 13];
         return _genericOverflowSerializer.PrepareAsync(42, context);
     }
 
     [Benchmark]
     public ValueTask PrepareGenericFourteenWayAfterSubjectCacheTurnover()
     {
-        var context = _overflowContexts[_overflowContextIndex++ % _overflowContexts.Length];
+        SerializationContext context = _overflowContexts[_overflowContextIndex++ % _overflowContexts.Length];
         return _genericOverflowSerializer.PrepareAsync(42, context);
     }
 
     [Benchmark]
     public int RotateSubjectSchemaIdOverflow()
     {
-        var topic = _subjectTurnoverTopics[_subjectTurnoverIndex++ % _subjectTurnoverTopics.Length];
+        string topic = _subjectTurnoverTopics[_subjectTurnoverIndex++ % _subjectTurnoverTopics.Length];
         return _subjectTurnoverCache.GetOrAdd(
             topic,
             isKey: false,
@@ -315,7 +315,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask<int> RotateResolutionCache()
     {
-        var subject = _resolutionTurnoverSubjects[
+        string subject = _resolutionTurnoverSubjects[
             _resolutionTurnoverIndex++ % _resolutionTurnoverSubjects.Length];
         return _resolutionTurnoverCache.ResolveAsync(
             subject,
@@ -328,7 +328,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask<int> ResolveEquivalentDataContractSchema()
     {
-        var schema = (_equivalentDataContractIndex++ & 1) == 0
+        Schema schema = (_equivalentDataContractIndex++ & 1) == 0
             ? _dataContractSchemaA
             : _dataContractSchemaB;
         return _equivalentDataContractCache.ResolveAsync(
@@ -342,7 +342,7 @@ public class SchemaRegistryPreparationBenchmarks
     [Benchmark]
     public ValueTask<int> ResolveDistinctDataContractSchema()
     {
-        var schema = _distinctDataContractSchemas[
+        Schema schema = _distinctDataContractSchemas[
             _distinctDataContractIndex++ & (DistinctDataContractCount - 1)];
         return _distinctDataContractCache.ResolveAsync(
             "data-contract-value",
@@ -367,7 +367,7 @@ public class SchemaRegistryPreparationBenchmarks
     public void SerializeGenericPrepared()
     {
         _genericDestination.Clear();
-        var destination = _genericDestination;
+        ArrayBufferWriter<byte> destination = _genericDestination;
         _genericSerializer.Serialize(42, ref destination, _context);
     }
 
@@ -381,7 +381,7 @@ public class SchemaRegistryPreparationBenchmarks
     public void SerializeJsonPrepared()
     {
         _jsonDestination.Clear();
-        var destination = _jsonDestination;
+        ArrayBufferWriter<byte> destination = _jsonDestination;
         _jsonSerializer.Serialize(_jsonValue, ref destination, _context);
     }
 
@@ -435,7 +435,7 @@ public class SchemaRegistryPreparationBenchmarks
     private static Schema CreateReferencedSchema()
     {
         var references = new SchemaReference[32];
-        for (var index = 0; index < references.Length; index++)
+        for (int index = 0; index < references.Length; index++)
         {
             references[index] = new SchemaReference
             {

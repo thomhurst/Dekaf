@@ -30,7 +30,7 @@ internal sealed class SchemaRegistryMigrationRunner
         _ruleExecutor = ruleExecutor;
         _schemaRuleExecutor = ruleExecutor as SchemaRegistryRuleExecutor;
         _timeout = timeout;
-        var latestCacheTtlSecs = schemaRegistry.LatestCacheTtlSecs;
+        int latestCacheTtlSecs = schemaRegistry.LatestCacheTtlSecs;
         if (latestCacheTtlSecs < -1)
         {
             throw new ArgumentOutOfRangeException(
@@ -60,7 +60,7 @@ internal sealed class SchemaRegistryMigrationRunner
         Schema writerSchema,
         CancellationToken cancellationToken)
     {
-        var plan = Volatile.Read(ref _lastPlan);
+        MigrationPlan? plan = Volatile.Read(ref _lastPlan);
         if (plan is not null &&
             plan.WriterSchemaId == schemaId &&
             string.Equals(plan.Subject, subject, StringComparison.Ordinal))
@@ -96,7 +96,7 @@ internal sealed class SchemaRegistryMigrationRunner
         Schema writerSchema,
         CancellationToken cancellationToken)
     {
-        var plan = await _plans.ResolveAsync(
+        MigrationPlan plan = await _plans.ResolveAsync(
                 subject,
                 writerSchema,
                 this,
@@ -116,7 +116,7 @@ internal sealed class SchemaRegistryMigrationRunner
 
     internal bool TryUsePreparedPlan(int schemaId, string subject, Schema writerSchema)
     {
-        var plan = Volatile.Read(ref _lastPlan);
+        MigrationPlan? plan = Volatile.Read(ref _lastPlan);
         if (plan is null ||
             plan.WriterSchemaId != schemaId ||
             !string.Equals(plan.Subject, subject, StringComparison.Ordinal))
@@ -148,8 +148,8 @@ internal sealed class SchemaRegistryMigrationRunner
         ISchemaRegistryTaggedFieldTransformerProvider? taggedFieldTransformers = null,
         bool skipLatestRefresh = false)
     {
-        var isNewPlan = false;
-        var plan = Volatile.Read(ref _lastPlan);
+        bool isNewPlan = false;
+        MigrationPlan? plan = Volatile.Read(ref _lastPlan);
         if (plan is null ||
             plan.WriterSchemaId != schemaId ||
             !string.Equals(plan.Subject, subject, StringComparison.Ordinal))
@@ -183,7 +183,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 return new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
             }
 
-            var readerContext = RentContext(
+            SchemaRegistryRuleContext readerContext = RentContext(
                 serializationContext,
                 plan.ReaderSchema.Id,
                 subject,
@@ -191,7 +191,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 payloadFormat,
                 taggedFieldTransformers,
                 taggedFieldSchema: writerSchema);
-            var legacyReaderDomainInput = payload;
+            ReadOnlyMemory<byte> legacyReaderDomainInput = payload;
             try
             {
                 payload = _ruleExecutor.TransformDeserializedPayload(payload, readerContext);
@@ -210,7 +210,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 : new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
         }
 
-        var steps = plan.Steps;
+        MigrationStep[] steps = plan.Steps;
         if (steps.Length == 0 &&
             writerSchema.RuleSet?.HasDomainOrEncodingRules != true &&
             plan.ReaderSchema.Schema.RuleSet?.HasDomainOrEncodingRules != true)
@@ -218,7 +218,7 @@ internal sealed class SchemaRegistryMigrationRunner
             return new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
         }
 
-        var context = RentContext(
+        SchemaRegistryRuleContext context = RentContext(
             serializationContext,
             schemaId,
             subject,
@@ -234,8 +234,8 @@ internal sealed class SchemaRegistryMigrationRunner
             context.Return();
         }
 
-        var payloadSchemaId = schemaId;
-        var payloadSchema = writerSchema;
+        int payloadSchemaId = schemaId;
+        Schema payloadSchema = writerSchema;
         if (steps.Length != 0)
         {
             if (!TransformMigrationSteps(
@@ -328,8 +328,8 @@ internal sealed class SchemaRegistryMigrationRunner
         bool skipLatestRefresh = false)
         where TValidationRules : IInlineValidationRuleExecutor
     {
-        var isNewPlan = false;
-        var plan = Volatile.Read(ref _lastPlan);
+        bool isNewPlan = false;
+        MigrationPlan? plan = Volatile.Read(ref _lastPlan);
         if (plan is null ||
             plan.WriterSchemaId != schemaId ||
             !string.Equals(plan.Subject, subject, StringComparison.Ordinal))
@@ -370,7 +370,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 return new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
             }
 
-            var readerContext = RentContext(
+            SchemaRegistryRuleContext readerContext = RentContext(
                 serializationContext,
                 plan.ReaderSchema.Id,
                 subject,
@@ -378,7 +378,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 payloadFormat,
                 taggedFieldTransformers,
                 taggedFieldSchema: writerSchema);
-            var legacyReaderDomainInput = payload;
+            ReadOnlyMemory<byte> legacyReaderDomainInput = payload;
             try
             {
                 payload = _ruleExecutor.TransformDeserializedPayload(payload, readerContext);
@@ -388,7 +388,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 readerContext.Return();
             }
 
-            var legacyReaderDomainTransformed = PayloadContentChanged(legacyReaderDomainInput, payload);
+            bool legacyReaderDomainTransformed = PayloadContentChanged(legacyReaderDomainInput, payload);
             ValidateBeforeDomainRules(
                 payload,
                 legacyReaderDomainTransformed ? plan.ReaderSchema.Id : schemaId,
@@ -405,7 +405,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 : new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
         }
 
-        var steps = plan.Steps;
+        MigrationStep[] steps = plan.Steps;
         if (steps.Length == 0 &&
             writerSchema.RuleSet?.HasDomainOrEncodingRules != true &&
             plan.ReaderSchema.Schema.RuleSet?.HasDomainOrEncodingRules != true)
@@ -420,7 +420,7 @@ internal sealed class SchemaRegistryMigrationRunner
             return new MigrationResult(payload, plan.ReaderSchema, schemaId, writerSchema);
         }
 
-        var context = RentContext(
+        SchemaRegistryRuleContext context = RentContext(
             serializationContext,
             schemaId,
             subject,
@@ -444,11 +444,11 @@ internal sealed class SchemaRegistryMigrationRunner
             validationRules,
             validationRulesFailFast);
 
-        var payloadSchemaId = schemaId;
-        var payloadSchema = writerSchema;
+        int payloadSchemaId = schemaId;
+        Schema payloadSchema = writerSchema;
         if (steps.Length != 0)
         {
-            var migrationComplete = TransformMigrationSteps(
+            bool migrationComplete = TransformMigrationSteps(
                 ref payload,
                 ref payloadSchemaId,
                 ref payloadSchema,
@@ -550,10 +550,10 @@ internal sealed class SchemaRegistryMigrationRunner
         MigrationStep[] steps)
     {
         SchemaRegistryRuleContext context;
-        for (var i = 0; i < steps.Length; i++)
+        for (int i = 0; i < steps.Length; i++)
         {
-            ref readonly var step = ref steps[i];
-            var owner = step.Mode == SchemaRuleMode.Upgrade ? step.Target.Schema : step.Source.Schema;
+            ref readonly MigrationStep step = ref steps[i];
+            Schema owner = step.Mode == SchemaRuleMode.Upgrade ? step.Target.Schema : step.Source.Schema;
             context = RentContext(
                 serializationContext,
                 schemaId,
@@ -567,7 +567,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 step.Mode);
             try
             {
-                var transformResult = _schemaRuleExecutor!.TransformMigrationPayload(
+                SchemaRegistryMigrationTransformResult transformResult = _schemaRuleExecutor!.TransformMigrationPayload(
                     ref payload,
                     context,
                     step.Mode);
@@ -638,14 +638,14 @@ internal sealed class SchemaRegistryMigrationRunner
         Schema writerSchema,
         CancellationToken cancellationToken)
     {
-        var writer = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema writer = await _schemaRegistry.LookupSchemaAsync(
                 subject,
                 writerSchema,
                 ignoreDeletedSchemas: false,
                 normalize: false,
                 cancellationToken)
             .ConfigureAwait(false);
-        var reader = await _schemaRegistry.GetSchemaBySubjectAsync(subject, "latest", cancellationToken)
+        RegisteredSchema reader = await _schemaRegistry.GetSchemaBySubjectAsync(subject, "latest", cancellationToken)
             .ConfigureAwait(false);
 
         if (writer.Version == reader.Version)
@@ -660,17 +660,17 @@ internal sealed class SchemaRegistryMigrationRunner
         }
 
         var steps = new List<MigrationStep>();
-        var hasGap = false;
-        var isMigrationChainComplete = true;
+        bool hasGap = false;
+        bool isMigrationChainComplete = true;
         if (writer.Version < reader.Version)
         {
-            var previous = writer;
-            for (var version = writer.Version + 1; version <= reader.Version; version++)
+            RegisteredSchema previous = writer;
+            for (int version = writer.Version + 1; version <= reader.Version; version++)
             {
-                var current = version == reader.Version
+                RegisteredSchema current = version == reader.Version
                     ? reader
                     : await GetVersionAsync(subject, version, cancellationToken).ConfigureAwait(false);
-                var hasActiveRule = SchemaRegistryRuleExecutor.HasActiveMigrationRule(
+                bool hasActiveRule = SchemaRegistryRuleExecutor.HasActiveMigrationRule(
                     current.Schema.RuleSet,
                     SchemaRuleMode.Upgrade);
                 if (!hasActiveRule)
@@ -693,13 +693,13 @@ internal sealed class SchemaRegistryMigrationRunner
         }
         else
         {
-            var current = writer;
-            for (var version = writer.Version - 1; version >= reader.Version; version--)
+            RegisteredSchema current = writer;
+            for (int version = writer.Version - 1; version >= reader.Version; version--)
             {
-                var previous = version == reader.Version
+                RegisteredSchema previous = version == reader.Version
                     ? reader
                     : await GetVersionAsync(subject, version, cancellationToken).ConfigureAwait(false);
-                var hasActiveRule = SchemaRegistryRuleExecutor.HasActiveMigrationRule(
+                bool hasActiveRule = SchemaRegistryRuleExecutor.HasActiveMigrationRule(
                     current.Schema.RuleSet,
                     SchemaRuleMode.Downgrade);
                 if (!hasActiveRule)
@@ -829,7 +829,7 @@ internal sealed class SchemaRegistryMigrationRunner
         {
             while (true)
             {
-                var count = Volatile.Read(ref _preparationCount);
+                int count = Volatile.Read(ref _preparationCount);
                 if (count == 0)
                 {
                     return false;

@@ -12,27 +12,27 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task Dispose_DuringPreparation_StopsDeliveryAndReleasesAcquisitions()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"share-dispose-preparation-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-dispose-preparation-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 2);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var preparer = new PausedPreparer();
-        await using var first = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> first = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithValueDeserializer(preparer).BuildAsync();
         first.Subscribe(topic);
-        await using (var poll = first.PollAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> poll = first.PollAsync(timeout.Token).GetAsyncEnumerator())
         {
-            var pending = poll.MoveNextAsync().AsTask();
+            Task<bool> pending = poll.MoveNextAsync().AsTask();
             bool delivered;
             try
             {
@@ -48,11 +48,11 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
             await Assert.That(delivered).IsFalse();
         }
 
-        await using var second = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> second = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group).BuildAsync();
         second.Subscribe(topic);
         var values = new List<string?>();
-        await foreach (var record in second.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in second.PollAsync(timeout.Token))
         {
             values.Add(record.Value);
             second.Acknowledge(record);
@@ -105,16 +105,16 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Arguments(true, false)]
     public async Task Close_PartialPoll_RedeliversOnlyUnacknowledgedRecords(bool explicitAccept, bool processingThrows)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"share-close-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-close-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -122,11 +122,11 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
         string? firstValue = null;
         try
         {
-            await using var first = await Kafka.CreateShareConsumer<string, string>()
+            await using IKafkaShareConsumer<string, string> first = await Kafka.CreateShareConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group).BuildAsync();
             first.Subscribe(topic);
 
-            await foreach (var record in first.PollAsync(timeout.Token))
+            await foreach (ShareConsumeResult<string, string> record in first.PollAsync(timeout.Token))
             {
                 firstValue = record.Value;
                 if (explicitAccept)
@@ -148,11 +148,11 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         await Assert.That(firstValue).IsNotNull();
-        await using var second = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> second = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group).BuildAsync();
         second.Subscribe(topic);
         var values = new List<string?>();
-        await foreach (var record in second.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in second.PollAsync(timeout.Token))
         {
             values.Add(record.Value);
             second.Acknowledge(record);
@@ -163,7 +163,7 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         string?[] producedValues = ["value-0", "value-1", "value-2"];
-        var expected = explicitAccept ? producedValues.Where(value => value != firstValue) : producedValues;
+        IEnumerable<string?> expected = explicitAccept ? producedValues.Where(value => value != firstValue) : producedValues;
         await Assert.That(values).IsEquivalentTo(expected);
         await second.CommitAsync(timeout.Token);
     }

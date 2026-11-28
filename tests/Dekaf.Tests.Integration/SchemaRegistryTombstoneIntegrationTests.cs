@@ -17,7 +17,7 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
     [Test]
     public async Task AvroDeserializer_ConsumesTombstoneFromCompactedTopic(CancellationToken cancellationToken)
     {
-        using var registry = CreateRegistryClient();
+        using SchemaRegistryClient registry = CreateRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
 
         await AssertTombstoneAsync(deserializer);
@@ -26,7 +26,7 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
     [Test]
     public async Task ProtobufDeserializer_ConsumesTombstoneFromCompactedTopic(CancellationToken cancellationToken)
     {
-        using var registry = CreateRegistryClient();
+        using SchemaRegistryClient registry = CreateRegistryClient();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestPerson>(registry);
 
         await AssertTombstoneAsync(deserializer);
@@ -35,7 +35,7 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
     [Test]
     public async Task JsonSchemaDeserializer_ConsumesTombstoneFromCompactedTopic(CancellationToken cancellationToken)
     {
-        using var registry = CreateRegistryClient();
+        using SchemaRegistryClient registry = CreateRegistryClient();
         await using var deserializer = new JsonSchemaRegistryDeserializer<TestOrder>(
             registry,
             JsonSchemaRegistryIntegrationJsonContext.Default.TestOrder);
@@ -51,10 +51,10 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
     private async Task AssertTombstoneAsync<T>(IDeserializer<T> deserializer)
         where T : class
     {
-        var topic = await testInfra.CreateTestTopicAsync(
+        string topic = await testInfra.CreateTestTopicAsync(
             configs: new Dictionary<string, string> { ["cleanup.policy"] = "compact" });
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(Serializers.NullableString)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -67,7 +67,7 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
             Value = null
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, T>()
+        await using IKafkaConsumer<string, T> consumer = await Kafka.CreateConsumer<string, T>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithValueDeserializer(deserializer)
@@ -77,7 +77,7 @@ public sealed class SchemaRegistryTombstoneIntegrationTests(KafkaWithSchemaRegis
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, T>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsNull();

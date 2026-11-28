@@ -37,7 +37,7 @@ public class OutboxSparseDrainBenchmarks
         _notifier = (IOutboxBucketNotifier)_provider.GetRequiredService<IOutboxNotifier>();
         _store = new Store(Buckets);
         _relay = new OutboxRelayService(_store, new Publisher(), options, NullLogger<OutboxRelayService>.Instance, time, _notifier);
-        var method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         _cycle = (Func<ValueTask>)typeof(OutboxSparseDrainBenchmarks).GetMethod(nameof(Bind), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(method.ReturnType.GenericTypeArguments[0]).Invoke(null, [_relay, method])!;
         await _cycle();
@@ -45,7 +45,7 @@ public class OutboxSparseDrainBenchmarks
 
     private static Func<ValueTask> Bind<T>(OutboxRelayService relay, MethodInfo method)
     {
-        var cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
+        Func<CancellationToken, ValueTask<T>> cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
         return async () => await cycle(default);
     }
 

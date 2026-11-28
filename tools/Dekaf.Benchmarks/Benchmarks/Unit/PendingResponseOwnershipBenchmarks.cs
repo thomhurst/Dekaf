@@ -66,7 +66,7 @@ public class PendingResponseOwnershipBenchmarks
 
         public bool TryRetainExternalOwner(int generation)
         {
-            var readiness = Volatile.Read(ref _readiness);
+            int readiness = Volatile.Read(ref _readiness);
             return generation == 0
                 && Interlocked.CompareExchange(ref _readiness, readiness | 4, readiness) == readiness;
         }

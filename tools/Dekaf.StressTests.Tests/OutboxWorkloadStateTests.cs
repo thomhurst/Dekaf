@@ -33,7 +33,7 @@ public class OutboxWorkloadStateTests
         var state = new OutboxWorkloadState(24, 1, 42);
         var throughput = new ThroughputTracker();
         state.BeginCycle(throughput);
-        await Assert.That(state.TryReserve(out var sequence)).IsTrue();
+        await Assert.That(state.TryReserve(out long sequence)).IsTrue();
         await Assert.That(state.Process(state.CreatePayload(sequence), 0, 0)).IsTrue();
         await Assert.That(() => state.BeginCycle(new ThroughputTracker())).Throws<InvalidOperationException>();
         state.RecordCommitted(1);
@@ -47,8 +47,8 @@ public class OutboxWorkloadStateTests
         var state = new OutboxWorkloadState(24, 1, 42);
         var throughput = new ThroughputTracker();
         state.BeginCycle(throughput);
-        state.TryReserve(out var sequence);
-        var payload = state.CreatePayload(sequence);
+        state.TryReserve(out long sequence);
+        byte[] payload = state.CreatePayload(sequence);
         state.RecordCommitted(1);
         await Assert.That(state.Process(payload, 0, 0)).IsTrue();
         await Assert.That(state.Process(payload, 0, 1)).IsFalse();
@@ -62,20 +62,20 @@ public class OutboxWorkloadStateTests
     {
         var state = new OutboxWorkloadState(24, 1, 42);
         state.BeginCycle(new ThroughputTracker());
-        for (var i = 0; i < OutboxWorkloadState.WindowSize; i++)
+        for (int i = 0; i < OutboxWorkloadState.WindowSize; i++)
         {
             await Assert.That(state.TryReserve(out _)).IsTrue();
         }
 
         state.RecordCommitted(OutboxWorkloadState.WindowSize);
-        for (var i = 1; i < OutboxWorkloadState.WindowSize; i++)
+        for (int i = 1; i < OutboxWorkloadState.WindowSize; i++)
         {
             state.Process(state.CreatePayload(i), 0, i - 1);
         }
 
         await Assert.That(state.TryReserve(out _)).IsFalse();
         state.Process(state.CreatePayload(0), 0, OutboxWorkloadState.WindowSize - 1);
-        await Assert.That(state.TryReserve(out var next)).IsTrue();
+        await Assert.That(state.TryReserve(out long next)).IsTrue();
         await Assert.That(next).IsEqualTo(OutboxWorkloadState.WindowSize);
     }
 
@@ -86,7 +86,7 @@ public class OutboxWorkloadStateTests
         state.BeginCycle(new ThroughputTracker());
         await Assert.That(() => state.Process(state.CreatePayload(0), 0, 0)).Throws<InvalidOperationException>();
         state.TryReserve(out _);
-        var foreign = new OutboxWorkloadState(24, 1, 43).CreatePayload(0);
+        byte[] foreign = new OutboxWorkloadState(24, 1, 43).CreatePayload(0);
         await Assert.That(() => state.Process(foreign, 0, 0)).Throws<InvalidOperationException>();
         await Assert.That(() => state.Process(state.CreatePayload(0), 0, 1)).Throws<InvalidOperationException>();
         await Assert.That(state.Process(state.CreatePayload(0), 0, 0)).IsTrue();

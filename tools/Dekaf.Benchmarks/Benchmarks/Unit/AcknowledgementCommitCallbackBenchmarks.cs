@@ -25,7 +25,7 @@ public class AcknowledgementCommitCallbackBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var acknowledgementTypes = new byte[RecordCount];
+        byte[] acknowledgementTypes = new byte[RecordCount];
         _batches =
         [
             new AcknowledgementBatchData(0, RecordCount - 1, acknowledgementTypes)
@@ -58,9 +58,9 @@ public class AcknowledgementCommitCallbackBenchmarks
         System.Array.Sort<TopicPartition>(topicPartitions, CompareTopicPartitions);
 
         var results = new PreviousResult[topicPartitions.Length];
-        for (var index = 0; index < topicPartitions.Length; index++)
+        for (int index = 0; index < topicPartitions.Length; index++)
         {
-            var topicPartition = topicPartitions[index];
+            TopicPartition topicPartition = topicPartitions[index];
             results[index] = new PreviousResult(
                 topicPartition,
                 MaterializeOffsets(_acknowledgements[topicPartition]));
@@ -71,10 +71,10 @@ public class AcknowledgementCommitCallbackBenchmarks
 
     private static void ConsumeOffsetView(ReadOnlySpan<ShareAcknowledgementCommitResult> results)
     {
-        var checksum = 0L;
-        for (var resultIndex = 0; resultIndex < results.Length; resultIndex++)
+        long checksum = 0L;
+        for (int resultIndex = 0; resultIndex < results.Length; resultIndex++)
         {
-            foreach (var offset in results[resultIndex].Offsets)
+            foreach (long offset in results[resultIndex].Offsets)
             {
                 checksum += offset;
             }
@@ -85,18 +85,18 @@ public class AcknowledgementCommitCallbackBenchmarks
 
     private static long[] MaterializeOffsets(List<AcknowledgementBatchData> batches)
     {
-        var count = 0;
-        for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+        int count = 0;
+        for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
         {
             count = checked(count + batches[batchIndex].AcknowledgeTypes.Length);
         }
 
-        var offsets = new long[count];
-        var index = 0;
-        for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+        long[] offsets = new long[count];
+        int index = 0;
+        for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
         {
-            var batch = batches[batchIndex];
-            for (var offsetIndex = 0; offsetIndex < batch.AcknowledgeTypes.Length; offsetIndex++)
+            AcknowledgementBatchData batch = batches[batchIndex];
+            for (int offsetIndex = 0; offsetIndex < batch.AcknowledgeTypes.Length; offsetIndex++)
             {
                 offsets[index++] = batch.FirstOffset + offsetIndex;
             }
@@ -107,7 +107,7 @@ public class AcknowledgementCommitCallbackBenchmarks
 
     private static int CompareTopicPartitions(TopicPartition left, TopicPartition right)
     {
-        var topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
+        int topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
         return topicComparison != 0
             ? topicComparison
             : left.Partition.CompareTo(right.Partition);
@@ -115,11 +115,11 @@ public class AcknowledgementCommitCallbackBenchmarks
 
     private static void ConsumePreviousResults(ReadOnlySpan<PreviousResult> results)
     {
-        var checksum = 0L;
-        for (var resultIndex = 0; resultIndex < results.Length; resultIndex++)
+        long checksum = 0L;
+        for (int resultIndex = 0; resultIndex < results.Length; resultIndex++)
         {
-            var offsets = results[resultIndex].Offsets;
-            for (var offsetIndex = 0; offsetIndex < offsets.Length; offsetIndex++)
+            long[] offsets = results[resultIndex].Offsets;
+            for (int offsetIndex = 0; offsetIndex < offsets.Length; offsetIndex++)
             {
                 checksum += offsets[offsetIndex];
             }

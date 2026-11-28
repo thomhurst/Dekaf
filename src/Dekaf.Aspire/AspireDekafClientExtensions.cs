@@ -64,7 +64,7 @@ public static class AspireDekafClientExtensions
         Action<DekafClientSettings>? configureSettings,
         Action<IServiceProvider, KafkaClientBuilder>? configureBuilder)
     {
-        var (settings, _) = DekafAspireRegistration.ReadSettings(
+        (DekafClientSettings settings, _) = DekafAspireRegistration.ReadSettings(
             builder, Role, connectionName, configureSettings, ["ConnectionString"]);
 
         KafkaClient Create(IServiceProvider services)
@@ -97,8 +97,8 @@ public static class AspireDekafClientExtensions
 
         if (!settings.DisableHealthChecks)
         {
-            var healthClientKey = new object();
-            var added = DekafAspireRegistration.TryAddHealthCheck(builder,
+            object healthClientKey = new object();
+            bool added = DekafAspireRegistration.TryAddHealthCheck(builder,
                 DekafAspireRegistration.HealthCheckName("client", serviceKey),
                 services => new DekafBrokerHealthCheck(
                     services.GetRequiredKeyedService<IAdminClient>(healthClientKey),

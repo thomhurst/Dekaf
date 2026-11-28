@@ -13,7 +13,7 @@ internal sealed class ConfluentProducerAsyncStressTest : IStressTestScenario
     {
         var throughput = new ThroughputTracker();
         var latency = new LatencyTracker();
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
 
         var config = new ConfluentKafka.ProducerConfig
         {
@@ -31,12 +31,12 @@ internal sealed class ConfluentProducerAsyncStressTest : IStressTestScenario
             }
         };
 
-        using var producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
+        using ConfluentKafka.IProducer<string, string> producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
 
         // Even though every ProduceAsync is awaited, the broker-confirmed end-offset
         // delta is still verified: a client bug that completes the delivery task
         // without the broker persisting the message would otherwise be invisible.
-        var startOffset = await ConfluentStressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
+        long? startOffset = await ConfluentStressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
             producer,
             options,
             this,
@@ -45,23 +45,23 @@ internal sealed class ConfluentProducerAsyncStressTest : IStressTestScenario
             cancellationToken,
             awaitDelivery: true);
 
-        var workload = await ProducerWorkload.RunAsync(
+        ProducerWorkloadResult workload = await ProducerWorkload.RunAsync(
             producer, options, Client, Name, throughput, latency, TimeSpan.FromMinutes(options.DurationMinutes),
             awaitDelivery: true, cancellationToken).ConfigureAwait(false);
 
-        var completedAt = DateTime.UtcNow;
+        DateTime completedAt = DateTime.UtcNow;
         Console.WriteLine($"  Completed: {throughput.MessageCount:N0} messages, {throughput.GetAverageMessagesPerSecond():N0} msg/sec");
         StressTestHelpers.LogResourceUsage("Final");
 
         // The drain wait absorbs follower high-watermark lag before the always-fatal
         // shortfall check.
-        var endOffset = await ConfluentStressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
+        long? endOffset = await ConfluentStressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
             options,
             startOffset,
             throughput.MessageCount,
             throughput,
             "Post-run drain");
-        var delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
+        long delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
 
         return new StressTestResult
         {

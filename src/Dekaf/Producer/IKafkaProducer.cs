@@ -933,7 +933,7 @@ public readonly record struct PreparedTransactionState(long ProducerId, short Pr
     /// </summary>
     public static PreparedTransactionState Parse(string value)
     {
-        if (TryParse(value, out var state))
+        if (TryParse(value, out PreparedTransactionState state))
         {
             return state;
         }
@@ -953,18 +953,18 @@ public readonly record struct PreparedTransactionState(long ProducerId, short Pr
             return true;
         }
 
-        var parts = value!.Split(':');
+        string[] parts = value!.Split(':');
         if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0)
         {
             return false;
         }
 
-        if (!long.TryParse(parts[0], out var producerId))
+        if (!long.TryParse(parts[0], out long producerId))
         {
             return false;
         }
 
-        if (!short.TryParse(parts[1], out var producerEpoch))
+        if (!short.TryParse(parts[1], out short producerEpoch))
         {
             return false;
         }

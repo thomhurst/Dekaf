@@ -40,11 +40,11 @@ public class AdminMemberRemovalBenchmarks
         var identities = new ConsumerGroupMemberIdentity[Members];
         var described = new DescribeGroupsResponseMember[Members];
         var outcomes = new LeaveGroupResponseMember[Members];
-        for (var index = 0; index < Members; index++)
+        for (int index = 0; index < Members; index++)
         {
-            var instanceId = "instance-" + index;
-            var memberId = "member-" + index;
-            var dynamic = Mode == "SelectedDynamic" || (Mode == "RemoveAllMixed" && index % 2 == 0);
+            string instanceId = "instance-" + index;
+            string memberId = "member-" + index;
+            bool dynamic = Mode == "SelectedDynamic" || (Mode == "RemoveAllMixed" && index % 2 == 0);
             _legacy[index] = new ConsumerGroupMemberToRemove { GroupInstanceId = instanceId };
             identities[index] = dynamic ? new ConsumerGroupMemberIdentity { MemberId = memberId }
                 : new ConsumerGroupMemberIdentity { GroupInstanceId = instanceId };
@@ -83,20 +83,20 @@ public class AdminMemberRemovalBenchmarks
             }]
             });
         var pool = new Pool(connection);
-        var metadata = _metadata = new MetadataManager(pool, ["localhost:9092"]);
+        MetadataManager metadata = _metadata = new MetadataManager(pool, ["localhost:9092"]);
         metadata.Metadata.Update(metadataResponse);
         metadata.SetApiVersion(ApiKey.Metadata, 9, 13);
         metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 5);
         metadata.SetApiVersion(ApiKey.DescribeGroups, 5, 6);
         metadata.SetApiVersion(ApiKey.LeaveGroup, 3, 5);
         _admin = new AdminClient(new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, metadata);
-        var result = await Remove();
+        RemoveMembersFromConsumerGroupResult result = await Remove();
         if (!result.Succeeded || result.Members.Count != Members)
         {
             throw new InvalidOperationException("Fixture must remove every requested identity.");
         }
 
-        for (var index = 0; index < Members; index++)
+        for (int index = 0; index < Members; index++)
         {
             if (result.Members[index].GroupInstanceId != (identities[index].GroupInstanceId ?? string.Empty)
                 || result.Members[index].MemberId != (identities[index].MemberId ?? string.Empty))

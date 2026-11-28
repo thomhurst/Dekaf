@@ -18,10 +18,10 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ReplacementSubscription_ReleasesOverflowWithoutRedeliveringAcceptedRecords()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var additional = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-overflow-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string additional = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-overflow-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
@@ -29,10 +29,10 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using var producer = await Kafka.CreateProducer<int, byte[]>()
+        await using IKafkaProducer<int, byte[]> producer = await Kafka.CreateProducer<int, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1)).BuildAsync();
-        for (var index = 0; index < 128; index++)
+        for (int index = 0; index < 128; index++)
         {
             await producer.FireAsync(new ProducerMessage<int, byte[]>
             {
@@ -44,14 +44,14 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         }
 
         await producer.FlushAsync(timeout.Token);
-        await using var consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
+        await using IKafkaShareConsumer<int, ReadOnlyMemory<byte>> consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithValueDeserializer(Serializers.RawBytes).WithMaxPollRecords(2)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync();
         consumer.Subscribe(topic);
         var received = new HashSet<int>();
         ShareConsumeResult<int, ReadOnlyMemory<byte>> first;
-        await using (var poll = consumer.PollAsync(timeout.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ShareConsumeResult<int, ReadOnlyMemory<byte>>> poll = consumer.PollAsync(timeout.Token).GetAsyncEnumerator())
         {
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             first = poll.Current;
@@ -60,7 +60,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         }
 
         consumer.Subscribe(topic, additional);
-        await foreach (var record in consumer.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<int, ReadOnlyMemory<byte>> record in consumer.PollAsync(timeout.Token))
         {
             await Assert.That(received.Add(record.Key)).IsTrue();
             await Assert.That(record.Value.Span[0]).IsEqualTo((byte)record.Key);
@@ -82,35 +82,35 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
     [Arguments(true)]
     public async Task JoinedConsumer_ReplacementTopicBecomesConsumable(bool batch)
     {
-        var first = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var second = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-subscription-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string first = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string second = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-subscription-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, first, count: 1);
         await ShareConsumerTestHelper.ProduceAsync(producer, second, count: 1);
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync();
         consumer.Subscribe(first);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using var records = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
-        await using var batches = consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
-        foreach (var topic in new[] { first, second })
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = consumer.PollAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = consumer.PollBatchesAsync(timeout.Token).GetAsyncEnumerator();
+        foreach (string topic in new[] { first, second })
         {
             consumer.Subscribe(topic);
             if (batch)
             {
                 await Assert.That(await batches.MoveNextAsync()).IsTrue();
                 await Assert.That(batches.Current.TopicPartition.Topic).IsEqualTo(topic);
-                foreach (var record in batches.Current)
+                foreach (ShareBatchRecord<string, string> record in batches.Current)
                 {
                     batches.Current.Acknowledge(record);
                 }
@@ -132,26 +132,26 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Unsubscribe_LeavesGroupWhileOpen_AndResubscribeRejoins()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"share-unsubscribe-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"share-unsubscribe-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
         consumer.Subscribe(topic);
         await ShareConsumerTestHelper.PrimeShareConsumerAsync(consumer);
-        var joined = await admin.DescribeShareGroupsAsync([group]);
+        IReadOnlyDictionary<string, ShareGroupDescription> joined = await admin.DescribeShareGroupsAsync([group]);
         await Assert.That(joined[group].Members.Count).IsEqualTo(1);
 
         // The consumer stays open. Its member must leave, or the group never becomes empty.
         consumer.Unsubscribe();
-        var left = await WaitForConditionAsync(
+        IReadOnlyDictionary<string, ShareGroupDescription> left = await WaitForConditionAsync(
             async () => await admin.DescribeShareGroupsAsync([group]),
             groups => groups[group].Members.Count == 0,
             maxRetries: 12,
@@ -159,13 +159,13 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
             description: "unsubscribed member to leave the share group");
         await Assert.That(left[group].Members.Count).IsEqualTo(0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        var received = 0;
-        await foreach (var record in consumer.PollAsync(timeout.Token))
+        int received = 0;
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
         {
             consumer.Acknowledge(record);
             if (++received == 3)
@@ -175,7 +175,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         }
 
         await Assert.That(received).IsEqualTo(3);
-        var rejoined = await admin.DescribeShareGroupsAsync([group]);
+        IReadOnlyDictionary<string, ShareGroupDescription> rejoined = await admin.DescribeShareGroupsAsync([group]);
         await Assert.That(rejoined[group].Members.Count).IsEqualTo(1);
     }
 
@@ -186,27 +186,27 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         // share consumer refreshes metadata at startup and on fetch errors, not for a subscribed
         // topic that does not exist yet, and the coordinator's warning below proves the unresolved
         // path ran.
-        var topic = $"share-late-topic-{Guid.NewGuid():N}";
-        var group = $"share-late-topic-{Guid.NewGuid():N}";
+        string topic = $"share-late-topic-{Guid.NewGuid():N}";
+        string group = $"share-late-topic-{Guid.NewGuid():N}";
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddProvider(logs);
         });
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithLoggerFactory(loggerFactory).SubscribeTo(topic).BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var received = new List<string>();
-        var poll = ConsumeAsync();
+        Task poll = ConsumeAsync();
 
         // Join before the topic exists so its assignment arrives on a later heartbeat.
         while (!await HasMemberAsync())
@@ -215,7 +215,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         }
 
         await KafkaContainer.CreateTopicAsync(topic);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 5);
 
@@ -229,8 +229,8 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
         {
             try
             {
-                var groups = await admin.DescribeShareGroupsAsync([group], timeout.Token);
-                return groups.TryGetValue(group, out var description) && description.Members.Count > 0;
+                IReadOnlyDictionary<string, ShareGroupDescription> groups = await admin.DescribeShareGroupsAsync([group], timeout.Token);
+                return groups.TryGetValue(group, out ShareGroupDescription? description) && description.Members.Count > 0;
             }
             catch (GroupException ex) when (ex.ErrorCode == ErrorCode.GroupIdNotFound)
             {
@@ -240,7 +240,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
 
         async Task ConsumeAsync()
         {
-            await foreach (var record in consumer.PollAsync(timeout.Token))
+            await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
             {
                 received.Add(record.Value);
                 if (received.Count == 5)
@@ -256,24 +256,24 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
     {
         // A member with no partitions is live: polls must idle, not fail with a join timeout,
         // while the subscribed topic does not exist yet (e.g. a host starting before its topics).
-        var topic = $"share-missing-topic-{Guid.NewGuid():N}";
-        var group = $"share-missing-topic-{Guid.NewGuid():N}";
+        string topic = $"share-missing-topic-{Guid.NewGuid():N}";
+        string group = $"share-missing-topic-{Guid.NewGuid():N}";
         // Share groups take their session timeout from the broker; the client value is only
         // the join deadline, so a short one keeps this test fast.
         const int joinDeadlineMs = 3_000;
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
                 [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
         });
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithSessionTimeoutMs(joinDeadlineMs).SubscribeTo(topic).BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var received = new List<string>();
-        var poll = ConsumeAsync();
+        Task poll = ConsumeAsync();
 
         // Idle through several join deadlines; a join timeout would complete the poll.
         var idle = Task.Delay(TimeSpan.FromMilliseconds(joinDeadlineMs * 3), timeout.Token);
@@ -282,13 +282,13 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
             await poll;
         }
 
-        var status = ((IKafkaClientStatusProvider)consumer).GetStatus().ConsumerGroup!;
+        ConsumerGroupStatus status = ((IKafkaClientStatusProvider)consumer).GetStatus().ConsumerGroup!;
         await Assert.That(status.State).IsEqualTo(CoordinatorState.Stable);
         await Assert.That(status.GenerationOrMemberEpoch).IsGreaterThan(0);
         await Assert.That(status.Assignment.Count).IsEqualTo(0);
 
         await KafkaContainer.CreateTopicAsync(topic);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 5);
 
@@ -298,7 +298,7 @@ public sealed class ShareConsumerSubscriptionTests(KafkaTestContainer kafka) : K
 
         async Task ConsumeAsync()
         {
-            await foreach (var record in consumer.PollAsync(timeout.Token))
+            await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
             {
                 received.Add(record.Value);
                 if (received.Count == 5)

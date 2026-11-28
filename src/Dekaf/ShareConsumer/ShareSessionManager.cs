@@ -26,7 +26,7 @@ internal sealed class ShareSessionManager
     /// </summary>
     internal int GetSessionEpoch(int brokerId)
     {
-        return _sessionEpochs.TryGetValue(brokerId, out var slot) ? Volatile.Read(ref slot.Epoch) : 0;
+        return _sessionEpochs.TryGetValue(brokerId, out EpochSlot? slot) ? Volatile.Read(ref slot.Epoch) : 0;
     }
 
     /// <summary>
@@ -35,8 +35,8 @@ internal sealed class ShareSessionManager
     /// </summary>
     internal void IncrementEpoch(int brokerId)
     {
-        var slot = _sessionEpochs.GetOrAdd(brokerId, static _ => new EpochSlot());
-        var epoch = Volatile.Read(ref slot.Epoch);
+        EpochSlot slot = _sessionEpochs.GetOrAdd(brokerId, static _ => new EpochSlot());
+        int epoch = Volatile.Read(ref slot.Epoch);
         Volatile.Write(ref slot.Epoch, epoch == int.MaxValue ? 1 : epoch + 1);
         Volatile.Write(ref slot.Opened, true);
     }
@@ -48,7 +48,7 @@ internal sealed class ShareSessionManager
     /// </summary>
     internal void ResetSession(int brokerId)
     {
-        if (_sessionEpochs.TryGetValue(brokerId, out var slot))
+        if (_sessionEpochs.TryGetValue(brokerId, out EpochSlot? slot))
         {
             Volatile.Write(ref slot.Epoch, 0);
         }
@@ -59,7 +59,7 @@ internal sealed class ShareSessionManager
     /// </summary>
     internal bool HadSession(int brokerId)
     {
-        return _sessionEpochs.TryGetValue(brokerId, out var slot) && Volatile.Read(ref slot.Opened);
+        return _sessionEpochs.TryGetValue(brokerId, out EpochSlot? slot) && Volatile.Read(ref slot.Opened);
     }
 
     /// <summary>
@@ -69,7 +69,7 @@ internal sealed class ShareSessionManager
     internal List<int> GetSessionBrokers()
     {
         var brokers = new List<int>();
-        foreach (var (brokerId, slot) in _sessionEpochs)
+        foreach ((int brokerId, EpochSlot? slot) in _sessionEpochs)
         {
             if (Volatile.Read(ref slot.Opened))
             {
@@ -109,15 +109,15 @@ internal sealed class ShareSessionManager
         }
         else if (forgottenPartitions is not null)
         {
-            foreach (var partition in forgottenPartitions)
+            foreach (TopicPartition partition in forgottenPartitions)
             {
                 sessionPartitions.Remove(partition);
             }
         }
 
-        foreach (var (topic, (topicId, sentPartitions)) in sentTopics)
+        foreach ((string? topic, (Guid topicId, List<ShareFetchRequestPartition>? sentPartitions)) in sentTopics)
         {
-            foreach (var partition in sentPartitions)
+            foreach (ShareFetchRequestPartition partition in sentPartitions)
             {
                 sessionPartitions[new TopicPartition(topic, partition.PartitionIndex)] = topicId;
             }

@@ -18,14 +18,14 @@ public class KafkaConnectionStatusTrackingBenchmarks
     [Benchmark(Baseline = true)]
     public void IdleTrackingOnly()
     {
-        var timestampMs = MonotonicClock.GetMilliseconds();
+        long timestampMs = MonotonicClock.GetMilliseconds();
         Volatile.Write(ref _lastUsedTimestampMs, timestampMs);
     }
 
     [Benchmark]
     public void IdleAndSuccessfulRequestTracking()
     {
-        var timestampMs = MonotonicClock.GetMilliseconds();
+        long timestampMs = MonotonicClock.GetMilliseconds();
         Volatile.Write(ref _lastUsedTimestampMs, timestampMs);
         Volatile.Write(ref _lastSuccessfulRequestTimestampMs, timestampMs);
     }

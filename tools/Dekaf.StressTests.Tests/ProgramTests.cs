@@ -19,7 +19,7 @@ public class ProgramTests
             Results = []
         };
 
-        var json = results.ToJson();
+        string json = results.ToJson();
 
         await Assert.That(json).Contains("\"pairedClientOrder\": \"dekaf-first\"");
         await Assert.That(json).Contains("\"pairedSampleIndex\": 1");
@@ -31,7 +31,7 @@ public class ProgramTests
     {
         Exception[] exceptions = [new InvalidOperationException("escaped background failure")];
 
-        var exitCode = Program.EscalateUnobservedTaskExceptions(0, exceptions);
+        int exitCode = Program.EscalateUnobservedTaskExceptions(0, exceptions);
 
         await Assert.That(exitCode).IsEqualTo(1);
     }
@@ -39,7 +39,7 @@ public class ProgramTests
     [Test]
     public async Task EscalateUnobservedTaskExceptions_NoExceptionsPreservesExitCode()
     {
-        var exitCode = Program.EscalateUnobservedTaskExceptions(7, []);
+        int exitCode = Program.EscalateUnobservedTaskExceptions(7, []);
 
         await Assert.That(exitCode).IsEqualTo(7);
     }

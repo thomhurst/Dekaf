@@ -17,14 +17,14 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
         ArgumentNullException.ThrowIfNull(groupSpecs);
         cancellationToken.ThrowIfCancellationRequested();
         var requests = new Dictionary<string, IReadOnlyList<TopicPartition>?>(groupSpecs.Count, StringComparer.Ordinal);
-        foreach (var (groupId, spec) in groupSpecs)
+        foreach ((string? groupId, ListConsumerGroupOffsetsSpec? spec) in groupSpecs)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
             ArgumentNullException.ThrowIfNull(spec);
             requests.Add(groupId, ValidateDistinctPartitions(spec.TopicPartitions, nameof(groupSpecs)));
         }
 
-        var opts = options ?? new ListConsumerGroupOffsetsOptions();
+        ListConsumerGroupOffsetsOptions opts = options ?? new ListConsumerGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         if (requests.Count == 0)
         {
@@ -44,7 +44,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
         CancellationToken cancellationToken)
     {
         var results = new Dictionary<string, ConsumerGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
-        var pending = requests;
+        Dictionary<string, IReadOnlyList<TopicPartition>?> pending = requests;
         while (pending.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,7 +66,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
 
             cancellationToken.ThrowIfCancellationRequested();
             Dictionary<string, IReadOnlyList<TopicPartition>?>? unstable = null;
-            foreach (var (groupId, result) in fetched)
+            foreach ((string? groupId, StreamsGroupOffsetsResult? result) in fetched)
             {
                 if (requireStable && HasUnstableOffsets(result))
                 {
@@ -86,14 +86,14 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
 
             // A transaction can outlive the normal request retry count. Keep its group
             // pending until the caller's total budget expires; completed groups stay complete.
-            var delayMs = Retry.ExponentialRetryBackoff.CalculateDelayMilliseconds(
+            int delayMs = Retry.ExponentialRetryBackoff.CalculateDelayMilliseconds(
                 _options.RetryBackoffMs, _options.RetryBackoffMaxMs, failureCount: 1);
             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
             pending = unstable;
         }
 
         var ordered = new Dictionary<string, ConsumerGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
-        foreach (var groupId in requests.Keys)
+        foreach (string groupId in requests.Keys)
         {
             ordered.Add(groupId, results[groupId]);
         }
@@ -108,7 +108,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
             return true;
         }
 
-        foreach (var offset in result.Offsets.Values)
+        foreach (StreamsGroupOffsetDescription offset in result.Offsets.Values)
         {
             if (offset.ErrorCode == ErrorCode.UnstableOffsetCommit)
             {

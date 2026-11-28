@@ -51,10 +51,10 @@ public class ConsumerHotPathBenchmarks
             new("nullable", value: null)
         ];
 
-        for (var i = 0; i < MessageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
-            var key = Encoding.UTF8.GetBytes($"key-{i}");
-            var value = Encoding.UTF8.GetBytes($"value-{i}");
+            byte[] key = Encoding.UTF8.GetBytes($"key-{i}");
+            byte[] value = Encoding.UTF8.GetBytes($"value-{i}");
 
             _records[i] = new Record
             {
@@ -86,14 +86,14 @@ public class ConsumerHotPathBenchmarks
         _uniqueValuesCachedStringDeserializer =
             new CachingStringDeserializer(Serializers.String, maxCachedBytes: 4 * 1024, maxCachedEntries: 128);
 
-        var repeatedValue = Encoding.UTF8.GetBytes(new string('x', 1000));
+        byte[] repeatedValue = Encoding.UTF8.GetBytes(new string('x', 1000));
         var context = new SerializationContext { Topic = _topic, Component = SerializationComponent.Value };
         CachingDeserializerWarmup.PromoteOrThrow(
             _cachedRepeatedStringValueDeserializer, context, [repeatedValue]);
         _repeated1KbValueRecords = new Record[MessageCount];
-        for (var i = 0; i < MessageCount; i++)
+        for (int i = 0; i < MessageCount; i++)
         {
-            var key = Encoding.UTF8.GetBytes($"key-{i}");
+            byte[] key = Encoding.UTF8.GetBytes($"key-{i}");
             _repeated1KbValueRecords[i] = new Record
             {
                 OffsetDelta = i,
@@ -107,9 +107,9 @@ public class ConsumerHotPathBenchmarks
             };
         }
 
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeRawBatch(pending);
-        foreach (var _ in batch)
+        foreach (ConsumeRawRecord _ in batch)
         {
         }
     }
@@ -117,11 +117,11 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = MessageCount, Description = "Raw batch enumerate")]
     public int ConsumeRawBatch_Enumerate()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeRawBatch(pending);
-        var bytes = 0;
+        int bytes = 0;
 
-        foreach (var record in batch)
+        foreach (ConsumeRawRecord record in batch)
         {
             bytes += record.Value.Length;
         }
@@ -132,11 +132,11 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Raw batch enumerate (8 headers)")]
     public int ConsumeRawBatch_EnumerateWithHeaders()
     {
-        using var pending = CreatePendingFetchData(_recordsWithHeaders);
+        using PendingFetchData pending = CreatePendingFetchData(_recordsWithHeaders);
         var batch = new ConsumeRawBatch(pending);
-        var bytes = 0;
+        int bytes = 0;
 
-        foreach (var record in batch)
+        foreach (ConsumeRawRecord record in batch)
         {
             bytes += record.Value.Length;
         }
@@ -147,16 +147,16 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Raw batch guarded enumerate")]
     public int ConsumeRawBatch_GuardedEnumerate()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeRawBatch(
             pending,
             new BatchIterationGuard(
                 _batchIterationEpoch,
                 _batchIterationEpoch.Version,
                 _canContinueBatchIteration));
-        var bytes = 0;
+        int bytes = 0;
 
-        foreach (var record in batch)
+        foreach (ConsumeRawRecord record in batch)
         {
             bytes += record.Value.Length;
         }
@@ -167,14 +167,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch raw bytes enumerate")]
     public int ConsumeBatch_RawBytes_Enumerate()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(
             pending,
             Serializers.Ignore,
             Serializers.RawBytes);
-        var bytes = 0;
+        int bytes = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> result in batch)
         {
             bytes += result.Value.Length;
         }
@@ -185,7 +185,7 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch raw bytes guarded enumerate")]
     public int ConsumeBatch_RawBytes_GuardedEnumerate()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<Ignore, ReadOnlyMemory<byte>>(
             pending,
             Serializers.Ignore,
@@ -194,9 +194,9 @@ public class ConsumerHotPathBenchmarks
                 _batchIterationEpoch,
                 _batchIterationEpoch.Version,
                 _canContinueBatchIteration));
-        var bytes = 0;
+        int bytes = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> result in batch)
         {
             bytes += result.Value.Length;
         }
@@ -207,14 +207,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch string deserialize")]
     public int ConsumeBatch_String_Deserialize()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
             Serializers.String);
-        var chars = 0;
+        int chars = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             chars += result.Value.Length;
         }
@@ -225,14 +225,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch string cached deserialize (unique values, observe mode)")]
     public int ConsumeBatch_String_CachedDeserializeUniqueValues()
     {
-        using var pending = CreatePendingFetchData();
+        using PendingFetchData pending = CreatePendingFetchData();
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
             _uniqueValuesCachedStringDeserializer);
-        var chars = 0;
+        int chars = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             chars += result.Value.Length;
         }
@@ -243,14 +243,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch repeated 1KB string deserialize")]
     public int ConsumeBatch_Repeated1KbString_Deserialize()
     {
-        using var pending = CreatePendingFetchData(_repeated1KbValueRecords);
+        using PendingFetchData pending = CreatePendingFetchData(_repeated1KbValueRecords);
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
             Serializers.String);
-        var chars = 0;
+        int chars = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             chars += result.Value.Length;
         }
@@ -261,14 +261,14 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(OperationsPerInvoke = MessageCount, Description = "Typed batch repeated 1KB string cached deserialize")]
     public int ConsumeBatch_Repeated1KbString_CachedDeserialize()
     {
-        using var pending = CreatePendingFetchData(_repeated1KbValueRecords);
+        using PendingFetchData pending = CreatePendingFetchData(_repeated1KbValueRecords);
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
             _cachedRepeatedStringValueDeserializer);
-        var chars = 0;
+        int chars = 0;
 
-        foreach (var result in batch)
+        foreach (ConsumeResult<string, string> result in batch)
         {
             chars += result.Value.Length;
         }
@@ -279,7 +279,7 @@ public class ConsumerHotPathBenchmarks
     [Benchmark(Description = "Snapshot bound skips post-bound batch")]
     public bool SnapshotBound_SkipPostBoundBatch()
     {
-        using var pending = CreatePendingFetchData(
+        using PendingFetchData pending = CreatePendingFetchData(
             baseOffset: MessageCount,
             stopAtOffsetExclusive: 0);
         return pending.MoveNext();

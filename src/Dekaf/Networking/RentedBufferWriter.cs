@@ -36,7 +36,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RentedBufferWriter Rent(int initialCapacity, int offset)
     {
-        var writer = Pool.Rent();
+        RentedBufferWriter writer = Pool.Rent();
         writer._written = offset;
         writer._buffer = DekafPools.SerializationBuffers.Rent(initialCapacity + offset);
         writer._detached = false;
@@ -67,7 +67,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
         }
 
         _active = false;
-        var buffer = _buffer;
+        byte[] buffer = _buffer;
         _buffer = null!;
         if (!_detached)
         {
@@ -119,16 +119,16 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow(int sizeHint)
     {
-        var doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
-        var required = Math.Min((long)_written + sizeHint, Array.MaxLength);
-        var newSize = (int)Math.Max(doubled, required);
+        long doubled = Math.Min((long)_buffer.Length * 2, Array.MaxLength);
+        long required = Math.Min((long)_written + sizeHint, Array.MaxLength);
+        int newSize = (int)Math.Max(doubled, required);
 
         if (newSize <= _buffer.Length)
         {
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        var newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
+        byte[] newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
         DekafPools.SerializationBuffers.Return(_buffer, clearArray: false);
         _buffer = newBuffer;

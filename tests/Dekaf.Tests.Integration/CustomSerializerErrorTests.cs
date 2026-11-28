@@ -49,7 +49,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
             // Peek at the value first using the built-in deserializer
-            var result = Serializers.String.Deserialize(data, context);
+            string result = Serializers.String.Deserialize(data, context);
 
             if (result == TriggerValue)
             {
@@ -64,9 +64,9 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task Producer_WithThrowingSerializer_ProduceAsyncPropagatesException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-throwing-serializer")
             .WithValueSerializer(new ThrowingValueSerializer())
@@ -90,9 +90,9 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task Producer_AfterSerializerThrows_SubsequentMessageSucceeds()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-serializer-recovery")
             .WithValueSerializer(new ThrowingValueSerializer())
@@ -115,7 +115,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         // Act - second message with a normal value should succeed
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key-good",
@@ -127,7 +127,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify by consuming the successfully produced message
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-serializer-recovery")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -137,7 +137,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Key).IsEqualTo("key-good");
@@ -148,9 +148,9 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task Consumer_WithThrowingDeserializer_ConsumeLoopReceivesError()
     {
         // Arrange - produce a message with the trigger value using default serializers
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-for-deser-error")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -164,7 +164,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         }, CancellationToken.None);
 
         // Act - consume with a throwing deserializer
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-throwing-deser")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -179,7 +179,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // Should not reach here - exception expected before yield
             }
@@ -190,11 +190,11 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
     public async Task Consumer_AfterDeserializerThrows_SubsequentMessagesCanBeConsumed()
     {
         // Arrange - produce two messages: one that triggers the error and one normal
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var deadLetterTopic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string deadLetterTopic = await KafkaContainer.CreateTestTopicAsync();
         var failedTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_123L);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-for-deser-recovery")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -221,7 +221,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         }, CancellationToken.None);
 
         // Act - consume with a throwing deserializer, first attempt will fail
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-deser-recovery")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -237,7 +237,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
 
         try
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts1.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts1.Token))
             {
                 // Should throw before yielding
             }
@@ -248,7 +248,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         }
 
         await Assert.That(caughtException).IsNotNull();
-        var failedRecord = caughtException!;
+        RecordDeserializationException failedRecord = caughtException!;
         // Stop background prefetch from repeatedly refilling the failed offset while the
         // dead-letter write completes. Seek drains any in-flight fetch before Resume.
         consumer.Pause(tp);
@@ -263,13 +263,13 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         await Assert.That(failedRecord.Headers[1].IsValueNull).IsTrue();
         await Assert.That(failedRecord.InnerException).IsTypeOf<InvalidOperationException>();
 
-        await using (var deadLetterProducer = await Kafka.CreateProducer<byte[]?, byte[]?>()
+        await using (IKafkaProducer<byte[]?, byte[]?> deadLetterProducer = await Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-deser-dlq")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync())
         {
-            var deadLetterMetadata = await deadLetterProducer.ProduceAsync(
+            RecordMetadata deadLetterMetadata = await deadLetterProducer.ProduceAsync(
                 new ProducerMessage<byte[]?, byte[]?>
                 {
                     Topic = deadLetterTopic,
@@ -289,7 +289,7 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
 
         // Second consume attempt - should succeed for the normal message
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         // Assert - the consumer recovered and consumed the next message
         await Assert.That(consumed).IsNotNull();

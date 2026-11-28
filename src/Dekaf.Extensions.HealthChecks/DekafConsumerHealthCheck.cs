@@ -39,16 +39,16 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var failureStatus = context.GetFailureStatus();
+        HealthStatus failureStatus = context.GetFailureStatus();
 
         try
         {
-            var partitions = _consumer.Partitions;
-            var positions = _consumer.Positions;
-            var offsets = _consumer.Offsets;
-            var assignment = partitions.Assignment;
+            IConsumerPartitions partitions = _consumer.Partitions;
+            IConsumerPositions positions = _consumer.Positions;
+            IConsumerOffsets offsets = _consumer.Offsets;
+            IReadOnlySet<TopicPartition> assignment = partitions.Assignment;
 
-            var livenessResult = CheckGroupLiveness(assignment.Count, failureStatus);
+            HealthCheckResult? livenessResult = CheckGroupLiveness(assignment.Count, failureStatus);
             if (livenessResult is { } result)
             {
                 return result;
@@ -67,9 +67,9 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
 
             var partitionsWithPositions = new List<(TopicPartition TopicPartition, long Position)>();
 
-            foreach (var topicPartition in assignment)
+            foreach (TopicPartition topicPartition in assignment)
             {
-                var position = positions.GetPosition(topicPartition);
+                long? position = positions.GetPosition(topicPartition);
 
                 // A negative position is an unresolved seek sentinel (-2 earliest, -1 latest),
                 // not an offset; treat it as unmeasured like GetCurrentLag does.
@@ -90,28 +90,28 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
                     });
             }
 
-            var watermarkTasks = partitionsWithPositions
+            ValueTask<WatermarkOffsets>[] watermarkTasks = partitionsWithPositions
                 .Select(p => offsets.QueryWatermarkOffsetsAsync(p.TopicPartition, timeoutCts.Token))
                 .ToArray();
 
-            var watermarkResults = await Task.WhenAll(
+            WatermarkOffsets[] watermarkResults = await Task.WhenAll(
                 watermarkTasks.Select(static vt => vt.AsTask())).ConfigureAwait(false);
 
             var lagData = new Dictionary<string, object>();
             long maxLag = 0;
 
-            for (var i = 0; i < partitionsWithPositions.Count; i++)
+            for (int i = 0; i < partitionsWithPositions.Count; i++)
             {
-                var (topicPartition, position) = partitionsWithPositions[i];
-                var watermarks = watermarkResults[i];
+                (TopicPartition topicPartition, long position) = partitionsWithPositions[i];
+                WatermarkOffsets watermarks = watermarkResults[i];
 
-                var lag = watermarks.High - position;
+                long lag = watermarks.High - position;
                 if (lag < 0)
                 {
                     lag = 0;
                 }
 
-                var key = $"{topicPartition.Topic}[{topicPartition.Partition}]";
+                string key = $"{topicPartition.Topic}[{topicPartition.Partition}]";
                 lagData[key] = lag;
 
                 if (lag > maxLag)
@@ -168,7 +168,7 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
             return null;
         }
 
-        var liveness = livenessSource.GroupLiveness;
+        ConsumerGroupLiveness liveness = livenessSource.GroupLiveness;
 
         if (liveness.IsStopped)
         {
@@ -194,8 +194,8 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
                 data: CreateLivenessData("MissingGroupMembership", assignedPartitionCount, liveness));
         }
 
-        var heartbeatAge = liveness.TimeSinceLastHeartbeat;
-        var heartbeatStaleThreshold = GetHeartbeatStaleThreshold(liveness.HeartbeatInterval);
+        TimeSpan? heartbeatAge = liveness.TimeSinceLastHeartbeat;
+        TimeSpan heartbeatStaleThreshold = GetHeartbeatStaleThreshold(liveness.HeartbeatInterval);
         if (liveness.HasConsumerGroup &&
             (heartbeatAge is null || heartbeatAge > heartbeatStaleThreshold))
         {

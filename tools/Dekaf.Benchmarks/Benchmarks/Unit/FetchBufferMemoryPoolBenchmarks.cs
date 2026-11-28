@@ -15,7 +15,7 @@ public class FetchBufferMemoryPoolBenchmarks
         _pool = new FetchBufferMemoryPool(100 * 1024 * 1024);
 
         // Seed the pooled reservation owner before measurement.
-        var reservation = _pool.ReserveAsync(1024, CancellationToken.None).Result;
+        Protocol.IResponseMemoryReservation reservation = _pool.ReserveAsync(1024, CancellationToken.None).Result;
         reservation.Dispose();
     }
 
@@ -28,7 +28,7 @@ public class FetchBufferMemoryPoolBenchmarks
     [Benchmark]
     public long ReserveAndRelease()
     {
-        var reservation = _pool.ReserveAsync(1024, CancellationToken.None);
+        ValueTask<Protocol.IResponseMemoryReservation> reservation = _pool.ReserveAsync(1024, CancellationToken.None);
         if (!reservation.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("Uncontended reservation did not complete synchronously");

@@ -47,11 +47,11 @@ public sealed class SaslAuthenticateResponse : IKafkaResponse
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
 
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
-        var authBytes = reader.ReadCompactBytes();
+        byte[]? authBytes = reader.ReadCompactBytes();
 
-        var sessionLifetimeMs = reader.ReadInt64();
+        long sessionLifetimeMs = reader.ReadInt64();
 
         reader.SkipTaggedFields();
 

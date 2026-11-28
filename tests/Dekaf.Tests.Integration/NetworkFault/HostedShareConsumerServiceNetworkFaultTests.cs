@@ -22,13 +22,13 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
     public async Task BrokerUnreachableAtStartup_RestartsInsteadOfFaultingAndConsumesAfterHeal()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
         await SeedAsync(topic, "only-value", cancellationToken);
 
         // The consumer is not initialized yet: the service initializes it while the lane is
         // black-holed, so initialization fails once its 60 s budget expires.
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"hosted-share-startup-fault-{Guid.NewGuid():N}")
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -53,7 +53,7 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
             await kafka.HealNetworkFaultsAsync(CancellationToken.None);
         }
 
-        var received = await service.Received.Task.WaitAsync(TimeSpan.FromSeconds(90), cancellationToken);
+        string? received = await service.Received.Task.WaitAsync(TimeSpan.FromSeconds(90), cancellationToken);
         await Assert.That(received).IsEqualTo("only-value");
 
         await service.StopAsync(cancellationToken);
@@ -66,12 +66,12 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
     public async Task MemberExpiredWhileProcessing_KeepsRunningAndConsumesAfterRejoin(bool hold)
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"hosted-share-member-expiry-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"hosted-share-member-expiry-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken, shareGroup: true);
 
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -103,7 +103,7 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
 
         await SeedAsync(topic, "second", cancellationToken);
         // A faulted service never receives the record, so report the fault instead of a timeout.
-        var second = service.WaitForAsync("second");
+        Task second = service.WaitForAsync("second");
         await Task.WhenAny(second, service.ExecuteTask!).WaitAsync(TimeSpan.FromSeconds(90), cancellationToken);
         // Awaiting a faulted service rethrows the failure that stopped it.
         if (service.ExecuteTask!.IsCompleted)
@@ -121,7 +121,7 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
 
     private async Task SeedAsync(string topic, string value, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())

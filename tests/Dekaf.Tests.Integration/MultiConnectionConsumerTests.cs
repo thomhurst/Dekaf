@@ -14,17 +14,17 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task MultiConnectionConsumer_ProduceConsumeCommit_Succeeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 50;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-conn-consumer-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -34,7 +34,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-conn-consumer")
             .WithGroupId(groupId)
@@ -47,7 +47,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, messageCount);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount);
         await Assert.That(messages).Count().IsEqualTo(messageCount);
         await CommitAndVerifyOffsetsAsync(consumer, messages);
     }
@@ -55,17 +55,17 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
     [Test]
     public async Task MultiConnectionConsumer_SingleConnection_FallbackWorks()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 10;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-single-conn-consumer-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -75,7 +75,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-single-conn-consumer")
             .WithGroupId(groupId)
@@ -88,7 +88,7 @@ public sealed class MultiConnectionConsumerTests(KafkaTestContainer kafka) : Kaf
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, messageCount);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount);
         await Assert.That(messages).Count().IsEqualTo(messageCount);
         await CommitAndVerifyOffsetsAsync(consumer, messages);
     }

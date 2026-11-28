@@ -56,16 +56,16 @@ public class ShareBatchPendingStateBenchmarks
         ShareBatchStorage<int, int>? last = null;
         using (_tracker.BeginDelivery())
         {
-            for (var offset = 0; offset < BatchCount; offset++)
+            for (int offset = 0; offset < BatchCount; offset++)
             {
                 var reader = new KafkaProtocolReader(bytes.WrittenMemory);
                 var source = RecordBatch.Read(ref reader);
                 source.BaseOffset = offset;
-                using var batch = await _consumer.ParseRecordBatchAsync(partition, source,
+                using ShareConsumeBatch<int, int> batch = await _consumer.ParseRecordBatchAsync(partition, source,
                     [new ShareFetchAcquiredRecords { FirstOffset = offset, LastOffset = offset, DeliveryCount = 1 }],
                     1, default);
                 _tracker.Register(batch);
-                foreach (var record in batch)
+                foreach (ShareBatchRecord<int, int> record in batch)
                 {
                     batch.Acknowledge(record, AcknowledgeType.Renew);
                 }
@@ -89,8 +89,8 @@ public class ShareBatchPendingStateBenchmarks
     [Benchmark(OperationsPerInvoke = 1024)]
     public int CheckPending()
     {
-        var pendingCount = 0;
-        for (var index = 0; index < 1024; index++)
+        int pendingCount = 0;
+        for (int index = 0; index < 1024; index++)
         {
             pendingCount += ReadPending(_tracker) ? 1 : 0;
         }

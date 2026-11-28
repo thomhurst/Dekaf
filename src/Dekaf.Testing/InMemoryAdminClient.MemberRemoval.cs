@@ -8,7 +8,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupMemberRemovalAdm
         string groupId, ConsumerGroupMemberRemovalOptions options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
-        var members = AdminClient.ValidateMemberRemoval(options);
+        ConsumerGroupMemberIdentity[] members = AdminClient.ValidateMemberRemoval(options);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         AdminClient.ThrowIfMemberRemovalDeadlineExpired(options);

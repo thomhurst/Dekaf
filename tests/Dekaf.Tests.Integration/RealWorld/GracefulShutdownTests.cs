@@ -15,16 +15,16 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_CloseAndRestart_ResumesFromCommittedOffset()
     {
         // Simulate: service processes some messages, shuts down, new instance resumes
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"restart-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"restart-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 10 messages
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -35,7 +35,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // First instance: process 5 messages, commit, shut down
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -45,10 +45,10 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 5)
@@ -63,7 +63,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second instance: should resume from offset 5
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -74,7 +74,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         await Assert.That(firstMsg).IsNotNull();
         await Assert.That(firstMsg!.Value.Offset).IsEqualTo(5);
@@ -84,11 +84,11 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task GracefulShutdown_CloseAsync_FiresPartitionStopCallbackBeforeLeavingGroup()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"stop-callback-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"stop-callback-{Guid.NewGuid():N}";
         var listener = new StopTrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -100,7 +100,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -110,10 +110,10 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(message).IsNotNull();
 
-        var assignmentBeforeClose = consumer.Assignment.ToArray();
+        TopicPartition[] assignmentBeforeClose = consumer.Assignment.ToArray();
 
         await consumer.CloseAsync(cts.Token);
 
@@ -125,11 +125,11 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task GracefulShutdown_PartitionStopTimeout_CancelsCallbackAndCloses()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"stop-timeout-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"stop-timeout-{Guid.NewGuid():N}";
         var listener = new BlockingStopRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
@@ -140,7 +140,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
             Value = "value"
         }, CancellationToken.None);
 
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -152,10 +152,10 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumer.Subscribe(topic);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            ConsumeResult<string, string>? message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
             await Assert.That(message).IsNotNull();
 
-            var close = consumer.CloseAsync().AsTask();
+            Task close = consumer.CloseAsync().AsTask();
 
             await listener.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await close.WaitAsync(TimeSpan.FromSeconds(5));
@@ -175,15 +175,15 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_AtLeastOnceProcessing_NoMessageLoss()
     {
         // Simulate at-least-once: commit only after successful processing
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"at-least-once-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"at-least-once-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -196,7 +196,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         var processedMessages = new List<string>();
 
         // First consumer: process 3 messages, commit after each
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -207,7 +207,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
             consumer1.Subscribe(topic);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 processedMessages.Add(msg.Value);
                 await consumer1.CommitAsync();
@@ -223,7 +223,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second consumer: should get messages starting from offset 3
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -234,7 +234,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             processedMessages.Add(msg.Value);
             await consumer2.CommitAsync();
@@ -246,7 +246,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
 
         // All 10 messages should have been processed across both instances
         await Assert.That(processedMessages).Count().IsEqualTo(10);
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await Assert.That(processedMessages[i]).IsEqualTo($"value-{i}");
         }
@@ -256,15 +256,15 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_UncommittedMessages_RedeliveredOnRestart()
     {
         // If consumer closes without committing, messages are redelivered
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"uncommitted-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"uncommitted-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -275,7 +275,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // First consumer: read 3 messages but DON'T commit (simulating incomplete processing)
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -285,9 +285,9 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 // Intentionally NOT committing to simulate incomplete processing
@@ -302,7 +302,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second consumer: should get ALL messages since nothing was committed
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -315,7 +315,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         var messages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -334,15 +334,15 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_DisposeCommitsAutoOffsets()
     {
         // Auto-commit mode should commit on graceful dispose
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"auto-dispose-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-dispose-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -353,7 +353,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // First consumer with auto-commit: consume all 5, then dispose
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -364,9 +364,9 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 5)
@@ -380,7 +380,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second consumer should not re-read already committed messages
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -393,7 +393,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         // At-least-once: the 5th record (offset 4) was consumed but the loop broke while
         // holding it, so it is unproven and redelivered. Everything before it is committed.
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
 
         // Either null (no messages) or offset >= 4 (proven prefix committed)
         if (result.HasValue)
@@ -406,15 +406,15 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_ManualCommitPerMessage_PreciseResumePoint()
     {
         // Commit after each message for precise resume control
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"per-msg-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"per-msg-commit-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -425,7 +425,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Process exactly 7 messages with per-message commits
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -435,9 +435,9 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 // Commit specific offset (next offset to consume)
@@ -457,7 +457,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Resume should start exactly at offset 7
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -468,7 +468,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         await Assert.That(firstMsg).IsNotNull();
         await Assert.That(firstMsg!.Value.Offset).IsEqualTo(7);
@@ -479,15 +479,15 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task GracefulShutdown_SeekAndReprocess_FullReplayFromBeginning()
     {
         // Simulate reprocessing: consumer seeks back to beginning to replay all events
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"reprocess-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"reprocess-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -497,7 +497,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -509,7 +509,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         // First pass: consume all 5
         var firstPass = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             firstPass.Add(msg.Value);
             if (firstPass.Count >= 5)
@@ -526,7 +526,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         // Second pass: replay all messages
         var secondPass = new List<string>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts2.Token))
         {
             secondPass.Add(msg.Value);
             if (secondPass.Count >= 5)
@@ -621,7 +621,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
             IEnumerable<TopicPartition> partitions,
             CancellationToken cancellationToken)
         {
-            using var registration = cancellationToken.Register(
+            using CancellationTokenRegistration registration = cancellationToken.Register(
                 static state => ((TaskCompletionSource)state!).TrySetResult(),
                 CancellationObserved);
             try

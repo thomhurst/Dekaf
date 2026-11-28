@@ -86,7 +86,7 @@ public class ProducerModeBenchmarks
     private static async Task WarmupProducer(DekafProducer.IKafkaProducer<string, string> producer, string topic)
     {
         // Extended warmup: fill pools, stabilize GC
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             await producer.FireAsync(topic, PreAllocatedKeys[i % PreAllocatedKeys.Length], "warmup").ConfigureAwait(false);
         }
@@ -132,7 +132,7 @@ public class ProducerModeBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = BatchCount)]
     public async Task NonIdempotent_AcksLeader()
     {
-        for (var i = 0; i < BatchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             await _nonIdempotentLeader.FireAsync(TopicNonIdempotentLeader, PreAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);
@@ -143,7 +143,7 @@ public class ProducerModeBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount)]
     public async Task NonIdempotent_AcksAll()
     {
-        for (var i = 0; i < BatchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             await _nonIdempotentAll.FireAsync(TopicNonIdempotentAll, PreAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);
@@ -154,7 +154,7 @@ public class ProducerModeBenchmarks
     [Benchmark(OperationsPerInvoke = BatchCount)]
     public async Task Idempotent_AcksAll()
     {
-        for (var i = 0; i < BatchCount; i++)
+        for (int i = 0; i < BatchCount; i++)
         {
             await _idempotentAll.FireAsync(TopicIdempotentAll, PreAllocatedKeys[i], _messageValue)
                 .ConfigureAwait(false);

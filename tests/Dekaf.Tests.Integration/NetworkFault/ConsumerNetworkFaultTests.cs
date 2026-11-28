@@ -22,12 +22,12 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task Join_BlackHoledCoordinator_StaysBoundedByTheRebalanceTimeoutAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         await SeedAsync(topic, ["only-value"], cancellationToken);
         var rebalanceTimeout = TimeSpan.FromSeconds(8);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-join-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -70,7 +70,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         }
 
         // The same consumer instance joins and consumes once the coordinator is reachable.
-        var recovered = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
+        ConsumeResult<string, string> recovered = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
         await Assert.That(recovered.Value).IsEqualTo("only-value");
     }
 
@@ -78,14 +78,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task Subscribe_WhileStable_HeartbeatCarryingTheChangeLost_IsResentAndAssignsTheNewTopic()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var firstTopic = await kafka.CreateTestTopicAsync();
-        var addedTopic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string firstTopic = await kafka.CreateTestTopicAsync();
+        string addedTopic = await kafka.CreateTestTopicAsync();
         await SeedAsync(firstTopic, ["first-topic"], cancellationToken);
         await SeedAsync(addedTopic, ["added-topic"], cancellationToken);
 
-        var subscriptionChanged = 0;
-        var heartbeatSentAfterChange = 0;
+        int subscriptionChanged = 0;
+        int heartbeatSentAfterChange = 0;
         var heartbeatFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var logs = new CapturingLoggerProvider(entry =>
         {
@@ -103,7 +103,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 heartbeatFailed.TrySetResult();
             }
         });
-        using var loggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(logs);
@@ -114,7 +114,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         // timeout is longer than the 5 s heartbeat interval: a shorter one lets another request
         // that is in flight time out first and close the connection, and then the heartbeat
         // fails while connecting, before a request carrying the change is built.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-resubscribe-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -123,7 +123,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken);
         consumer.Subscribe(firstTopic);
 
-        var first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+        ConsumeResult<string, string> first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
         await Assert.That(first.Topic).IsEqualTo(firstTopic);
 
         try
@@ -152,7 +152,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         ConsumeResult<string, string> added;
         do
         {
-            var remaining = TimeSpan.FromSeconds(60) - deadline.Elapsed;
+            TimeSpan remaining = TimeSpan.FromSeconds(60) - deadline.Elapsed;
             if (remaining <= TimeSpan.Zero)
             {
                 throw new TimeoutException($"No record from {addedTopic} was consumed within 60 s.");
@@ -170,15 +170,15 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task CommitAsync_ConnectionResetDuringTheCommit_SucceedsWithinTheApiTimeout()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-commit-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-commit-{Guid.NewGuid():N}";
         await SeedAsync(topic, ["first", "second"], cancellationToken);
 
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
-        await using (var consumer = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -188,13 +188,13 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken))
         {
             consumer.Subscribe(topic);
-            var first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string> first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
             await Assert.That(first.Value).IsEqualTo("first");
 
             Task commit;
             try
             {
-                var handshakesBeforeFault = handshakes.Handshakes;
+                int handshakesBeforeFault = handshakes.Handshakes;
                 await kafka.AddResetPeerAsync(ToxiproxyLane.Consumer, cancellationToken);
                 commit = consumer
                     .CommitAsync([new TopicPartitionOffset(topic, 0, first.Offset + 1)], cancellationToken)
@@ -215,7 +215,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         }
 
         // The committed offset is the proof: a new member of the group resumes after "first".
-        await using var successor = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> successor = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -223,7 +223,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken);
         successor.Subscribe(topic);
 
-        var resumed = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(90), cancellationToken);
+        ConsumeResult<string, string> resumed = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(90), cancellationToken);
         await Assert.That(resumed.Value).IsEqualTo("second");
     }
 
@@ -231,8 +231,8 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task Fetch_ConnectionCutMidResponse_MakesProgressAfterHealWithoutLossOrRedelivery()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
 
         // A few small records first, so every connection the consumer needs is open before the
         // fault and a later handshake can only mean a connection was cut.
@@ -245,9 +245,9 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             cancellationToken);
 
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-fetch-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -259,18 +259,18 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         var offsets = new List<long>(recordCount);
         while (offsets.Count < warmupCount)
         {
-            var result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string> result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
             offsets.Add(result.Offset);
         }
 
         try
         {
-            var handshakesBeforeFault = handshakes.Handshakes;
+            int handshakesBeforeFault = handshakes.Handshakes;
             await kafka.AddLimitDataAsync(ToxiproxyLane.Consumer, bytes: 32 * 1024, cancellationToken);
 
             // 200 records of 4 KB: far more than the 32 KB a connection may carry while the fault
             // is active, so a fetch response that holds them is cut part way through a frame.
-            var payload = new string('x', 4_096);
+            string payload = new string('x', 4_096);
             await SeedAsync(
                 topic,
                 Enumerable.Range(0, largeCount).Select(i => $"{i}:{payload}").ToArray(),
@@ -278,10 +278,10 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
             // Poll into the fault until the client has had to reconnect: a response was cut
             // mid-frame. Records that fit under the limit may still arrive meanwhile.
-            var reconnected = handshakes.WaitForHandshakeAfterAsync(handshakesBeforeFault, cancellationToken);
+            Task reconnected = handshakes.WaitForHandshakeAfterAsync(handshakesBeforeFault, cancellationToken);
             while (!reconnected.IsCompleted)
             {
-                var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken);
+                ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken);
                 if (result is not null)
                 {
                     offsets.Add(result.Value.Offset);
@@ -299,14 +299,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         // the fetch position stuck. Every record arrives on the same consumer instance.
         while (offsets.Count < recordCount)
         {
-            var result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
+            ConsumeResult<string, string> result = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
             offsets.Add(result.Offset);
         }
 
         // No rebalance and no seek happened, so at-least-once allows no redelivery here: the
         // offsets are exactly 0..n-1, in order. A gap is loss; a repeat is a partly delivered
         // response that was fetched again.
-        var expected = string.Join(',', Enumerable.Range(0, recordCount));
+        string expected = string.Join(',', Enumerable.Range(0, recordCount));
         await Assert.That(string.Join(',', offsets)).IsEqualTo(expected);
     }
 
@@ -314,13 +314,13 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task CloseAsync_CoordinatorResponsesBlackHoled_StillLeavesSoASuccessorNeedNotWaitOutTheSession()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-close-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-close-{Guid.NewGuid():N}";
         await SeedAsync(topic, ["first", "second"], cancellationToken);
         var closeBudget = TimeSpan.FromSeconds(6);
 
-        var closing = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> closing = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -333,7 +333,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         try
         {
             closing.Subscribe(topic);
-            var first = await ConsumeNextAsync(closing, TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string> first = await ConsumeNextAsync(closing, TimeSpan.FromSeconds(60), cancellationToken);
             await Assert.That(first.Value).IsEqualTo("first");
             // A stored offset gives close a final commit to make.
             closing.StoreOffset(first);
@@ -372,7 +372,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         // broker already removed the member. Otherwise the successor would get the partition
         // only once the closed member's 45 s session timed out.
         var successorStarted = Stopwatch.StartNew();
-        await using var successor = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> successor = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -380,7 +380,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken);
         successor.Subscribe(topic);
 
-        var taken = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(60), cancellationToken);
+        ConsumeResult<string, string> taken = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(60), cancellationToken);
         await Assert.That(successorStarted.Elapsed).IsLessThan(TimeSpan.FromSeconds(25));
         await Assert.That(taken.Value).IsNotNull();
     }
@@ -389,14 +389,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task RunPartitionedAsync_PeriodicCommitAfterTheMemberExpired_RejoinsInsteadOfFaulting()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-partitioned-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-partitioned-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken);
         await SeedAsync(topic, ["first"], cancellationToken);
 
         var listener = new LossRecordingListener();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -410,7 +410,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var stopRun = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var run = consumer.RunPartitionedAsync(
+        Task run = consumer.RunPartitionedAsync(
             async (_, message, handlerCancellation) =>
             {
                 if (message.Value == "first" && firstStarted.TrySetResult())
@@ -462,14 +462,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task ConsumeAsync_AutoCommitAfterTheMemberExpired_KeepsConsumingAfterRejoin()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-autocommit-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-autocommit-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken);
         await SeedAsync(topic, ["first"], cancellationToken);
 
         var listener = new LossRecordingListener();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -485,7 +485,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         using var stopConsuming = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var consuming = Task.Run(async () =>
         {
-            await foreach (var record in consumer.ConsumeAsync(stopConsuming.Token))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(stopConsuming.Token))
             {
                 if (record.Value == "first")
                 {
@@ -528,14 +528,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     public async Task CommitAsync_AfterTheMemberExpired_ThrowsNonRetriableGroupExceptionThenCommitsAfterPoll()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-expired-commit-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-expired-commit-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken);
         await SeedAsync(topic, ["first", "second"], cancellationToken);
 
         var listener = new LossRecordingListener();
-        await using (var consumer = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -545,7 +545,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken))
         {
             consumer.Subscribe(topic);
-            var first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string> first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
             await Assert.That(first.Value).IsEqualTo("first");
 
             await kafka.ExpireConsumerMemberAsync(cancellationToken);
@@ -554,7 +554,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             // The documented contract: a commit outside an active membership is refused with a
             // non-retriable GroupException, never committed under the expired membership and
             // never surfaced as a transport or timeout error.
-            var rejected = await Assert.ThrowsAsync<GroupException>(async () => await consumer.CommitAsync(
+            GroupException? rejected = await Assert.ThrowsAsync<GroupException>(async () => await consumer.CommitAsync(
                 [new TopicPartitionOffset(topic, 0, first.Offset + 1)],
                 cancellationToken));
             await Assert.That(rejected!.IsRetriable).IsFalse();
@@ -563,14 +563,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 or ErrorCode.StaleMemberEpoch).IsTrue();
 
             // Polling rejoins. Nothing was committed, so the group resumes from the start.
-            var redelivered = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+            ConsumeResult<string, string> redelivered = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
             await Assert.That(redelivered.Value).IsEqualTo("first");
             await consumer.CommitAsync(
                 [new TopicPartitionOffset(topic, 0, redelivered.Offset + 1)],
                 cancellationToken);
         }
 
-        await using var successor = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> successor = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -578,7 +578,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             .BuildAsync(cancellationToken);
         successor.Subscribe(topic);
 
-        var resumed = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(90), cancellationToken);
+        ConsumeResult<string, string> resumed = await ConsumeNextAsync(successor, TimeSpan.FromSeconds(90), cancellationToken);
         await Assert.That(resumed.Value).IsEqualTo("second");
     }
 
@@ -589,14 +589,14 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         PartitionCommitPolicy commitPolicy)
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"network-fault-partitioned-{commitPolicy}-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"network-fault-partitioned-{commitPolicy}-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken);
         await SeedAsync(topic, ["first"], cancellationToken);
 
         var listener = new LossRecordingListener();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -609,7 +609,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         var firstProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var stopRun = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var run = consumer.RunPartitionedAsync(
+        Task run = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 if (message.Value == "first")
@@ -687,7 +687,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var result = await consumer.ConsumeOneAsync(timeout, cancellationToken);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(timeout, cancellationToken);
         if (result is null)
         {
             throw new TimeoutException($"No record was consumed within {timeout}.");
@@ -698,13 +698,13 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
 
     private async Task SeedAsync(string topic, IReadOnlyList<string> values, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        foreach (var value in values)
+        foreach (string value in values)
         {
             _ = await producer.ProduceAsync(topic, "key", value, cancellationToken);
         }

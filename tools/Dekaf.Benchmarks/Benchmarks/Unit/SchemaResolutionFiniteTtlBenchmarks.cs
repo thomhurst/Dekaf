@@ -28,14 +28,14 @@ public class SchemaResolutionFiniteTtlBenchmarks<TValue>
 
         // Warm the reusable eviction slot and verify each invocation really invalidates
         // and publishes a completed value. Setup is outside the measured operation.
-        for (var i = 0; i < 32; i++)
+        for (int i = 0; i < 32; i++)
         {
             if (!_cache.TryRemove(_subject, _schema, _value) || _cache.CachedEntryCount != 0)
             {
                 throw new InvalidOperationException("The completed cache entry was not invalidated.");
             }
 
-            var refreshed = Resolve();
+            ValueTask<TValue> refreshed = Resolve();
             if (!refreshed.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("The fixture must resolve synchronously.");
@@ -65,7 +65,7 @@ public class SchemaResolutionFiniteTtlBenchmarks<TValue>
     [Benchmark]
     public TValue LookupHit()
     {
-        _cache.TryGet(_subject, _schema, out var value);
+        _cache.TryGet(_subject, _schema, out TValue value);
         return value;
     }
 

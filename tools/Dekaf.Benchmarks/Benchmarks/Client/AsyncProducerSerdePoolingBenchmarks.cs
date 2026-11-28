@@ -92,7 +92,7 @@ public class AsyncProducerSerdePoolingBenchmarks
         };
         _drainerThread.Start();
 
-        for (var i = 0; i < 1_000; i++)
+        for (int i = 0; i < 1_000; i++)
         {
             await _producer.ProduceAsync(Topic, Keys[i % Keys.Length], _value)
                 .ConfigureAwait(false);
@@ -104,7 +104,7 @@ public class AsyncProducerSerdePoolingBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public async Task FireAsync_CompletedSerializer()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
             await _producer.FireAsync(_messageWithoutHeaders)
                 .ConfigureAwait(false);
@@ -114,7 +114,7 @@ public class AsyncProducerSerdePoolingBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public async Task FireAsync_CompletedSerializerWithHeaders()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
             await _producer.FireAsync(_messageWithHeaders)
                 .ConfigureAwait(false);
@@ -142,7 +142,7 @@ public class AsyncProducerSerdePoolingBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public async Task FireAsync_YieldingSerializer()
     {
-        for (var i = 0; i < Operations; i++)
+        for (int i = 0; i < Operations; i++)
         {
             await _yieldingProducer.FireAsync(YieldingTopic, Keys[i], _value)
                 .ConfigureAwait(false);
@@ -185,7 +185,7 @@ public class AsyncProducerSerdePoolingBenchmarks
 
     private void SaturateHeaderPool()
     {
-        for (var i = 0; i < _rentedHeaders.Length; i++)
+        for (int i = 0; i < _rentedHeaders.Length; i++)
         {
             _rentedHeaders[i] = _headerPool.Rent();
         }
@@ -195,7 +195,7 @@ public class AsyncProducerSerdePoolingBenchmarks
             throw new InvalidOperationException("Async serialization header pool missed at supported concurrency.");
         }
 
-        for (var i = 0; i < _rentedHeaders.Length; i++)
+        for (int i = 0; i < _rentedHeaders.Length; i++)
         {
             _headerPool.Return(_rentedHeaders[i]);
             _rentedHeaders[i] = null!;
@@ -208,7 +208,7 @@ public class AsyncProducerSerdePoolingBenchmarks
         long offset = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var drained = DrainOne(_producer.RecordAccumulator, ref offset)
+            bool drained = DrainOne(_producer.RecordAccumulator, ref offset)
                 | DrainOne(_yieldingProducer.RecordAccumulator, ref offset);
             if (drained)
             {
@@ -223,7 +223,7 @@ public class AsyncProducerSerdePoolingBenchmarks
 
     private static bool DrainOne(DekafProducer.RecordAccumulator accumulator, ref long offset)
     {
-        if (!accumulator.TryDrainBatch(out var batch))
+        if (!accumulator.TryDrainBatch(out DekafProducer.ReadyBatch? batch))
         {
             return false;
         }
@@ -239,7 +239,7 @@ public class AsyncProducerSerdePoolingBenchmarks
         DekafProducer.KafkaProducer<string, string> producer,
         string topic)
     {
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =
@@ -291,9 +291,9 @@ public class AsyncProducerSerdePoolingBenchmarks
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var byteCount = Encoding.UTF8.GetByteCount(value);
-            var span = destination.GetSpan(byteCount);
-            var written = Encoding.UTF8.GetBytes(value, span);
+            int byteCount = Encoding.UTF8.GetByteCount(value);
+            Span<byte> span = destination.GetSpan(byteCount);
+            int written = Encoding.UTF8.GetBytes(value, span);
             destination.Advance(written);
             return ValueTask.CompletedTask;
         }
@@ -327,9 +327,9 @@ public class AsyncProducerSerdePoolingBenchmarks
         {
             cancellationToken.ThrowIfCancellationRequested();
             await Task.Yield();
-            var byteCount = Encoding.UTF8.GetByteCount(value);
-            var span = destination.GetSpan(byteCount);
-            var written = Encoding.UTF8.GetBytes(value, span);
+            int byteCount = Encoding.UTF8.GetByteCount(value);
+            Span<byte> span = destination.GetSpan(byteCount);
+            int written = Encoding.UTF8.GetBytes(value, span);
             destination.Advance(written);
         }
     }

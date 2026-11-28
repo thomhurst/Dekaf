@@ -9,7 +9,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_CommittedWholeAbortedInvisible_Passes()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(0, TransactionOutcomeKind.Committed), Outcome(1, TransactionOutcomeKind.Aborted)],
             Records(0, 0, 1, 2),
             RecordsPerTransaction);
@@ -23,7 +23,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_CommittedTransactionMissingARecord_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(0, TransactionOutcomeKind.Committed)],
             Records(0, 0, 2),
             RecordsPerTransaction);
@@ -35,7 +35,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_CommittedTransactionNotVisibleAtAll_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(0, TransactionOutcomeKind.Committed)],
             [],
             RecordsPerTransaction);
@@ -47,7 +47,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_AbortedTransactionVisible_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(4, TransactionOutcomeKind.Aborted)],
             Records(4, 1),
             RecordsPerTransaction);
@@ -61,7 +61,7 @@ public class TransactionWindowVerifierTests
     [Arguments(new[] { 0, 1, 2 })]
     public async Task Verify_UnknownOutcomeAllOrNothing_Passes(int[] visibleIndexes)
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(7, TransactionOutcomeKind.Unknown)],
             Records(7, visibleIndexes),
             RecordsPerTransaction);
@@ -73,7 +73,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_UnknownOutcomePartlyVisible_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(7, TransactionOutcomeKind.Unknown)],
             Records(7, 0, 1),
             RecordsPerTransaction);
@@ -85,7 +85,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_RecordVisibleTwice_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(2, TransactionOutcomeKind.Committed)],
             Records(2, 0, 1, 2, 1),
             RecordsPerTransaction);
@@ -98,7 +98,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_RecordOfATransactionThatNeverStarted_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(0, TransactionOutcomeKind.Committed)],
             [.. Records(0, 0, 1, 2), new VisibleTransactionRecord(9, 0)],
             RecordsPerTransaction);
@@ -110,7 +110,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task Verify_RecordIndexOutsideTheTransaction_Fails()
     {
-        var result = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification result = TransactionWindowVerifier.Verify(
             [Outcome(0, TransactionOutcomeKind.Committed)],
             [.. Records(0, 0, 1, 2), new VisibleTransactionRecord(0, RecordsPerTransaction)],
             RecordsPerTransaction);
@@ -132,9 +132,9 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task TransactionRecordKey_RoundTrips()
     {
-        var key = FaultInjectionRunner.FormatTransactionRecordKey(transactionId: 1234, index: 3);
+        string key = FaultInjectionRunner.FormatTransactionRecordKey(transactionId: 1234, index: 3);
 
-        var parsed = FaultInjectionRunner.TryParseTransactionRecordKey(key, out var record);
+        bool parsed = FaultInjectionRunner.TryParseTransactionRecordKey(key, out VisibleTransactionRecord record);
 
         await Assert.That(parsed).IsTrue();
         await Assert.That(record).IsEqualTo(new VisibleTransactionRecord(1234, 3));
@@ -150,7 +150,7 @@ public class TransactionWindowVerifierTests
     [Arguments("12:x")]
     public async Task TransactionRecordKey_RejectsMalformedKeys(string? key)
     {
-        var parsed = FaultInjectionRunner.TryParseTransactionRecordKey(key, out _);
+        bool parsed = FaultInjectionRunner.TryParseTransactionRecordKey(key, out _);
 
         await Assert.That(parsed).IsFalse();
     }
@@ -158,7 +158,7 @@ public class TransactionWindowVerifierTests
     [Test]
     public async Task DescribeTransactionViolations_NamesEveryBrokenInvariant()
     {
-        var verification = TransactionWindowVerifier.Verify(
+        TransactionWindowVerification verification = TransactionWindowVerifier.Verify(
             [
                 Outcome(0, TransactionOutcomeKind.Committed),
                 Outcome(1, TransactionOutcomeKind.Aborted),
@@ -167,7 +167,7 @@ public class TransactionWindowVerifierTests
             [.. Records(1, 0), .. Records(2, 0)],
             RecordsPerTransaction);
 
-        var violations = FaultInjectionRunner.DescribeTransactionViolations(verification);
+        IReadOnlyList<string> violations = FaultInjectionRunner.DescribeTransactionViolations(verification);
 
         await Assert.That(violations).Count().IsEqualTo(3);
         await Assert.That(violations[0]).Contains("committed but not fully visible: 0");
@@ -191,7 +191,7 @@ public class TransactionWindowVerifierTests
         ];
         var allowedFailures = new HashSet<string>(["leader-election"], StringComparer.OrdinalIgnoreCase);
 
-        var exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
+        int exitCode = FaultInjectionRunner.DetermineExitCode(results, allowedFailures);
 
         await Assert.That(exitCode).IsEqualTo(1);
     }

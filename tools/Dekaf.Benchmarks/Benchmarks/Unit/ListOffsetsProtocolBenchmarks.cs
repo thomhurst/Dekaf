@@ -26,7 +26,7 @@ public class ListOffsetsProtocolBenchmarks
     public void Setup()
     {
         var partitions = new ListOffsetsRequestPartition[128];
-        for (var partition = 0; partition < partitions.Length; partition++)
+        for (int partition = 0; partition < partitions.Length; partition++)
         {
             partitions[partition] = new ListOffsetsRequestPartition
             {

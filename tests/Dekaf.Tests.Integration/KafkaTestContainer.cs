@@ -42,7 +42,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
         // shorter test-only liveness intervals through group configuration.
         // The vendor is explicit because Testcontainers' image-based detection throws in optimized code on
         // .NET 11.0.0: it calls Enum.Equals with a null vendor (dotnet/runtime#133817). Remove with #4107.
-        var builder = ConfigureBuilder(new KafkaBuilder(ContainerName)
+        KafkaBuilder builder = ConfigureBuilder(new KafkaBuilder(ContainerName)
             .WithVendor(KafkaVendor.ApacheSoftwareFoundation)
             .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx512m -Xms512m")     // Limit JVM heap for CI runners
             .WithEnvironment("KAFKA_LOG_RETENTION_MS", "30000")           // Delete segments after 30s
@@ -133,9 +133,9 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
         Console.WriteLine("[KafkaTestContainer] Waiting for Kafka to be ready...");
         const int maxAttempts = 30;
 
-        var endpoint = BootstrapServerList.Parse(BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(BootstrapServers);
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
@@ -160,7 +160,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     public async Task<string> CreateTestTopicAsync(int partitions = 1)
     {
-        var topicName = $"test-topic-{Guid.NewGuid():N}";
+        string topicName = $"test-topic-{Guid.NewGuid():N}";
         await CreateTopicAsync(topicName, partitions).ConfigureAwait(false);
         return topicName;
     }
@@ -187,7 +187,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
 
     private async Task CreateTopicViaAdminClientAsync(string topicName, int partitions, int replicationFactor)
     {
-        await using var adminClient = CreateAdminClient();
+        await using IAdminClient adminClient = CreateAdminClient();
 
         // CreateTopicsAsync now refreshes metadata after creation,
         // so the topic is immediately visible in ListTopicsAsync.
@@ -206,13 +206,13 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     public async Task WaitForTopicReadyAsync(string topicName, int maxAttempts = 30)
     {
-        await using var adminClient = CreateAdminClient();
+        await using IAdminClient adminClient = CreateAdminClient();
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
-                var topics = await adminClient.ListTopicsAsync().ConfigureAwait(false);
+                IReadOnlyList<TopicListing> topics = await adminClient.ListTopicsAsync().ConfigureAwait(false);
                 if (topics.Any(t => t.Name == topicName))
                 {
                     return;
@@ -239,15 +239,15 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// <param name="maxAttempts">Maximum number of poll attempts (1s apart).</param>
     protected async Task WaitForAdminReadyAsync(string label, Func<IAdminClient>? adminFactory = null, int maxAttempts = 30)
     {
-        var factory = adminFactory ?? CreateAdminClient;
+        Func<IAdminClient> factory = adminFactory ?? CreateAdminClient;
         Console.WriteLine($"[{GetType().Name}] Waiting for {label} authentication to be ready...");
 
         Exception? lastError = null;
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
-                var adminClient = factory();
+                IAdminClient adminClient = factory();
                 await using (adminClient.ConfigureAwait(false))
                 {
                     await adminClient.ListTopicsAsync().ConfigureAwait(false);
@@ -276,8 +276,8 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     protected async Task CreateScramCredentialsAsync(string user, string password, int iterations = 4096)
     {
-        await using var adminClient = CreateAdminClient();
-        foreach (var mechanism in new[] { ScramMechanism.ScramSha256, ScramMechanism.ScramSha512 })
+        await using IAdminClient adminClient = CreateAdminClient();
+        foreach (ScramMechanism mechanism in new[] { ScramMechanism.ScramSha256, ScramMechanism.ScramSha512 })
         {
             await adminClient.AlterUserScramCredentialsAsync(
             [
@@ -307,7 +307,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// </summary>
     protected IAdminClient CreateScramAdminClient(ScramMechanism mechanism, string user, string password)
     {
-        var builder = ApplyTransportSecurity(Kafka.CreateAdminClient()
+        AdminClientBuilder builder = ApplyTransportSecurity(Kafka.CreateAdminClient()
             .WithBootstrapServers(BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
         builder = mechanism == ScramMechanism.ScramSha256
@@ -327,7 +327,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     {
         try
         {
-            var (stdout, stderr) = await container.GetLogsAsync().ConfigureAwait(false);
+            (string? stdout, string? stderr) = await container.GetLogsAsync().ConfigureAwait(false);
             return $"\nBroker stdout tail:\n{Tail(stdout, 4000)}\nBroker stderr tail:\n{Tail(stderr, 2000)}";
         }
         catch
@@ -350,7 +350,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
 
     private async ValueTask ResetContainerAsync()
     {
-        var container = _container;
+        KafkaContainer? container = _container;
         _container = null;
 
         if (container is not null)

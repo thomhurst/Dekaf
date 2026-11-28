@@ -58,7 +58,7 @@ public class KeyOrderedDispatchBenchmarks
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         _handlerGate.Reset();
-        using var registration = deadline.Token.UnsafeRegister(
+        using CancellationTokenRegistration registration = deadline.Token.UnsafeRegister(
             static state => ((HandlerGate)state!).Cancel(), _handlerGate);
         _written = 0;
         _handled = 0;
@@ -71,7 +71,7 @@ public class KeyOrderedDispatchBenchmarks
             }, static (_, _) =>
             {
             });
-        for (var index = 0; index < Capacity; index++)
+        for (int index = 0; index < Capacity; index++)
         {
             EnqueueNext();
         }
@@ -97,11 +97,11 @@ public class KeyOrderedDispatchBenchmarks
 
     private ValueTask HandleBatch(IReadOnlyList<ConsumeResult<int, int>> records, CancellationToken token)
     {
-        var key = records[0].Key;
+        int key = records[0].Key;
         _largestBatch = Math.Max(_largestBatch, records.Count);
-        for (var index = 0; index < records.Count; index++)
+        for (int index = 0; index < records.Count; index++)
         {
-            var record = records[index];
+            ConsumeResult<int, int> record = records[index];
             if (record.Key != key || record.Offset <= _lastByKey[key]
                 || Environment.CurrentManagedThreadId != _thread)
             {
@@ -117,7 +117,7 @@ public class KeyOrderedDispatchBenchmarks
 
             if (_handled == RecordCount)
             {
-                var stopped = _lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan, CancellationToken.None);
+                ValueTask<Exception?> stopped = _lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan, CancellationToken.None);
                 if (!stopped.IsCompletedSuccessfully || stopped.GetAwaiter().GetResult() is not null)
                 {
                     throw new InvalidOperationException("Closing the fixture input unexpectedly suspended or failed.");
@@ -141,7 +141,7 @@ public class KeyOrderedDispatchBenchmarks
 
     private void EnqueueNext()
     {
-        var key = Pattern switch
+        int key = Pattern switch
         {
             KeyPattern.Distinct => _written,
             // Hold the first key while more of its records queue, then let the

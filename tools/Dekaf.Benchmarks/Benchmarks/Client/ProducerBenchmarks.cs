@@ -87,7 +87,7 @@ public class ProducerBenchmarks
 
     private async Task WarmupAsync()
     {
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await _dekafProducer.FireAsync(new DekafProducer.ProducerMessage<string, string>
             {
@@ -140,7 +140,7 @@ public class ProducerBenchmarks
     {
         var tasks = new List<Task<Confluent.Kafka.DeliveryResult<string, string>>>(BatchSize);
 
-        for (var i = 0; i < BatchSize; i++)
+        for (int i = 0; i < BatchSize; i++)
         {
             tasks.Add(_confluentProducer.ProduceAsync(Topic, new Confluent.Kafka.Message<string, string>
             {
@@ -167,7 +167,7 @@ public class ProducerBenchmarks
     [Benchmark(Baseline = true)]
     public void Confluent_FireAndForgetAllIdempotent()
     {
-        for (var i = 0; i < BatchSize; i++)
+        for (int i = 0; i < BatchSize; i++)
         {
             ProduceConfluentFireAndForget(_keys[i], _messageValue);
         }
@@ -194,7 +194,7 @@ public class ProducerBenchmarks
     [Benchmark]
     public async Task Dekaf_FireAndForgetAllIdempotent()
     {
-        for (var i = 0; i < BatchSize; i++)
+        for (int i = 0; i < BatchSize; i++)
         {
             await _dekafProducer.FireAsync(Topic, _keys[i], _messageValue);
         }

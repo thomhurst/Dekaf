@@ -267,17 +267,17 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
 
         // Dictionary and HashSet lookups call Equals on hash collisions, whose count depends on the
         // per-process string hash seed, so the common case must not allocate.
-        var count = other.Components.Count;
+        int count = other.Components.Count;
         if (count <= 64)
         {
-            var matchedMask = 0UL;
-            for (var c = 0; c < count; c++)
+            ulong matchedMask = 0UL;
+            for (int c = 0; c < count; c++)
             {
-                var component = Components[c];
-                var found = false;
-                for (var i = 0; i < count; i++)
+                ClientQuotaEntityComponent component = Components[c];
+                bool found = false;
+                for (int i = 0; i < count; i++)
                 {
-                    var bit = 1UL << i;
+                    ulong bit = 1UL << i;
                     if ((matchedMask & bit) != 0 || !ComponentEquals(component, other.Components[i]))
                     {
                         continue;
@@ -297,12 +297,12 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
             return true;
         }
 
-        var matched = new bool[count];
-        for (var c = 0; c < count; c++)
+        bool[] matched = new bool[count];
+        for (int c = 0; c < count; c++)
         {
-            var component = Components[c];
-            var found = false;
-            for (var i = 0; i < count; i++)
+            ClientQuotaEntityComponent component = Components[c];
+            bool found = false;
+            for (int i = 0; i < count; i++)
             {
                 if (matched[i] || !ComponentEquals(component, other.Components[i]))
                 {
@@ -335,11 +335,11 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
 
     public override int GetHashCode()
     {
-        var count = Components.Count;
-        var hash = count;
-        for (var i = 0; i < count; i++)
+        int count = Components.Count;
+        int hash = count;
+        for (int i = 0; i < count; i++)
         {
-            var component = Components[i];
+            ClientQuotaEntityComponent component = Components[i];
             hash ^= HashCode.Combine(component.EntityType, component.Name);
         }
 
@@ -447,7 +447,7 @@ public sealed class ClientQuotaAlteration
             throw new ArgumentException("Client quota alteration entity must contain at least one component.");
         }
 
-        foreach (var component in Entity.Components)
+        foreach (ClientQuotaEntityComponent component in Entity.Components)
         {
             ArgumentNullException.ThrowIfNull(component);
             _ = ClientQuotaEntityTypeNames.ToProtocolName(component.EntityType);
@@ -458,7 +458,7 @@ public sealed class ClientQuotaAlteration
             throw new ArgumentException("Client quota alteration must contain at least one operation.");
         }
 
-        foreach (var operation in Operations)
+        foreach (ClientQuotaOperation operation in Operations)
         {
             ArgumentNullException.ThrowIfNull(operation);
             ArgumentException.ThrowIfNullOrEmpty(operation.Key);

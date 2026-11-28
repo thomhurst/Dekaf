@@ -44,9 +44,9 @@ internal static class ConnectionPoolLeaseExtensions
     {
         while (true)
         {
-            var connection = await connectionPool.GetConnectionAsync(brokerId, cancellationToken)
+            IKafkaConnection connection = await connectionPool.GetConnectionAsync(brokerId, cancellationToken)
                 .ConfigureAwait(false);
-            if (KafkaConnectionLease.TryAcquire(connection, out var lease))
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
             }
@@ -64,9 +64,9 @@ internal static class ConnectionPoolLeaseExtensions
     {
         while (true)
         {
-            var connection = await connectionPool.GetConnectionAsync(host, port, cancellationToken)
+            IKafkaConnection connection = await connectionPool.GetConnectionAsync(host, port, cancellationToken)
                 .ConfigureAwait(false);
-            if (KafkaConnectionLease.TryAcquire(connection, out var lease))
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
             }
@@ -84,9 +84,9 @@ internal static class ConnectionPoolLeaseExtensions
     {
         while (true)
         {
-            var connection = await connectionPool.GetConnectionByIndexAsync(brokerId, index, cancellationToken)
+            IKafkaConnection connection = await connectionPool.GetConnectionByIndexAsync(brokerId, index, cancellationToken)
                 .ConfigureAwait(false);
-            if (KafkaConnectionLease.TryAcquire(connection, out var lease))
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
             }

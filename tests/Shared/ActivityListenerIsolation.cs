@@ -16,8 +16,8 @@ internal sealed class ActivityListenerIsolation : IDisposable
     {
         // TUnit 1.76.28 exposes no public per-source opt-out. Keep the version-sensitive
         // lookup explicit so a framework change fails these tests instead of hiding sampling bugs.
-        var collectorType = Type.GetType("TUnit.Engine.Reporters.Html.ActivityCollector, TUnit.Engine", throwOnError: true)!;
-        var collector = collectorType.GetProperty("Current", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
+        Type collectorType = Type.GetType("TUnit.Engine.Reporters.Html.ActivityCollector, TUnit.Engine", throwOnError: true)!;
+        object? collector = collectorType.GetProperty("Current", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
         if (collector is not null)
         {
             _reportListener = (ActivityListener?)collectorType

@@ -45,8 +45,8 @@ public class AdminDetailedShareGroupOffsetBenchmarks
         _metadata.SetApiVersion(ApiKey.AlterShareGroupOffsets, 0, 0);
         _metadata.SetApiVersion(ApiKey.DeleteShareGroupOffsets, 0, 0);
         _admin = new AdminClient(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
-        var altered = await _admin.AlterShareGroupOffsetsDetailedAsync("group", _offsets);
-        var deleted = await _admin.DeleteShareGroupOffsetsDetailedAsync("group", _topics);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await _admin.AlterShareGroupOffsetsDetailedAsync("group", _offsets);
+        IReadOnlyDictionary<string, AdminMutationResult> deleted = await _admin.DeleteShareGroupOffsetsDetailedAsync("group", _topics);
         if (altered.Count != Count || deleted.Count != Count ||
             altered.Values.Any(static result => !result.IsSuccess) || deleted.Values.Any(static result => !result.IsSuccess))
         {

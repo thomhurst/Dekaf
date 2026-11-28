@@ -102,13 +102,13 @@ public class ConsumeAsyncStagingSerdeBenchmarks
         _valueBytes = Encoding.UTF8.GetBytes(new string('x', MessageSize));
         var keyPayloads = new ReadOnlyMemory<byte>[SeedArrayCount * RecordsPerBatch];
         _batchRecords = new Record[SeedArrayCount][];
-        for (var batchIndex = 0; batchIndex < SeedArrayCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < SeedArrayCount; batchIndex++)
         {
             var records = new Record[RecordsPerBatch];
-            for (var recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
+            for (int recordIndex = 0; recordIndex < RecordsPerBatch; recordIndex++)
             {
-                var keyIndex = batchIndex * RecordsPerBatch + recordIndex;
-                var key = Encoding.UTF8.GetBytes($"key-{keyIndex}");
+                int keyIndex = batchIndex * RecordsPerBatch + recordIndex;
+                byte[] key = Encoding.UTF8.GetBytes($"key-{keyIndex}");
                 keyPayloads[keyIndex] = key;
                 records[recordIndex] = new Record
                 {
@@ -276,8 +276,8 @@ public class ConsumeAsyncStagingSerdeBenchmarks
         // ReadOnlyMemory + .Span mirrors StringSerde.Deserialize exactly — the span
         // overload, not GetString(byte[]), so the subtraction isolates the same call.
         ReadOnlyMemory<byte> bytes = _valueBytes;
-        var lengthSum = 0;
-        for (var i = 0; i < MessageCount; i++)
+        int lengthSum = 0;
+        for (int i = 0; i < MessageCount; i++)
         {
             lengthSum += Encoding.UTF8.GetString(bytes.Span).Length;
         }
@@ -287,10 +287,10 @@ public class ConsumeAsyncStagingSerdeBenchmarks
 
     private async Task<int> DrainAsync<TKey, TValue>(KafkaConsumer<TKey, TValue> consumer)
     {
-        var count = 0;
+        int count = 0;
         try
         {
-            await foreach (var _ in consumer.ConsumeAsync(_iterationCancellation!.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<TKey, TValue> _ in consumer.ConsumeAsync(_iterationCancellation!.Token).ConfigureAwait(false))
             {
                 if (++count == MessageCount)
                 {

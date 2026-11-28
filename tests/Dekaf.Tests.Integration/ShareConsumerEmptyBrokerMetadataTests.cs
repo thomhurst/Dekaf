@@ -18,9 +18,9 @@ public sealed class ShareConsumerEmptyBrokerMetadataTests(KafkaTestContainer kaf
     [Timeout(120_000)]
     public async Task ShareConsumer_EmptyBrokerMetadata_RefreshesBootstrapAndDelivers(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"share-empty-metadata-{Guid.NewGuid():N}";
-        await using (var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"share-empty-metadata-{Guid.NewGuid():N}";
+        await using (IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build())
         {
             await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -30,7 +30,7 @@ public sealed class ShareConsumerEmptyBrokerMetadataTests(KafkaTestContainer kaf
             }, cancellationToken: cancellationToken);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "key", "after-empty-metadata", cancellationToken);
 
@@ -51,7 +51,7 @@ public sealed class ShareConsumerEmptyBrokerMetadataTests(KafkaTestContainer kaf
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         string? value = null;
-        await foreach (var record in consumer.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
         {
             value = record.Value;
             consumer.Acknowledge(record);

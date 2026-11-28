@@ -698,7 +698,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         bool isKey = false,
         CancellationToken cancellationToken = default)
     {
-        if (_subjectSchemaIdCache.TryGet(topic, isKey, out var cached))
+        if (_subjectSchemaIdCache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
         }
@@ -712,7 +712,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         SerializationContext context,
         CancellationToken cancellationToken = default)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -737,7 +737,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             SerializationContext context,
             CancellationToken cancellationToken)
     {
-        var preparation = PrepareAsync(
+        ValueTask<ResolvedSchemaContext> preparation = PrepareAsync(
             context.Topic,
             value,
             context.Component == SerializationComponent.Key,
@@ -759,17 +759,17 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         where TWriter : IBufferWriter<byte>
         , allows ref struct
     {
-        var schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
-        var schemaId = schemaEntry.SchemaId;
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = GetSchemaForContext(context.Topic, context.Component == SerializationComponent.Key);
+        int schemaId = schemaEntry.SchemaId;
 
         using var payloadLease = new SchemaRegistryBuffers.Lease();
-        var payloadBuffer = payloadLease.Buffer;
+        ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
 
-        var writerCache = t_writerCache ?? new JsonWriterCache();
+        JsonWriterCache writerCache = t_writerCache ?? new JsonWriterCache();
         t_writerCache = null;
         try
         {
-            var jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
+            Utf8JsonWriter jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
 
             try
             {
@@ -782,9 +782,9 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 throw;
             }
 
-            var payload = payloadBuffer.WrittenMemory;
-            var validator = _validatorFactory?.GetOrCreate(schemaEntry.Schema!);
-            var validationRules = _validationRulesFactory?.GetOrCreate(schemaEntry.Schema!);
+            ReadOnlyMemory<byte> payload = payloadBuffer.WrittenMemory;
+            IJsonSchemaValidator? validator = _validatorFactory?.GetOrCreate(schemaEntry.Schema!);
+            IJsonSchemaValidator? validationRules = _validationRulesFactory?.GetOrCreate(schemaEntry.Schema!);
 
             if (_ruleExecutor is null)
             {
@@ -856,7 +856,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
             {
                 totalSize = SchemaIdentityFraming.SchemaIdFrameSize + payload.Length;
-                var span = destination.GetSpan(totalSize);
+                Span<byte> span = destination.GetSpan(totalSize);
                 span[0] = MagicByte;
                 BinaryPrimitives.WriteInt32BigEndian(span.Slice(1, 4), schemaId);
                 payload.Span.CopyTo(span.Slice(SchemaIdentityFraming.SchemaIdFrameSize));
@@ -864,7 +864,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             else
             {
                 totalSize = payload.Length;
-                var span = destination.GetSpan(totalSize);
+                Span<byte> span = destination.GetSpan(totalSize);
                 SchemaIdentitySerialization.WriteIdentity(
                     span,
                     context,
@@ -892,7 +892,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         SerializationContext context,
         in SerializerPreparationAdmission admission)
     {
-        var schemaEntry = SubjectSchemaIdCache.FromAdmission(
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry schemaEntry = SubjectSchemaIdCache.FromAdmission(
             context.Topic,
             context.Component == SerializationComponent.Key,
             admission);
@@ -909,16 +909,16 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         where TWriter : IBufferWriter<byte>
         , allows ref struct
     {
-        var schemaId = schemaEntry.SchemaId;
+        int schemaId = schemaEntry.SchemaId;
 
         using var payloadLease = new SchemaRegistryBuffers.Lease();
-        var payloadBuffer = payloadLease.Buffer;
+        ArrayBufferWriter<byte> payloadBuffer = payloadLease.Buffer;
 
-        var writerCache = t_writerCache ?? new JsonWriterCache();
+        JsonWriterCache writerCache = t_writerCache ?? new JsonWriterCache();
         t_writerCache = null;
         try
         {
-            var jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
+            Utf8JsonWriter jsonWriter = writerCache.GetWriter(payloadBuffer, _jsonTypeInfo?.Options ?? _jsonOptions!);
 
             try
             {
@@ -931,9 +931,9 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 throw;
             }
 
-            var payload = payloadBuffer.WrittenMemory;
-            var validator = _validatorFactory?.GetOrCreate(schemaEntry.Schema!);
-            var validationRules = _validationRulesFactory?.GetOrCreate(schemaEntry.Schema!);
+            ReadOnlyMemory<byte> payload = payloadBuffer.WrittenMemory;
+            IJsonSchemaValidator? validator = _validatorFactory?.GetOrCreate(schemaEntry.Schema!);
+            IJsonSchemaValidator? validationRules = _validationRulesFactory?.GetOrCreate(schemaEntry.Schema!);
             if (_ruleExecutor is null)
             {
                 if (validationRules is null)
@@ -1004,7 +1004,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             if (_schemaIdStrategy == SchemaIdSerializerStrategy.Prefix)
             {
                 totalSize = SchemaIdentityFraming.SchemaIdFrameSize + payload.Length;
-                var span = destination.GetSpan(totalSize);
+                Span<byte> span = destination.GetSpan(totalSize);
                 span[0] = MagicByte;
                 BinaryPrimitives.WriteInt32BigEndian(span.Slice(1, 4), schemaId);
                 payload.Span.CopyTo(span.Slice(SchemaIdentityFraming.SchemaIdFrameSize));
@@ -1012,7 +1012,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             else
             {
                 totalSize = payload.Length;
-                var span = destination.GetSpan(totalSize);
+                Span<byte> span = destination.GetSpan(totalSize);
                 SchemaIdentitySerialization.WriteIdentity(
                     span,
                     context,
@@ -1036,7 +1036,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
     private SerializerPreparationAdmission ToAdmission(in ResolvedSchemaContext context)
     {
-        var schemaGuidFrame = _schemaIdStrategy == SchemaIdSerializerStrategy.Header
+        byte[]? schemaGuidFrame = _schemaIdStrategy == SchemaIdSerializerStrategy.Header
             ? context.SchemaGuidFrame
             : null;
         return new(context.Subject, context.SchemaId, context.Schema, schemaGuidFrame);
@@ -1044,7 +1044,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContext(string topic, bool isKey)
     {
-        if (_subjectSchemaIdCache.TryGet(topic, isKey, out var cached))
+        if (_subjectSchemaIdCache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
@@ -1056,10 +1056,10 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContextSlow(string topic, bool isKey)
     {
         var state = _asyncSubjectNameStrategy as SerializerSubjectNameStrategyState;
-        var cache = state is not null
+        SubjectSchemaIdCache cache = state is not null
             ? Volatile.Read(ref state.Cache)
             : _subjectSchemaIdCache;
-        if (cache.TryGet(topic, isKey, out var cached))
+        if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
         {
             return cached;
         }
@@ -1097,8 +1097,8 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         if (_asyncSubjectNameStrategy is not null)
         {
             var state = (SerializerSubjectNameStrategyState)_asyncSubjectNameStrategy;
-            var cache = Volatile.Read(ref state.Cache);
-            if (cache.TryGet(topic, isKey, out var cached))
+            SubjectSchemaIdCache cache = Volatile.Read(ref state.Cache);
+            if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached))
             {
                 return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
             }
@@ -1110,9 +1110,9 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 cancellationToken);
         }
 
-        var standardCache = _subjectSchemaIdCache;
-        var subject = GetSubjectName(topic, isKey);
-        var resolved = _schemaCache.ResolveAsync(
+        SubjectSchemaIdCache standardCache = _subjectSchemaIdCache;
+        string subject = GetSubjectName(topic, isKey);
+        ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolved = _schemaCache.ResolveAsync(
             subject,
             _schema,
             this,
@@ -1121,7 +1121,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             cancellationToken);
         if (resolved.IsCompletedSuccessfully)
         {
-            var value = resolved.Result;
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = resolved.Result;
             return new ValueTask<ResolvedSchemaContext>(ToResolvedContext(
                 standardCache.CacheEntry(
                     topic,
@@ -1139,7 +1139,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             SubjectSchemaIdCache cache,
             ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> resolved)
         {
-            var value = await resolved.ConfigureAwait(false);
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await resolved.ConfigureAwait(false);
             return ToResolvedContext(cache.CacheEntry(
                 topic,
                 isKey,
@@ -1155,14 +1155,14 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         CancellationToken cancellationToken)
     {
         var state = (SerializerSubjectNameStrategyState)_asyncSubjectNameStrategy!;
-        for (var attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
+        for (int attempt = 0; attempt < MaxAssociatedNameInvalidationRetries; attempt++)
         {
-            var subject = await state.GetSubjectNameAsync(
+            string subject = await state.GetSubjectNameAsync(
                 topic,
                 _recordName,
                 isKey,
                 cancellationToken).ConfigureAwait(false);
-            var value = await _schemaCache.ResolveAsync(
+            SubjectSchemaIdCache.SubjectSchemaIdCacheValue value = await _schemaCache.ResolveAsync(
                 subject,
                 _schema,
                 this,
@@ -1171,7 +1171,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 cancellationToken).ConfigureAwait(false);
             if (ReferenceEquals(cache, Volatile.Read(ref state.Cache)))
             {
-                var cached = cache.CacheEntry(
+                SubjectSchemaIdCache.SubjectSchemaIdCacheEntry cached = cache.CacheEntry(
                     topic,
                     isKey,
                     subject,
@@ -1183,7 +1183,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             }
 
             cache = Volatile.Read(ref state.Cache);
-            if (cache.TryGet(topic, isKey, out var current))
+            if (cache.TryGet(topic, isKey, out SubjectSchemaIdCache.SubjectSchemaIdCacheEntry current))
             {
                 return ToResolvedContext(current);
             }
@@ -1210,8 +1210,8 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     {
         if (_schemaSelectionMode == SchemaSelectionMode.ExplicitId)
         {
-            var schemaId = _useSchemaId!.Value;
-            var explicitSchema = await _schemaRegistry.GetSchemaAsync(
+            int schemaId = _useSchemaId!.Value;
+            Schema explicitSchema = await _schemaRegistry.GetSchemaAsync(
                     schemaId,
                     subject,
                     cancellationToken)
@@ -1229,7 +1229,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
         if (_schemaSelectionMode == SchemaSelectionMode.Latest)
         {
-            var latest = await _schemaRegistry.GetSchemaBySubjectAsync(
+            RegisteredSchema latest = await _schemaRegistry.GetSchemaBySubjectAsync(
                     subject,
                     "latest",
                     cancellationToken)
@@ -1246,7 +1246,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
         if (_schemaSelectionMode == SchemaSelectionMode.AutoRegister)
         {
-            var schemaId = _normalizeSchemas
+            int schemaId = _normalizeSchemas
                 ? await _schemaRegistry.GetOrRegisterSchemaAsync(
                     subject,
                     schema,
@@ -1256,7 +1256,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                     subject,
                     schema,
                     cancellationToken).ConfigureAwait(false);
-            var registeredSchema = _ruleExecutor is SchemaRegistryRuleExecutor
+            Schema registeredSchema = _ruleExecutor is SchemaRegistryRuleExecutor
                 ? await _schemaRegistry.GetSchemaAsync(schemaId, subject, cancellationToken).ConfigureAwait(false)
                 : _validatorFactory is not null || _validationRulesFactory is not null
                     ? await _schemaRegistry.GetSchemaAsync(schemaId, cancellationToken).ConfigureAwait(false)
@@ -1270,7 +1270,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                 .ConfigureAwait(false);
         }
 
-        var registered = await LookupConfiguredSchemaAsync(subject, schema, cancellationToken)
+        RegisteredSchema registered = await LookupConfiguredSchemaAsync(subject, schema, cancellationToken)
             .ConfigureAwait(false);
         ValidateSchemaFormat(registered.Id, registered.Schema);
         return await CreateResolvedValueAsync(
@@ -1303,11 +1303,11 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             // JSON schemas do not carry those fields, so recover the newest semantic match and
             // retain its registered rule metadata on this cached cold path.
             var configuredDocument = JsonNode.Parse(configuredSchema.SchemaString);
-            var versions = await _schemaRegistry.GetVersionsAsync(subject, cancellationToken)
+            IReadOnlyList<int> versions = await _schemaRegistry.GetVersionsAsync(subject, cancellationToken)
                 .ConfigureAwait(false);
-            for (var index = versions.Count - 1; index >= 0; index--)
+            for (int index = versions.Count - 1; index >= 0; index--)
             {
-                var candidate = await _schemaRegistry.GetSchemaBySubjectAsync(
+                RegisteredSchema candidate = await _schemaRegistry.GetSchemaBySubjectAsync(
                         subject,
                         versions[index].ToString(CultureInfo.InvariantCulture),
                         cancellationToken)
@@ -1735,7 +1735,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         {
             return _ruleExecutor is not null
                 && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
-                && DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId)
+                && DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId)
                     ? prefixSubjectNames.PrepareAsync(
                         _schemaRegistry,
                         prefixSchemaId,
@@ -1746,7 +1746,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                     : default;
         }
 
-        var identity = ReadIdentity(data, identityHeader, out _);
+        SchemaIdentity identity = ReadIdentity(data, identityHeader, out _);
         if (identity.SchemaGuid is { } schemaGuid)
         {
             return new ValueTask(GetGuidSchemaAsync(
@@ -1804,13 +1804,13 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         {
             if (_ruleExecutor is not null
                 && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
-                && DeserializerSubjectNameCache.TryReadSchemaId(data, out var prefixSchemaId))
+                && DeserializerSubjectNameCache.TryReadSchemaId(data, out int prefixSchemaId))
             {
                 if (!prefixSubjectNames.TryGetPreparedSubject(
                         prefixSchemaId,
                         context.Topic,
                         context.Component == SerializationComponent.Key,
-                        out var prepared))
+                        out DeserializerSubjectNameCache.PreparedSubject prepared))
                 {
                     value = default!;
                     return false;
@@ -1823,7 +1823,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             return true;
         }
 
-        var identity = ReadIdentity(data, identityHeader, out var payloadOffset);
+        SchemaIdentity identity = ReadIdentity(data, identityHeader, out int payloadOffset);
         if (identity.SchemaGuid is { } schemaGuid)
         {
             var key = new GuidTopicKey(
@@ -1844,7 +1844,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                     identity.SchemaId!.Value,
                     context.Topic,
                     context.Component == SerializationComponent.Key,
-                    out var prepared))
+                    out DeserializerSubjectNameCache.PreparedSubject prepared))
             {
                 value = default!;
                 return false;
@@ -1874,7 +1874,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         SerializationContext context,
         in RecordHeaderRoutingLookup headers)
     {
-        Header? identityHeader = headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
+        Header? identityHeader = headers.TryGetLast(GetIdentityHeaderName(context.Component), out Header header)
             ? header
             : null;
         return DeserializeCore(data, context, identityHeader, preparedSubject: null);
@@ -1902,7 +1902,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             return default!;
         }
 
-        var identity = ReadIdentity(data, identityHeader, out var payloadOffset);
+        SchemaIdentity identity = ReadIdentity(data, identityHeader, out int payloadOffset);
         return DeserializeCore(data, context, identity, payloadOffset, preparedSubject);
     }
 
@@ -1913,13 +1913,13 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         int payloadOffset,
         string? preparedSubject)
     {
-        var schemaId = identity.SchemaId ?? -1;
-        var guidSchema = identity.SchemaGuid is { } schemaGuid
+        int schemaId = identity.SchemaId ?? -1;
+        GuidResolvedSchema? guidSchema = identity.SchemaGuid is { } schemaGuid
             ? GetGuidSchemaCached(schemaGuid, context)
             : null;
 
         // Extract JSON payload and deserialize
-        var payload = data[payloadOffset..];
+        ReadOnlyMemory<byte> payload = data[payloadOffset..];
         Schema schema;
         if (_ruleExecutor is not null)
         {
@@ -1960,7 +1960,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                     SchemaRegistryPayloadFormat.Json);
                 try
                 {
-                    var validationRules = _validationRulesFactory?.GetOrCreate(schema);
+                    IJsonSchemaValidator? validationRules = _validationRulesFactory?.GetOrCreate(schema);
                     if (_ruleExecutor is SchemaRegistryRuleExecutor builtInRuleExecutor && validationRules is not null)
                     {
                         payload = builtInRuleExecutor.TransformDeserializedPayload(
@@ -1992,7 +1992,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             }
             else
             {
-                var migration = _validationRulesExecution == ValidationRulesExecution.BeforeDomainRules
+                SchemaRegistryMigrationRunner.MigrationResult migration = _validationRulesExecution == ValidationRulesExecution.BeforeDomainRules
                     ? _migrationRunner.TransformWithBeforeDomainValidation(
                         payload,
                         schemaId,
@@ -2043,8 +2043,8 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             JsonSchemaValidationOptions validationOptions,
             ISchemaRegistryRuleExecutor? ruleExecutor)
     {
-        var validatorFactory = validationOptions.GetDeserializerFactory();
-        var validationRulesFactory = validationOptions.GetValidationRulesFactory(ruleExecutor);
+        IJsonSchemaValidatorFactory? validatorFactory = validationOptions.GetDeserializerFactory();
+        IJsonSchemaValidatorFactory? validationRulesFactory = validationOptions.GetValidationRulesFactory(ruleExecutor);
         if (ruleExecutor is not null || validationRulesFactory is null)
         {
             return (validatorFactory, validationRulesFactory);
@@ -2066,7 +2066,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             context.Topic,
             context.Component == SerializationComponent.Key,
             _subjectNames?.Generation ?? 0);
-        if (!_guidSchemaCache.TryGetValue(key, out var lazy))
+        if (!_guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy))
         {
             lazy = _guidSchemaCache.GetOrAdd(
                 key,
@@ -2074,7 +2074,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                 this);
         }
 
-        var task = lazy.Value;
+        Task<GuidResolvedSchema> task = lazy.Value;
         return task.IsCompletedSuccessfully
             ? task.Result
             : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
@@ -2082,7 +2082,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
 
     private bool HasResolvedGuidSchema(GuidTopicKey key)
     {
-        return _guidSchemaCache.TryGetValue(key, out var lazy)
+        return _guidSchemaCache.TryGetValue(key, out Lazy<Task<GuidResolvedSchema>>? lazy)
         && lazy.IsValueCreated
         && lazy.Value.IsCompletedSuccessfully;
     }
@@ -2091,7 +2091,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var lazy = _guidSchemaCache.GetOrAdd(
+        Lazy<Task<GuidResolvedSchema>> lazy = _guidSchemaCache.GetOrAdd(
             key,
             static (cacheKey, deserializer) => deserializer.CreateGuidSchemaLazy(cacheKey),
             this);
@@ -2107,7 +2107,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
     {
         try
         {
-            var resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
+            GuidResolvedSchema resolved = await SchemaRegistryOperationTimeout.ExecuteAsync(
                     cancellationToken => FetchGuidSchemaCoreAsync(key, cancellationToken),
                     SchemaRegistryTimeout,
                     $"Schema GUID {key.SchemaGuid:D} resolution timed out.")
@@ -2131,7 +2131,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         GuidTopicKey key,
         CancellationToken cancellationToken)
     {
-        var unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
+        Schema unscopedSchema = await _schemaRegistry.GetSchemaByGuidAsync(
                 key.SchemaGuid.ToString("D"),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -2146,7 +2146,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             return new GuidResolvedSchema(-1, null, unscopedSchema);
         }
 
-        var subject = _subjectNames is null
+        string subject = _subjectNames is null
             ? SubjectNameResolver.GetTopicSubjectName(key.Topic, key.IsKey)
             : await _subjectNames.ResolveSubjectNameAsync(
                     unscopedSchema,
@@ -2155,13 +2155,13 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                     FallbackRecordName,
                     cancellationToken)
                 .ConfigureAwait(false);
-        var registered = await _schemaRegistry.LookupSchemaAsync(
+        RegisteredSchema registered = await _schemaRegistry.LookupSchemaAsync(
                 subject,
                 unscopedSchema,
                 ignoreDeletedSchemas: true,
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
-        if (!Guid.TryParse(registered.Guid, out var registeredGuid) || registeredGuid != key.SchemaGuid)
+        if (!Guid.TryParse(registered.Guid, out Guid registeredGuid) || registeredGuid != key.SchemaGuid)
         {
             throw new InvalidDataException(
                 $"Schema Registry returned a conflicting GUID for subject '{subject}'.");
@@ -2205,12 +2205,12 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         Header? identityHeader,
         out int payloadOffset)
     {
-        var identity = SchemaIdentityFraming.Read(
+        SchemaIdentity identity = SchemaIdentityFraming.Read(
             data.Span,
             identityHeader,
             _schemaIdStrategy,
             out payloadOffset,
-            out var trailingHeaderData);
+            out ReadOnlyMemory<byte> trailingHeaderData);
         if (!trailingHeaderData.IsEmpty)
         {
             throw new InvalidDataException("JSON schema identity headers cannot contain trailing data.");
@@ -2228,7 +2228,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             return null;
         }
 
-        return headers.TryGetLastSchemaIdentity(context.Component, out var header)
+        return headers.TryGetLastSchemaIdentity(context.Component, out Header header)
             ? header
             : null;
     }
@@ -2239,7 +2239,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
     {
         return context is not { IsNull: true, Component: SerializationComponent.Value }
         && _schemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
-        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
+        && headers.TryGetLast(GetIdentityHeaderName(context.Component), out Header header)
             ? header
             : null;
     }
@@ -2254,7 +2254,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
 
     private string GetSubjectName(int schemaId, Schema schema, SerializationContext context)
     {
-        var isKey = context.Component == SerializationComponent.Key;
+        bool isKey = context.Component == SerializationComponent.Key;
         return _subjectNames?.GetSubjectName(
                 schemaId,
                 schema,

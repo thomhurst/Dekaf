@@ -54,7 +54,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     internal void Register(ShareConsumeBatch<TKey, TValue> batch)
     {
         ThrowIfDisposed();
-        var storage = batch.Storage;
+        ShareBatchStorage<TKey, TValue> storage = batch.Storage;
         if (storage.Tracker is not null)
         {
             throw new InvalidOperationException("The batch is already tracked.");
@@ -65,7 +65,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             return;
         }
 
-        if (!_partitions.TryGetValue(storage.TopicPartition, out var partition))
+        if (!_partitions.TryGetValue(storage.TopicPartition, out PartitionIndex? partition))
         {
             partition = PartitionIndex.Rent(this);
             _partitions.Add(storage.TopicPartition, partition);
@@ -90,7 +90,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     internal void AddGap(TopicPartition topicPartition, long firstOffset, long lastOffset)
     {
         ThrowIfDisposed();
-        if (!_partitions.TryGetValue(topicPartition, out var partition))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionIndex? partition))
         {
             partition = PartitionIndex.Rent(this);
             _partitions.Add(topicPartition, partition);
@@ -103,9 +103,9 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     {
         ThrowIfDisposed();
         var result = new Dictionary<TopicPartition, List<AcknowledgementBatchData>>();
-        foreach (var (partition, index) in _partitions)
+        foreach ((TopicPartition partition, PartitionIndex? index) in _partitions)
         {
-            var batches = index.Flush(releaseImplicit);
+            List<AcknowledgementBatchData>? batches = index.Flush(releaseImplicit);
             if (batches is not null)
             {
                 result.Add(partition, batches);
@@ -139,14 +139,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             return;
         }
 
-        foreach (var (partition, batches) in acknowledgements)
+        foreach ((TopicPartition partition, List<AcknowledgementBatchData>? batches) in acknowledgements)
         {
-            if (!_partitions.TryGetValue(partition, out var index))
+            if (!_partitions.TryGetValue(partition, out PartitionIndex? index))
             {
                 continue;
             }
 
-            foreach (var batch in batches)
+            foreach (AcknowledgementBatchData batch in batches)
             {
                 index.Complete(batch, successful, dropRenewals);
             }
@@ -170,7 +170,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
     internal void Prune()
     {
-        foreach (var partition in _partitions.Values)
+        foreach (PartitionIndex partition in _partitions.Values)
         {
             partition.Prune();
         }
@@ -180,7 +180,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     {
         ThrowIfDisposed();
         List<ShareConsumeBatch<TKey, TValue>>? batches = null;
-        foreach (var storage in _storages)
+        foreach (ShareBatchStorage<TKey, TValue> storage in _storages)
         {
             if (maxRecords <= 0)
             {
@@ -188,10 +188,10 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             }
 
             int[]? indices = null;
-            var count = 0;
-            for (var index = storage.ReplayStart; index < storage.Count && count < maxRecords; index++)
+            int count = 0;
+            for (int index = storage.ReplayStart; index < storage.Count && count < maxRecords; index++)
             {
-                ref readonly var entry = ref storage.Entries[index];
+                ref readonly ShareBatchEntry<TKey, TValue> entry = ref storage.Entries[index];
                 if (!entry.Renewed || entry.Superseded)
                 {
                     if (indices is null)
@@ -221,8 +221,8 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
     private void ReleaseCompletedStorage(ShareBatchStorage<TKey, TValue> storage)
     {
-        var index = storage.TrackerIndex;
-        var moved = _storages[^1];
+        int index = storage.TrackerIndex;
+        ShareBatchStorage<TKey, TValue> moved = _storages[^1];
         _storages[index] = moved;
         moved.TrackerIndex = index;
         _storages.RemoveAt(_storages.Count - 1);
@@ -250,7 +250,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     internal void RemoveOutsideAssignment(TopicPartitionSet assignment)
     {
         List<TopicPartition>? removed = null;
-        foreach (var topicPartition in _partitions.Keys)
+        foreach (TopicPartition topicPartition in _partitions.Keys)
         {
             if (assignment.Contains(topicPartition))
             {
@@ -265,15 +265,15 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             return;
         }
 
-        for (var storageIndex = _storages.Count - 1; storageIndex >= 0; storageIndex--)
+        for (int storageIndex = _storages.Count - 1; storageIndex >= 0; storageIndex--)
         {
-            var storage = _storages[storageIndex];
+            ShareBatchStorage<TKey, TValue> storage = _storages[storageIndex];
             if (assignment.Contains(storage.TopicPartition))
             {
                 continue;
             }
 
-            for (var index = 0; index < storage.Count; index++)
+            for (int index = 0; index < storage.Count; index++)
             {
                 storage.Supersede(index);
             }
@@ -282,7 +282,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             ReleaseCompletedStorage(storage);
         }
 
-        foreach (var topicPartition in removed)
+        foreach (TopicPartition topicPartition in removed)
         {
             _partitions[topicPartition].Dispose();
             _partitions.Remove(topicPartition);
@@ -291,9 +291,9 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
     internal void Clear()
     {
-        foreach (var storage in _storages)
+        foreach (ShareBatchStorage<TKey, TValue> storage in _storages)
         {
-            for (var index = 0; index < storage.Count; index++)
+            for (int index = 0; index < storage.Count; index++)
             {
                 storage.Supersede(index);
             }
@@ -304,7 +304,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         }
 
         _storages.Clear();
-        foreach (var partition in _partitions.Values)
+        foreach (PartitionIndex partition in _partitions.Values)
         {
             partition.Dispose();
         }
@@ -314,7 +314,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
     internal void ReleaseActiveAcquisitions()
     {
-        foreach (var storage in _storages)
+        foreach (ShareBatchStorage<TKey, TValue> storage in _storages)
         {
             storage.ReleaseActiveAcquisitions();
         }
@@ -343,14 +343,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         internal static PartitionIndex Rent(ShareBatchAcknowledgements<TKey, TValue> owner)
         {
-            var index = s_pool.Rent();
+            PartitionIndex index = s_pool.Rent();
             index.Owner = owner;
             return index;
         }
 
         internal void AddGap(long firstOffset, long lastOffset)
         {
-            var gaps = _gaps ??= [];
+            List<AcknowledgementBatchData> gaps = _gaps ??= [];
             if (gaps.Count == 0)
             {
                 Owner._gapPartitionCount++;
@@ -369,13 +369,13 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         // rejects overlapping batches, so keep the ranges sorted and disjoint.
         private static void MergeGap(List<AcknowledgementBatchData> gaps, long firstOffset, long lastOffset)
         {
-            var start = gaps.Count;
+            int start = gaps.Count;
             while (start > 0 && gaps[start - 1].LastOffset + 1 >= firstOffset)
             {
                 start--;
             }
 
-            var end = start;
+            int end = start;
             while (end < gaps.Count && gaps[end].FirstOffset <= lastOffset + 1)
             {
                 firstOffset = Math.Min(firstOffset, gaps[end].FirstOffset);
@@ -449,10 +449,10 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 Compact();
             }
 
-            var required = checked(_count + storage.Count);
+            int required = checked(_count + storage.Count);
             if (_records.Length < required)
             {
-                var larger = ArrayPool<IndexedRecord>.Shared.Rent(required);
+                IndexedRecord[] larger = ArrayPool<IndexedRecord>.Shared.Rent(required);
                 _records.AsSpan(0, _count).CopyTo(larger);
                 if (_records.Length != 0)
                 {
@@ -467,7 +467,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 // Normal response batches extend the ordered index. Only overlaps need
                 // the merge below; copying the entire prefix for each batch is quadratic.
-                for (var index = 0; index < storage.Count; index++)
+                for (int index = 0; index < storage.Count; index++)
                 {
                     _records[_count++] = new IndexedRecord(
                         storage.BaseOffset + storage.Entries[index].Raw.OffsetDelta, storage, index);
@@ -479,13 +479,13 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 return;
             }
 
-            var existing = _count - 1;
-            var incoming = storage.Count - 1;
-            var destination = required - 1;
+            int existing = _count - 1;
+            int incoming = storage.Count - 1;
+            int destination = required - 1;
             while (existing >= 0 && incoming >= 0)
             {
-                var offset = storage.BaseOffset + storage.Entries[incoming].Raw.OffsetDelta;
-                var previous = _records[existing];
+                long offset = storage.BaseOffset + storage.Entries[incoming].Raw.OffsetDelta;
+                IndexedRecord previous = _records[existing];
                 if (previous.Offset > offset)
                 {
                     _records[destination--] = previous;
@@ -540,7 +540,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 return;
             }
 
-            for (var index = 0; index < storage.Count; index++)
+            for (int index = 0; index < storage.Count; index++)
             {
                 if (storage.Entries[index].PendingAcknowledgement != 0)
                 {
@@ -557,8 +557,8 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             }
 
             List<AcknowledgementBatchData>? batches = null;
-            var index = LowerBound(_firstPending);
-            var lastOffset = _lastPending;
+            int index = LowerBound(_firstPending);
+            long lastOffset = _lastPending;
             while (index < _count && _records[index].Offset <= lastOffset)
             {
                 while (index < _count && _records[index].Offset <= lastOffset && Pending(index) == 0)
@@ -571,7 +571,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     break;
                 }
 
-                var first = index;
+                int first = index;
                 // A zero type is GAP on the wire, which archives the record. End the run at
                 // the first entry without a pending disposition instead of spanning it.
                 while (index + 1 < _count && _records[index].Offset != long.MaxValue
@@ -582,18 +582,18 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     index++;
                 }
 
-                var lastPending = index;
-                var types = new byte[lastPending - first + 1];
-                for (var item = first; item <= lastPending; item++)
+                int lastPending = index;
+                byte[] types = new byte[lastPending - first + 1];
+                for (int item = first; item <= lastPending; item++)
                 {
-                    var type = Pending(item);
+                    byte type = Pending(item);
                     if (type == ShareBatchStorage<TKey, TValue>.ImplicitDelivery)
                     {
                         type = (byte)(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
                     }
 
                     types[item - first] = type;
-                    var record = _records[item];
+                    IndexedRecord record = _records[item];
                     record.Storage!.Submit(record.Index, type, types);
                 }
 
@@ -617,23 +617,23 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 return;
             }
 
-            var index = LowerBound(batch.FirstOffset);
+            int index = LowerBound(batch.FirstOffset);
             while (index < _count && _records[index].Offset <= batch.LastOffset)
             {
-                var position = index++;
-                var record = _records[position];
+                int position = index++;
+                IndexedRecord record = _records[position];
                 if (record.Storage is null)
                 {
                     continue;
                 }
 
-                var typeIndex = record.Offset - batch.FirstOffset;
+                long typeIndex = record.Offset - batch.FirstOffset;
                 if ((ulong)typeIndex >= (ulong)batch.OffsetCount)
                 {
                     continue;
                 }
 
-                var type = batch.GetAcknowledgeType((int)typeIndex);
+                byte type = batch.GetAcknowledgeType((int)typeIndex);
                 if (type != 0)
                 {
                     record.Storage.Complete(record.Index, type, batch.AcknowledgeTypes, successful, dropRenewals);
@@ -646,11 +646,11 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         private int LowerBound(long offset)
         {
-            var low = _start;
-            var high = _count;
+            int low = _start;
+            int high = _count;
             while (low < high)
             {
-                var middle = low + ((high - low) >> 1);
+                int middle = low + ((high - low) >> 1);
                 if (_records[middle].Offset < offset)
                 {
                     low = middle + 1;
@@ -666,7 +666,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         private byte Pending(int index)
         {
-            var record = _records[index];
+            IndexedRecord record = _records[index];
             return record.Storage?.Entries[record.Index].PendingAcknowledgement ?? 0;
         }
 
@@ -678,11 +678,11 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 return;
             }
 
-            var first = LowerBound(storage.BaseOffset + storage.Entries[0].Raw.OffsetDelta);
-            var lastOffset = storage.BaseOffset + storage.Entries[storage.Count - 1].Raw.OffsetDelta;
+            int first = LowerBound(storage.BaseOffset + storage.Entries[0].Raw.OffsetDelta);
+            long lastOffset = storage.BaseOffset + storage.Entries[storage.Count - 1].Raw.OffsetDelta;
             // Any other open lease contains only renewal entries, which retain their
             // renewal/pending/submission state. Original unread entries can be removed now.
-            for (var index = first; index < _count && _records[index].Offset <= lastOffset; index++)
+            for (int index = first; index < _count && _records[index].Offset <= lastOffset; index++)
             {
                 if (ReferenceEquals(_records[index].Storage, storage))
                 {
@@ -697,16 +697,16 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         {
             // A lone original batch needs one compacting pass and bulk clear, rather
             // than a tombstone write and storage-removal check for every unread record.
-            var retained = 0;
-            for (var index = _start; index < _count; index++)
+            int retained = 0;
+            for (int index = _start; index < _count; index++)
             {
-                var record = _records[index];
+                IndexedRecord record = _records[index];
                 if (record.Storage is null)
                 {
                     continue;
                 }
 
-                ref readonly var entry = ref storage.Entries[record.Index];
+                ref readonly ShareBatchEntry<TKey, TValue> entry = ref storage.Entries[record.Index];
                 if (entry.Settled || entry.Superseded || (entry.PendingAcknowledgement == 0
                     && entry.SubmittedAcknowledgement == 0 && !entry.Renewed))
                 {
@@ -727,13 +727,13 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         private void PruneRecord(int index, bool originalLeaseClosed = false)
         {
-            var record = _records[index];
+            IndexedRecord record = _records[index];
             if (record.Storage is not { } storage)
             {
                 return;
             }
 
-            ref readonly var entry = ref storage.Entries[record.Index];
+            ref readonly ShareBatchEntry<TKey, TValue> entry = ref storage.Entries[record.Index];
             if (!entry.Settled && !entry.Superseded &&
                 ((!originalLeaseClosed && storage.OpenLeases != 0) || entry.PendingAcknowledgement != 0
                     || entry.SubmittedAcknowledgement != 0 || entry.Renewed))
@@ -765,7 +765,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         internal void Prune()
         {
-            for (var index = _start; index < _count; index++)
+            for (int index = _start; index < _count; index++)
             {
                 PruneRecord(index);
             }
@@ -775,8 +775,8 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         private void Compact()
         {
-            var retained = 0;
-            for (var index = _start; index < _count; index++)
+            int retained = 0;
+            for (int index = _start; index < _count; index++)
             {
                 if (_records[index].Storage is not null)
                 {

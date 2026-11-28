@@ -53,8 +53,8 @@ public class TraceContextInjectionBenchmarks
     {
         _headers.Clear();
         Diagnostics.TraceContextPropagator.InjectTraceContext(_headers, _activity);
-        var offset = 0;
-        var traceparent = _headers[0];
+        int offset = 0;
+        Header traceparent = _headers[0];
         HeaderProtocol.Encode(in traceparent, _destination, ref offset);
         return offset;
     }
@@ -96,9 +96,9 @@ public class TraceContextInjectionBenchmarks
         Diagnostics.TraceContextPropagator.InjectTraceContext(
             _tracestateHeaders,
             _tracestateActivity);
-        var offset = 0;
-        var traceparent = _tracestateHeaders[0];
-        var tracestate = _tracestateHeaders[1];
+        int offset = 0;
+        Header traceparent = _tracestateHeaders[0];
+        Header tracestate = _tracestateHeaders[1];
         HeaderProtocol.Encode(in traceparent, _tracestateDestination, ref offset);
         HeaderProtocol.Encode(in tracestate, _tracestateDestination, ref offset);
         return offset;

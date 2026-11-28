@@ -59,7 +59,7 @@ public static class DekafKafkaBuilderExtensions
 
         // DI owns the admin client, so it is reused across checks and disposed with the AppHost.
         // Keying it per resource keeps each broker's check on its own connection string.
-        var healthCheckKey = $"{name}_check";
+        string healthCheckKey = $"{name}_check";
         builder.Services.AddKeyedSingleton<IAdminClient>(healthCheckKey, (_, _) => new AdminClientBuilder()
             .WithBootstrapServers(connectionString ?? throw new InvalidOperationException("Connection string is unavailable"))
             .Build());
@@ -100,17 +100,17 @@ public static class DekafKafkaBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        var application = builder.ApplicationBuilder;
+        IDistributedApplicationBuilder application = builder.ApplicationBuilder;
         if (application.Resources.OfType<DekafKafkaUIContainerResource>().SingleOrDefault() is { } existing)
         {
-            var existingBuilder = application.CreateResourceBuilder(existing);
+            IResourceBuilder<DekafKafkaUIContainerResource> existingBuilder = application.CreateResourceBuilder(existing);
             configureContainer?.Invoke(existingBuilder);
             existingBuilder.WithRelationship(builder.Resource, ManagesRelationship);
             return builder;
         }
 
         var kafkaUi = new DekafKafkaUIContainerResource(containerName ?? "kafka-ui");
-        var kafkaUiBuilder = application.AddResource(kafkaUi)
+        IResourceBuilder<DekafKafkaUIContainerResource> kafkaUiBuilder = application.AddResource(kafkaUi)
             .WithImage(ContainerImageTags.KafkaUiImage, ContainerImageTags.KafkaUiTag)
             .WithImageRegistry(ContainerImageTags.Registry)
             .WithIconName("WindowDatabase")
@@ -126,7 +126,7 @@ public static class DekafKafkaBuilderExtensions
                 return Task.CompletedTask;
             }
 
-            foreach (var kafka in @event.Model.Resources.OfType<DekafKafkaServerResource>())
+            foreach (DekafKafkaServerResource kafka in @event.Model.Resources.OfType<DekafKafkaServerResource>())
             {
                 kafkaUiBuilder.WithRelationship(kafka, ManagesRelationship);
                 application.CreateResourceBuilder(kafka).WithUrl($"{kafkaUi.PrimaryEndpoint.Property(EndpointProperty.Url)}", "Manage");
@@ -138,8 +138,8 @@ public static class DekafKafkaBuilderExtensions
         // Evaluated when the container starts, so brokers added after WithKafkaUI are included.
         kafkaUiBuilder.WithEnvironment(context =>
         {
-            var index = 0;
-            foreach (var kafka in application.Resources.OfType<DekafKafkaServerResource>())
+            int index = 0;
+            foreach (DekafKafkaServerResource kafka in application.Resources.OfType<DekafKafkaServerResource>())
             {
                 ConfigureKafkaUIContainer(context, kafka.InternalEndpoint, index++);
             }
@@ -200,7 +200,7 @@ public static class DekafKafkaBuilderExtensions
     {
         // The apache/kafka image maps KAFKA_* variables to server properties:
         // https://github.com/apache/kafka/blob/trunk/docker/examples/README.md
-        var environment = context.EnvironmentVariables;
+        Dictionary<string, object> environment = context.EnvironmentVariables;
         environment["KAFKA_NODE_ID"] = "1";
         environment["KAFKA_PROCESS_ROLES"] = "broker,controller";
         environment["KAFKA_CONTROLLER_QUORUM_VOTERS"] = $"1@localhost:{ControllerPort}";
@@ -211,10 +211,10 @@ public static class DekafKafkaBuilderExtensions
         environment["KAFKA_LISTENER_SECURITY_PROTOCOL_MAP"] =
             "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT";
 
-        var primary = resource.PrimaryEndpoint;
-        var @internal = resource.InternalEndpoint;
+        EndpointReference primary = resource.PrimaryEndpoint;
+        EndpointReference @internal = resource.InternalEndpoint;
         // The PLAINTEXT listener is the broker's own loopback (inter-broker) listener, so it is always localhost.
-        var loopbackPort = LoopbackBrokerPort.ToString(CultureInfo.InvariantCulture);
+        string loopbackPort = LoopbackBrokerPort.ToString(CultureInfo.InvariantCulture);
         environment["KAFKA_ADVERTISED_LISTENERS"] = context.ExecutionContext.IsRunMode
             // In run mode, containers reach the broker by resource name on the default Aspire container network.
             ? ReferenceExpression.Create(
@@ -237,7 +237,7 @@ public static class DekafKafkaBuilderExtensions
 
     private static void ConfigureKafkaUIContainer(EnvironmentCallbackContext context, EndpointReference endpoint, int index)
     {
-        var bootstrapServers = context.ExecutionContext.IsRunMode
+        ReferenceExpression bootstrapServers = context.ExecutionContext.IsRunMode
             // In run mode, Kafka UI reaches the broker by resource name on the default Aspire container network.
             ? ReferenceExpression.Create($"{endpoint.Resource.Name}:{endpoint.Property(EndpointProperty.TargetPort)}")
             : ReferenceExpression.Create($"{endpoint.Property(EndpointProperty.HostAndPort)}");

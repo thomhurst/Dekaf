@@ -29,9 +29,9 @@ public class ShareAcknowledgedOffsetsLookupBenchmarks
     public void Setup()
     {
         _batches = ShareAcknowledgedOffsetsBenchmarks.CreateBatches(RecordCount, Sparse, BatchCount);
-        var expectedCount = Sparse ? RecordCount / 2 : RecordCount;
-        var lastBatch = _batches[^1];
-        var expectedLast = lastBatch.LastOffset - (Sparse ? 1 : 0);
+        int expectedCount = Sparse ? RecordCount / 2 : RecordCount;
+        AcknowledgementBatchData lastBatch = _batches[^1];
+        long expectedLast = lastBatch.LastOffset - (Sparse ? 1 : 0);
         if (CreateAndCount() != expectedCount || CreateAndLookupLast() != expectedLast)
         {
             throw new InvalidOperationException("Construction and lookup must preserve acknowledged offsets.");

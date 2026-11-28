@@ -14,7 +14,7 @@ public class RunBenchmarksModule : Module<CommandResult>
 {
     protected override async Task<CommandResult> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
     {
-        var benchmarkProject = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.Benchmarks.csproj");
+        ModularPipelines.FileSystem.FilePath? benchmarkProject = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.Benchmarks.csproj");
         if (benchmarkProject is null)
         {
             throw new InvalidOperationException("Dekaf.Benchmarks.csproj not found");

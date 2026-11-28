@@ -40,7 +40,7 @@ public static class DeadLetterHeaders
         bool includeException)
     {
         // Hoisted: each Headers access on the readonly struct constructs a new lazy wrapper.
-        var originalHeaders = result.Headers;
+        IReadOnlyList<Header> originalHeaders = result.Headers;
         return Build(
             originalHeaders,
             result.Topic,
@@ -83,19 +83,19 @@ public static class DeadLetterHeaders
         int failureCount,
         bool includeException)
     {
-        var dlqHeaderCount = includeException ? 7 : 5;
+        int dlqHeaderCount = includeException ? 7 : 5;
         var headers = new Headers(originalHeaders.Count + dlqHeaderCount);
 
         // Preserve original headers first
-        foreach (var header in originalHeaders)
+        foreach (Header header in originalHeaders)
         {
             headers.Add(header);
         }
 
         // Source metadata
-        var sourceTopic = RetryTopicHeaders.GetSourceTopic(originalHeaders) ?? topic;
-        var sourcePartition = RetryTopicHeaders.GetSourcePartition(originalHeaders) ?? partition;
-        var sourceOffset = RetryTopicHeaders.GetSourceOffset(originalHeaders) ?? offset;
+        string sourceTopic = RetryTopicHeaders.GetSourceTopic(originalHeaders) ?? topic;
+        int sourcePartition = RetryTopicHeaders.GetSourcePartition(originalHeaders) ?? partition;
+        long sourceOffset = RetryTopicHeaders.GetSourceOffset(originalHeaders) ?? offset;
         headers.Add(SourceTopicKey, sourceTopic);
         headers.Add(SourcePartitionKey, DeadLetterHeaderFormatting.FormatInt(sourcePartition));
         headers.Add(SourceOffsetKey, DeadLetterHeaderFormatting.FormatLong(sourceOffset));

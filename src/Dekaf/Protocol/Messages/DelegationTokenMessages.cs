@@ -37,7 +37,7 @@ public sealed class CreateDelegationTokenRequest : IKafkaRequest<CreateDelegatio
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
-        var flexible = IsFlexibleVersion(version);
+        bool flexible = IsFlexibleVersion(version);
 
         if (version >= 3)
         {
@@ -169,10 +169,10 @@ public sealed class CreateDelegationTokenResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = CreateDelegationTokenRequest.IsFlexibleVersion(version);
+        bool flexible = CreateDelegationTokenRequest.IsFlexibleVersion(version);
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
-        var principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
+        string principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
+        string principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
         string? tokenRequesterPrincipalType = null;
         string? tokenRequesterPrincipalName = null;
 
@@ -182,12 +182,12 @@ public sealed class CreateDelegationTokenResponse : IKafkaResponse
             tokenRequesterPrincipalName = DelegationTokenCodec.ReadString(ref reader, flexible);
         }
 
-        var issueTimestampMs = reader.ReadInt64();
-        var expiryTimestampMs = reader.ReadInt64();
-        var maxTimestampMs = reader.ReadInt64();
-        var tokenId = DelegationTokenCodec.ReadString(ref reader, flexible);
-        var hmac = DelegationTokenCodec.ReadBytes(ref reader, flexible);
-        var throttleTimeMs = reader.ReadInt32();
+        long issueTimestampMs = reader.ReadInt64();
+        long expiryTimestampMs = reader.ReadInt64();
+        long maxTimestampMs = reader.ReadInt64();
+        string tokenId = DelegationTokenCodec.ReadString(ref reader, flexible);
+        byte[] hmac = DelegationTokenCodec.ReadBytes(ref reader, flexible);
+        int throttleTimeMs = reader.ReadInt32();
 
         if (flexible)
         {
@@ -244,7 +244,7 @@ public sealed class RenewDelegationTokenRequest : IKafkaRequest<RenewDelegationT
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
-        var flexible = IsFlexibleVersion(version);
+        bool flexible = IsFlexibleVersion(version);
         DelegationTokenCodec.WriteBytes(ref writer, Hmac, flexible);
         writer.WriteInt64(RenewPeriodMs);
 
@@ -279,10 +279,10 @@ public sealed class RenewDelegationTokenResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = RenewDelegationTokenRequest.IsFlexibleVersion(version);
+        bool flexible = RenewDelegationTokenRequest.IsFlexibleVersion(version);
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var expiryTimestampMs = reader.ReadInt64();
-        var throttleTimeMs = reader.ReadInt32();
+        long expiryTimestampMs = reader.ReadInt64();
+        int throttleTimeMs = reader.ReadInt32();
 
         if (flexible)
         {
@@ -331,7 +331,7 @@ public sealed class ExpireDelegationTokenRequest : IKafkaRequest<ExpireDelegatio
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
-        var flexible = IsFlexibleVersion(version);
+        bool flexible = IsFlexibleVersion(version);
         DelegationTokenCodec.WriteBytes(ref writer, Hmac, flexible);
         writer.WriteInt64(ExpiryTimePeriodMs);
 
@@ -366,10 +366,10 @@ public sealed class ExpireDelegationTokenResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = ExpireDelegationTokenRequest.IsFlexibleVersion(version);
+        bool flexible = ExpireDelegationTokenRequest.IsFlexibleVersion(version);
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var expiryTimestampMs = reader.ReadInt64();
-        var throttleTimeMs = reader.ReadInt32();
+        long expiryTimestampMs = reader.ReadInt64();
+        int throttleTimeMs = reader.ReadInt32();
 
         if (flexible)
         {
@@ -414,7 +414,7 @@ public sealed class DescribeDelegationTokenRequest : IKafkaRequest<DescribeDeleg
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
-        var flexible = IsFlexibleVersion(version);
+        bool flexible = IsFlexibleVersion(version);
 
         if (flexible)
         {
@@ -461,9 +461,9 @@ public sealed class DescribeDelegationTokenResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = DescribeDelegationTokenRequest.IsFlexibleVersion(version);
+        bool flexible = DescribeDelegationTokenRequest.IsFlexibleVersion(version);
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var tokens = flexible
+        DescribedDelegationTokenData[] tokens = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => DescribedDelegationTokenData.Read(ref r, v),
                 version,
@@ -474,7 +474,7 @@ public sealed class DescribeDelegationTokenResponse : IKafkaResponse
                 version,
                 minElementSize: 38,
                 maxCount: MaxTokenCount);
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
         if (flexible)
         {
@@ -517,8 +517,8 @@ public sealed class DelegationTokenPrincipalData
 
     public static DelegationTokenPrincipalData Read(ref KafkaProtocolReader reader, bool flexible)
     {
-        var principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
-        var principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
+        string principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
+        string principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
 
         if (flexible)
         {
@@ -581,9 +581,9 @@ public sealed class DescribedDelegationTokenData
 
     public static DescribedDelegationTokenData Read(ref KafkaProtocolReader reader, short version)
     {
-        var flexible = DescribeDelegationTokenRequest.IsFlexibleVersion(version);
-        var principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
-        var principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
+        bool flexible = DescribeDelegationTokenRequest.IsFlexibleVersion(version);
+        string principalType = DelegationTokenCodec.ReadString(ref reader, flexible);
+        string principalName = DelegationTokenCodec.ReadString(ref reader, flexible);
         string? tokenRequesterPrincipalType = null;
         string? tokenRequesterPrincipalName = null;
 
@@ -593,12 +593,12 @@ public sealed class DescribedDelegationTokenData
             tokenRequesterPrincipalName = DelegationTokenCodec.ReadString(ref reader, flexible);
         }
 
-        var issueTimestampMs = reader.ReadInt64();
-        var expiryTimestampMs = reader.ReadInt64();
-        var maxTimestampMs = reader.ReadInt64();
-        var tokenId = DelegationTokenCodec.ReadString(ref reader, flexible);
-        var hmac = DelegationTokenCodec.ReadBytes(ref reader, flexible);
-        var renewers = flexible
+        long issueTimestampMs = reader.ReadInt64();
+        long expiryTimestampMs = reader.ReadInt64();
+        long maxTimestampMs = reader.ReadInt64();
+        string tokenId = DelegationTokenCodec.ReadString(ref reader, flexible);
+        byte[] hmac = DelegationTokenCodec.ReadBytes(ref reader, flexible);
+        DelegationTokenPrincipalData[] renewers = flexible
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, bool f) => DelegationTokenPrincipalData.Read(ref r, f),
                 true,

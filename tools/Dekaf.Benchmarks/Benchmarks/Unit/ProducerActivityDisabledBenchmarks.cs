@@ -84,7 +84,7 @@ public class ProducerActivityDisabledBenchmarks
     [Benchmark]
     public Activity? StartPublishActivity()
     {
-        var headers = _message.Headers!;
+        Headers headers = _message.Headers!;
         headers.Clear();
         if (StoredContext)
         {
@@ -92,7 +92,7 @@ public class ProducerActivityDisabledBenchmarks
             headers.Add(_storedState);
         }
 
-        var activity = _startPublishActivity(_message, out _);
+        Activity? activity = _startPublishActivity(_message, out _);
         activity?.Dispose();
         return activity;
     }

@@ -13,9 +13,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task GetWatermarkOffsets_ReturnsNull_WhenNoDataCached()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -24,7 +24,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         consumer.Assign(tp);
 
         // Act - check watermarks before any consuming
-        var watermarks = consumer.GetWatermarkOffsets(tp);
+        WatermarkOffsets? watermarks = consumer.GetWatermarkOffsets(tp);
 
         // Assert - should return null since no fetch has occurred
         await Assert.That(watermarks).IsNull();
@@ -34,16 +34,16 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task GetWatermarkOffsets_ReturnsCachedValues_AfterConsuming()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Produce some messages first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -54,7 +54,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         }
 
         // Act - consume messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -65,11 +65,11 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
 
         // Consume one message to trigger a fetch
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(result).IsNotNull();
 
         // Now check cached watermarks
-        var watermarks = consumer.GetWatermarkOffsets(tp);
+        WatermarkOffsets? watermarks = consumer.GetWatermarkOffsets(tp);
 
         // Assert - watermarks should now be cached
         await Assert.That(watermarks).IsNotNull();
@@ -81,16 +81,16 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task QueryWatermarkOffsetsAsync_ReturnsCorrectOffsets()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Produce some messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -101,13 +101,13 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         }
 
         // Act - query watermarks directly from cluster
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
         var tp = new TopicPartition(topic, 0);
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Assert
         await Assert.That(watermarks.Low).IsEqualTo(0);
@@ -118,9 +118,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task QueryWatermarkOffsetsAsync_EmptyTopic_ReturnsZeroOffsets()
     {
         // Arrange - create topic but don't produce any messages
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -128,7 +128,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         var tp = new TopicPartition(topic, 0);
 
         // Act
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Assert - empty topic should have (0, 0)
         await Assert.That(watermarks.Low).IsEqualTo(0);
@@ -139,16 +139,16 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task QueryWatermarkOffsetsAsync_TopicWithMessages_ReturnsCorrectRange()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -158,7 +158,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -166,14 +166,14 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         var tp = new TopicPartition(topic, 0);
 
         // Act - query initial watermarks
-        var initialWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets initialWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Assert initial state
         await Assert.That(initialWatermarks.Low).IsEqualTo(0);
         await Assert.That(initialWatermarks.High).IsEqualTo(3);
 
         // Produce more messages
-        for (var i = 3; i < 7; i++)
+        for (int i = 3; i < 7; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -184,7 +184,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         }
 
         // Act - query updated watermarks
-        var updatedWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets updatedWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Assert updated state
         await Assert.That(updatedWatermarks.Low).IsEqualTo(0);
@@ -195,9 +195,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task QueryWatermarkOffsetsAsync_AlsoCachesResult()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -210,7 +210,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -218,14 +218,14 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         var tp = new TopicPartition(topic, 0);
 
         // Verify no cached watermarks initially
-        var cachedBefore = consumer.GetWatermarkOffsets(tp);
+        WatermarkOffsets? cachedBefore = consumer.GetWatermarkOffsets(tp);
         await Assert.That(cachedBefore).IsNull();
 
         // Act - query watermarks
-        var queried = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets queried = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Assert - result should now be cached
-        var cachedAfter = consumer.GetWatermarkOffsets(tp);
+        WatermarkOffsets? cachedAfter = consumer.GetWatermarkOffsets(tp);
         await Assert.That(cachedAfter).IsNotNull();
         await Assert.That(cachedAfter!.Value.Low).IsEqualTo(queried.Low);
         await Assert.That(cachedAfter!.Value.High).IsEqualTo(queried.High);
@@ -236,9 +236,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task AssignedQuery_RetainsWatermarksAfterUnassignAndInvalidatesOnReassign(
         CancellationToken testTimeout)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("retained-watermark-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -249,14 +249,14 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             Key = "key",
             Value = "value"
         }, testTimeout);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("retained-watermark-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(testTimeout);
         consumer.Assign(partition);
 
-        var queried = await consumer.QueryWatermarkOffsetsAsync(partition, testTimeout);
+        WatermarkOffsets queried = await consumer.QueryWatermarkOffsetsAsync(partition, testTimeout);
         consumer.Unassign();
 
         await Assert.That(consumer.GetWatermarkOffsets(partition)).IsEqualTo(queried);
@@ -270,9 +270,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     public async Task GetWatermarkOffsets_MultiplePartitions_ReturnsSeparateValues()
     {
         // Arrange - create topic with multiple partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -287,7 +287,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             Partition = 0
         }, CancellationToken.None);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -298,7 +298,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -308,9 +308,9 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
         var tp2 = new TopicPartition(topic, 2);
 
         // Act - query watermarks for each partition
-        var watermarks0 = await consumer.QueryWatermarkOffsetsAsync(tp0);
-        var watermarks1 = await consumer.QueryWatermarkOffsetsAsync(tp1);
-        var watermarks2 = await consumer.QueryWatermarkOffsetsAsync(tp2);
+        WatermarkOffsets watermarks0 = await consumer.QueryWatermarkOffsetsAsync(tp0);
+        WatermarkOffsets watermarks1 = await consumer.QueryWatermarkOffsetsAsync(tp1);
+        WatermarkOffsets watermarks2 = await consumer.QueryWatermarkOffsetsAsync(tp2);
 
         // Assert - each partition has its own watermarks
         await Assert.That(watermarks0.Low).IsEqualTo(0);
@@ -327,16 +327,16 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
     [Timeout(60_000)]
     public async Task CurrentLag_ReportsBehindCaughtUpAndExplicitRefresh(CancellationToken testTimeout)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("lag-test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(testTimeout);
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -346,7 +346,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             }, testTimeout);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("lag-test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -355,15 +355,15 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
 
         await Assert.That(await consumer.QueryCurrentLagAsync(partition, testTimeout)).IsEqualTo(5);
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), testTimeout);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), testTimeout);
             await Assert.That(result).IsNotNull();
         }
 
         await Assert.That(consumer.GetCurrentLag(partition)).IsEqualTo(0);
 
-        for (var i = 5; i < 7; i++)
+        for (int i = 5; i < 7; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -373,7 +373,7 @@ public class WatermarkOffsetsTests(KafkaTestContainer kafka) : KafkaIntegrationT
             }, testTimeout);
         }
 
-        var cachedLag = consumer.GetCurrentLag(partition);
+        long? cachedLag = consumer.GetCurrentLag(partition);
         await Assert.That(cachedLag is >= 0 and <= 2).IsTrue();
         await Assert.That(await consumer.QueryCurrentLagAsync(partition, testTimeout)).IsEqualTo(2);
     }

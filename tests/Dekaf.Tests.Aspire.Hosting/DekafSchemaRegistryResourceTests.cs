@@ -8,13 +8,13 @@ public class DekafSchemaRegistryResourceTests
     [Test]
     public async Task AddDekafSchemaRegistry_AddsRegistryContainerThatWaitsForKafka()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging");
-        var registry = builder.AddDekafSchemaRegistry("schema-registry", kafka, port: 18081);
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging");
+        IResourceBuilder<DekafSchemaRegistryResource> registry = builder.AddDekafSchemaRegistry("schema-registry", kafka, port: 18081);
 
-        var endpoint = registry.Resource.Annotations.OfType<EndpointAnnotation>().Single();
-        var image = registry.Resource.Annotations.OfType<ContainerImageAnnotation>().Single();
-        var waits = registry.Resource.Annotations.OfType<WaitAnnotation>().Select(w => w.Resource).ToArray();
+        EndpointAnnotation endpoint = registry.Resource.Annotations.OfType<EndpointAnnotation>().Single();
+        ContainerImageAnnotation image = registry.Resource.Annotations.OfType<ContainerImageAnnotation>().Single();
+        IResource[] waits = registry.Resource.Annotations.OfType<WaitAnnotation>().Select(w => w.Resource).ToArray();
 
         await Assert.That(endpoint.Name).IsEqualTo("http");
         await Assert.That(endpoint.TargetPort).IsEqualTo(8081);
@@ -27,11 +27,11 @@ public class DekafSchemaRegistryResourceTests
     [Test]
     public async Task PublishMode_UsesTheKafkaContainerNetworkListener()
     {
-        var builder = DistributedApplication.CreateBuilder(["--operation", "publish"]);
-        var kafka = builder.AddDekafKafka("messaging");
-        var registry = builder.AddDekafSchemaRegistry("schema-registry", kafka);
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(["--operation", "publish"]);
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging");
+        IResourceBuilder<DekafSchemaRegistryResource> registry = builder.AddDekafSchemaRegistry("schema-registry", kafka);
 
-        var environment = await ResourceEnvironment.GetAsync(registry.Resource, DistributedApplicationOperation.Publish);
+        Dictionary<string, string> environment = await ResourceEnvironment.GetAsync(registry.Resource, DistributedApplicationOperation.Publish);
 
         await Assert.That(environment["SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS"])
             .IsEqualTo("PLAINTEXT://{messaging.bindings.internal.host}:{messaging.bindings.internal.port}");
@@ -44,12 +44,12 @@ public class DekafSchemaRegistryResourceTests
     [Test]
     public async Task ConnectionString_IsTheRegistryUrl()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging");
-        var registry = builder.AddDekafSchemaRegistry("schema-registry", kafka)
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging");
+        IResourceBuilder<DekafSchemaRegistryResource> registry = builder.AddDekafSchemaRegistry("schema-registry", kafka)
             .WithEndpoint("http", e => e.AllocatedEndpoint = new(e, "localhost", 18081));
 
-        var connectionString = await registry.Resource.ConnectionStringExpression.GetValueAsync(default);
+        string? connectionString = await registry.Resource.ConnectionStringExpression.GetValueAsync(default);
         var properties = ((IResourceWithConnectionString)registry.Resource).GetConnectionProperties().ToDictionary(p => p.Key, p => p.Value);
 
         await Assert.That(connectionString).IsEqualTo("http://localhost:18081");
@@ -60,8 +60,8 @@ public class DekafSchemaRegistryResourceTests
     [Test]
     public async Task Arguments_AreValidated()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging");
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging");
 
         await Assert.That(() => builder.AddDekafSchemaRegistry("registry", null!)).Throws<ArgumentNullException>();
     }

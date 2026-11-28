@@ -17,7 +17,7 @@ internal sealed class TelemetryWriteObservationState
 
     internal static TelemetryWriteObservationState Rent(ClientTelemetryMetricCollector collector, Action callback)
     {
-        var state = Pool.Rent();
+        TelemetryWriteObservationState state = Pool.Rent();
         state.Collector = collector;
         state.Callback = callback;
         return state;

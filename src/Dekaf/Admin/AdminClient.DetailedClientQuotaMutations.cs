@@ -11,9 +11,9 @@ public sealed partial class AdminClient : IDetailedClientQuotaMutationAdminClien
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var opts = options ?? new AlterClientQuotasOptions();
+        AlterClientQuotasOptions opts = options ?? new AlterClientQuotasOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
-        var items = SnapshotDetailedClientQuotas(alterations);
+        List<ClientQuotaAlteration> items = SnapshotDetailedClientQuotas(alterations);
         return ExecuteDetailedMutationAsync<ClientQuotaEntity, ClientQuotaAlteration, AlterClientQuotasRequest, AlterClientQuotasResponse>(
             items, static item => item.Entity,
             new(ApiKey.AlterClientQuotas, AlterClientQuotasRequest.LowestSupportedVersion,
@@ -29,15 +29,15 @@ public sealed partial class AdminClient : IDetailedClientQuotaMutationAdminClien
         ArgumentNullException.ThrowIfNull(alterations);
         var items = new List<ClientQuotaAlteration>();
         var entities = new HashSet<ClientQuotaEntity>();
-        foreach (var alteration in alterations)
+        foreach (ClientQuotaAlteration alteration in alterations)
         {
             ArgumentNullException.ThrowIfNull(alteration);
             alteration.Validate();
             var components = new ClientQuotaEntityComponent[alteration.Entity.Components.Count];
             var types = new HashSet<ClientQuotaEntityType>();
-            for (var i = 0; i < components.Length; i++)
+            for (int i = 0; i < components.Length; i++)
             {
-                var component = alteration.Entity.Components[i];
+                ClientQuotaEntityComponent component = alteration.Entity.Components[i];
                 if (!types.Add(component.EntityType))
                 {
                     throw new ArgumentException("A quota entity cannot repeat a component type.", nameof(alterations));
@@ -54,9 +54,9 @@ public sealed partial class AdminClient : IDetailedClientQuotaMutationAdminClien
 
             var operations = new ClientQuotaOperation[alteration.Operations.Count];
             var keys = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < operations.Length; i++)
+            for (int i = 0; i < operations.Length; i++)
             {
-                var operation = alteration.Operations[i];
+                ClientQuotaOperation operation = alteration.Operations[i];
                 if (!keys.Add(operation.Key))
                 {
                     throw new ArgumentException("A quota alteration cannot repeat an operation key.", nameof(alterations));

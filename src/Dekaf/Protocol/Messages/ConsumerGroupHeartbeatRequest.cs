@@ -169,19 +169,19 @@ public sealed class ConsumerGroupHeartbeatTopicPartitions
 
     public static ConsumerGroupHeartbeatTopicPartitions Read(ref KafkaProtocolReader reader, short version)
     {
-        var topicId = reader.ReadUuid();
-        var partitions = reader.ReadCompactArray(
+        Guid topicId = reader.ReadUuid();
+        int[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ResponseArrayLimits.MaxPartitionCount);
 
         IReadOnlyList<int> newPartitions = [];
-        var taggedFieldCount = reader.ReadUnsignedVarInt();
-        for (var i = 0; i < taggedFieldCount; i++)
+        int taggedFieldCount = reader.ReadUnsignedVarInt();
+        for (int i = 0; i < taggedFieldCount; i++)
         {
-            var tag = reader.ReadUnsignedVarInt();
-            var size = reader.ReadUnsignedVarInt();
-            var start = reader.Consumed;
+            int tag = reader.ReadUnsignedVarInt();
+            int size = reader.ReadUnsignedVarInt();
+            long start = reader.Consumed;
             if (version >= 2 && tag == 0)
             {
                 newPartitions = reader.ReadCompactArray(

@@ -15,7 +15,7 @@ internal static class ConfluentProducerBackpressure
         CancellationToken cancellationToken,
         TimeSpan? retryTimeout = null)
     {
-        var startedAt = retryTimeout.HasValue ? Stopwatch.GetTimestamp() : 0;
+        long startedAt = retryTimeout.HasValue ? Stopwatch.GetTimestamp() : 0;
 
         while (true)
         {

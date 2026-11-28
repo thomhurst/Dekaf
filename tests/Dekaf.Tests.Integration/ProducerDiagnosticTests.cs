@@ -18,13 +18,13 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag01_ProduceAsync_SingleMessage(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
 
-        var result = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "k",
@@ -40,8 +40,8 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag02_SendAndFlush_SingleMessage(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
@@ -62,13 +62,13 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag03_ProduceAsync_10Messages(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -85,13 +85,13 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag04_SendAndFlush_10Messages(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -108,13 +108,13 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag05_SendAndFlush_100Messages(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -133,15 +133,15 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag06_SendAndFlush_SmallBatch_50Messages(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithBatchSize(256) // Very small batch to force many batch rotations
             .WithLinger(TimeSpan.FromMilliseconds(1))
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -160,15 +160,15 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag07_SendAndFlush_MultiPartition(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        await using var producer = await Kafka.CreateProducer<int, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        await using IKafkaProducer<int, string> producer = await Kafka.CreateProducer<int, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .BuildAsync(cancellationToken);
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
-            for (var i = 0; i < 25; i++)
+            for (int i = 0; i < 25; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<int, string>
                 {
@@ -189,8 +189,8 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag08_SendAndFlush_500Messages_SmallBatch_WithDiagnostics(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithBatchSize(512)
@@ -198,7 +198,7 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
             .BuildAsync(cancellationToken);
 
         var sw = Stopwatch.StartNew();
-        for (var i = 0; i < 500; i++)
+        for (int i = 0; i < 500; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -208,7 +208,7 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
             }, CancellationToken.None);
         }
 
-        var sendElapsed = sw.Elapsed;
+        TimeSpan sendElapsed = sw.Elapsed;
 
         using var flushCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         flushCts.CancelAfter(TimeSpan.FromSeconds(20));
@@ -225,16 +225,16 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Verify messages were delivered by consuming
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
 
-        var count = 0;
+        int count = 0;
         using var consumeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         consumeCts.CancelAfter(TimeSpan.FromSeconds(10));
-        await foreach (var msg in consumer.ConsumeAsync(consumeCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(consumeCts.Token))
         {
             count++;
             if (count >= 500)
@@ -252,14 +252,14 @@ public sealed class ProducerDiagnosticTests(KafkaTestContainer kafka) : KafkaInt
     [Timeout(60_000)]
     public async Task Diag09_SendAndFlush_AcksNone_100Messages(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.None)
             .WithIdempotence(false)
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {

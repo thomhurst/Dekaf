@@ -151,7 +151,7 @@ public static class AspireDekafShareConsumerExtensions
         Action<DekafShareConsumerSettings>? configureSettings,
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>? configureBuilder)
     {
-        var settings = Register(builder, connectionName, configureSettings, configureBuilder,
+        DekafShareConsumerSettings settings = Register(builder, connectionName, configureSettings, configureBuilder,
             (dekaf, native, configure, deadLetter) =>
             {
                 if (serviceKey is null)
@@ -184,7 +184,7 @@ public static class AspireDekafShareConsumerExtensions
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>? configureBuilder)
         where TService : KafkaShareConsumerService<TKey, TValue>
     {
-        var settings = Register(builder, connectionName, configureSettings, configureBuilder,
+        DekafShareConsumerSettings settings = Register(builder, connectionName, configureSettings, configureBuilder,
             (dekaf, native, configure, deadLetter) =>
             {
                 if (serviceKey is null)
@@ -217,7 +217,7 @@ public static class AspireDekafShareConsumerExtensions
         Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>? configureBuilder,
         Action<DekafBuilder, IConfiguration, Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>>, Action<DeadLetterQueueBuilder>?> register)
     {
-        var (settings, native) = DekafAspireRegistration.ReadSettings(
+        (DekafShareConsumerSettings settings, IConfiguration native) = DekafAspireRegistration.ReadSettings(
             builder, Role, connectionName, configureSettings, DekafAspireRegistration.BrokerConnectionPaths);
 
         void Configure(IServiceProvider services, ShareConsumerBuilder<TKey, TValue> consumer)

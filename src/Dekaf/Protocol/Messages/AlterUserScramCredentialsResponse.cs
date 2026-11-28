@@ -30,9 +30,9 @@ public sealed class AlterUserScramCredentialsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var results = reader.ReadCompactArray(
+        AlterUserScramCredentialsResult[] results = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => AlterUserScramCredentialsResult.Read(ref r, v),
             version,
             minElementSize: 5,
@@ -79,9 +79,9 @@ public sealed class AlterUserScramCredentialsResult
 
     public static AlterUserScramCredentialsResult Read(ref KafkaProtocolReader reader, short version)
     {
-        var user = reader.ReadCompactString() ?? string.Empty;
+        string user = reader.ReadCompactString() ?? string.Empty;
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
+        string? errorMessage = reader.ReadCompactString();
 
         reader.SkipTaggedFields();
 

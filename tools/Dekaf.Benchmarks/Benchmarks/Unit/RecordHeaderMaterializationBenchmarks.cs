@@ -28,9 +28,9 @@ public class RecordHeaderMaterializationBenchmarks
         _keyDeserializer = RecordHeaderDeserializer.WrapIfNeeded(new HeaderDeserializer());
         _valueDeserializer = RecordHeaderDeserializer.WrapIfNeeded(new HeaderDeserializer());
         _materializedHeaders = new Headers(32);
-        var plan = RecordHeaderRoutingPlan.Create(_keyDeserializer, _valueDeserializer)!;
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(_keyDeserializer, _valueDeserializer)!;
         var headers = new Header[32];
-        for (var index = 0; index < headers.Length; index++)
+        for (int index = 0; index < headers.Length; index++)
         {
             headers[index] = new Header($"header-{index}", Data);
         }

@@ -31,7 +31,7 @@ public class ShareConsumerIdleAssignmentBenchmarks
     {
         _consumers = new ShareConsumerPollBenchmarks[ConsumerCount];
         _pending = new ValueTask<bool>[ConsumerCount];
-        for (var index = 0; index < _consumers.Length; index++)
+        for (int index = 0; index < _consumers.Length; index++)
         {
             var consumer = new ShareConsumerPollBenchmarks
             {
@@ -49,7 +49,7 @@ public class ShareConsumerIdleAssignmentBenchmarks
             throw new InvalidOperationException("Assignment arrival lost a consumer delivery.");
         }
 
-        foreach (var consumer in _consumers)
+        foreach (ShareConsumerPollBenchmarks consumer in _consumers)
         {
             consumer.PublishEmptyAssignment();
         }
@@ -58,18 +58,18 @@ public class ShareConsumerIdleAssignmentBenchmarks
     [Benchmark]
     public async ValueTask<int> AssignmentArrival()
     {
-        for (var index = 0; index < _consumers.Length; index++)
+        for (int index = 0; index < _consumers.Length; index++)
         {
             _pending[index] = _consumers[index].BeginIdleRound();
         }
 
-        foreach (var consumer in _consumers)
+        foreach (ShareConsumerPollBenchmarks consumer in _consumers)
         {
             consumer.PublishIdleAssignment();
         }
 
-        var delivered = 0;
-        for (var index = 0; index < _pending.Length; index++)
+        int delivered = 0;
+        for (int index = 0; index < _pending.Length; index++)
         {
             if (await _pending[index])
             {
@@ -83,7 +83,7 @@ public class ShareConsumerIdleAssignmentBenchmarks
     [Benchmark]
     public void UnchangedEmptyHeartbeat()
     {
-        foreach (var consumer in _consumers)
+        foreach (ShareConsumerPollBenchmarks consumer in _consumers)
         {
             consumer.PublishEmptyAssignment();
         }
@@ -92,7 +92,7 @@ public class ShareConsumerIdleAssignmentBenchmarks
     [GlobalCleanup]
     public async ValueTask Cleanup()
     {
-        foreach (var consumer in _consumers)
+        foreach (ShareConsumerPollBenchmarks consumer in _consumers)
         {
             await consumer.Cleanup();
         }

@@ -33,7 +33,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<Ignore, Ignore>(cluster);
         var headers = Headers.Create("marker", new byte[] { 1, 2, 3, 4 });
-        for (var index = 0; index < NormalRecordCount; index++)
+        for (int index = 0; index < NormalRecordCount; index++)
         {
             producer.ProduceAsync(Topic, default, default).GetAwaiter().GetResult();
             producer.ProduceAsync(new ProducerMessage<Ignore, Ignore>
@@ -67,8 +67,8 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     [InvocationCount(1)]
     public async ValueTask<int> ConsumeNormalProofPath()
     {
-        var count = 0;
-        await foreach (var result in _normalConsumer
+        int count = 0;
+        await foreach (ConsumeResult<Ignore, Ignore> result in _normalConsumer
                            .ConsumeAsync(_normalCancellation.Token)
                            .ConfigureAwait(false))
         {
@@ -99,8 +99,8 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     [InvocationCount(1)]
     public async ValueTask<int> ConsumeHeaderProofPath()
     {
-        var count = 0;
-        await foreach (var result in _headerConsumer
+        int count = 0;
+        await foreach (ConsumeResult<Ignore, Ignore> result in _headerConsumer
                            .ConsumeAsync(_headerCancellation.Token)
                            .ConfigureAwait(false))
         {
@@ -119,7 +119,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     {
         _sharedCluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<Ignore, Ignore>(_sharedCluster);
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
             producer.ProduceAsync(Topic, default, default).GetAwaiter().GetResult();
         }
@@ -127,7 +127,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
         _sharedConsumer = CreateConsumer(_sharedCluster);
         _sharedConsumer.Subscribe(Topic);
         _sharedStream = _sharedConsumer.ConsumeAsync().GetAsyncEnumerator();
-        var firstMove = _sharedStream.MoveNextAsync();
+        ValueTask<bool> firstMove = _sharedStream.MoveNextAsync();
         if (!firstMove.IsCompletedSuccessfully || !firstMove.Result)
         {
             throw new InvalidOperationException("Shared-waiter setup could not consume the first record synchronously.");
@@ -151,7 +151,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     [InvocationCount(1)]
     public async ValueTask ConsumeSharedWaiterPath()
     {
-        var sharedMove = _sharedStream.MoveNextAsync();
+        ValueTask<bool> sharedMove = _sharedStream.MoveNextAsync();
         if (sharedMove.IsCompleted)
         {
             throw new InvalidOperationException("Shared waiter did not suspend behind the proof owner.");

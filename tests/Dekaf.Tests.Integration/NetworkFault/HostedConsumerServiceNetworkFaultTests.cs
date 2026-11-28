@@ -21,8 +21,8 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
     public async Task BrokerUnreachableAtStartup_RestartsInsteadOfFaultingAndConsumesAfterHeal()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         await SeedAsync(topic, "only-value", cancellationToken);
 
         var restartObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -35,7 +35,7 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
         });
 
         // The consumer is not initialized yet: the service initializes it while the lane is black-holed.
-        var consumer = Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"hosted-startup-fault-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -68,7 +68,7 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
             await kafka.HealNetworkFaultsAsync(CancellationToken.None);
         }
 
-        var received = await service.Received.Task.WaitAsync(TimeSpan.FromSeconds(90), cancellationToken);
+        string? received = await service.Received.Task.WaitAsync(TimeSpan.FromSeconds(90), cancellationToken);
         await Assert.That(received).IsEqualTo("only-value");
 
         await service.StopAsync(cancellationToken);
@@ -79,13 +79,13 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
     public async Task MemberExpiredWhileRunning_KeepsRunningAndConsumesAfterRejoin()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"hosted-member-expiry-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"hosted-member-expiry-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken);
         await SeedAsync(topic, "first", cancellationToken);
 
-        var consumer = Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -120,7 +120,7 @@ public sealed class HostedConsumerServiceNetworkFaultTests(TransactionFaultKafka
 
     private async Task SeedAsync(string topic, string value, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())

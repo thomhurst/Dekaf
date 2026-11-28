@@ -26,7 +26,7 @@ internal static class StressTestHelpers
         throughput.Warmup = await ProducerWarmup.RunAsync(options.ProducerWarmupSeconds,
             async (duration, cycleThroughput, token) =>
             {
-                var cycle = await RunConsumerCycleAsync(options, scenario, consume, connectionsPerBroker,
+                (StressTestResult Result, double WorkloadSeconds) cycle = await RunConsumerCycleAsync(options, scenario, consume, connectionsPerBroker,
                     captureConsumerDiagnostics, duration, cycleThroughput, token).ConfigureAwait(false);
                 return new ProducerWorkloadResult(cycle.WorkloadSeconds, cycle.Result.Throughput, cycle.Result.GcStats);
             }, cancellationToken).ConfigureAwait(false);
@@ -48,14 +48,14 @@ internal static class StressTestHelpers
         // The duration stops ingress. Observers stay alive until the consumer has
         // finished its current pass and drained, including any deadline overrun.
         using var observations = CancellationTokenSource.CreateLinkedTokenSource(token);
-        using var diagnostics = captureConsumerDiagnostics is null ? null
+        using ConsumerFetchDiagnosticsTracker? diagnostics = captureConsumerDiagnostics is null ? null
             : new ConsumerFetchDiagnosticsTracker(options.Topic, enabled: options.EnableConsumerFetchDiagnostics);
         if (captureConsumerDiagnostics?.Invoke() is { } initial)
         {
             diagnostics?.Start(initial);
         }
 
-        var startedAt = DateTime.UtcNow;
+        DateTime startedAt = DateTime.UtcNow;
         if (tracker.Warmup is not null)
         {
             Console.WriteLine($"  Running {scenario.Client} {scenario.Name} stress test for {options.DurationMinutes} minutes...");
@@ -63,12 +63,12 @@ internal static class StressTestHelpers
 
         LogResourceUsage("Initial");
         tracker.Start();
-        var stop = ProducerWorkload.StopIngressAsync(cts, duration, TimeProvider.System);
-        using var watchdog = options.ProgressWatchdog.Track(tracker, scenario.Client, scenario.Name,
+        Task stop = ProducerWorkload.StopIngressAsync(cts, duration, TimeProvider.System);
+        using IDisposable watchdog = options.ProgressWatchdog.Track(tracker, scenario.Client, scenario.Name,
             captureConsumerDiagnostics: captureConsumerDiagnostics);
-        var sampler = RunSamplerAsync(tracker, observations.Token);
-        var resources = RunResourceMonitorAsync(observations.Token);
-        var diagnosticSampler = diagnostics?.RunSamplerAsync(captureConsumerDiagnostics!, observations.Token) ?? Task.CompletedTask;
+        Task sampler = RunSamplerAsync(tracker, observations.Token);
+        Task resources = RunResourceMonitorAsync(observations.Token);
+        Task diagnosticSampler = diagnostics?.RunSamplerAsync(captureConsumerDiagnostics!, observations.Token) ?? Task.CompletedTask;
         double workloadSeconds;
         try
         {
@@ -177,8 +177,8 @@ internal static class StressTestHelpers
 
     private static string[] CreatePreAllocatedKeys(int count)
     {
-        var keys = new string[count];
-        for (var i = 0; i < count; i++)
+        string[] keys = new string[count];
+        for (int i = 0; i < count; i++)
         {
             keys[i] = $"key-{i}";
         }
@@ -214,10 +214,10 @@ internal static class StressTestHelpers
         int partitionCount,
         CancellationToken cancellationToken)
     {
-        var endOffsets = new long[partitionCount];
-        for (var p = 0; p < partitionCount; p++)
+        long[] endOffsets = new long[partitionCount];
+        for (int p = 0; p < partitionCount; p++)
         {
-            var watermarks = await consumer
+            WatermarkOffsets watermarks = await consumer
                 .QueryWatermarkOffsetsAsync(new TopicPartition(topic, p), cancellationToken)
                 .ConfigureAwait(false);
             endOffsets[p] = watermarks.High;
@@ -240,20 +240,20 @@ internal static class StressTestHelpers
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await using var adminClient = Kafka.CreateAdminClient()
+            await using IAdminClient adminClient = Kafka.CreateAdminClient()
                 .WithLoggerFactory(StressClientLogging.LoggerFactory)
                 .WithBootstrapServers(bootstrapServers)
                 .WithClientId("stress-watermark-query")
                 .Build();
 
-            var specs = Enumerable.Range(0, partitionCount)
+            IEnumerable<TopicPartitionOffsetSpec> specs = Enumerable.Range(0, partitionCount)
                 .Select(p => new TopicPartitionOffsetSpec
                 {
                     TopicPartition = new TopicPartition(topic, p),
                     Spec = OffsetSpec.Latest
                 });
 
-            var offsets = await adminClient.ListOffsetsAsync(specs, cancellationToken: cts.Token).ConfigureAwait(false);
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await adminClient.ListOffsetsAsync(specs, cancellationToken: cts.Token).ConfigureAwait(false);
             if (offsets.Count != partitionCount)
             {
                 throw new InvalidOperationException(
@@ -285,9 +285,9 @@ internal static class StressTestHelpers
         CancellationToken cancellationToken,
         bool awaitDelivery = false)
     {
-        var startOffset = await QueryTotalEndOffsetAsync(
+        long? startOffset = await QueryTotalEndOffsetAsync(
             options.BootstrapServers, options.Topic, options.Partitions).ConfigureAwait(false);
-        var value = new string('x', options.MessageSizeBytes);
+        string value = new string('x', options.MessageSizeBytes);
         Console.WriteLine($"  Warming up {scenario.Client} {scenario.Name}: {options.ProducerWarmupSeconds}s of workload in six drain/reuse cycles...");
         // Prime metadata asynchronously before timed warmup. Rotate the same keys and use
         // the same payload size as measurement, rather than warming one tiny keyed batch.
@@ -298,7 +298,7 @@ internal static class StressTestHelpers
                 latency,
                 duration, awaitDelivery, token), cancellationToken,
             deliveryErrorTopic: awaitDelivery ? null : options.Topic).ConfigureAwait(false);
-        var offset = await QueryTotalEndOffsetAfterProducerDrainAsync(
+        long? offset = await QueryTotalEndOffsetAfterProducerDrainAsync(
             options.BootstrapServers, options.Topic, options.Partitions, startOffset,
             throughput.Warmup.CompletedMessages + 1, throughput, "Warmup drain").ConfigureAwait(false);
         ResetProducerDeliveryDiagnostics(producer);
@@ -314,7 +314,7 @@ internal static class StressTestHelpers
         TValue warmupValue,
         CancellationToken cancellationToken)
     {
-        var warmupStartOffset = await QueryTotalEndOffsetAsync(
+        long? warmupStartOffset = await QueryTotalEndOffsetAsync(
             options.BootstrapServers,
             options.Topic,
             options.Partitions).ConfigureAwait(false);
@@ -324,7 +324,7 @@ internal static class StressTestHelpers
         // Send() would block the thread via FetchTopicMetadataSync (.GetAwaiter().GetResult())
         // which hangs if the broker is slow to respond to new topic metadata requests.
         await producer.ProduceAsync(options.Topic, warmupKey, warmupValue, cancellationToken).ConfigureAwait(false);
-        for (var i = 1; i < ProducerWarmupMessageCount; i++)
+        for (int i = 1; i < ProducerWarmupMessageCount; i++)
         {
             await producer.FireAsync(options.Topic, warmupKey, warmupValue).ConfigureAwait(false);
         }
@@ -333,7 +333,7 @@ internal static class StressTestHelpers
         // A stale start snapshot is a correctness hazard, not just noise: warmup messages
         // landing after the snapshot would inflate the run's delivered count and mask real
         // loss, so a catch-up timeout here is recorded as an error via the tracker.
-        var startOffset = await QueryTotalEndOffsetAfterProducerDrainAsync(
+        long? startOffset = await QueryTotalEndOffsetAfterProducerDrainAsync(
             options.BootstrapServers,
             options.Topic,
             options.Partitions,
@@ -385,13 +385,13 @@ internal static class StressTestHelpers
             return await queryTotalEndOffset().ConfigureAwait(false);
         }
 
-        var expectedEndOffset = start + acceptedMessages;
-        var deadline = DateTime.UtcNow + ProducerEndOffsetCatchUpTimeout;
-        var loggedWait = false;
+        long expectedEndOffset = start + acceptedMessages;
+        DateTime deadline = DateTime.UtcNow + ProducerEndOffsetCatchUpTimeout;
+        bool loggedWait = false;
 
         while (true)
         {
-            var endOffset = await queryTotalEndOffset().ConfigureAwait(false);
+            long? endOffset = await queryTotalEndOffset().ConfigureAwait(false);
             if (endOffset is null || endOffset >= expectedEndOffset)
             {
                 if (loggedWait && endOffset is not null)
@@ -402,10 +402,10 @@ internal static class StressTestHelpers
                 return endOffset;
             }
 
-            var lag = expectedEndOffset - endOffset.Value;
+            long lag = expectedEndOffset - endOffset.Value;
             if (DateTime.UtcNow >= deadline)
             {
-                var message =
+                string message =
                     $"end offsets still lag accepted messages after " +
                     $"{ProducerEndOffsetCatchUpTimeout.TotalSeconds:N0}s: observed {endOffset:N0}, " +
                     $"target {expectedEndOffset:N0}, lag {lag:N0}";
@@ -442,14 +442,14 @@ internal static class StressTestHelpers
         IKafkaProducer<TKey, TValue> producer, ThroughputTracker throughput,
         TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var flushing = producer.FlushAsync(cancellationToken).AsTask();
+        Task flushing = producer.FlushAsync(cancellationToken).AsTask();
         try
         {
             await flushing.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            var message = $"Flush did not complete within {timeout.TotalSeconds:N3} seconds";
+            string message = $"Flush did not complete within {timeout.TotalSeconds:N3} seconds";
             Console.WriteLine($"  Error: {message}");
             throughput.RecordError("FlushTimeout", message, "FlushAsync");
         }
@@ -488,7 +488,7 @@ internal static class StressTestHelpers
         }
         catch (TimeoutException)
         {
-            var message = $"Dispose did not complete within {timeout.TotalSeconds:N0} seconds";
+            string message = $"Dispose did not complete within {timeout.TotalSeconds:N0} seconds";
             Console.WriteLine($"  Error: {message}");
             throughput.RecordError("DisposeTimeout", message, "DisposeAsync");
         }
@@ -512,10 +512,10 @@ internal static class StressTestHelpers
                 "unhealthy or dead). Failing the scenario rather than reporting the client-side append rate.");
         }
 
-        var delivered = end - start;
-        var elapsedSeconds = throughput.Elapsed.TotalSeconds;
-        var accepted = throughput.MessageCount;
-        var rate = elapsedSeconds > 0 ? delivered / elapsedSeconds : 0;
+        long delivered = end - start;
+        double elapsedSeconds = throughput.Elapsed.TotalSeconds;
+        long accepted = throughput.MessageCount;
+        double rate = elapsedSeconds > 0 ? delivered / elapsedSeconds : 0;
         Console.WriteLine($"  Delivered (broker-confirmed): {delivered:N0} messages, {rate:N0} msg/sec " +
             $"({(accepted > 0 ? delivered * 100.0 / accepted : 0):F1}% of {accepted:N0} accepted)");
         return delivered;
@@ -540,7 +540,7 @@ internal static class StressTestHelpers
             return null;
         }
 
-        var snapshot = diagnostics.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = diagnostics.GetDeliveryDiagnosticsSnapshot();
         if (options.EnableProducerDeliveryDiagnostics && snapshot.Batches.Count > 0)
         {
             Console.WriteLine($"  Captured producer delivery diagnostics: " +
@@ -586,7 +586,7 @@ internal static class StressTestHelpers
 
         async Task SampleAsync()
         {
-            var start = Stopwatch.GetTimestamp();
+            long start = Stopwatch.GetTimestamp();
             try
             {
                 await producer.ProduceAsync(topic, key, value).ConfigureAwait(false);
@@ -691,13 +691,13 @@ internal static class StressTestHelpers
         // this call the properties below would return stale values.
         process.Refresh();
 
-        var workingSet = process.WorkingSet64 / (1024.0 * 1024.0);
-        var privateMemory = process.PrivateMemorySize64 / (1024.0 * 1024.0);
-        var gcHeap = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
-        var threadCount = process.Threads.Count;
-        var gen0 = GC.CollectionCount(0);
-        var gen1 = GC.CollectionCount(1);
-        var gen2 = GC.CollectionCount(2);
+        double workingSet = process.WorkingSet64 / (1024.0 * 1024.0);
+        double privateMemory = process.PrivateMemorySize64 / (1024.0 * 1024.0);
+        double gcHeap = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
+        int threadCount = process.Threads.Count;
+        int gen0 = GC.CollectionCount(0);
+        int gen1 = GC.CollectionCount(1);
+        int gen2 = GC.CollectionCount(2);
 
         Console.WriteLine($"  [{DateTime.UtcNow:HH:mm:ss}] {label} Resources: " +
             $"WorkingSet={workingSet:F1}MB, Private={privateMemory:F1}MB, GCHeap={gcHeap:F1}MB, " +

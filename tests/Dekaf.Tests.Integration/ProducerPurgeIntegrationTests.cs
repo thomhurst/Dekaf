@@ -17,17 +17,17 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
     [Timeout(90_000)]
     public async Task Purge_CompletesOnceAndProducerRemainsUsable(PurgeOptions options, CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).WithAcks(Acks.All)
             .WithIdempotence(true).WithConnectionsPerBroker(1).WithoutAdaptiveConnections().WithLinger(TimeSpan.FromSeconds(30))
             .WithBatchSize(1024 * 1024).WithDeliveryTimeout(TimeSpan.FromSeconds(60))
             .BuildAsync(cancellationToken);
-        var warmup = producer.ProduceAsync(topic, "warmup", "warmup", cancellationToken).AsTask();
+        Task<RecordMetadata> warmup = producer.ProduceAsync(topic, "warmup", "warmup", cancellationToken).AsTask();
         await producer.FlushAsync(cancellationToken);
         await warmup;
         var status = (IKafkaClientStatusProvider)producer;
-        var callbackCount = 0;
+        int callbackCount = 0;
         var callback = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task? flush = null;
         await kafka.SetPausedAsync(true);
@@ -63,7 +63,7 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             }
 
             await producer.PurgeAsync(options, cancellationToken);
-            var failure = await callback.Task.WaitAsync(cancellationToken);
+            Exception? failure = await callback.Task.WaitAsync(cancellationToken);
             await Assert.That(failure).IsTypeOf<ProduceException>();
             await Assert.That(((ProduceException)failure!).Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(Volatile.Read(ref callbackCount)).IsEqualTo(1);
@@ -79,21 +79,21 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
 
         // A later acknowledgement for the purged batch must not complete its callback again
         // or break the next idempotent sequence. Flush also waits for buffer reclamation.
-        var after = producer.ProduceAsync(topic, "after", "after", cancellationToken).AsTask();
+        Task<RecordMetadata> after = producer.ProduceAsync(topic, "after", "after", cancellationToken).AsTask();
         await producer.FlushAsync(cancellationToken);
         await after;
         await TestWait.WaitForConditionAsync(() => status.GetStatus().Producer!.Value.BufferedBytes == 0,
             TimeSpan.FromSeconds(10), description: "purged producer releases its reservations");
         await Assert.That(Volatile.Read(ref callbackCount)).IsEqualTo(1);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
         var values = new List<string>();
         while (!values.Contains("after"))
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await Assert.That(record).IsNotNull();
             values.Add(record!.Value.Value);
         }
@@ -115,13 +115,13 @@ public sealed class TransactionalPurgeIntegrationTests(KafkaTestContainer kafka)
     [Arguments(PurgeOptions.All)]
     public async Task ActiveTransaction_RejectsPurgeAndCanStillCommit(PurgeOptions options, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"purge-transaction-{Guid.NewGuid():N}")
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -131,11 +131,11 @@ public sealed class TransactionalPurgeIntegrationTests(KafkaTestContainer kafka)
         await Assert.That(async () => await producer.PurgeAsync(options, cancellationToken))
             .Throws<InvalidOperationException>();
         await transaction.CommitAsync(cancellationToken);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithIsolationLevel(Dekaf.Protocol.Messages.IsolationLevel.ReadCommitted).BuildAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
-        var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await Assert.That(record).IsNotNull();
         await Assert.That(record!.Value.Value).IsEqualTo("committed");
     }

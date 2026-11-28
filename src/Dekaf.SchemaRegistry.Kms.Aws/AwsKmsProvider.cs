@@ -113,9 +113,9 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         SchemaRegistryKmsKeyReference keyReference,
         CancellationToken cancellationToken = default)
     {
-        using var operation = EnterOperation();
-        using var linkedCancellation = CreateLinkedCancellation(cancellationToken);
-        var operationToken = linkedCancellation?.Token ?? _disposeCancellation.Token;
+        using OperationLease operation = EnterOperation();
+        using CancellationTokenSource? linkedCancellation = CreateLinkedCancellation(cancellationToken);
+        CancellationToken operationToken = linkedCancellation?.Token ?? _disposeCancellation.Token;
         cancellationToken.ThrowIfCancellationRequested();
         if (keyMaterial.IsEmpty)
         {
@@ -128,12 +128,12 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
                 $"AWS KMS wrap failed. Key material cannot exceed {MaximumPlaintextLength} bytes.");
         }
 
-        var keyId = ResolveKeyId(keyReference);
-        using var plaintext = CreateInputStream(keyMaterial, out var temporaryBuffer);
+        string keyId = ResolveKeyId(keyReference);
+        using MemoryStream plaintext = CreateInputStream(keyMaterial, out byte[]? temporaryBuffer);
         try
         {
-            using var client = GetClient(keyId);
-            var response = await client.Client.EncryptAsync(new EncryptRequest
+            using ClientLease client = GetClient(keyId);
+            EncryptResponse response = await client.Client.EncryptAsync(new EncryptRequest
             {
                 KeyId = keyId,
                 Plaintext = plaintext
@@ -161,21 +161,21 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         SchemaRegistryKmsKeyReference keyReference,
         CancellationToken cancellationToken = default)
     {
-        using var operation = EnterOperation();
-        using var linkedCancellation = CreateLinkedCancellation(cancellationToken);
-        var operationToken = linkedCancellation?.Token ?? _disposeCancellation.Token;
+        using OperationLease operation = EnterOperation();
+        using CancellationTokenSource? linkedCancellation = CreateLinkedCancellation(cancellationToken);
+        CancellationToken operationToken = linkedCancellation?.Token ?? _disposeCancellation.Token;
         cancellationToken.ThrowIfCancellationRequested();
         if (encryptedKeyMaterial.IsEmpty)
         {
             throw new SchemaRegistryKmsException("AWS KMS unwrap failed. Encrypted key material cannot be empty.");
         }
 
-        var keyId = ResolveKeyId(keyReference);
-        using var ciphertext = CreateInputStream(encryptedKeyMaterial, out var temporaryBuffer);
+        string keyId = ResolveKeyId(keyReference);
+        using MemoryStream ciphertext = CreateInputStream(encryptedKeyMaterial, out byte[]? temporaryBuffer);
         try
         {
-            using var client = GetClient(keyId);
-            var response = await client.Client.DecryptAsync(new DecryptRequest
+            using ClientLease client = GetClient(keyId);
+            DecryptResponse response = await client.Client.DecryptAsync(new DecryptRequest
             {
                 KeyId = keyId,
                 CiphertextBlob = ciphertext
@@ -200,7 +200,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
     /// <inheritdoc />
     public void Dispose()
     {
-        var previousState = Interlocked.Or(ref _operationState, DisposedMask);
+        int previousState = Interlocked.Or(ref _operationState, DisposedMask);
         if ((previousState & DisposedMask) != 0)
         {
             return;
@@ -220,7 +220,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
     {
         while (true)
         {
-            var state = Volatile.Read(ref _operationState);
+            int state = Volatile.Read(ref _operationState);
             if ((state & DisposedMask) != 0)
             {
                 throw new ObjectDisposedException(nameof(AwsKmsProvider));
@@ -272,7 +272,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
 
     private void WaitForOperationsToDrain()
     {
-        var startedAt = Stopwatch.GetTimestamp();
+        long startedAt = Stopwatch.GetTimestamp();
         var spinner = new SpinWait();
         while ((Volatile.Read(ref _operationState) & ActiveOperationMask) != 0 &&
                Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds < DisposeDrainTimeoutMilliseconds)
@@ -311,7 +311,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
                 $"AWS KMS provider '{Type}' cannot resolve KMS type '{keyReference.KmsType}'.");
         }
 
-        var keyId = keyReference.KmsKeyId;
+        string keyId = keyReference.KmsKeyId;
         if (string.IsNullOrWhiteSpace(keyId))
         {
             throw new SchemaRegistryKmsException("AWS KMS key identifier cannot be null or whitespace.");
@@ -332,7 +332,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
 
     private static MemoryStream CreateInputStream(ReadOnlyMemory<byte> source, out byte[]? temporaryBuffer)
     {
-        if (MemoryMarshal.TryGetArray(source, out var segment) && segment.Array is not null)
+        if (MemoryMarshal.TryGetArray(source, out ArraySegment<byte> segment) && segment.Array is not null)
         {
             temporaryBuffer = null;
             return new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false, publiclyVisible: false);
@@ -373,7 +373,7 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
 
     private static void ClearResponseStream(MemoryStream stream)
     {
-        if (stream.TryGetBuffer(out var buffer))
+        if (stream.TryGetBuffer(out ArraySegment<byte> buffer))
         {
             CryptographicOperations.ZeroMemory(buffer.AsSpan());
             return;
@@ -387,9 +387,9 @@ public sealed partial class AwsKmsProvider : ISchemaRegistryKmsProvider, IDispos
         stream.Position = 0;
         Span<byte> zeros = stackalloc byte[256];
         zeros.Clear();
-        for (var remaining = stream.Length; remaining > 0;)
+        for (long remaining = stream.Length; remaining > 0;)
         {
-            var count = (int)Math.Min(remaining, zeros.Length);
+            int count = (int)Math.Min(remaining, zeros.Length);
             stream.Write(zeros[..count]);
             remaining -= count;
         }

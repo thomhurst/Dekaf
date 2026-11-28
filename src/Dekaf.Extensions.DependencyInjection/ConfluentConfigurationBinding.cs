@@ -116,7 +116,7 @@ internal static class ConfluentConfigurationBinding
             builder.WithAcks(acks);
         }
 
-        if (TryGetWholeMilliseconds(configuration, "LingerMs", out var linger))
+        if (TryGetWholeMilliseconds(configuration, "LingerMs", out TimeSpan linger))
         {
             builder.WithLinger(linger);
         }
@@ -164,7 +164,7 @@ internal static class ConfluentConfigurationBinding
             builder.WithMaxRequestSize(maxRequestSize);
         }
 
-        var hasTransactionalId = TryGet(configuration, "TransactionalId", out string transactionalId);
+        bool hasTransactionalId = TryGet(configuration, "TransactionalId", out string transactionalId);
         builder.WithIdempotence(
             TryGet(configuration, "EnableIdempotence", out bool enableIdempotence)
                 ? enableIdempotence
@@ -217,7 +217,7 @@ internal static class ConfluentConfigurationBinding
 
         ApplyGroupProtocol(configuration, builder);
 
-        var autoCommitEnabled = !TryGet(configuration, "EnableAutoCommit", out bool enableAutoCommit) ||
+        bool autoCommitEnabled = !TryGet(configuration, "EnableAutoCommit", out bool enableAutoCommit) ||
                                 enableAutoCommit;
         if (TryGet(configuration, "AutoCommitIntervalMs", out int autoCommitIntervalMs))
         {
@@ -408,11 +408,11 @@ internal static class ConfluentConfigurationBinding
         TBuilder builder)
         where TBuilder : struct, IConfluentClientBuilder
     {
-        var protocol = GetSecurityProtocol(configuration);
-        var tlsEnabled = protocol is ConfluentSecurityProtocol.Ssl or ConfluentSecurityProtocol.SaslSsl;
-        var saslEnabled = protocol is ConfluentSecurityProtocol.SaslPlaintext or ConfluentSecurityProtocol.SaslSsl;
+        ConfluentSecurityProtocol protocol = GetSecurityProtocol(configuration);
+        bool tlsEnabled = protocol is ConfluentSecurityProtocol.Ssl or ConfluentSecurityProtocol.SaslSsl;
+        bool saslEnabled = protocol is ConfluentSecurityProtocol.SaslPlaintext or ConfluentSecurityProtocol.SaslSsl;
 
-        var hasTlsSettings = HasAny(
+        bool hasTlsSettings = HasAny(
             configuration,
             "EnableSslCertificateVerification",
             "SslCaLocation",
@@ -433,7 +433,7 @@ internal static class ConfluentConfigurationBinding
             builder.UseTls(CreateTlsConfig(configuration));
         }
 
-        var hasSaslSettings = HasAny(
+        bool hasSaslSettings = HasAny(
             configuration,
             "SaslKerberosKeytab",
             "SaslKerberosPrincipal",
@@ -458,7 +458,7 @@ internal static class ConfluentConfigurationBinding
             return;
         }
 
-        var mechanism = TryGetEnum(configuration, "SaslMechanism", out ConfluentSaslMechanism configuredMechanism)
+        SaslMechanism mechanism = TryGetEnum(configuration, "SaslMechanism", out ConfluentSaslMechanism configuredMechanism)
             ? MapSaslMechanism(configuredMechanism)
             : SaslMechanism.Gssapi;
         TryGet(configuration, "SaslUsername", out string? username);
@@ -496,9 +496,9 @@ internal static class ConfluentConfigurationBinding
 
     private static TlsConfig CreateTlsConfig(IConfiguration configuration)
     {
-        var certificateLocation = Get(configuration, "SslCertificateLocation");
-        var keyLocation = Get(configuration, "SslKeyLocation");
-        var keystoreLocation = Get(configuration, "SslKeystoreLocation");
+        string? certificateLocation = Get(configuration, "SslCertificateLocation");
+        string? keyLocation = Get(configuration, "SslKeyLocation");
+        string? keystoreLocation = Get(configuration, "SslKeystoreLocation");
         if (certificateLocation is not null && keystoreLocation is not null)
         {
             throw new InvalidOperationException(
@@ -522,13 +522,13 @@ internal static class ConfluentConfigurationBinding
 
     private static OAuthBearerConfig CreateOAuthConfig(IConfiguration configuration)
     {
-        var method = Get(configuration, "SaslOauthbearerMethod") ?? "Default";
+        string method = Get(configuration, "SaslOauthbearerMethod") ?? "Default";
         if (!method.Equals("Oidc", StringComparison.OrdinalIgnoreCase))
         {
             throw UnsupportedValue("SaslOauthbearerMethod", method);
         }
 
-        var grantType = Get(configuration, "SaslOauthbearerGrantType");
+        string? grantType = Get(configuration, "SaslOauthbearerGrantType");
         if (grantType is not null &&
             !grantType.Equals("client_credentials", StringComparison.OrdinalIgnoreCase) &&
             !grantType.Equals("ClientCredentials", StringComparison.OrdinalIgnoreCase))
@@ -547,13 +547,13 @@ internal static class ConfluentConfigurationBinding
 
     private static ConfluentSecurityProtocol GetSecurityProtocol(IConfiguration configuration)
     {
-        var raw = Get(configuration, "SecurityProtocol");
+        string? raw = Get(configuration, "SecurityProtocol");
         if (raw is null)
         {
             return ConfluentSecurityProtocol.Plaintext;
         }
 
-        return Enum.TryParse<ConfluentSecurityProtocol>(NormalizeEnumValue(raw), ignoreCase: true, out var protocol) &&
+        return Enum.TryParse<ConfluentSecurityProtocol>(NormalizeEnumValue(raw), ignoreCase: true, out ConfluentSecurityProtocol protocol) &&
                Enum.IsDefined(protocol)
             ? protocol
             : throw UnsupportedValue("SecurityProtocol", raw);
@@ -596,7 +596,7 @@ internal static class ConfluentConfigurationBinding
         out TEnum value)
         where TEnum : struct, Enum
     {
-        var raw = Get(configuration, key);
+        string? raw = Get(configuration, key);
         if (raw is null)
         {
             value = default;
@@ -616,7 +616,7 @@ internal static class ConfluentConfigurationBinding
     // stays All instead of becoming "1" (Leader); undefined numbers still fail Enum.IsDefined.
     private static string NormalizeEnumValue(string value)
     {
-        var trimmed = value.AsSpan().TrimStart();
+        ReadOnlySpan<char> trimmed = value.AsSpan().TrimStart();
         return trimmed.Length > 0 && char.IsLetter(trimmed[0])
             ? value.Replace("-", string.Empty, StringComparison.Ordinal)
                 .Replace("_", string.Empty, StringComparison.Ordinal)
@@ -638,7 +638,7 @@ internal static class ConfluentConfigurationBinding
         IReadOnlySet<string> roleProperties,
         string configType)
     {
-        foreach (var child in configuration.GetChildren())
+        foreach (IConfigurationSection child in configuration.GetChildren())
         {
             if (s_clientProperties.Contains(child.Key) || roleProperties.Contains(child.Key))
             {
@@ -661,7 +661,7 @@ internal static class ConfluentConfigurationBinding
             throw UnsupportedValue("GroupProtocol", groupProtocol.ToString());
         }
 
-        var groupProtocolType = Get(configuration, "GroupProtocolType");
+        string? groupProtocolType = Get(configuration, "GroupProtocolType");
         if (groupProtocolType is not null &&
             !groupProtocolType.Equals("consumer", StringComparison.OrdinalIgnoreCase))
         {
@@ -682,7 +682,7 @@ internal static class ConfluentConfigurationBinding
             assignor = "range";
         }
 
-        var remoteAssignor = Get(configuration, "GroupRemoteAssignor");
+        string? remoteAssignor = Get(configuration, "GroupRemoteAssignor");
         if (remoteAssignor is not null)
         {
             if (!remoteAssignor.Equals("range", StringComparison.OrdinalIgnoreCase) &&
@@ -710,7 +710,7 @@ internal static class ConfluentConfigurationBinding
 
     private static void ValidateConsumeResultFields(IConfiguration configuration)
     {
-        var fields = Get(configuration, "ConsumeResultFields");
+        string? fields = Get(configuration, "ConsumeResultFields");
         if (fields is not null && !fields.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             throw UnsupportedValue("ConsumeResultFields", fields);
@@ -719,7 +719,7 @@ internal static class ConfluentConfigurationBinding
 
     private static bool HasAny(IConfiguration configuration, params string[] keys)
     {
-        foreach (var key in keys)
+        foreach (string key in keys)
         {
             if (configuration.GetSection(key).Exists())
             {
@@ -732,14 +732,14 @@ internal static class ConfluentConfigurationBinding
 
     private static bool TryGet<T>(IConfiguration configuration, string key, out T value)
     {
-        var section = configuration.GetSection(key);
+        IConfigurationSection section = configuration.GetSection(key);
         if (!section.Exists())
         {
             value = default!;
             return false;
         }
 
-        var bound = section.Get<T>();
+        T? bound = section.Get<T>();
         if (bound is null)
         {
             throw new InvalidOperationException(
@@ -752,7 +752,7 @@ internal static class ConfluentConfigurationBinding
 
     private static string? Get(IConfiguration configuration, string key)
     {
-        var section = configuration.GetSection(key);
+        IConfigurationSection section = configuration.GetSection(key);
         if (!section.Exists())
         {
             return null;
@@ -764,7 +764,7 @@ internal static class ConfluentConfigurationBinding
 
     private static string GetRequired(IConfiguration configuration, string key)
     {
-        var value = Get(configuration, key);
+        string? value = Get(configuration, key);
         return !string.IsNullOrWhiteSpace(value)
             ? value
             : throw new InvalidOperationException($"{key} is required for Confluent OAUTHBEARER configuration.");

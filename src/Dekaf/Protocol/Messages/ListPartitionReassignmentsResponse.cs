@@ -48,10 +48,10 @@ public sealed class ListPartitionReassignmentsResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var topics = reader.ReadCompactArray(
+        string? errorMessage = reader.ReadCompactString();
+        ListPartitionReassignmentsResponseTopic[] topics = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ListPartitionReassignmentsResponseTopic.Read(ref r, v),
             version,
             minElementSize: 3,
@@ -92,8 +92,8 @@ public sealed class ListPartitionReassignmentsResponseTopic
 
     public static ListPartitionReassignmentsResponseTopic Read(ref KafkaProtocolReader reader, short version)
     {
-        var name = reader.ReadCompactString() ?? string.Empty;
-        var partitions = reader.ReadCompactArray(
+        string name = reader.ReadCompactString() ?? string.Empty;
+        OngoingPartitionReassignmentData[] partitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => OngoingPartitionReassignmentData.Read(ref r, v),
             version,
             minElementSize: 8,
@@ -148,16 +148,16 @@ public sealed class OngoingPartitionReassignmentData
 
     public static OngoingPartitionReassignmentData Read(ref KafkaProtocolReader reader, short version)
     {
-        var partitionIndex = reader.ReadInt32();
-        var replicas = reader.ReadCompactArray(
+        int partitionIndex = reader.ReadInt32();
+        int[] replicas = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ListPartitionReassignmentsResponse.MaxReplicaCount);
-        var addingReplicas = reader.ReadCompactArray(
+        int[] addingReplicas = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ListPartitionReassignmentsResponse.MaxReplicaCount);
-        var removingReplicas = reader.ReadCompactArray(
+        int[] removingReplicas = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => r.ReadInt32(),
             minElementSize: 4,
             maxCount: ListPartitionReassignmentsResponse.MaxReplicaCount);

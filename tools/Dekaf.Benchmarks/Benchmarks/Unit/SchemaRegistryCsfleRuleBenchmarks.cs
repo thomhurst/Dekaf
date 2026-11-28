@@ -65,7 +65,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
         _rotatingGcmContexts = CreateRotatingContexts("benchmark-gcm", algorithm: null);
         _rotatingSivContexts = CreateRotatingContexts("benchmark-siv", "AES256_SIV");
 
-        var taggedRule = CreateRule(new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule taggedRule = CreateRule(new HashSet<string>(StringComparer.Ordinal) { "PII" });
         _taggedJsonContext = CreateContext(
             CreateSchema(
                 taggedRule,
@@ -89,7 +89,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
                 },
                 fixedCollections: false),
             SchemaRegistryPayloadFormat.Json);
-        var sortedTaggedRule = CreateRule(new SortedSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule sortedTaggedRule = CreateRule(new SortedSet<string>(StringComparer.Ordinal) { "PII" });
         _mutableSortedTaggedJsonContext = CreateContext(
             CreateSchema(
                 sortedTaggedRule,
@@ -102,7 +102,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
                 },
                 fixedCollections: false),
             SchemaRegistryPayloadFormat.Json);
-        var avroRule = CreateRule(new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule avroRule = CreateRule(new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var avroSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -234,7 +234,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     [Benchmark]
     public byte EncryptTaggedAvroFieldInSerializerOperation()
     {
-        var operation = AvroTaggedFieldTransformerProvider.BeginOperation();
+        AvroTaggedFieldTransformer.WorkspaceOperation operation = AvroTaggedFieldTransformerProvider.BeginOperation();
         try
         {
             return _executor.TransformSerializedPayload(AvroPayload, _taggedAvroContext).Span[0];
@@ -329,7 +329,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
     private ReadOnlyMemory<byte> EncryptRotating(SchemaRegistryRuleContext[] contexts)
     {
         ReadOnlyMemory<byte> result = default;
-        for (var i = 0; i < contexts.Length; i++)
+        for (int i = 0; i < contexts.Length; i++)
         {
             result = _executor.TransformSerializedPayload(Payload, contexts[i]);
         }
@@ -339,9 +339,9 @@ public class SchemaRegistryCsfleRuleBenchmarks
 
     private static SchemaRegistryRuleContext[] CreateRotatingContexts(string subjectPrefix, string? algorithm)
     {
-        var schema = CreateSchema(CreateRule(algorithm: algorithm));
+        Schema schema = CreateSchema(CreateRule(algorithm: algorithm));
         var contexts = new SchemaRegistryRuleContext[RotatingDekCount];
-        for (var i = 0; i < contexts.Length; i++)
+        for (int i = 0; i < contexts.Length; i++)
         {
             contexts[i] = CreateContext(schema, subject: $"{subjectPrefix}-{i}-value");
         }
@@ -452,10 +452,10 @@ public class SchemaRegistryCsfleRuleBenchmarks
             bool deleted = false,
             CancellationToken cancellationToken = default)
         {
-            var rotatingDeks = algorithm == DekAlgorithm.Aes256Siv
+            IReadOnlyDictionary<string, Dek> rotatingDeks = algorithm == DekAlgorithm.Aes256Siv
                 ? RotatingSivDeks
                 : RotatingGcmDeks;
-            if (rotatingDeks.TryGetValue(subject, out var rotatingDek))
+            if (rotatingDeks.TryGetValue(subject, out Dek? rotatingDek))
             {
                 return Task.FromResult(rotatingDek);
             }
@@ -543,11 +543,11 @@ public class SchemaRegistryCsfleRuleBenchmarks
             int version)
         {
             var deks = new Dictionary<string, Dek>(RotatingDekCount, StringComparer.Ordinal);
-            for (var i = 0; i < RotatingDekCount; i++)
+            for (int i = 0; i < RotatingDekCount; i++)
             {
-                var key = new byte[keySize];
+                byte[] key = new byte[keySize];
                 key[0] = (byte)(i + 1);
-                var subject = $"{subjectPrefix}-{i}-value";
+                string subject = $"{subjectPrefix}-{i}-value";
                 deks.Add(subject, new Dek
                 {
                     KekName = "benchmark-kek",

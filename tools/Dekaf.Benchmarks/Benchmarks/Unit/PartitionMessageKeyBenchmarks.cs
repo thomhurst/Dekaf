@@ -73,7 +73,7 @@ public class PartitionMessageKeyBenchmarks
     {
         var wireNull = PartitionMessageKey<byte[]>.From(_nullBytes, _wireNull);
         var deserializedNull = PartitionMessageKey<byte[]>.From(_nullBytes, _nonNullWire);
-        var comparer = Comparers<byte[]>.Instance;
+        IEqualityComparer<PartitionMessageKey<byte[]>> comparer = Comparers<byte[]>.Instance;
         return comparer.GetHashCode(deserializedNull) ^ (comparer.Equals(wireNull, deserializedNull) ? 1 : 0);
     }
 
@@ -81,7 +81,7 @@ public class PartitionMessageKeyBenchmarks
     {
         var key = PartitionMessageKey<TKey>.From(first, isKeyNull);
         var other = PartitionMessageKey<TKey>.From(second, isKeyNull);
-        var comparer = Comparers<TKey>.Instance;
+        IEqualityComparer<PartitionMessageKey<TKey>> comparer = Comparers<TKey>.Instance;
         return comparer.GetHashCode(key) ^ (comparer.Equals(key, other) ? 1 : 0);
     }
 

@@ -13,19 +13,19 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
     [Test]
     public async Task ConsumeTransformProduce_WithTransactionalOffsetCommit_ExactlyOnceSemantics()
     {
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var outputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var consumerGroupId = $"eo-ctp-group-{Guid.NewGuid():N}";
-        var txnId = $"eo-ctp-txn-{Guid.NewGuid():N}";
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string consumerGroupId = $"eo-ctp-group-{Guid.NewGuid():N}";
+        string txnId = $"eo-ctp-txn-{Guid.NewGuid():N}";
         const int messageCount = 5;
 
         // Produce input messages
-        await using var sourceProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> sourceProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await sourceProducer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,7 +36,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         }
 
         // Consume-transform-produce pipeline with transactional offset commit
-        await using var pipelineConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> pipelineConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -44,7 +44,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var txnProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> txnProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -55,15 +55,15 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
 
         pipelineConsumer.Subscribe(inputTopic);
 
-        var processedCount = 0;
+        int processedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in pipelineConsumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in pipelineConsumer.ConsumeAsync(cts.Token))
         {
-            await using var txn = txnProducer.BeginTransaction();
+            await using ITransaction<string, string> txn = txnProducer.BeginTransaction();
 
             // Transform
-            var transformed = $"{{\"original\":{msg.Value},\"processed\":true}}";
+            string transformed = $"{{\"original\":{msg.Value},\"processed\":true}}";
 
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -73,7 +73,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
             }, CancellationToken.None);
 
             // Commit consumer offsets as part of the transaction
-            var offsets = new[]
+            TopicPartitionOffset[] offsets = new[]
             {
                 new TopicPartitionOffset(msg.Topic, msg.Partition, msg.Offset + 1)
             };
@@ -88,7 +88,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         }
 
         // Verify output topic has all transformed messages
-        await using var outputConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> outputConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eo-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -100,7 +100,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         var outputMessages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in outputConsumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in outputConsumer.ConsumeAsync(cts2.Token))
         {
             outputMessages.Add(msg);
             if (outputMessages.Count >= messageCount)
@@ -111,9 +111,9 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
 
         await Assert.That(outputMessages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var msg = outputMessages.First(m => m.Key == $"order-{i}");
+            ConsumeResult<string, string> msg = outputMessages.First(m => m.Key == $"order-{i}");
             await Assert.That(msg.Value).Contains("\"processed\":true");
         }
     }
@@ -121,10 +121,10 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
     [Test]
     public async Task AbortDuringProcessing_ReadCommittedConsumerSeesOnlyCommitted()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"eo-abort-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"eo-abort-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -134,7 +134,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         await producer.InitTransactionsAsync();
 
         // First transaction: abort
-        await using (var txn1 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn1 = producer.BeginTransaction())
         {
             await txn1.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -146,7 +146,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         }
 
         // Second transaction: commit
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -158,7 +158,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         }
 
         // ReadCommitted consumer should only see committed message
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eo-abort-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -168,7 +168,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("committed-key");
@@ -178,12 +178,12 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
     [Test]
     public async Task ZombieFencing_SecondProducerFencesFirst()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"eo-fence-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"eo-fence-{Guid.NewGuid():N}";
 
         // First producer with transactional ID — produce and dispose before creating second
         {
-            await using var producer1 = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer1 = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithTransactionalId(txnId)
                 .WithAcks(Acks.All)
@@ -192,7 +192,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
 
             await producer1.InitTransactionsAsync();
 
-            await using (var txn = producer1.BeginTransaction())
+            await using (ITransaction<string, string> txn = producer1.BeginTransaction())
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -208,7 +208,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         await Task.Delay(1000).ConfigureAwait(false);
 
         // Second producer with same transactional ID - fences first
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -218,7 +218,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         await producer2.InitTransactionsAsync();
 
         // Producer2 should be able to produce successfully
-        await using (var txn = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer2.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -230,7 +230,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         }
 
         // Verify both messages are visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eo-fence-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -242,7 +242,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Trans
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)

@@ -56,7 +56,7 @@ public static class OutboxFairShare
         int bucketCount, List<string> activeRelayIds, string relayId, IReadOnlyDictionary<string, int> heldBucketCounts)
     {
         ArgumentNullException.ThrowIfNull(heldBucketCounts);
-        var rank = Rank(bucketCount, activeRelayIds, relayId);
+        int rank = Rank(bucketCount, activeRelayIds, relayId);
         return Shares(bucketCount, activeRelayIds, heldBucketCounts)[rank];
     }
 
@@ -128,17 +128,17 @@ public static class OutboxFairShare
         int bucketCount, List<string> activeRelayIds, string relayId, IReadOnlyDictionary<string, int> heldBucketCounts)
     {
         ArgumentNullException.ThrowIfNull(heldBucketCounts);
-        var rank = Rank(bucketCount, activeRelayIds, relayId);
-        var shares = Shares(bucketCount, activeRelayIds, heldBucketCounts);
+        int rank = Rank(bucketCount, activeRelayIds, relayId);
+        int[] shares = Shares(bucketCount, activeRelayIds, heldBucketCounts);
 
-        var start = 0;
-        for (var lower = 0; lower < rank; lower++)
+        int start = 0;
+        for (int lower = 0; lower < rank; lower++)
         {
             start += shares[lower];
         }
 
-        var assigned = new int[shares[rank]];
-        for (var index = 0; index < assigned.Length; index++)
+        int[] assigned = new int[shares[rank]];
+        for (int index = 0; index < assigned.Length; index++)
         {
             assigned[index] = start + index;
         }
@@ -164,15 +164,15 @@ public static class OutboxFairShare
         int bucketCount, List<string> activeRelayIds, string relayId, IReadOnlyDictionary<string, int> heldBucketCounts)
     {
         ArgumentNullException.ThrowIfNull(heldBucketCounts);
-        var rank = Rank(bucketCount, activeRelayIds, relayId);
-        var shares = Shares(bucketCount, activeRelayIds, heldBucketCounts);
+        int rank = Rank(bucketCount, activeRelayIds, relayId);
+        int[] shares = Shares(bucketCount, activeRelayIds, heldBucketCounts);
         if (shares[rank] > 0)
         {
             return -1;
         }
 
-        var standbysBefore = 0;
-        for (var lower = 0; lower < rank; lower++)
+        int standbysBefore = 0;
+        for (int lower = 0; lower < rank; lower++)
         {
             if (shares[lower] == 0)
             {
@@ -202,24 +202,24 @@ public static class OutboxFairShare
     private static int[] Shares(
         int bucketCount, List<string> sortedRelayIds, IReadOnlyDictionary<string, int> heldBucketCounts)
     {
-        var floor = bucketCount / sortedRelayIds.Count;
-        var shares = new int[sortedRelayIds.Count];
+        int floor = bucketCount / sortedRelayIds.Count;
+        int[] shares = new int[sortedRelayIds.Count];
         Array.Fill(shares, floor);
 
         // The remainder goes to the relays that already hold more than the floor, then to the
         // rest, both in id order. Taking it from a holder to give it to a peer that merely
         // sorts earlier would move a bucket that is being published for nothing.
-        var left = bucketCount % sortedRelayIds.Count;
-        for (var rank = 0; rank < shares.Length && left > 0; rank++)
+        int left = bucketCount % sortedRelayIds.Count;
+        for (int rank = 0; rank < shares.Length && left > 0; rank++)
         {
-            if (heldBucketCounts.TryGetValue(sortedRelayIds[rank], out var held) && held > floor)
+            if (heldBucketCounts.TryGetValue(sortedRelayIds[rank], out int held) && held > floor)
             {
                 shares[rank]++;
                 left--;
             }
         }
 
-        for (var rank = 0; rank < shares.Length && left > 0; rank++)
+        for (int rank = 0; rank < shares.Length && left > 0; rank++)
         {
             if (shares[rank] == floor)
             {

@@ -45,7 +45,7 @@ public class StandardClientTelemetryBenchmarks
     [Benchmark]
     public void QueueBatch()
     {
-        var samples = _producer.BeginQueueTimeBatch();
+        StandardClientTelemetryMetrics.QueueTimeBatch samples = _producer.BeginQueueTimeBatch();
         samples.Record(_created, _drained);
         samples.Complete();
     }
@@ -53,8 +53,8 @@ public class StandardClientTelemetryBenchmarks
     [Benchmark(OperationsPerInvoke = 8)]
     public void QueueCoalescedRequest()
     {
-        var samples = _producer.BeginQueueTimeBatch();
-        for (var i = 0; i < 8; i++)
+        StandardClientTelemetryMetrics.QueueTimeBatch samples = _producer.BeginQueueTimeBatch();
+        for (int i = 0; i < 8; i++)
         {
             samples.Record(_created, _drained);
         }
@@ -73,14 +73,14 @@ public class StandardClientTelemetryBenchmarks
     [Benchmark]
     public void FetchRequest()
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         _collector.RecordRequestLatency(1, started, ApiKey.Fetch);
     }
 
     [Benchmark]
     public void UnknownBrokerFetchRequest()
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         _collector.RecordRequestLatency(-1, started, ApiKey.Fetch);
     }
 
@@ -94,7 +94,7 @@ public class StandardClientTelemetryBenchmarks
     [Benchmark]
     public void Rebalance()
     {
-        var started = _consumer.RebalanceStarted();
+        long started = _consumer.RebalanceStarted();
         _consumer.RebalanceCompleted(started);
     }
 }

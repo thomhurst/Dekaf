@@ -9,7 +9,7 @@ public sealed class ContainerImageBootstrapCoordinatorTests
         var coordinator = new ContainerImageBootstrapCoordinator();
         var bootstrapStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseBootstrap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var startupCount = 0;
+        int startupCount = 0;
 
         Task StartAsync()
         {
@@ -21,7 +21,7 @@ public sealed class ContainerImageBootstrapCoordinatorTests
             return releaseBootstrap.Task;
         }
 
-        var startupTasks = Enumerable.Range(0, 3)
+        Task[] startupTasks = Enumerable.Range(0, 3)
             .Select(_ => coordinator.RunAsync(StartAsync))
             .ToArray();
 
@@ -42,7 +42,7 @@ public sealed class ContainerImageBootstrapCoordinatorTests
 
         var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseStartups = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var startupCount = 0;
+        int startupCount = 0;
 
         Task StartAsync()
         {
@@ -54,8 +54,8 @@ public sealed class ContainerImageBootstrapCoordinatorTests
             return releaseStartups.Task;
         }
 
-        var first = coordinator.RunAsync(StartAsync);
-        var second = coordinator.RunAsync(StartAsync);
+        Task first = coordinator.RunAsync(StartAsync);
+        Task second = coordinator.RunAsync(StartAsync);
 
         await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         releaseStartups.SetResult();
@@ -68,9 +68,9 @@ public sealed class ContainerImageBootstrapCoordinatorTests
     public async Task RunAsync_FailedBootstrap_AllowsNextStartupToRetry()
     {
         var coordinator = new ContainerImageBootstrapCoordinator();
-        var startupCount = 0;
+        int startupCount = 0;
 
-        var failedBootstrap = async () => await coordinator.RunAsync(() =>
+        Func<Task> failedBootstrap = async () => await coordinator.RunAsync(() =>
         {
             startupCount++;
             return Task.FromException(new InvalidOperationException("bootstrap failed"));
@@ -94,7 +94,7 @@ public sealed class ContainerImageBootstrapCoordinatorTests
         var bootstrapStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stalledBootstrap = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var leader = coordinator.RunAsync(() =>
+        Task leader = coordinator.RunAsync(() =>
         {
             bootstrapStarted.SetResult();
             return stalledBootstrap.Task;
@@ -102,8 +102,8 @@ public sealed class ContainerImageBootstrapCoordinatorTests
         await bootstrapStarted.Task;
 
         using var deadline = new CancellationTokenSource();
-        var followerStarted = false;
-        var follower = coordinator.RunAsync(
+        bool followerStarted = false;
+        Task follower = coordinator.RunAsync(
             () =>
             {
                 followerStarted = true;

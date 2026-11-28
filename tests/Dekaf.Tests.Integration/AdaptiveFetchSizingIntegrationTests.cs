@@ -19,11 +19,11 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
     public async Task FetchLoop_AdjustsRequestsWithinLimitsAndDeliversEveryOffset(bool memoryPressure, CancellationToken cancellationToken)
     {
         const int count = 96;
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithBatchSize(16 * 1024).BuildAsync(cancellationToken))
         {
-            for (var index = 0; index < count; index++)
+            for (int index = 0; index < count; index++)
             {
                 await producer.FireAsync(topic, index.ToString(System.Globalization.CultureInfo.InvariantCulture), new string('x', 8192));
             }
@@ -44,7 +44,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             GrowThreshold = 10000,
             ShrinkThreshold = 20000
         };
-        var clientId = $"adaptive-fetch-{Guid.NewGuid():N}";
+        string clientId = $"adaptive-fetch-{Guid.NewGuid():N}";
         await using var pool = new FetchObservingPool(new ConnectionPool(clientId, new ConnectionOptions()));
         await using var metadata = new MetadataManager(pool, [KafkaContainer.BootstrapServers]);
         await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
@@ -62,7 +62,7 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
         await consumer.InitializeAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(0);
         if (memoryPressure)
@@ -71,17 +71,17 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
                 TimeSpan.FromSeconds(10), description: "actual prefetch fills the configured byte budget");
         }
 
-        for (var expected = 1; expected < count; expected++)
+        for (int expected = 1; expected < count; expected++)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await Assert.That(record).IsNotNull();
             await Assert.That(record!.Value.Offset).IsEqualTo(expected);
             await Assert.That(record.Value.Key).IsEqualTo(expected.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        var observed = pool.Requests.ToArray();
+        (int TotalBytes, int PartitionBytes)[] observed = pool.Requests.ToArray();
         await Assert.That(observed.Length).IsGreaterThan(1);
-        foreach (var request in observed)
+        foreach ((int TotalBytes, int PartitionBytes) request in observed)
         {
             await Assert.That(request.PartitionBytes).IsGreaterThanOrEqualTo(options.MinPartitionFetchBytes);
             await Assert.That(request.PartitionBytes).IsLessThanOrEqualTo(options.MaxPartitionFetchBytes);
@@ -174,9 +174,9 @@ public sealed class AdaptiveFetchSizingIntegrationTests(KafkaTestContainer kafka
             {
                 if (request is FetchRequest fetch)
                 {
-                    foreach (var topic in fetch.Topics)
+                    foreach (FetchRequestTopic topic in fetch.Topics)
                     {
-                        foreach (var partition in topic.Partitions)
+                        foreach (FetchRequestPartition partition in topic.Partitions)
                         {
                             owner.Requests.Enqueue((fetch.MaxBytes, partition.PartitionMaxBytes));
                         }

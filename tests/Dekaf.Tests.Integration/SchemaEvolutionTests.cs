@@ -13,7 +13,7 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
     [Test]
     public async Task ExistingSubject_MissingVersion_ThrowsRegistryError(CancellationToken cancellationToken)
     {
-        var subject = $"compat-missing-version-{Guid.NewGuid():N}-value";
+        string subject = $"compat-missing-version-{Guid.NewGuid():N}-value";
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -21,7 +21,7 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
         var schema = new Schema { SchemaType = SchemaType.Avro, SchemaString = "\"string\"" };
         await registryClient.RegisterSchemaAsync(subject, schema, cancellationToken);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryException>(
+        SchemaRegistryException? exception = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => registryClient.IsCompatibleAsync(subject, schema, "999", cancellationToken));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(40402);
@@ -31,7 +31,7 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
     [Test]
     public async Task BackwardCompatible_AddOptionalField_IsCompatible(CancellationToken cancellationToken)
     {
-        var subject = $"compat-backward-{Guid.NewGuid():N}-value";
+        string subject = $"compat-backward-{Guid.NewGuid():N}-value";
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -75,14 +75,14 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
                 """
         };
 
-        var isCompatible = await registryClient.IsCompatibleAsync(subject, v2Schema, cancellationToken: cancellationToken);
+        bool isCompatible = await registryClient.IsCompatibleAsync(subject, v2Schema, cancellationToken: cancellationToken);
         await Assert.That(isCompatible).IsTrue();
     }
 
     [Test]
     public async Task IncompatibleChange_ChangeFieldType_IsNotCompatible(CancellationToken cancellationToken)
     {
-        var subject = $"compat-incompat-{Guid.NewGuid():N}-value";
+        string subject = $"compat-incompat-{Guid.NewGuid():N}-value";
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -125,14 +125,14 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
                 """
         };
 
-        var isCompatible = await registryClient.IsCompatibleAsync(subject, v2Schema, cancellationToken: cancellationToken);
+        bool isCompatible = await registryClient.IsCompatibleAsync(subject, v2Schema, cancellationToken: cancellationToken);
         await Assert.That(isCompatible).IsFalse();
     }
 
     [Test]
     public async Task MultipleVersions_RegisterTwoVersions_BothTracked(CancellationToken cancellationToken)
     {
-        var subject = $"compat-versions-{Guid.NewGuid():N}-value";
+        string subject = $"compat-versions-{Guid.NewGuid():N}-value";
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -178,7 +178,7 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
 
         await registryClient.RegisterSchemaAsync(subject, v2Schema, cancellationToken);
 
-        var versions = await registryClient.GetVersionsAsync(subject, cancellationToken);
+        IReadOnlyList<int> versions = await registryClient.GetVersionsAsync(subject, cancellationToken);
         await Assert.That(versions).Count().IsEqualTo(2);
         await Assert.That(versions).Contains(1);
         await Assert.That(versions).Contains(2);
@@ -187,7 +187,7 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
     [Test]
     public async Task GetByVersion_SpecificVersion_ReturnsCorrectSchema(CancellationToken cancellationToken)
     {
-        var subject = $"compat-getver-{Guid.NewGuid():N}-value";
+        string subject = $"compat-getver-{Guid.NewGuid():N}-value";
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -232,13 +232,13 @@ public sealed class SchemaEvolutionTests(KafkaWithSchemaRegistryContainer testIn
         await registryClient.RegisterSchemaAsync(subject, v2Schema, cancellationToken);
 
         // Get v1
-        var registered1 = await registryClient.GetSchemaBySubjectAsync(subject, "1", cancellationToken);
+        RegisteredSchema registered1 = await registryClient.GetSchemaBySubjectAsync(subject, "1", cancellationToken);
         await Assert.That(registered1.Version).IsEqualTo(1);
         await Assert.That(registered1.Schema.SchemaString).Contains("\"key\"");
         await Assert.That(registered1.Schema.SchemaString).DoesNotContain("\"value\"");
 
         // Get latest (v2)
-        var registeredLatest = await registryClient.GetSchemaBySubjectAsync(subject, "latest", cancellationToken);
+        RegisteredSchema registeredLatest = await registryClient.GetSchemaBySubjectAsync(subject, "latest", cancellationToken);
         await Assert.That(registeredLatest.Version).IsEqualTo(2);
         await Assert.That(registeredLatest.Schema.SchemaString).Contains("\"value\"");
     }

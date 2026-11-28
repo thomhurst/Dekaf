@@ -75,13 +75,13 @@ public class ConsumeOneBufferedFastPathBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var value = Encoding.UTF8.GetBytes(new string('x', MessageSize));
+        byte[] value = Encoding.UTF8.GetBytes(new string('x', MessageSize));
 
         _batchRecords = new Record[SeedArrayCount][];
-        for (var b = 0; b < SeedArrayCount; b++)
+        for (int b = 0; b < SeedArrayCount; b++)
         {
             var records = new Record[RecordsPerBatch];
-            for (var i = 0; i < RecordsPerBatch; i++)
+            for (int i = 0; i < RecordsPerBatch; i++)
             {
                 records[i] = new Record
                 {

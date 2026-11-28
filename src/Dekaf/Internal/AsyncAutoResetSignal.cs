@@ -143,7 +143,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
                 Volatile.Write(ref self._shutdownRequested, 1);
                 // Shutdown requested — complete the waiter if one is pending. A wait
                 // registered after this read rechecks _shutdownRequested itself.
-                var observed = Volatile.Read(ref self._state);
+                int observed = Volatile.Read(ref self._state);
                 if ((observed & KindMask) == Waiting && self.TryTakeWaiter(observed))
                 {
                     self.CompleteShutdown();
@@ -161,7 +161,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     {
         while (true)
         {
-            var observed = Volatile.Read(ref _state);
+            int observed = Volatile.Read(ref _state);
             switch (observed & KindMask)
             {
                 case Signaled:
@@ -213,7 +213,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
 
         // Fast path: if already signaled, consume it immediately (no allocation).
         // Only the waiter leaves the signaled state, so no CAS is needed.
-        var idle = Volatile.Read(ref _state);
+        int idle = Volatile.Read(ref _state);
         if ((idle & KindMask) == Signaled)
         {
             Volatile.Write(ref _state, idle & ~KindMask);
@@ -240,8 +240,8 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
         // Transition: idle -> waiting. Must happen BEFORE arming the timer.
         // If the timer were armed first, it could fire before the CAS, find no waiter,
         // and _core would never be completed (hang).
-        var waiting = unchecked(idle + GenerationIncrement) | Waiting;
-        var previous = Interlocked.CompareExchange(ref _state, waiting, idle);
+        int waiting = unchecked(idle + GenerationIncrement) | Waiting;
+        int previous = Interlocked.CompareExchange(ref _state, waiting, idle);
         if (previous != idle)
         {
             // Only Signal changes an idle state: a signal arrived between the first
@@ -288,13 +288,13 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     {
         while (true)
         {
-            var waiting = Volatile.Read(ref _state);
+            int waiting = Volatile.Read(ref _state);
             if ((waiting & KindMask) != Waiting)
             {
                 break;
             }
 
-            var deadline = Volatile.Read(ref _timeoutDeadline);
+            long deadline = Volatile.Read(ref _timeoutDeadline);
             if (Volatile.Read(ref _state) != waiting)
             {
                 continue; // The deadline can belong to a newer wait; read both again.
@@ -305,7 +305,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
                 break;
             }
 
-            var remaining = deadline - Stopwatch.GetTimestamp();
+            long remaining = deadline - Stopwatch.GetTimestamp();
             if (remaining <= 0)
             {
                 _beforeTimeoutCompletionForTesting?.Invoke();
@@ -340,7 +340,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
 
     private static int ToTimerMilliseconds(long stopwatchTicks)
     {
-        var milliseconds = (stopwatchTicks * 1000 + Stopwatch.Frequency - 1) / Stopwatch.Frequency;
+        long milliseconds = (stopwatchTicks * 1000 + Stopwatch.Frequency - 1) / Stopwatch.Frequency;
         return (int)Math.Min(Math.Max(milliseconds, 1), int.MaxValue - 1);
     }
 
@@ -405,7 +405,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     private void ExecuteQueuedCompletion()
 #endif
     {
-        var completion = Volatile.Read(ref _queuedCompletion);
+        int completion = Volatile.Read(ref _queuedCompletion);
         if (completion == QueuedSignal)
         {
             _core.SetResult(true);

@@ -71,7 +71,7 @@ public sealed class OffsetFetchRequest : IKafkaRequest<OffsetFetchResponse>
         else
         {
             // v8+ uses Groups array
-            var groups = Groups ?? [new OffsetFetchRequestGroup
+            IReadOnlyList<OffsetFetchRequestGroup> groups = Groups ?? [new OffsetFetchRequestGroup
             {
                 GroupId = GroupId,
                 Topics = Topics,

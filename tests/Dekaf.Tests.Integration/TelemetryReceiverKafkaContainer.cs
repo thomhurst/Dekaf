@@ -49,21 +49,21 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        var completedPolls = 0;
-        var lastPayloadCount = 0;
-        var lastClientPayloadCount = 0;
+        int completedPolls = 0;
+        int lastPayloadCount = 0;
+        int lastClientPayloadCount = 0;
         try
         {
             while (true)
             {
-                var text = await _http.GetStringAsync("payloads", timeout.Token);
+                string text = await _http.GetStringAsync("payloads", timeout.Token);
                 completedPolls++;
-                var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                string[] lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
                 lastPayloadCount = lines.Length;
                 lastClientPayloadCount = 0;
-                foreach (var line in lines)
+                foreach (string line in lines)
                 {
-                    var fields = line.Split('\t');
+                    string[] fields = line.Split('\t');
                     if (fields.Length != 5)
                     {
                         throw new InvalidDataException("Malformed telemetry receiver output.");
@@ -97,11 +97,11 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
     internal async Task<IReadOnlyList<ReceivedTelemetry>> ReadPayloadsAsync(
         string clientId, CancellationToken cancellationToken)
     {
-        var text = await _http.GetStringAsync("payloads", cancellationToken);
+        string text = await _http.GetStringAsync("payloads", cancellationToken);
         var payloads = new List<ReceivedTelemetry>();
-        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var fields = line.Split('\t');
+            string[] fields = line.Split('\t');
             if (fields.Length != 5)
             {
                 throw new InvalidDataException("Malformed telemetry receiver output.");
@@ -120,7 +120,7 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
     internal async Task<GetTelemetrySubscriptionsResponse> ReadSubscriptionAsync(
         string clientId, CancellationToken cancellationToken)
     {
-        await using var connection = CreateSubscriptionConnection(clientId);
+        await using KafkaConnection connection = CreateSubscriptionConnection(clientId);
         await connection.ConnectAsync(cancellationToken);
         return await ReadFreshSubscriptionAsync(connection, cancellationToken);
     }
@@ -130,7 +130,7 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await using var connection = CreateSubscriptionConnection(clientId);
+        await using KafkaConnection connection = CreateSubscriptionConnection(clientId);
         GetTelemetrySubscriptionsResponse? last = null;
         try
         {
@@ -161,7 +161,7 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
 
     private KafkaConnection CreateSubscriptionConnection(string clientId)
     {
-        var endpoint = BootstrapServerList.Parse(BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(BootstrapServers);
         return new KafkaConnection(0, endpoint.Host, endpoint.Port, clientId,
             new ConnectionOptions { RequestTimeout = TimeSpan.FromSeconds(10) });
     }

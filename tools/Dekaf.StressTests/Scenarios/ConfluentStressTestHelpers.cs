@@ -76,10 +76,10 @@ internal static class ConfluentStressTestHelpers
         int partitionCount,
         TimeSpan timeout)
     {
-        var endOffsets = new long[partitionCount];
-        for (var p = 0; p < partitionCount; p++)
+        long[] endOffsets = new long[partitionCount];
+        for (int p = 0; p < partitionCount; p++)
         {
-            var watermarks = consumer.QueryWatermarkOffsets(new ConfluentKafka.TopicPartition(topic, p), timeout);
+            ConfluentKafka.WatermarkOffsets watermarks = consumer.QueryWatermarkOffsets(new ConfluentKafka.TopicPartition(topic, p), timeout);
             endOffsets[p] = watermarks.High.Value;
         }
 
@@ -103,7 +103,7 @@ internal static class ConfluentStressTestHelpers
                 GroupId = $"stress-watermark-{Guid.NewGuid():N}"
             };
 
-            using var consumer = new ConfluentKafka.ConsumerBuilder<ConfluentKafka.Ignore, ConfluentKafka.Ignore>(config).Build();
+            using ConfluentKafka.IConsumer<ConfluentKafka.Ignore, ConfluentKafka.Ignore> consumer = new ConfluentKafka.ConsumerBuilder<ConfluentKafka.Ignore, ConfluentKafka.Ignore>(config).Build();
             return QueryEndOffsets(consumer, topic, partitionCount, TimeSpan.FromSeconds(10)).Sum();
         }
         catch (Exception ex)
@@ -148,7 +148,7 @@ internal static class ConfluentStressTestHelpers
         CancellationToken cancellationToken,
         long? messageIndex = null)
     {
-        var start = Stopwatch.GetTimestamp();
+        long start = Stopwatch.GetTimestamp();
         latency.BeginDeliverySample();
         try
         {
@@ -203,8 +203,8 @@ internal static class ConfluentStressTestHelpers
         CancellationToken cancellationToken,
         bool awaitDelivery = false)
     {
-        var startOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
-        var value = new string('x', options.MessageSizeBytes);
+        long? startOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
+        string value = new string('x', options.MessageSizeBytes);
         Console.WriteLine($"  Warming up {scenario.Client} {scenario.Name}: {options.ProducerWarmupSeconds}s of workload in six drain/reuse cycles...");
         await producer.ProduceAsync(options.Topic, new ConfluentKafka.Message<string, string>
         {
@@ -229,10 +229,10 @@ internal static class ConfluentStressTestHelpers
         TKey warmupKey,
         TValue warmupValue)
     {
-        var warmupStartOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
+        long? warmupStartOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
 
         Console.WriteLine($"  Warming up {producerName}...");
-        for (var i = 0; i < StressTestHelpers.ProducerWarmupMessageCount; i++)
+        for (int i = 0; i < StressTestHelpers.ProducerWarmupMessageCount; i++)
         {
             producer.Produce(options.Topic, new ConfluentKafka.Message<TKey, TValue>
             {
@@ -282,10 +282,10 @@ internal static class ConfluentStressTestHelpers
         ThroughputTracker throughput,
         TimeSpan? timeout = null)
     {
-        var remaining = producer.Flush(timeout ?? StressTestHelpers.OperationTimeout);
+        int remaining = producer.Flush(timeout ?? StressTestHelpers.OperationTimeout);
         if (remaining > 0)
         {
-            var message = $"Flush timed out with {remaining:N0} messages still queued";
+            string message = $"Flush timed out with {remaining:N0} messages still queued";
             Console.WriteLine($"  Error: {message}");
             throughput.RecordError("FlushTimeout", message, "Flush");
         }

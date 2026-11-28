@@ -154,7 +154,7 @@ public sealed class OAuthBearerJwtBearerOptions
             throw new InvalidOperationException("JWT-bearer token refresh buffer must be non-negative");
         }
 
-        var options = Clone();
+        OAuthBearerJwtBearerOptions options = Clone();
         return new OAuthBearerConfig
         {
             GrantType = OAuthBearerGrantType.JwtBearer,

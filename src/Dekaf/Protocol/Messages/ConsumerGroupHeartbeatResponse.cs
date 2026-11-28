@@ -75,15 +75,15 @@ public sealed class ConsumerGroupHeartbeatResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var errorMessage = reader.ReadCompactString();
-        var memberId = reader.ReadCompactString();
-        var memberEpoch = reader.ReadInt32();
-        var heartbeatIntervalMs = reader.ReadInt32();
+        string? errorMessage = reader.ReadCompactString();
+        string? memberId = reader.ReadCompactString();
+        int memberEpoch = reader.ReadInt32();
+        int heartbeatIntervalMs = reader.ReadInt32();
 
         // Nullable non-tagged struct: single signed byte marker (-1 = null, >= 0 = present)
-        var assignmentMarker = reader.ReadInt8();
+        sbyte assignmentMarker = reader.ReadInt8();
         ConsumerGroupHeartbeatAssignment? assignment = null;
         if (assignmentMarker >= 0)
         {
@@ -135,7 +135,7 @@ public sealed class ConsumerGroupHeartbeatAssignment
         // The wire format for Assignment is identical across v0 and v1 (KIP-1082 is a
         // semantic-only change for the response). Only AssignedTopicPartitions is a positional field.
         // PendingTopicPartitions is not present as a positional field in any version.
-        var assignedTopicPartitions = reader.ReadCompactArray(
+        ConsumerGroupHeartbeatTopicPartitions[] assignedTopicPartitions = reader.ReadCompactArray(
             static (ref KafkaProtocolReader r, short v) => ConsumerGroupHeartbeatTopicPartitions.Read(ref r, v),
             version,
             minElementSize: 18,

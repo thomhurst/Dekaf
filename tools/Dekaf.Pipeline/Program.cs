@@ -5,26 +5,26 @@ using Microsoft.Extensions.DependencyInjection;
 using ModularPipelines;
 using ModularPipelines.Options;
 
-var builder = Pipeline.CreateBuilder();
+PipelineBuilder builder = Pipeline.CreateBuilder();
 
 builder.Configuration.AddEnvironmentVariables();
 builder.Configuration.AddCommandLine(args);
 builder.Services.Configure<NuGetOptions>(builder.Configuration.GetSection("NuGet"));
 builder.ConfigureOptions(options => options with { FailureMode = FailureMode.ContinueOnFailure });
 
-var skipUnitTests = string.Equals(
+bool skipUnitTests = string.Equals(
     Environment.GetEnvironmentVariable("SKIP_UNIT_TESTS"), "true", StringComparison.OrdinalIgnoreCase);
-var skipAotSmokeTests = string.Equals(
+bool skipAotSmokeTests = string.Equals(
     Environment.GetEnvironmentVariable("SKIP_AOT_SMOKE_TESTS"), "true", StringComparison.OrdinalIgnoreCase);
-var skipIntegrationTests = string.Equals(
+bool skipIntegrationTests = string.Equals(
     Environment.GetEnvironmentVariable("SKIP_INTEGRATION_TESTS"), "true", StringComparison.OrdinalIgnoreCase);
-var skipPackaging = string.Equals(
+bool skipPackaging = string.Equals(
     Environment.GetEnvironmentVariable("SKIP_PACKAGING"), "true", StringComparison.OrdinalIgnoreCase);
-var integrationTestCategory = Environment.GetEnvironmentVariable("INTEGRATION_TEST_CATEGORY");
+string? integrationTestCategory = Environment.GetEnvironmentVariable("INTEGRATION_TEST_CATEGORY");
 
 // Benchmarks are opt-in: they add ~20 minutes to a run and nothing downstream consumes
 // their output, so a plain build-and-test run must not pay for them.
-var runBenchmarks = string.Equals(
+bool runBenchmarks = string.Equals(
     Environment.GetEnvironmentVariable("RUN_BENCHMARKS"), "true", StringComparison.OrdinalIgnoreCase);
 
 // Core modules - always needed
@@ -90,7 +90,7 @@ if (!skipIntegrationTests)
 
     if (!string.IsNullOrEmpty(integrationTestCategory))
     {
-        if (integrationTestModules.TryGetValue(integrationTestCategory, out var register))
+        if (integrationTestModules.TryGetValue(integrationTestCategory, out Action? register))
         {
             register();
         }
@@ -104,7 +104,7 @@ if (!skipIntegrationTests)
     else
     {
         // Local dev - register all integration test modules
-        foreach (var register in integrationTestModules.Values)
+        foreach (Action register in integrationTestModules.Values)
         {
             register();
         }
@@ -112,7 +112,7 @@ if (!skipIntegrationTests)
 }
 
 // Check for --categories argument
-var categoriesArg = args.SkipWhile(a => a != "--categories").Skip(1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
+string[] categoriesArg = args.SkipWhile(a => a != "--categories").Skip(1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
 if (categoriesArg.Length > 0)
 {
     builder.ConfigureOptions(options => options with { RunOnlyCategories = categoriesArg });

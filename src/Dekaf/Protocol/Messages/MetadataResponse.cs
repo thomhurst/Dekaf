@@ -53,9 +53,9 @@ public sealed class MetadataResponse : IKafkaResponse
 
     public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
     {
-        var throttleTimeMs = reader.ReadInt32();
+        int throttleTimeMs = reader.ReadInt32();
 
-        var brokers = version >= 9
+        BrokerMetadata[] brokers = version >= 9
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => BrokerMetadata.Read(ref r, v),
                 version,
@@ -67,11 +67,11 @@ public sealed class MetadataResponse : IKafkaResponse
                 minElementSize: 12,
                 maxCount: MaxBrokerCount);
 
-        var clusterId = version >= 9 ? reader.ReadCompactString() : reader.ReadString();
+        string? clusterId = version >= 9 ? reader.ReadCompactString() : reader.ReadString();
 
-        var controllerId = reader.ReadInt32();
+        int controllerId = reader.ReadInt32();
 
-        var topics = version >= 9
+        TopicMetadata[] topics = version >= 9
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => TopicMetadata.Read(ref r, v),
                 version,
@@ -83,13 +83,13 @@ public sealed class MetadataResponse : IKafkaResponse
                 minElementSize: version >= 8 ? 13 : 9,
                 maxCount: MaxTopicCount);
 
-        var clusterAuthorizedOperations = int.MinValue;
+        int clusterAuthorizedOperations = int.MinValue;
         if (version is >= 8 and <= 10)
         {
             clusterAuthorizedOperations = reader.ReadInt32();
         }
 
-        var errorCode = ErrorCode.None;
+        ErrorCode errorCode = ErrorCode.None;
         if (version >= 13)
         {
             errorCode = (ErrorCode)reader.ReadInt16();
@@ -137,12 +137,12 @@ public sealed class BrokerMetadata
 
     public static BrokerMetadata Read(ref KafkaProtocolReader reader, short version)
     {
-        var nodeId = reader.ReadInt32();
-        var host = version >= 9
+        int nodeId = reader.ReadInt32();
+        string host = version >= 9
             ? reader.ReadCompactNonNullableString()
             : reader.ReadString() ?? string.Empty;
-        var port = reader.ReadInt32();
-        var rack = version >= 9 ? reader.ReadCompactString() : reader.ReadString();
+        int port = reader.ReadInt32();
+        string? rack = version >= 9 ? reader.ReadCompactString() : reader.ReadString();
 
         if (version >= 9)
         {
@@ -192,19 +192,19 @@ public sealed class TopicMetadata
     public static TopicMetadata Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var name = version >= 9
+        string name = version >= 9
             ? reader.ReadCompactNonNullableString()
             : reader.ReadString() ?? string.Empty;
 
-        var topicId = Guid.Empty;
+        Guid topicId = Guid.Empty;
         if (version >= 10)
         {
             topicId = reader.ReadUuid();
         }
 
-        var isInternal = reader.ReadBoolean();
+        bool isInternal = reader.ReadBoolean();
 
-        var partitions = version >= 9
+        PartitionMetadata[] partitions = version >= 9
             ? reader.ReadCompactArray(
                 static (ref KafkaProtocolReader r, short v) => PartitionMetadata.Read(ref r, v),
                 version,
@@ -216,7 +216,7 @@ public sealed class TopicMetadata
                 minElementSize: version >= 7 ? 26 : 22,
                 maxCount: MetadataResponse.MaxPartitionCount);
 
-        var topicAuthorizedOperations = version >= 8 ? reader.ReadInt32() : int.MinValue;
+        int topicAuthorizedOperations = version >= 8 ? reader.ReadInt32() : int.MinValue;
 
         if (version >= 9)
         {
@@ -272,13 +272,13 @@ public sealed class PartitionMetadata
     public static PartitionMetadata Read(ref KafkaProtocolReader reader, short version)
     {
         var errorCode = (ErrorCode)reader.ReadInt16();
-        var partitionIndex = reader.ReadInt32();
-        var leaderId = reader.ReadInt32();
-        var leaderEpoch = version >= 7 ? reader.ReadInt32() : -1;
+        int partitionIndex = reader.ReadInt32();
+        int leaderId = reader.ReadInt32();
+        int leaderEpoch = version >= 7 ? reader.ReadInt32() : -1;
 
-        var replicaNodes = ReadBrokerIds(ref reader, version);
-        var isrNodes = ReadBrokerIds(ref reader, version);
-        var offlineReplicas = version >= 5 ? ReadBrokerIds(ref reader, version) : null;
+        int[] replicaNodes = ReadBrokerIds(ref reader, version);
+        int[] isrNodes = ReadBrokerIds(ref reader, version);
+        int[]? offlineReplicas = version >= 5 ? ReadBrokerIds(ref reader, version) : null;
 
         if (version >= 9)
         {

@@ -255,7 +255,7 @@ internal sealed class InflightEntryPool
     public void PreWarm(int count)
     {
         count = Math.Min(count, MaxPoolSize);
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             _pool.Return(new InflightEntry());
         }
@@ -347,7 +347,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     public InflightEntry? TryRegister<TClaim>(TopicPartition topicPartition, int recordCount, ref TClaim claim)
         where TClaim : struct, IInflightSequenceClaim
     {
-        var entry = _pool.Rent();
+        InflightEntry entry = _pool.Rent();
         entry.Initialize(topicPartition, -1, recordCount);
 
         // A state the pruner removed between GetOrAdd and the lock is refused before anything is
@@ -388,7 +388,7 @@ internal sealed class PartitionInflightTracker : IDisposable
         where TClaim : struct, IInflightSequenceClaim
     {
         claimed = false;
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -398,7 +398,7 @@ internal sealed class PartitionInflightTracker : IDisposable
                 return false;
             }
 
-            if (!claim.TryClaim(state, out var baseSequence))
+            if (!claim.TryClaim(state, out int baseSequence))
             {
                 return true;
             }
@@ -443,14 +443,14 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public void Complete(InflightEntry entry)
     {
-        var state = entry.State;
+        PartitionState? state = entry.State;
         if (state is null)
         {
             return;
         }
 
-        var becameIdle = false;
-        var lockTaken = false;
+        bool becameIdle = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -521,7 +521,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     {
         while (true)
         {
-            var current = Volatile.Read(ref _completionWaiters);
+            Action[] current = Volatile.Read(ref _completionWaiters);
             if (IndexOfWaiter(current, wake) >= 0)
             {
                 return;
@@ -542,8 +542,8 @@ internal sealed class PartitionInflightTracker : IDisposable
     {
         while (true)
         {
-            var current = Volatile.Read(ref _completionWaiters);
-            var index = IndexOfWaiter(current, wake);
+            Action[] current = Volatile.Read(ref _completionWaiters);
+            int index = IndexOfWaiter(current, wake);
             if (index < 0)
             {
                 return;
@@ -570,7 +570,7 @@ internal sealed class PartitionInflightTracker : IDisposable
 
     private static int IndexOfWaiter(Action[] waiters, Action wake)
     {
-        for (var i = 0; i < waiters.Length; i++)
+        for (int i = 0; i < waiters.Length; i++)
         {
             if (ReferenceEquals(waiters[i], wake))
             {
@@ -584,7 +584,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void WakeCompletionWaiters()
     {
-        var waiters = Volatile.Read(ref _completionWaiters);
+        Action[] waiters = Volatile.Read(ref _completionWaiters);
         if (waiters.Length != 0)
         {
             WakeCompletionWaitersSlow(waiters);
@@ -593,7 +593,7 @@ internal sealed class PartitionInflightTracker : IDisposable
 
     private static void WakeCompletionWaitersSlow(Action[] waiters)
     {
-        foreach (var wake in waiters)
+        foreach (Action wake in waiters)
         {
             wake();
         }
@@ -610,13 +610,13 @@ internal sealed class PartitionInflightTracker : IDisposable
     {
         Task? predecessorTask = null;
 
-        var state = entry.State;
+        PartitionState? state = entry.State;
         if (state is null)
         {
             return;
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -629,7 +629,7 @@ internal sealed class PartitionInflightTracker : IDisposable
                 return;
             }
 
-            var predecessor = entry.Previous;
+            InflightEntry? predecessor = entry.Previous;
             if (predecessor is null)
             {
                 // No predecessor — nothing to wait for
@@ -660,14 +660,14 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public void FailAll(TopicPartition topicPartition, Exception exception)
     {
-        if (!_partitions.TryGetValue(topicPartition, out var state))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionState? state))
         {
             return;
         }
 
         List<InflightEntry> entries;
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -679,7 +679,7 @@ internal sealed class PartitionInflightTracker : IDisposable
 
             // Collect all entries under lock, then process outside
             entries = new List<InflightEntry>(state.Count);
-            var current = state.Head;
+            InflightEntry? current = state.Head;
             while (current is not null)
             {
                 current.TryRemoveFromList();
@@ -703,7 +703,7 @@ internal sealed class PartitionInflightTracker : IDisposable
         Volatile.Write(ref state.LastIdleTicks, Stopwatch.GetTimestamp());
 
         // Signal and return outside lock
-        foreach (var entry in entries)
+        foreach (InflightEntry entry in entries)
         {
             entry.SignalFailed(exception);
             _pool.Return(entry);
@@ -721,13 +721,13 @@ internal sealed class PartitionInflightTracker : IDisposable
     public bool IsHeadOfLine(InflightEntry entry)
 #pragma warning restore CA1822
     {
-        var state = entry.State;
+        PartitionState? state = entry.State;
         if (state is null)
         {
             return true; // Not tracked — treat as head-of-line
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -751,12 +751,12 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public bool HasInflightBefore(TopicPartition topicPartition, int baseSequence)
     {
-        if (!_partitions.TryGetValue(topicPartition, out var state))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionState? state))
         {
             return false;
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -784,16 +784,16 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public bool HasResentBefore(TopicPartition topicPartition, int baseSequence)
     {
-        if (!_partitions.TryGetValue(topicPartition, out var state))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionState? state))
         {
             return false;
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
-            for (var entry = state.Head; entry is not null; entry = entry.Next)
+            for (InflightEntry? entry = state.Head; entry is not null; entry = entry.Next)
             {
                 if (Volatile.Read(ref entry.Resent)
                     && !RecordAccumulator.IsSequenceAtOrAfter(entry.BaseSequence, baseSequence))
@@ -819,7 +819,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     internal static bool HasInflightBeforeLocked(PartitionState state, int baseSequence)
     {
-        for (var entry = state.Head; entry is not null; entry = entry.Next)
+        for (InflightEntry? entry = state.Head; entry is not null; entry = entry.Next)
         {
             if (baseSequence < 0 || !RecordAccumulator.IsSequenceAtOrAfter(entry.BaseSequence, baseSequence))
             {
@@ -843,7 +843,7 @@ internal sealed class PartitionInflightTracker : IDisposable
             return;
         }
 
-        for (var entry = state.Head; entry is not null; entry = entry.Next)
+        for (InflightEntry? entry = state.Head; entry is not null; entry = entry.Next)
         {
             entry.PrecedesRestart = true;
         }
@@ -861,8 +861,8 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     internal static bool IsRestartFencedLocked(PartitionState state, int baseSequence)
     {
-        var anyMarked = false;
-        for (var entry = state.Head; entry is not null; entry = entry.Next)
+        bool anyMarked = false;
+        for (InflightEntry? entry = state.Head; entry is not null; entry = entry.Next)
         {
             if (!entry.PrecedesRestart)
             {
@@ -891,7 +891,7 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public bool IsRestartFencedBefore(TopicPartition topicPartition, int baseSequence)
     {
-        return _partitions.TryGetValue(topicPartition, out var state) && IsRestartFenced(state, baseSequence);
+        return _partitions.TryGetValue(topicPartition, out PartitionState? state) && IsRestartFenced(state, baseSequence);
     }
 
     private static bool IsRestartFenced(PartitionState state, int baseSequence)
@@ -901,7 +901,7 @@ internal sealed class PartitionInflightTracker : IDisposable
             return false;
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -924,10 +924,10 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public bool AnyInflightPartition<TArg>(Func<TopicPartition, TArg, bool> predicate, TArg arg)
     {
-        foreach (var kvp in _partitions)
+        foreach (KeyValuePair<TopicPartition, PartitionState> kvp in _partitions)
         {
             // Count is written under the partition lock; the lock release publishes it.
-            var state = kvp.Value;
+            PartitionState state = kvp.Value;
             if (Volatile.Read(ref state.Count) > 0
                 && (IsRestartFenced(state, baseSequence: -1) || predicate(kvp.Key, arg)))
             {
@@ -943,12 +943,12 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     public int GetInflightCount(TopicPartition topicPartition)
     {
-        if (!_partitions.TryGetValue(topicPartition, out var state))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionState? state))
         {
             return 0;
         }
 
-        var lockTaken = false;
+        bool lockTaken = false;
         try
         {
             state.Lock.Enter(ref lockTaken);
@@ -994,10 +994,10 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// </summary>
     internal void PruneWithCutoff(long cutoffTicks)
     {
-        foreach (var kvp in _partitions)
+        foreach (KeyValuePair<TopicPartition, PartitionState> kvp in _partitions)
         {
-            var state = kvp.Value;
-            var lastIdle = Volatile.Read(ref state.LastIdleTicks);
+            PartitionState state = kvp.Value;
+            long lastIdle = Volatile.Read(ref state.LastIdleTicks);
 
             // Skip active partitions (LastIdleTicks == 0 means in-flight entries exist)
             // or partitions that became idle after the cutoff.
@@ -1012,7 +1012,7 @@ internal sealed class PartitionInflightTracker : IDisposable
             // and retries against the dictionary's current state: an active entry never lives
             // on a state that dictionary lookups (FailAll, GetInflightCount, HasInflightBefore,
             // AnyInflightPartition) cannot see.
-            var lockTaken = false;
+            bool lockTaken = false;
             try
             {
                 state.Lock.Enter(ref lockTaken);

@@ -26,7 +26,7 @@ internal static class InMemorySerdeResolver
 
     private static ISerde<T> Serde<T>()
     {
-        var type = typeof(T);
+        Type type = typeof(T);
 
         if (type == typeof(string))
         {

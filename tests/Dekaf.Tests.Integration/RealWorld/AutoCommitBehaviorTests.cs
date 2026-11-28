@@ -14,15 +14,15 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_ShortInterval_CommitsBeforeClose()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"auto-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-commit-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -33,7 +33,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // First consumer with short auto-commit interval
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -44,9 +44,9 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 5)
@@ -62,7 +62,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Second consumer should resume from committed offset
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -73,7 +73,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? firstMsg = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         await Assert.That(firstMsg).IsNotNull();
         // At-least-once: breaking out of the loop leaves the 5th record (offset 4)
@@ -85,15 +85,15 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_OnClose_CommitsFinalOffsets()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"auto-close-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-close-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -104,7 +104,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Consumer with long auto-commit interval - commits should happen on close
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -115,9 +115,9 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 10)
@@ -131,7 +131,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Verify committed offset
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -145,7 +145,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         // (offset 9) was consumed but never proven (the loop broke while holding it), so
         // it is redelivered — the second consumer sees offset 9 or nothing at all.
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
 
         if (result.HasValue)
         {
@@ -156,15 +156,15 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task ManualCommit_WithAutoCommitDisabled_NoAutoCommitOccurs()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"manual-only-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"manual-only-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -175,7 +175,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // First consumer: consume all but don't commit
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -185,9 +185,9 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 5)
@@ -201,7 +201,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Second consumer should get all messages (nothing was committed)
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -214,7 +214,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         var messages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -230,15 +230,15 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_PartialConsumption_CommitsOnlyConsumedOffsets()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"partial-auto-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"partial-auto-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -249,7 +249,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Consume only 8 messages with auto-commit
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -260,9 +260,9 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 8)
@@ -275,7 +275,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Second consumer should resume from around offset 8
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -288,7 +288,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         var messages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 12)
@@ -307,18 +307,18 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_MultiPartition_CommitsAllPartitions()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"auto-multi-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"auto-multi-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to all 3 partitions
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -331,7 +331,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Consume all 15 messages with auto-commit
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -342,9 +342,9 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 count++;
                 if (count >= 15)
@@ -357,7 +357,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         }
 
         // Second consumer should have no messages to read
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -368,7 +368,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
 
         // At-least-once: the very last consumed record (offset 4 on one partition) was
         // never proven, so it may be redelivered; everything else is committed.
@@ -381,15 +381,15 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
     [Test]
     public async Task AutoCommit_ProcessingFailureExitsLoop_FailedMessageRedelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"auto-redeliver-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"auto-redeliver-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -401,7 +401,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
 
         // First consumer processes two messages, then "fails" on offset 2 with an
         // exception that exits the consume loop.
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -415,7 +415,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
 
             try
             {
-                await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
                 {
                     if (msg.Offset == 2)
                     {
@@ -433,7 +433,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
 
         // At-least-once: the failed message (offset 2) must be redelivered to the next
         // consumer in the group, not silently committed away.
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromMilliseconds(10000))
@@ -444,7 +444,7 @@ public sealed class AutoCommitBehaviorTests(KafkaTestContainer kafka) : KafkaInt
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var redelivered = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? redelivered = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         await Assert.That(redelivered).IsNotNull();
         await Assert.That(redelivered!.Value.Offset).IsEqualTo(2);

@@ -15,13 +15,13 @@ public readonly struct ShareAcknowledgedOffsets
     {
         _batches = batches;
 
-        var length = 0;
-        var hasGaps = false;
-        var hasCompactRanges = false;
-        for (var i = 0; i < batches.Count; i++)
+        int length = 0;
+        bool hasGaps = false;
+        bool hasCompactRanges = false;
+        for (int i = 0; i < batches.Count; i++)
         {
-            var batch = batches[i];
-            var types = batch.AcknowledgeTypes;
+            AcknowledgementBatchData batch = batches[i];
+            byte[] types = batch.AcknowledgeTypes;
             // A compact gap can cover more offsets than fit in an int; skip it before counting.
             if (batch.IsGapOnly)
             {
@@ -29,9 +29,9 @@ public readonly struct ShareAcknowledgedOffsets
                 continue;
             }
 
-            var count = batch.OffsetCount;
+            int count = batch.OffsetCount;
             hasCompactRanges |= count != types.Length;
-            var firstGap = types.AsSpan().IndexOf((byte)AcknowledgeType.Gap);
+            int firstGap = types.AsSpan().IndexOf((byte)AcknowledgeType.Gap);
             if (firstGap >= 0)
             {
                 hasGaps = true;
@@ -80,11 +80,11 @@ public readonly struct ShareAcknowledgedOffsets
                 return GetSparseOffset(_batches!, index);
             }
 
-            var batches = _batches!;
-            for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+            List<AcknowledgementBatchData> batches = _batches!;
+            for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
             {
-                var batch = batches[batchIndex];
-                var count = batch.AcknowledgeTypes.Length;
+                AcknowledgementBatchData batch = batches[batchIndex];
+                int count = batch.AcknowledgeTypes.Length;
                 if (index < count)
                 {
                     return batch.FirstOffset + index;
@@ -102,18 +102,18 @@ public readonly struct ShareAcknowledgedOffsets
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long GetSparseOffset(List<AcknowledgementBatchData> batches, int index)
     {
-        for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+        for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
         {
-            var batch = batches[batchIndex];
-            var types = batch.AcknowledgeTypes;
-            var offset = 0;
+            AcknowledgementBatchData batch = batches[batchIndex];
+            byte[] types = batch.AcknowledgeTypes;
+            int offset = 0;
             // Keep short logical suffixes scalar so counting setup stays amortized over a prefix.
             while (index >= 16 && offset < types.Length)
             {
                 // At most index + 1 entries cannot pass the requested logical offset.
                 // A match inside this prefix therefore means every entry was acknowledged.
-                var prefixLength = Math.Min(index + 1, types.Length - offset);
-                var acknowledged = prefixLength - CountGaps(types.AsSpan(offset, prefixLength));
+                int prefixLength = Math.Min(index + 1, types.Length - offset);
+                int acknowledged = prefixLength - CountGaps(types.AsSpan(offset, prefixLength));
                 if (index < acknowledged)
                 {
                     return batch.FirstOffset + offset + index;
@@ -143,10 +143,10 @@ public readonly struct ShareAcknowledgedOffsets
     // Keep compact-range branches out of the expanded-vector scan.
     private static long GetRangeOffset(List<AcknowledgementBatchData> batches, int index)
     {
-        for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+        for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
         {
-            var batch = batches[batchIndex];
-            var types = batch.AcknowledgeTypes;
+            AcknowledgementBatchData batch = batches[batchIndex];
+            byte[] types = batch.AcknowledgeTypes;
             if (types.Length == 1)
             {
                 if (types[0] == (byte)AcknowledgeType.Gap)
@@ -163,14 +163,14 @@ public readonly struct ShareAcknowledgedOffsets
                 continue;
             }
 
-            var offset = 0;
+            int offset = 0;
             // Keep short logical suffixes scalar so counting setup stays amortized over a prefix.
             while (index >= 16 && offset < types.Length)
             {
                 // At most index + 1 entries cannot pass the requested logical offset.
                 // A match inside this prefix therefore means every entry was acknowledged.
-                var prefixLength = Math.Min(index + 1, types.Length - offset);
-                var acknowledged = prefixLength - CountGaps(types.AsSpan(offset, prefixLength));
+                int prefixLength = Math.Min(index + 1, types.Length - offset);
+                int acknowledged = prefixLength - CountGaps(types.AsSpan(offset, prefixLength));
                 if (index < acknowledged)
                 {
                     return batch.FirstOffset + offset + index;
@@ -202,8 +202,8 @@ public readonly struct ShareAcknowledgedOffsets
 #if NET8_0_OR_GREATER
         return types.Count((byte)AcknowledgeType.Gap);
 #else
-        var count = 0;
-        for (var index = 0; index < types.Length; index++)
+        int count = 0;
+        for (int index = 0; index < types.Length; index++)
         {
             count += types[index] == (byte)AcknowledgeType.Gap ? 1 : 0;
         }
@@ -222,23 +222,23 @@ public readonly struct ShareAcknowledgedOffsets
             throw new ArgumentException("Destination is shorter than the offset collection.", nameof(destination));
         }
 
-        var index = 0;
-        var batches = _batches;
+        int index = 0;
+        List<AcknowledgementBatchData>? batches = _batches;
         if (batches is null)
         {
             return;
         }
 
-        for (var batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+        for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
         {
-            var batch = batches[batchIndex];
-            var types = batch.AcknowledgeTypes;
+            AcknowledgementBatchData batch = batches[batchIndex];
+            byte[] types = batch.AcknowledgeTypes;
             if (types.Length == 1)
             {
                 if (types[0] != (byte)AcknowledgeType.Gap)
                 {
-                    var count = batch.OffsetCount;
-                    for (var offsetIndex = 0; offsetIndex < count; offsetIndex++)
+                    int count = batch.OffsetCount;
+                    for (int offsetIndex = 0; offsetIndex < count; offsetIndex++)
                     {
                         destination[index++] = batch.FirstOffset + offsetIndex;
                     }
@@ -247,7 +247,7 @@ public readonly struct ShareAcknowledgedOffsets
                 continue;
             }
 
-            for (var offsetIndex = 0; offsetIndex < types.Length; offsetIndex++)
+            for (int offsetIndex = 0; offsetIndex < types.Length; offsetIndex++)
             {
                 if (!_hasGaps || types[offsetIndex] != (byte)AcknowledgeType.Gap)
                 {
@@ -326,7 +326,7 @@ public readonly struct ShareAcknowledgedOffsets
         // Resolve compact ranges and gap-free batches only at the batch boundary.
         private bool MoveToNextBatch()
         {
-            var batches = _batches;
+            List<AcknowledgementBatchData>? batches = _batches;
             if (batches is null || _batchIndex >= batches.Count)
             {
                 _offsetCount = 0;
@@ -334,8 +334,8 @@ public readonly struct ShareAcknowledgedOffsets
                 return false;
             }
 
-            var batch = batches[_batchIndex++];
-            var types = batch.AcknowledgeTypes;
+            AcknowledgementBatchData batch = batches[_batchIndex++];
+            byte[] types = batch.AcknowledgeTypes;
             _offsetCount = types.Length == 1 && types[0] == (byte)AcknowledgeType.Gap ? 0 : batch.OffsetCount;
             _firstOffset = batch.FirstOffset;
             _types = _hasGaps && types.Length != 1 ? types : null;

@@ -19,7 +19,7 @@ public sealed class GssapiAuthenticationIntegrationTests
     [Timeout(120_000)]
     public async Task LocalKdc_AuthenticatesKafkaRoundTripAndRejectsWrongService(CancellationToken cancellationToken)
     {
-        var bootstrapServers = Environment.GetEnvironmentVariable("DEKAF_KERBEROS_BOOTSTRAP");
+        string? bootstrapServers = Environment.GetEnvironmentVariable("DEKAF_KERBEROS_BOOTSTRAP");
         if (bootstrapServers is null)
         {
             await using var realm = new LocalKerberosRealm();
@@ -27,7 +27,7 @@ public sealed class GssapiAuthenticationIntegrationTests
             await using var kafka = new KerberosKafkaContainer(realm);
             await kafka.InitializeAsync();
             await realm.RunClientAsync(kafka.BootstrapServers, cancellationToken);
-            var packageClient = Environment.GetEnvironmentVariable("DEKAF_KERBEROS_PACKAGE_CLIENT");
+            string? packageClient = Environment.GetEnvironmentVariable("DEKAF_KERBEROS_PACKAGE_CLIENT");
             if (!string.IsNullOrEmpty(packageClient))
             {
                 await realm.RunPackageClientAsync(packageClient, kafka.BootstrapServers, cancellationToken);
@@ -36,26 +36,26 @@ public sealed class GssapiAuthenticationIntegrationTests
             return;
         }
 
-        var topic = $"kerberos-{Guid.NewGuid():N}";
-        await using var admin = new AdminClientBuilder().WithBootstrapServers(bootstrapServers)
+        string topic = $"kerberos-{Guid.NewGuid():N}";
+        await using IAdminClient admin = new AdminClientBuilder().WithBootstrapServers(bootstrapServers)
             .WithGssapi(new GssapiConfig()).Build();
         await admin.CreateTopicsAsync([new NewTopic { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }], cancellationToken: cancellationToken);
         var config = new GssapiConfig();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers).WithGssapi(config).BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "kerberos-key", "kerberos-value", cancellationToken);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers).WithGssapi(config)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
-        var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken);
         await Assert.That(record).IsNotNull();
         await Assert.That(record!.Value.Key).IsEqualTo("kerberos-key");
         await Assert.That(record.Value.Value).IsEqualTo("kerberos-value");
 
         await Assert.That(async () =>
         {
-            await using var invalid = await Kafka.CreateProducer<string, string>()
+            await using Producer.IKafkaProducer<string, string> invalid = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(bootstrapServers)
                 .WithGssapi(new GssapiConfig { ServiceName = "missing-service" })
                 .BuildAsync(cancellationToken);
@@ -115,7 +115,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
     {
         using var portReservation = new TcpListener(IPAddress.Loopback, 0);
         portReservation.Start();
-        var port = ((IPEndPoint)portReservation.LocalEndpoint).Port;
+        int port = ((IPEndPoint)portReservation.LocalEndpoint).Port;
         portReservation.Stop();
         await File.WriteAllTextAsync(Configuration, $$"""
             [libdefaults]
@@ -144,7 +144,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
         await RunAsync("/usr/sbin/kadmin.local", ["-r", Realm, "-q", $"addprinc -randkey kafka/{BrokerHost}@{Realm}"], cancellationToken);
         await RunAsync("/usr/sbin/kadmin.local", ["-r", Realm, "-q", $"ktadd -k {ServerKeytab} kafka/{BrokerHost}@{Realm}"], cancellationToken);
         await RunAsync("/usr/sbin/kadmin.local", ["-r", Realm, "-q", $"addprinc -randkey client@{Realm}"], cancellationToken);
-        var clientKeytab = Path.Combine(_directory.FullName, "client.keytab");
+        string clientKeytab = Path.Combine(_directory.FullName, "client.keytab");
         await RunAsync("/usr/sbin/kadmin.local", ["-r", Realm, "-q", $"ktadd -k {clientKeytab} client@{Realm}"], cancellationToken);
         _kdc = Process.Start(StartInfo("/usr/sbin/krb5kdc", ["-n", "-r", Realm]))!;
         _kdcOutput = _kdc.StandardOutput.ReadToEndAsync(CancellationToken.None);
@@ -162,7 +162,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
                 return false;
             }
         }, static ready => ready, description: "isolated local KDC accepts TCP connections");
-        var cache = Path.Combine(_directory.FullName, "ccache");
+        string cache = Path.Combine(_directory.FullName, "ccache");
         await RunAsync("kinit", ["-kt", clientKeytab, "-c", cache, $"client@{Realm}"], cancellationToken);
 
     }
@@ -171,8 +171,8 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
     {
         // Native GSSAPI reads the environment inherited at process startup. Managed
         // Environment.SetEnvironmentVariable does not update native getenv on Unix.
-        var processPath = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot find test executable.");
-        var info = StartInfo(processPath, []);
+        string processPath = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot find test executable.");
+        ProcessStartInfo info = StartInfo(processPath, []);
         if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
             info.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
@@ -189,7 +189,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
 
     public Task RunPackageClientAsync(string assemblyPath, string bootstrapServers, CancellationToken cancellationToken)
     {
-        var info = StartInfo("dotnet", [Path.GetFullPath(assemblyPath)]);
+        ProcessStartInfo info = StartInfo("dotnet", [Path.GetFullPath(assemblyPath)]);
         info.Environment["DEKAF_KERBEROS_BOOTSTRAP"] = bootstrapServers;
         info.Environment["KRB5CCNAME"] = $"FILE:{Path.Combine(_directory.FullName, "ccache")}";
         return RunAsync(info, cancellationToken);
@@ -204,7 +204,7 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (var argument in arguments)
+        foreach (string argument in arguments)
         {
             info.ArgumentList.Add(argument);
         }
@@ -221,9 +221,9 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
 
     private static async Task RunAsync(ProcessStartInfo info, CancellationToken cancellationToken)
     {
-        using var process = Process.Start(info)!;
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        using Process process = Process.Start(info)!;
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        Task<string> stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
             await process.WaitForExitAsync(cancellationToken);
@@ -237,8 +237,8 @@ internal sealed class LocalKerberosRealm : IAsyncDisposable
             }
         }
 
-        var output = await stdout;
-        var error = await stderr;
+        string output = await stdout;
+        string error = await stderr;
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException($"{info.FileName} failed ({process.ExitCode}): {output} {error}");

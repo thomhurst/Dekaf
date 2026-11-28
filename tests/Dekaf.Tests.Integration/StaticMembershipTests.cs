@@ -15,17 +15,17 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task StaticMember_RetainsPartitionAssignment_AfterRestart()
     {
         // Arrange - create a topic with multiple partitions for meaningful assignment
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"static-retain-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"static-retain-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to all partitions
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -38,7 +38,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
         // First consumer with static membership - record the partition assignment
         HashSet<int> firstAssignment;
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-1")
             .WithGroupId(groupId)
@@ -53,7 +53,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             // Consume messages to trigger assignment and stabilize
             var messages = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
                 if (messages.Count >= 4)
@@ -70,7 +70,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Produce more messages for the second consumer
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -82,7 +82,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second consumer with same group.instance.id should get the same partitions
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-2")
             .WithGroupId(groupId)
@@ -97,7 +97,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Consume messages to trigger assignment and stabilize (matching the first consumer's pattern)
         var messages2 = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             messages2.Add(msg);
             if (messages2.Count >= 4)
@@ -118,19 +118,19 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task StaticMember_RejoinWithinSessionTimeout_SkipsRebalance()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"static-skip-rebalance-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"static-skip-rebalance-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
         var listener1 = new TrackingRebalanceListener();
         var listener2 = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -142,7 +142,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // First consumer with static membership and long session timeout
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-1")
             .WithGroupId(groupId)
@@ -156,7 +156,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             consumer1.Subscribe(topic);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            ConsumeResult<string, string>? result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
             await Assert.That(result).IsNotNull();
 
             // The first consumer should have been assigned partitions
@@ -166,7 +166,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Produce more messages for the second consumer
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -180,7 +180,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Rejoin quickly with the same instance ID (within the 30s session timeout)
         // Since this is a static member, the broker should recognize the instance ID
         // and skip the rebalance protocol
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-2")
             .WithGroupId(groupId)
@@ -194,7 +194,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
         await Assert.That(result2).IsNotNull();
 
         // The second consumer should have been assigned (at least 1 assignment call),
@@ -210,17 +210,17 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     {
         // Arrange - static members leave with MemberEpoch=-2, so a graceful close keeps
         // their assignment warm for the same instance to rejoin.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"static-temporary-leave-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"static-temporary-leave-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -232,7 +232,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Static member consumer with short session timeout
-        await using (var staticConsumer = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> staticConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer")
             .WithGroupId(groupId)
@@ -245,12 +245,12 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             staticConsumer.Subscribe(topic);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            ConsumeResult<string, string>? result = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
             await Assert.That(result).IsNotNull();
         }
 
         // A new dynamic consumer must not take over partitions retained for the static member.
-        await using var dynamicConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> dynamicConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("dynamic-consumer")
             .WithGroupId(groupId)
@@ -261,7 +261,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         dynamicConsumer.Subscribe(topic);
 
         // Produce more messages; a rebalance to the dynamic member would make these visible.
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -273,7 +273,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        var result2 = await dynamicConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
+        ConsumeResult<string, string>? result2 = await dynamicConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts2.Token);
         await Assert.That(result2).IsNull();
         await Assert.That(dynamicConsumer.Assignment.ToArray()).IsEmpty();
     }
@@ -281,16 +281,16 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task StaticMember_PermanentLeave_RebalancesToDynamicMember()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"static-permanent-leave-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"static-permanent-leave-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var staticConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> staticConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer")
             .WithGroupId(groupId)
@@ -312,7 +312,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             }, CancellationToken.None);
 
             using var joinCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var initial = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), joinCts.Token);
+            ConsumeResult<string, string>? initial = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), joinCts.Token);
             await Assert.That(initial).IsNotNull();
 
             await staticConsumer.CloseAsync(new ConsumerCloseOptions
@@ -328,7 +328,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
                 Partition = 1
             }, CancellationToken.None);
 
-            await using var dynamicConsumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> dynamicConsumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("dynamic-consumer")
                 .WithGroupId(groupId)
@@ -339,7 +339,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
             dynamicConsumer.Subscribe(topic);
             using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var result = await dynamicConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), consumeCts.Token);
+            ConsumeResult<string, string>? result = await dynamicConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), consumeCts.Token);
 
             await Assert.That(result).IsNotNull();
             await Assert.That(dynamicConsumer.Assignment.ToArray()).IsNotEmpty();
@@ -353,15 +353,15 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     [Test]
     public async Task DynamicMember_RemainInGroup_DoesNotTriggerImmediateRebalance()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"dynamic-remain-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"dynamic-remain-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var firstConsumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> firstConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("dynamic-consumer-1")
             .WithGroupId(groupId)
@@ -381,7 +381,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             }, CancellationToken.None);
 
             using var joinCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var initial = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), joinCts.Token);
+            ConsumeResult<string, string>? initial = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), joinCts.Token);
             await Assert.That(initial).IsNotNull();
 
             await firstConsumer.CloseAsync(new ConsumerCloseOptions
@@ -389,7 +389,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
                 GroupMembershipOperation = ConsumerGroupMembershipOperation.RemainInGroup
             });
 
-            await using var secondConsumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> secondConsumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("dynamic-consumer-2")
                 .WithGroupId(groupId)
@@ -399,7 +399,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
             secondConsumer.Subscribe(topic);
             using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            var result = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), consumeCts.Token);
+            ConsumeResult<string, string>? result = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), consumeCts.Token);
 
             await Assert.That(result).IsNull();
             await Assert.That(secondConsumer.Assignment.ToArray()).IsEmpty();
@@ -417,17 +417,17 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // after the first consumer leaves. In KIP-848, the broker returns
         // UnreleasedInstanceId until the previous session is released, so we
         // dispose consumer1 before consumer2 joins to simulate a clean handoff.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"static-fencing-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"static-fencing-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -439,7 +439,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // First consumer with static membership - consume, then dispose so the same instance can rejoin.
-        var consumer1 = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-1")
             .WithGroupId(groupId)
@@ -452,14 +452,14 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         consumer1.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(result).IsNotNull();
 
         // Dispose consumer1 with a temporary static leave.
         await consumer1.DisposeAsync();
 
         // Produce more messages for consumer2
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -471,7 +471,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Second consumer with the same group.instance.id should rejoin successfully
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer-2")
             .WithGroupId(groupId)
@@ -484,11 +484,11 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
         await Assert.That(result2).IsNotNull();
 
         // Consumer2 should have partitions assigned (it took over from consumer1)
-        var assignment = consumer2.Assignment.ToArray();
+        TopicPartition[] assignment = consumer2.Assignment.ToArray();
         await Assert.That(assignment).Count().IsGreaterThanOrEqualTo(1);
     }
 
@@ -496,19 +496,19 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task StaticMember_MixedWithDynamic_InSameGroup()
     {
         // Arrange - mix static and dynamic members in the same consumer group
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"static-mixed-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"static-mixed-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
         var staticListener = new TrackingRebalanceListener();
         var dynamicListener = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to all partitions
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -520,7 +520,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Static member consumer
-        await using var staticConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> staticConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-consumer")
             .WithGroupId(groupId)
@@ -535,14 +535,14 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
         // Wait for static consumer to get all partitions
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var msg1 = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token);
+        ConsumeResult<string, string>? msg1 = await staticConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token);
         await Assert.That(msg1).IsNotNull();
 
         // Static consumer should initially have all 4 partitions
         await Assert.That(staticConsumer.Assignment.ToArray()).Count().IsEqualTo(4);
 
         // Dynamic member consumer joins the same group
-        await using var dynamicConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> dynamicConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("dynamic-consumer")
             .WithGroupId(groupId)
@@ -591,18 +591,18 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
     {
         // Arrange - static membership with cooperative sticky rebalance strategy
         // CooperativeSticky is the default, so we just verify it works with static membership
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"static-coop-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"static-coop-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
         var listener = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to all partitions
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -614,7 +614,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Static member with cooperative sticky (default strategy)
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-coop-consumer-1")
             .WithGroupId(groupId)
@@ -630,7 +630,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             // Consume all messages
             var messages = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
                 if (messages.Count >= 3)
@@ -650,7 +650,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Produce more messages
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -663,7 +663,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
         // Rejoin with same static ID - cooperative sticky should preserve assignments
         var listener2 = new TrackingRebalanceListener();
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-coop-consumer-2")
             .WithGroupId(groupId)
@@ -679,7 +679,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Consume to verify it works
         var messages2 = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             messages2.Add(msg);
             if (messages2.Count >= 3)
@@ -705,15 +705,15 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Exceeding max.poll.interval makes a static member leave temporarily (epoch -2). Its
         // rejoin must use epoch 0: the broker treats another -2 as a further temporary leave,
         // so the member would stay out of the group with no partitions and no error.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"static-max-poll-rejoin-{Guid.NewGuid():N}";
-        var instanceId = $"static-instance-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"static-max-poll-rejoin-{Guid.NewGuid():N}";
+        string instanceId = $"static-instance-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -724,7 +724,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             }, cancellationToken);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("static-max-poll-consumer")
             .WithGroupId(groupId)
@@ -737,10 +737,10 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(first).IsNotNull();
         await Assert.That(consumer.Assignment.Count).IsEqualTo(2);
-        var memberId = consumer.MemberId;
+        string? memberId = consumer.MemberId;
 
         // Stop polling until the max poll interval expires and the member gives up its partitions.
         await TestWait.WaitForConditionAsync(
@@ -749,16 +749,16 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
             description: "the max poll interval to expire");
 
         // Nothing was committed, so the rejoined member reads from the earliest offset again.
-        var afterRejoin = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? afterRejoin = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(afterRejoin).IsNotNull();
         await Assert.That(consumer.Assignment.Count).IsEqualTo(2);
         await Assert.That(consumer.MemberId).IsEqualTo(memberId);
 
-        await using var admin = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .Build();
-        var description = (await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken))[groupId];
-        var member = description.Members.Single(m => m.GroupInstanceId == instanceId);
+        Admin.GroupDescription description = (await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken))[groupId];
+        Admin.MemberDescription member = description.Members.Single(m => m.GroupInstanceId == instanceId);
         await Assert.That(member.MemberId).IsEqualTo(memberId);
         await Assert.That(member.MemberEpoch).IsNotNull().And.IsGreaterThan(0);
     }

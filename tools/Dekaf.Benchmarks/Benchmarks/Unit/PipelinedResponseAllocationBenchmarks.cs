@@ -50,10 +50,10 @@ public class PipelinedResponseAllocationBenchmarks
         _ordinaryRequest = CreateRequest();
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
-        var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        var acceptTask = _listener.AcceptTcpClientAsync();
+        int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        Task<TcpClient> acceptTask = _listener.AcceptTcpClientAsync();
         _connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port);
-        var connectTask = _connection.ConnectAsync();
+        ValueTask connectTask = _connection.ConnectAsync();
         _serverClient = await acceptTask.ConfigureAwait(false);
         _serverCancellation = new CancellationTokenSource();
         _serverTask = RunServerAsync(_serverClient.GetStream(), _serverCancellation.Token);
@@ -70,21 +70,21 @@ public class PipelinedResponseAllocationBenchmarks
     {
         // Bind outside measurement so the same fixture source builds against the baseline,
         // whose ordinary SendAsync has one cancellation token for the whole request.
-        var assembly = typeof(KafkaConnection).Assembly;
-        var capability = assembly.GetType("Dekaf.Networking.IKafkaRequestCancellationConnection");
-        var contextType = assembly.GetType("Dekaf.Networking.KafkaRequestWriteContext");
+        Assembly assembly = typeof(KafkaConnection).Assembly;
+        Type? capability = assembly.GetType("Dekaf.Networking.IKafkaRequestCancellationConnection");
+        Type? contextType = assembly.GetType("Dekaf.Networking.KafkaRequestWriteContext");
         if (capability is null || contextType is null)
         {
             return _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>;
         }
 
-        var context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
+        object context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [_serverCancellation.Token], culture: null)!;
-        var method = capability.GetMethod("SendWithResponseCancellationAsync")!
+        MethodInfo method = capability.GetMethod("SendWithResponseCancellationAsync")!
             .MakeGenericMethod(typeof(ApiVersionsRequest), typeof(ApiVersionsResponse));
-        var request = Expression.Parameter(typeof(ApiVersionsRequest));
-        var version = Expression.Parameter(typeof(short));
-        var token = Expression.Parameter(typeof(CancellationToken));
+        ParameterExpression request = Expression.Parameter(typeof(ApiVersionsRequest));
+        ParameterExpression version = Expression.Parameter(typeof(short));
+        ParameterExpression token = Expression.Parameter(typeof(CancellationToken));
         return Expression.Lambda<Func<ApiVersionsRequest, short, CancellationToken, ValueTask<ApiVersionsResponse>>>(
             Expression.Call(Expression.Convert(Expression.Constant(_connection), capability), method,
                 request, version, Expression.Constant(context, contextType), token),
@@ -95,19 +95,19 @@ public class PipelinedResponseAllocationBenchmarks
     {
         // The close-leave send: the caller's token bounds the frame write, the context's token
         // only the response wait. A baseline without it measures the response-cancellation send.
-        var contextType = typeof(KafkaConnection).Assembly.GetType("Dekaf.Networking.KafkaRequestWriteContext");
-        var method = typeof(KafkaConnection).GetMethod("SendWithResponseCancellationAfterWriteAsync",
+        Type? contextType = typeof(KafkaConnection).Assembly.GetType("Dekaf.Networking.KafkaRequestWriteContext");
+        MethodInfo? method = typeof(KafkaConnection).GetMethod("SendWithResponseCancellationAfterWriteAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         if (method is null || contextType is null)
         {
             return _sendObserved;
         }
 
-        var context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
+        object context = Activator.CreateInstance(contextType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [_serverCancellation.Token], culture: null)!;
-        var request = Expression.Parameter(typeof(ApiVersionsRequest));
-        var version = Expression.Parameter(typeof(short));
-        var token = Expression.Parameter(typeof(CancellationToken));
+        ParameterExpression request = Expression.Parameter(typeof(ApiVersionsRequest));
+        ParameterExpression version = Expression.Parameter(typeof(short));
+        ParameterExpression token = Expression.Parameter(typeof(CancellationToken));
         return Expression.Lambda<Func<ApiVersionsRequest, short, CancellationToken, ValueTask<ApiVersionsResponse>>>(
             Expression.Call(Expression.Constant(_connection),
                 method.MakeGenericMethod(typeof(ApiVersionsRequest), typeof(ApiVersionsResponse)),
@@ -119,7 +119,7 @@ public class PipelinedResponseAllocationBenchmarks
     private TelemetrySender CreateTelemetrySender()
     {
         // Bind once so this fixture also compiles against the pre-attribution baseline.
-        var method = typeof(KafkaConnection).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+        MethodInfo? method = typeof(KafkaConnection).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
             .SingleOrDefault(candidate => candidate.Name == "SendWithTelemetryAsync" && candidate.GetParameters().Length == 5);
         if (method is null)
         {
@@ -134,7 +134,7 @@ public class PipelinedResponseAllocationBenchmarks
 
     private PipelinedTelemetrySender CreatePipelinedTelemetrySender()
     {
-        var method = typeof(KafkaConnection).GetMethod("SendPipelinedWithTelemetryAfterWriteAsync",
+        MethodInfo? method = typeof(KafkaConnection).GetMethod("SendPipelinedWithTelemetryAfterWriteAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         if (method is null)
         {
@@ -150,50 +150,50 @@ public class PipelinedResponseAllocationBenchmarks
     [Benchmark]
     public async ValueTask<ErrorCode> SharedObservedControlRequest()
     {
-        var response = await _sendTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
+        ApiVersionsResponse response = await _sendTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> SharedPipelinedControlRequest()
     {
-        var pending = await _sendPipelinedTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
-        var response = await pending.AsValueTask();
+        PipelinedResponse<ApiVersionsResponse> pending = await _sendPipelinedTelemetry(CreateRequest(), 3, _telemetryCollector, WriteStarted, CancellationToken.None);
+        ApiVersionsResponse response = await pending.AsValueTask();
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> OrdinaryRequest()
     {
-        var response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(CreateRequest(), 3);
+        ApiVersionsResponse response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(CreateRequest(), 3);
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> OrdinaryRequestReusableInput()
     {
-        var response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(_ordinaryRequest, 3);
+        ApiVersionsResponse response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(_ordinaryRequest, 3);
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> ObservedRequest()
     {
-        var response = await _sendObserved(CreateRequest(), 3, CancellationToken.None);
+        ApiVersionsResponse response = await _sendObserved(CreateRequest(), 3, CancellationToken.None);
         return response.ErrorCode;
     }
 
     [Benchmark]
     public async ValueTask<ErrorCode> ObservedAfterWriteRequest()
     {
-        var response = await _sendObservedAfterWrite(CreateRequest(), 3, CancellationToken.None);
+        ApiVersionsResponse response = await _sendObservedAfterWrite(CreateRequest(), 3, CancellationToken.None);
         return response.ErrorCode;
     }
 
     [Benchmark(Baseline = true)]
     public async Task<ErrorCode> PublicTaskAdapter()
     {
-        var response = await _connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        ApiVersionsResponse response = await _connection.SendPipelinedAsync<ApiVersionsRequest, ApiVersionsResponse>(
             CreateRequest(),
             apiVersion: 3).ConfigureAwait(false);
         return response.ErrorCode;
@@ -202,11 +202,11 @@ public class PipelinedResponseAllocationBenchmarks
     [Benchmark]
     public async ValueTask<ErrorCode> PooledProducerPath()
     {
-        var response = await ((IKafkaPipelinedWriteCompletionConnection)_connection)
+        PipelinedResponse<ApiVersionsResponse> response = await ((IKafkaPipelinedWriteCompletionConnection)_connection)
             .SendPipelinedAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 CreateRequest(),
                 apiVersion: 3).ConfigureAwait(false);
-        var parsed = await response.AsValueTask().ConfigureAwait(false);
+        ApiVersionsResponse parsed = await response.AsValueTask().ConfigureAwait(false);
         return parsed.ErrorCode;
     }
 
@@ -239,17 +239,17 @@ public class PipelinedResponseAllocationBenchmarks
 
     private static async Task RunServerAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
-        var lengthBuffer = new byte[4];
+        byte[] lengthBuffer = new byte[4];
         while (!cancellationToken.IsCancellationRequested)
         {
             await stream.ReadExactlyAsync(lengthBuffer, cancellationToken).ConfigureAwait(false);
-            var length = BinaryPrimitives.ReadInt32BigEndian(lengthBuffer);
-            var request = ArrayPool<byte>.Shared.Rent(length);
+            int length = BinaryPrimitives.ReadInt32BigEndian(lengthBuffer);
+            byte[] request = ArrayPool<byte>.Shared.Rent(length);
             try
             {
                 await stream.ReadExactlyAsync(request.AsMemory(0, length), cancellationToken)
                     .ConfigureAwait(false);
-                var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
+                int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
                 await stream.WriteAsync(BuildResponseFrame(correlationId), cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -273,7 +273,7 @@ public class PipelinedResponseAllocationBenchmarks
         writer.WriteInt32(0);
         writer.WriteEmptyTaggedFields();
 
-        var frame = new byte[8 + bodyBuffer.WrittenCount];
+        byte[] frame = new byte[8 + bodyBuffer.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - 4);
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(4), correlationId);
         bodyBuffer.WrittenSpan.CopyTo(frame.AsSpan(8));

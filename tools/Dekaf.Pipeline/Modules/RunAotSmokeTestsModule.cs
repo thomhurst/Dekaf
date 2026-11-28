@@ -30,24 +30,24 @@ public class RunAotSmokeTestsModule : Module<IReadOnlyList<CommandResult>?>
             return null;
         }
 
-        var rootDirectory = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root;
+        ModularPipelines.FileSystem.FolderPath rootDirectory = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root;
         var results = new List<CommandResult>(Projects.Length * 2);
 
-        foreach (var smokeProject in Projects)
+        foreach (AotSmokeProject smokeProject in Projects)
         {
-            var project = rootDirectory.FindFile(x => x.Name == smokeProject.ProjectFileName);
+            ModularPipelines.FileSystem.FilePath? project = rootDirectory.FindFile(x => x.Name == smokeProject.ProjectFileName);
             if (project is null)
             {
                 throw new InvalidOperationException($"{smokeProject.ProjectFileName} not found");
             }
 
-            var outputDirectory = Path.Combine(
+            string outputDirectory = Path.Combine(
                 rootDirectory.Path,
                 "artifacts",
                 "aot",
                 smokeProject.OutputName);
 
-            var publishResult = await context.Tools.DotNet.PublishAsync(
+            CommandResult publishResult = await context.Tools.DotNet.PublishAsync(
                 new DotNetPublishOptions
                 {
                     ProjectSolution = project.Path,
@@ -68,10 +68,10 @@ public class RunAotSmokeTestsModule : Module<IReadOnlyList<CommandResult>?>
                 cancellationToken);
             results.Add(publishResult);
 
-            var executablePath = Path.Combine(
+            string executablePath = Path.Combine(
                 outputDirectory,
                 Path.GetFileNameWithoutExtension(smokeProject.ProjectFileName));
-            var runResult = await context.Shell.RunAsync(
+            CommandResult runResult = await context.Shell.RunAsync(
                 new CommandLineToolOptions(executablePath),
                 new CommandExecutionOptions
                 {
