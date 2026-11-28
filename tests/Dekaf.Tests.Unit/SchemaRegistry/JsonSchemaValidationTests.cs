@@ -2940,7 +2940,9 @@ public sealed class JsonSchemaValidationTests
             ]),
             TimeSpan.FromSeconds(1));
 
-        void Transform() => runner.TransformWithBeforeDomainValidation(
+        void Transform()
+        {
+            runner.TransformWithBeforeDomainValidation(
                 """{"id":7}"""u8.ToArray(),
                 writerSchemaId,
                 "validation-value",
@@ -2949,6 +2951,7 @@ public sealed class JsonSchemaValidationTests
                 SchemaRegistryPayloadFormat.Json,
                 new StreamingJsonSchemaValidatorFactory(registry),
                 validationRulesFailFast: false);
+        }
 
         if (shouldFail)
         {

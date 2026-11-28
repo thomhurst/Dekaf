@@ -2892,10 +2892,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         return new CapturedCommitOffsets(offsets, consumerGroupGeneration);
 
         // A partition reassigned manually keeps its departing offset until it has a new one.
-        bool HasCurrentCommitOffset(TopicPartition partition) =>
-            partition == inDoubtPartition
+        bool HasCurrentCommitOffset(TopicPartition partition)
+        {
+            return partition == inDoubtPartition
                 ? includeInDoubt
                 : assignment.Contains(partition) && _storedOffsets.ContainsKey(partition);
+        }
     }
 
     private bool TryApplyMatchingCapturedCommitFault(

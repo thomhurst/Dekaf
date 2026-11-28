@@ -213,14 +213,17 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         });
         await registryClient.UpdateCompatibilityAsync(SchemaCompatibilityLevel.None, subject, cancellationToken);
 
-        SchemaRule CreateTransformRule(string property, int value) => new()
+        SchemaRule CreateTransformRule(string property, int value)
         {
-            Name = $"{property}-{value}",
-            Kind = SchemaRuleKind.Transform,
-            Mode = SchemaRuleMode.Read,
-            Type = ruleType,
-            Expr = ruleType == "JSONATA" ? $"{{'{property}': {value}}}" : $"'{{\"{property}\":{value}}}'"
-        };
+            return new()
+            {
+                Name = $"{property}-{value}",
+                Kind = SchemaRuleKind.Transform,
+                Mode = SchemaRuleMode.Read,
+                Type = ruleType,
+                Expr = ruleType == "JSONATA" ? $"{{'{property}': {value}}}" : $"'{{\"{property}\":{value}}}'"
+            };
+        }
 
         var writer = new Schema
         {

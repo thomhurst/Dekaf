@@ -313,8 +313,11 @@ public class ScramValidationTests
             var size = mechanism == SaslMechanism.ScramSha256 ? 32 : 64;
             var salted = Rfc2898DeriveBytes.Pbkdf2("test-password"u8.ToArray(), salt, iterations, algorithm, size);
 
-            byte[] Hmac(byte[] key, byte[] data) => mechanism == SaslMechanism.ScramSha256
-                ? HMACSHA256.HashData(key, data) : HMACSHA512.HashData(key, data);
+            byte[] Hmac(byte[] key, byte[] data)
+            {
+                return mechanism == SaslMechanism.ScramSha256
+                    ? HMACSHA256.HashData(key, data) : HMACSHA512.HashData(key, data);
+            }
 
             var clientKey = Hmac(salted, "Client Key"u8.ToArray());
             var storedKey = mechanism == SaslMechanism.ScramSha256 ? SHA256.HashData(clientKey) : SHA512.HashData(clientKey);

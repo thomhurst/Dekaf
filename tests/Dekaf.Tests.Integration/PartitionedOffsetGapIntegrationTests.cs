@@ -112,8 +112,9 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
         await Assert.That(next!.Value.Value).IsEqualTo("after-restart");
         await Assert.That(next.Value.Offset).IsGreaterThan(offsets[2]);
 
-        async ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync() =>
-            await Kafka.CreateConsumer<string, string>()
+        async ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync()
+        {
+            return await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId(group)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -121,5 +122,6 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
                 .WithIsolationLevel(IsolationLevel.ReadCommitted)
                 .WithQueuedMinMessages(1)
                 .BuildAsync(timeout.Token);
+        }
     }
 }

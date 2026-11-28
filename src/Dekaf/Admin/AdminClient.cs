@@ -1955,109 +1955,112 @@ public sealed partial class AdminClient :
         }
 
         // Fences the IDs without a result yet; answered IDs stay in the shared result.
-        ValueTask<IReadOnlyDictionary<string, FenceProducersResultInfo>> FenceOutstandingProducersAsync() => WithRetryAsync<IReadOnlyDictionary<string, FenceProducersResultInfo>>(async attemptToken =>
+        ValueTask<IReadOnlyDictionary<string, FenceProducersResultInfo>> FenceOutstandingProducersAsync()
         {
-            await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
-            var idsByCoordinator = new Dictionary<int, List<string>>();
-            foreach (var transactionalId in transactionalIdList)
-            {
-                if (result.ContainsKey(transactionalId))
+            return WithRetryAsync<IReadOnlyDictionary<string, FenceProducersResultInfo>>(async attemptToken =>
                 {
-                    continue;
-                }
-
-                var coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
-                if (!idsByCoordinator.TryGetValue(coordinatorId, out var ids))
-                {
-                    ids = [];
-                    idsByCoordinator[coordinatorId] = ids;
-                }
-
-                ids.Add(transactionalId);
-            }
-
-            foreach (var (coordinatorId, ids) in idsByCoordinator)
-            {
-                using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
-                var connection = connectionLease.Connection;
-                if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.InitProducerId))
-                {
-                    throw new Errors.BrokerVersionException($"Broker {coordinatorId} does not support InitProducerId (API key 22).");
-                }
-
-                var apiVersion = _metadataManager.GetNegotiatedApiVersion(
-                    connection,
-                    Protocol.ApiKey.InitProducerId,
-                    InitProducerIdRequest.LowestSupportedVersion,
-                    InitProducerIdRequest.HighestSupportedVersion);
-
-                foreach (var transactionalId in ids)
-                {
-                    var request = new InitProducerIdRequest
+                    await EnsureInitializedAsync(attemptToken).ConfigureAwait(false);
+                    var idsByCoordinator = new Dictionary<int, List<string>>();
+                    foreach (var transactionalId in transactionalIdList)
                     {
-                        TransactionalId = transactionalId,
-                        TransactionTimeoutMs = transactionTimeoutMs,
-                        ProducerId = -1,
-                        ProducerEpoch = -1
-                    };
+                        if (result.ContainsKey(transactionalId))
+                        {
+                            continue;
+                        }
 
-                    InitProducerIdResponse response;
-                    try
+                        var coordinatorId = await FindTransactionCoordinatorAsync(transactionalId, attemptToken).ConfigureAwait(false);
+                        if (!idsByCoordinator.TryGetValue(coordinatorId, out var ids))
+                        {
+                            ids = [];
+                            idsByCoordinator[coordinatorId] = ids;
+                        }
+
+                        ids.Add(transactionalId);
+                    }
+
+                    foreach (var (coordinatorId, ids) in idsByCoordinator)
                     {
-                        response = await SendObservingWriteAsync<InitProducerIdRequest, InitProducerIdResponse>(
-                            writeContext,
+                        using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, attemptToken).ConfigureAwait(false);
+                        var connection = connectionLease.Connection;
+                        if (!_metadataManager.HasApiKey(connection, Protocol.ApiKey.InitProducerId))
+                        {
+                            throw new Errors.BrokerVersionException($"Broker {coordinatorId} does not support InitProducerId (API key 22).");
+                        }
+
+                        var apiVersion = _metadataManager.GetNegotiatedApiVersion(
                             connection,
-                            request,
-                            apiVersion,
-                            attemptToken).ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (writeContext.WriteStarted
-                        && !cancellationToken.IsCancellationRequested
-                        && (RetryHelper.IsRetriableRequestFailure(exception) || exception is OperationCanceledException))
-                    {
-                        // The fence may have applied, and every replay bumps the epoch again, which
-                        // could fence a producer that restarted after the first fence. This ID's
-                        // outcome is reported as unknown and it is not sent again; the other IDs
-                        // continue on the retry.
-                        result[transactionalId] = UnknownFenceOutcome(
-                            transactionalId,
-                            exception is OperationCanceledException
-                                ? Protocol.ErrorCode.RequestTimedOut
-                                : (exception as KafkaException)?.ErrorCode ?? Protocol.ErrorCode.NetworkException);
-                        throw;
+                            Protocol.ApiKey.InitProducerId,
+                            InitProducerIdRequest.LowestSupportedVersion,
+                            InitProducerIdRequest.HighestSupportedVersion);
+
+                        foreach (var transactionalId in ids)
+                        {
+                            var request = new InitProducerIdRequest
+                            {
+                                TransactionalId = transactionalId,
+                                TransactionTimeoutMs = transactionTimeoutMs,
+                                ProducerId = -1,
+                                ProducerEpoch = -1
+                            };
+
+                            InitProducerIdResponse response;
+                            try
+                            {
+                                response = await SendObservingWriteAsync<InitProducerIdRequest, InitProducerIdResponse>(
+                                    writeContext,
+                                    connection,
+                                    request,
+                                    apiVersion,
+                                    attemptToken).ConfigureAwait(false);
+                            }
+                            catch (Exception exception) when (writeContext.WriteStarted
+                                && !cancellationToken.IsCancellationRequested
+                                && (RetryHelper.IsRetriableRequestFailure(exception) || exception is OperationCanceledException))
+                            {
+                                // The fence may have applied, and every replay bumps the epoch again, which
+                                // could fence a producer that restarted after the first fence. This ID's
+                                // outcome is reported as unknown and it is not sent again; the other IDs
+                                // continue on the retry.
+                                result[transactionalId] = UnknownFenceOutcome(
+                                    transactionalId,
+                                    exception is OperationCanceledException
+                                        ? Protocol.ErrorCode.RequestTimedOut
+                                        : (exception as KafkaException)?.ErrorCode ?? Protocol.ErrorCode.NetworkException);
+                                throw;
+                            }
+
+                            if (MayHaveAppliedDespiteError(response.ErrorCode))
+                            {
+                                result[transactionalId] = UnknownFenceOutcome(transactionalId, response.ErrorCode);
+                                continue;
+                            }
+
+                            if (response.ErrorCode == Protocol.ErrorCode.ConcurrentTransactions)
+                            {
+                                throw new KafkaException(response.ErrorCode,
+                                    $"FenceProducers is waiting for a concurrent transaction on transactional ID '{transactionalId}'.",
+                                    isRetriable: true);
+                            }
+
+                            if (response.ErrorCode.IsRetriable() || response.ErrorCode.RequiresMetadataRefresh())
+                            {
+                                throw new KafkaException(response.ErrorCode,
+                                    $"FenceProducers failed for transactional ID '{transactionalId}': {response.ErrorCode}");
+                            }
+
+                            result[transactionalId] = new FenceProducersResultInfo
+                            {
+                                TransactionalId = transactionalId,
+                                ErrorCode = response.ErrorCode,
+                                ProducerId = response.ProducerId,
+                                ProducerEpoch = response.ProducerEpoch
+                            };
+                        }
                     }
 
-                    if (MayHaveAppliedDespiteError(response.ErrorCode))
-                    {
-                        result[transactionalId] = UnknownFenceOutcome(transactionalId, response.ErrorCode);
-                        continue;
-                    }
-
-                    if (response.ErrorCode == Protocol.ErrorCode.ConcurrentTransactions)
-                    {
-                        throw new KafkaException(response.ErrorCode,
-                            $"FenceProducers is waiting for a concurrent transaction on transactional ID '{transactionalId}'.",
-                            isRetriable: true);
-                    }
-
-                    if (response.ErrorCode.IsRetriable() || response.ErrorCode.RequiresMetadataRefresh())
-                    {
-                        throw new KafkaException(response.ErrorCode,
-                            $"FenceProducers failed for transactional ID '{transactionalId}': {response.ErrorCode}");
-                    }
-
-                    result[transactionalId] = new FenceProducersResultInfo
-                    {
-                        TransactionalId = transactionalId,
-                        ErrorCode = response.ErrorCode,
-                        ProducerId = response.ProducerId,
-                        ProducerEpoch = response.ProducerEpoch
-                    };
-                }
-            }
-
-            return result;
-        }, cancellationToken, OperationTimeoutBudget(transactionTimeoutMs), nameof(FenceProducersAsync));
+                    return result;
+                }, cancellationToken, OperationTimeoutBudget(transactionTimeoutMs), nameof(FenceProducersAsync));
+        }
     }
 
     // A fence whose outcome is unknown: the error code says why, and no producer ID or epoch is

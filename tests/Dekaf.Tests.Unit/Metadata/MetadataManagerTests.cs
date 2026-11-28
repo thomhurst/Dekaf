@@ -2099,9 +2099,12 @@ public class MetadataManagerTests
     {
         var misrouted = false;
 
-        MetadataResponse Respond() => Volatile.Read(ref misrouted)
-            ? new MetadataResponse { ErrorCode = ErrorCode.RebootstrapRequired, Brokers = [], Topics = [] }
-            : CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
+        MetadataResponse Respond()
+        {
+            return Volatile.Read(ref misrouted)
+                ? new MetadataResponse { ErrorCode = ErrorCode.RebootstrapRequired, Brokers = [], Topics = [] }
+                : CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
+        }
 
         var bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, Respond);
         var brokerZero = CreateRespondingConnection(0, "broker-0", 9092, Respond);
@@ -2196,8 +2199,10 @@ public class MetadataManagerTests
         var phase = Initializing;
         var brokerZeroRequests = 0;
 
-        MetadataResponse ClusterMetadata() =>
-            CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
+        MetadataResponse ClusterMetadata()
+        {
+            return CreateMetadataResponse((0, "broker-0", 9092), (1, "broker-1", 9093));
+        }
 
         var bootstrap = CreateRespondingConnection(-1, "kafka.example", 9092, () =>
             Volatile.Read(ref phase) == BootstrapUnavailable
@@ -2262,7 +2267,10 @@ public class MetadataManagerTests
     public async Task TryRebootstrapImmediateAsync_ThroughASecondResolvedAddress_MakesItTheBootstrapServersDnsPreference(
         CancellationToken cancellationToken)
     {
-        MetadataResponse ClusterMetadata() => CreateMetadataResponse((0, "broker-0", 9092));
+        MetadataResponse ClusterMetadata()
+        {
+            return CreateMetadataResponse((0, "broker-0", 9092));
+        }
 
         var secondAddress = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
         var resolver = new ClientDnsEndpointResolver(
@@ -2317,7 +2325,10 @@ public class MetadataManagerTests
     public async Task TryRebootstrapImmediateAsync_RoundRobinDnsReordersAddresses_StillTriesTheFirstResolvedAddress(
         CancellationToken cancellationToken)
     {
-        MetadataResponse ClusterMetadata() => CreateMetadataResponse((0, "broker-0", 9092));
+        MetadataResponse ClusterMetadata()
+        {
+            return CreateMetadataResponse((0, "broker-0", 9092));
+        }
 
         var healthy = CreateRespondingConnection(-1, "kafka.example", 9092, ClusterMetadata);
         var resolver = new ClientDnsEndpointResolver(

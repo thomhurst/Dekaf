@@ -453,21 +453,24 @@ public sealed class SubjectNameStrategyTests
         var mismatches = 0;
         using var start = new Barrier(2);
 
-        Task RunAsync(GenericRecord record, int expectedId) => Task.Factory.StartNew(() =>
+        Task RunAsync(GenericRecord record, int expectedId)
         {
-            var buffer = new ArrayBufferWriter<byte>();
-            start.SignalAndWait();
-            for (var i = 0; i < 10_000; i++)
-            {
-                buffer.ResetWrittenCount();
-                serializer.Serialize(record, ref buffer, context);
-                var actualId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
-                if (actualId != expectedId)
+            return Task.Factory.StartNew(() =>
                 {
-                    Interlocked.Increment(ref mismatches);
-                }
-            }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    var buffer = new ArrayBufferWriter<byte>();
+                    start.SignalAndWait();
+                    for (var i = 0; i < 10_000; i++)
+                    {
+                        buffer.ResetWrittenCount();
+                        serializer.Serialize(record, ref buffer, context);
+                        var actualId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+                        if (actualId != expectedId)
+                        {
+                            Interlocked.Increment(ref mismatches);
+                        }
+                    }
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
 
         await Task.WhenAll(
             RunAsync(firstRecord, firstId),

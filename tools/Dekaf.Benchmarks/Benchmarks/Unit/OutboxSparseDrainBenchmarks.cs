@@ -46,10 +46,7 @@ public class OutboxSparseDrainBenchmarks
     private static Func<ValueTask> Bind<T>(OutboxRelayService relay, MethodInfo method)
     {
         var cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
-        return async () =>
-        {
-            await cycle(default);
-        };
+        return async () => await cycle(default);
     }
 
     [Benchmark]

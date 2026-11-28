@@ -1577,10 +1577,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             [firstResponse, retryResponse]);
         var sends = Enumerable.Range(0, 2).Select(_ => new TaskCompletionSource()).ToArray();
         var sendCount = 0;
-        var (pool, _) = CreateMockConnection(responses, () =>
-        {
-            sends[Interlocked.Increment(ref sendCount) - 1].TrySetResult();
-        });
+        var (pool, _) = CreateMockConnection(responses, () => sends[Interlocked.Increment(ref sendCount) - 1].TrySetResult());
         cancellationToken = GuardUnscriptedSends(cancellationToken);
         var options = CreateOptions(
             retryBackoffMs: 0,
@@ -3139,10 +3136,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             [firstResponse, secondResponse, retryResponse]);
         var sends = Enumerable.Range(0, 3).Select(_ => new TaskCompletionSource()).ToArray();
         var sendCount = 0;
-        var (pool, _) = CreateMockConnection(responses, () =>
-        {
-            sends[Interlocked.Increment(ref sendCount) - 1].TrySetResult();
-        });
+        var (pool, _) = CreateMockConnection(responses, () => sends[Interlocked.Increment(ref sendCount) - 1].TrySetResult());
         cancellationToken = GuardUnscriptedSends(cancellationToken);
         var options = CreateOptions(
             maxInFlight: 5,
@@ -3846,8 +3840,9 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             }
         }
 
-        Task WaitForAsync(Func<bool> condition, string step) =>
-            TestWait.UntilAsync(
+        Task WaitForAsync(Func<bool> condition, string step)
+        {
+            return TestWait.UntilAsync(
                 condition,
                 TimeSpan.FromSeconds(30),
                 () => $"{step}: requests={connection.CapturedProduceRequestCount}, " +
@@ -3855,6 +3850,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
                     $"requeuesAfterSecondFailure={Volatile.Read(ref requeuesAfterSecondFailure)}",
                 cancellationToken,
                 pollInterval: TimeSpan.FromMilliseconds(1));
+        }
 
         try
         {
@@ -4582,25 +4578,28 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             // dependent coalescing outcome — sharing a single instance across the TCSs would
             // let the first processed request blank the data before later requests read it,
             // leaving their batches unacknowledged and hanging the test.
-            static ProduceResponse CreateCombinedResponse(int batchCount) => new()
+            static ProduceResponse CreateCombinedResponse(int batchCount)
             {
-                TopicCount = 1,
-                Responses =
-                [
-                    new ProduceResponseTopicData
-                    {
-                        Name = "test-topic",
-                        PartitionCount = batchCount,
-                        PartitionResponses = Enumerable.Range(0, batchCount)
-                            .Select(i => new ProduceResponsePartitionData
-                            {
-                                Index = i,
-                                ErrorCode = ErrorCode.None,
-                                BaseOffset = (i + 1) * 100
-                            }).ToArray()
-                    }
-                ]
-            };
+                return new()
+                {
+                    TopicCount = 1,
+                    Responses =
+                    [
+                        new ProduceResponseTopicData
+                        {
+                            Name = "test-topic",
+                            PartitionCount = batchCount,
+                            PartitionResponses = Enumerable.Range(0, batchCount)
+                                .Select(i => new ProduceResponsePartitionData
+                                {
+                                    Index = i,
+                                    ErrorCode = ErrorCode.None,
+                                    BaseOffset = (i + 1) * 100
+                                }).ToArray()
+                        }
+                    ]
+                };
+            }
 
             for (var i = batchCount - 1; i >= 0; i--)
             {
@@ -4646,10 +4645,7 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
 
         var acknowledged = new TaskCompletionSource<long>();
 
-        var sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) =>
-        {
-            acknowledged.TrySetResult(offset);
-        });
+        var sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) => acknowledged.TrySetResult(offset));
 
         try
         {

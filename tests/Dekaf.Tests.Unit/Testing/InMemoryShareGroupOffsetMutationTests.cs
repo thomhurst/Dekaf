@@ -38,9 +38,12 @@ public class InMemoryShareGroupOffsetMutationTests
             await Assert.That(stored[partition]).IsEqualTo(42);
         }
 
-        Task MutateAsync() => delete
-            ? admin.DeleteShareGroupOffsetsAsync("group", ["orders"]).AsTask()
-            : admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 42 }]).AsTask();
+        Task MutateAsync()
+        {
+            return delete
+                ? admin.DeleteShareGroupOffsetsAsync("group", ["orders"]).AsTask()
+                : admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 42 }]).AsTask();
+        }
     }
 
     [Test]

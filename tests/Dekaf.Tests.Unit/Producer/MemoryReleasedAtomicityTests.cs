@@ -165,10 +165,7 @@ public class MemoryReleasedAtomicityTests
             {
                 for (var t = 0; t < releaserThreads; t++)
                 {
-                    tasks.Add(Task.Run(() =>
-                    {
-                        accumulator.ReleaseBatchMemory(batch);
-                    }));
+                    tasks.Add(Task.Run(() => accumulator.ReleaseBatchMemory(batch)));
                 }
             }
 

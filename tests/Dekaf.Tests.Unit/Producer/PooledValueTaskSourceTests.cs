@@ -29,10 +29,7 @@ public class PooledValueTaskSourceTests
         var expected = new InvalidOperationException("Test error");
         source.SetException(expected);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await source.Task.ConfigureAwait(false));
 
         await Assert.That(thrown!.Message).IsEqualTo("Test error");
     }
@@ -47,10 +44,7 @@ public class PooledValueTaskSourceTests
 
         source.TrySetCanceled(cts.Token);
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
     }
 
     [Test]
@@ -132,10 +126,7 @@ public class PooledValueTaskSourceTests
         source.RegisterCancellation(cts.Token);
         cts.Cancel();
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
         await Assert.That(exception!.CancellationToken).IsEqualTo(cts.Token);
     }
@@ -150,10 +141,7 @@ public class PooledValueTaskSourceTests
 
         source.RegisterCancellation(cts.Token);
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
         var next = pool.Rent();
         await Assert.That(next).IsNotSameReferenceAs(source);
@@ -173,10 +161,7 @@ public class PooledValueTaskSourceTests
         source.RegisterCancellation(cts.Token);
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await source.Task.ConfigureAwait(false));
 
         var next = pool.Rent();
 
@@ -571,10 +556,7 @@ public class PooledValueTaskSourceTests
         source.SetResult(metadata);
 
         // The handler exception should propagate (not swallowed)
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await source.Task.ConfigureAwait(false));
     }
 
     [Test]

@@ -349,8 +349,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(fourth.WrittenSpan.IndexOf("secret-value"u8)).IsGreaterThanOrEqualTo(0);
         await Assert.That(fourth.WrittenSpan.IndexOf("account-value"u8)).IsEqualTo(-1);
 
-        void Serialize(ArrayBufferWriter<byte> destination) =>
+        void Serialize(ArrayBufferWriter<byte> destination)
+        {
             serializer.Serialize(record, ref destination, context);
+        }
 
         void ReplaceMetadataTags(string tag)
         {
@@ -690,11 +692,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         await Assert.That(failures).IsEqualTo(0);
 
-        ReadOnlyMemory<byte> Transform() => transformer.Transform(
-            payload,
-            context,
-            replacement,
-            static (_, _, replacement) => replacement);
+        ReadOnlyMemory<byte> Transform()
+        {
+            return transformer.Transform(
+                payload,
+                context,
+                replacement,
+                static (_, _, replacement) => replacement);
+        }
     }
 
     [Test]
@@ -1651,11 +1656,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         await Assert.That(Serialize).Throws<SchemaRegistryRuleException>();
 
-        void Serialize() => serializer.Serialize(record, ref buffer, new SerializationContext
+        void Serialize()
         {
-            Topic = "fixed-payments",
-            Component = SerializationComponent.Value
-        });
+            serializer.Serialize(record, ref buffer, new SerializationContext
+            {
+                Topic = "fixed-payments",
+                Component = SerializationComponent.Value
+            });
+        }
     }
 
     [Test]

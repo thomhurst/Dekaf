@@ -110,10 +110,7 @@ public sealed class CoordinatedRetryTests
         tracker.FailAll(Tp0, fatalException);
 
         // Successor should get the exception from predecessor's TCS
-        var caughtException = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await waitTask;
-        });
+        var caughtException = await Assert.ThrowsAsync<InvalidOperationException>(async () => await waitTask);
 
         await Assert.That(caughtException!.Message).IsEqualTo("Network error");
 

@@ -120,7 +120,10 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Describe() => await context.Client.DescribeTopicsAsync(["orders"], (DescribeTopicsOptions)null!);
+        async Task Describe()
+        {
+            await context.Client.DescribeTopicsAsync(["orders"], (DescribeTopicsOptions)null!);
+        }
 
         await Assert.That(Describe).Throws<ArgumentNullException>();
         await Assert.That(context.MetadataRequests).IsEmpty();
@@ -131,7 +134,10 @@ public sealed class AdminClientTopicIdTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Describe() => await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        async Task Describe()
+        {
+            await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        }
 
         await Assert.That(Describe).Throws<NotSupportedException>();
     }
@@ -141,7 +147,10 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext(metadataMaxVersion: 9);
 
-        async Task Act() => await context.Client.DescribeTopicsAsync([TopicId]);
+        async Task Act()
+        {
+            await context.Client.DescribeTopicsAsync([TopicId]);
+        }
 
         await Assert.That(Act).Throws<BrokerVersionException>();
         await Assert.That(context.MetadataRequests).IsEmpty();
@@ -154,7 +163,10 @@ public sealed class AdminClientTopicIdTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
-        async Task Act() => await context.Client.DescribeTopicsAsync([TopicId], cancellation.Token);
+        async Task Act()
+        {
+            await context.Client.DescribeTopicsAsync([TopicId], cancellation.Token);
+        }
 
         await Assert.That(Act).Throws<OperationCanceledException>();
         await Assert.That(context.MetadataRequests).IsEmpty();
@@ -337,7 +349,10 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext(deleteMaxVersion: 5);
 
-        async Task Act() => await context.Client.DeleteTopicsAsync([TopicId]);
+        async Task Act()
+        {
+            await context.Client.DeleteTopicsAsync([TopicId]);
+        }
 
         await Assert.That(Act).Throws<BrokerVersionException>();
         await Assert.That(context.DeleteRequests).IsEmpty();
@@ -350,7 +365,10 @@ public sealed class AdminClientTopicIdTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
-        async Task Act() => await context.Client.DeleteTopicsAsync([TopicId], cancellationToken: cancellation.Token);
+        async Task Act()
+        {
+            await context.Client.DeleteTopicsAsync([TopicId], cancellationToken: cancellation.Token);
+        }
 
         await Assert.That(Act).Throws<OperationCanceledException>();
         await Assert.That(context.DeleteRequests).IsEmpty();
@@ -361,9 +379,15 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Describe() => await context.Client.DescribeTopicsAsync([Guid.Empty]);
+        async Task Describe()
+        {
+            await context.Client.DescribeTopicsAsync([Guid.Empty]);
+        }
 
-        async Task Delete() => await context.Client.DeleteTopicsAsync([Guid.Empty]);
+        async Task Delete()
+        {
+            await context.Client.DeleteTopicsAsync([Guid.Empty]);
+        }
 
         await Assert.That(Describe).Throws<ArgumentException>();
         await Assert.That(Delete).Throws<ArgumentException>();
@@ -374,9 +398,15 @@ public sealed class AdminClientTopicIdTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Describe() => await admin.DescribeTopicsAsync([TopicId]);
+        async Task Describe()
+        {
+            await admin.DescribeTopicsAsync([TopicId]);
+        }
 
-        async Task Delete() => await admin.DeleteTopicsAsync([TopicId]);
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync([TopicId]);
+        }
 
         await Assert.That(Describe).Throws<NotSupportedException>();
         await Assert.That(Delete).Throws<NotSupportedException>();

@@ -312,7 +312,10 @@ public sealed class RoutingSerdeTests
             .Freeze();
         var buffer = new ArrayBufferWriter<byte>();
 
-        void SerializeWrongType() => router.Serialize(Beta, ref buffer, Context("alpha"));
+        void SerializeWrongType()
+        {
+            router.Serialize(Beta, ref buffer, Context("alpha"));
+        }
 
         await Assert.That(SerializeWrongType).Throws<SerializationException>();
     }

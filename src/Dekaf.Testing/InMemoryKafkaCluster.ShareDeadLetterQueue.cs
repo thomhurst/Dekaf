@@ -61,6 +61,9 @@ public sealed partial class InMemoryKafkaCluster
 
         signal.TrySetResult();
 
-        static byte[] Utf8(string value) => System.Text.Encoding.UTF8.GetBytes(value);
+        static byte[] Utf8(string value)
+        {
+            return System.Text.Encoding.UTF8.GetBytes(value);
+        }
     }
 }

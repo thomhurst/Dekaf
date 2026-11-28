@@ -25,10 +25,7 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
         // Verify producer registration exists
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
@@ -455,10 +452,7 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IKafkaProducer<string, string>));
         await Assert.That(descriptor).IsNotNull();
@@ -1147,10 +1141,7 @@ public class DependencyInjectionTests
             SaslCredentialProvider = credentialProvider
         };
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(options, producer => producer.WithClientId("override-producer"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(options, producer => producer.WithClientId("override-producer")));
 
         var provider = services.BuildServiceProvider();
         var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
@@ -1272,10 +1263,7 @@ public class DependencyInjectionTests
             EnableIdempotence = false
         };
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(options);
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(options));
 
         var provider = services.BuildServiceProvider();
         var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
@@ -1296,10 +1284,7 @@ public class DependencyInjectionTests
             MaxInFlightRequestsPerConnection = ProducerOptions.IdempotentMaxInFlightRequestsPerConnection
         };
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(options);
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(options));
 
         var provider = services.BuildServiceProvider();
         var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
@@ -1319,10 +1304,7 @@ public class DependencyInjectionTests
             Interceptors = [new TestConsumerInterceptor()]
         };
 
-        await Assert.That(() => services.AddDekaf(builder =>
-            {
-                builder.AddProducer<string, string>(options);
-            }))
+        await Assert.That(() => services.AddDekaf(builder => builder.AddProducer<string, string>(options)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not implement IProducerInterceptor<String, String>");
     }
@@ -1742,10 +1724,7 @@ public class DependencyInjectionTests
             SaslCredentialProvider = credentialProvider
         };
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddConsumer<string, string>(options, consumer => consumer.WithGroupId("override-group"));
-        });
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(options, consumer => consumer.WithGroupId("override-group")));
 
         var provider = services.BuildServiceProvider();
         var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
@@ -1780,10 +1759,7 @@ public class DependencyInjectionTests
             AutoOffsetResetNewPartitions = AutoOffsetReset.ByDuration
         };
 
-        await Assert.That(() => services.AddDekaf(builder =>
-            {
-                builder.AddConsumer<string, string>(options);
-            }))
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("AutoOffsetResetNewPartitionsDuration is required");
     }
@@ -1799,10 +1775,7 @@ public class DependencyInjectionTests
             Interceptors = [new TestProducerInterceptor()]
         };
 
-        await Assert.That(() => services.AddDekaf(builder =>
-            {
-                builder.AddConsumer<string, string>(options);
-            }))
+        await Assert.That(() => services.AddDekaf(builder => builder.AddConsumer<string, string>(options)))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("does not implement IConsumerInterceptor<String, String>");
     }
@@ -1841,10 +1814,7 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddAdminClient(a => a.WithBootstrapServers("localhost:9092"));
-        });
+        services.AddDekaf(builder => builder.AddAdminClient(a => a.WithBootstrapServers("localhost:9092")));
 
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IAdminClient));
         await Assert.That(descriptor).IsNotNull();
@@ -1873,10 +1843,7 @@ public class DependencyInjectionTests
             SaslCredentialProvider = credentialProvider
         };
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddAdminClient(options, admin => admin.WithClientId("override-admin"));
-        });
+        services.AddDekaf(builder => builder.AddAdminClient(options, admin => admin.WithClientId("override-admin")));
 
         var provider = services.BuildServiceProvider();
         var admin = provider.GetRequiredService<IAdminClient>();
@@ -2058,10 +2025,7 @@ public class DependencyInjectionTests
             ["Kafka:Producers:Orders:BootstrapResolveTimeoutMs"] = "11000"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(configuration.GetSection("Kafka:Producers:Orders"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka:Producers:Orders")));
 
         var provider = services.BuildServiceProvider();
         var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
@@ -2183,10 +2147,7 @@ public class DependencyInjectionTests
             ["Kafka:AwsMskIamConfig:ProfileName"] = "msk-prod"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(configuration.GetSection("Kafka"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
 
         var provider = services.BuildServiceProvider();
         var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
@@ -2211,10 +2172,10 @@ public class DependencyInjectionTests
             ["Kafka:SaslScramTokenAuth"] = "true"
         });
 
-        void Act() => services.AddDekaf(builder =>
+        void Act()
         {
-            builder.AddProducer<string, string>(configuration.GetSection("Kafka"));
-        });
+            services.AddDekaf(builder => builder.AddProducer<string, string>(configuration.GetSection("Kafka")));
+        }
 
         await Assert.That(Act).Throws<InvalidOperationException>()
             .WithMessageContaining("SaslScramTokenAuth requires SaslMechanism ScramSha256 or ScramSha512");
@@ -2389,10 +2350,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:AutoOffsetReset"] = "by_duration:PT24H"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders"));
-        });
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
         var provider = services.BuildServiceProvider();
         var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
@@ -2413,10 +2371,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:AutoOffsetResetDuration"] = "24:00:00"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders"));
-        });
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
         var provider = services.BuildServiceProvider();
         var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
@@ -2438,10 +2393,7 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:AutoOffsetResetNewPartitions"] = "by_duration:PT5M"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders"));
-        });
+        services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
 
         var provider = services.BuildServiceProvider();
         var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
@@ -2462,10 +2414,10 @@ public class DependencyInjectionTests
             ["Kafka:Consumers:Orders:AutoOffsetReset"] = "ByDuration"
         });
 
-        void Act() => services.AddDekaf(builder =>
+        void Act()
         {
-            builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders"));
-        });
+            services.AddDekaf(builder => builder.AddConsumer<string, string>(configuration.GetSection("Kafka:Consumers:Orders")));
+        }
 
         await Assert.That(Act).Throws<InvalidOperationException>()
             .WithMessageContaining("AutoOffsetResetDuration is required");
@@ -2497,10 +2449,7 @@ public class DependencyInjectionTests
             ["Kafka:Admin:BootstrapResolveTimeoutMs"] = "13000"
         });
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddAdminClient(configuration.GetSection("Kafka:Admin"));
-        });
+        services.AddDekaf(builder => builder.AddAdminClient(configuration.GetSection("Kafka:Admin")));
 
         var provider = services.BuildServiceProvider();
         var admin = provider.GetRequiredService<IAdminClient>();
@@ -2564,10 +2513,7 @@ public class DependencyInjectionTests
     {
         var services = new ServiceCollection();
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092"));
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
         var descriptors = services.Where(d => d.ServiceType == typeof(IInitializableKafkaClient)).ToList();
         await Assert.That(descriptors.Count).IsEqualTo(1);
@@ -2761,10 +2707,7 @@ public class DependencyInjectionTests
 
         await Assert.That(() =>
         {
-            services.AddDekaf(builder =>
-            {
-                builder.AddGlobalProducerInterceptor(null!);
-            });
+            services.AddDekaf(builder => builder.AddGlobalProducerInterceptor(null!));
         }).Throws<ArgumentNullException>();
     }
 
@@ -2775,10 +2718,7 @@ public class DependencyInjectionTests
 
         await Assert.That(() =>
         {
-            services.AddDekaf(builder =>
-            {
-                builder.AddGlobalConsumerInterceptor(null!);
-            });
+            services.AddDekaf(builder => builder.AddGlobalConsumerInterceptor(null!));
         }).Throws<ArgumentNullException>();
     }
 

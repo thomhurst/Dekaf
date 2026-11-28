@@ -66,9 +66,6 @@ public sealed class ConsumerInitializationTests
 
         await consumer.DisposeAsync();
 
-        await Assert.That(async () =>
-        {
-            await consumer.InitializeAsync();
-        }).Throws<ObjectDisposedException>();
+        await Assert.That(async () => await consumer.InitializeAsync()).Throws<ObjectDisposedException>();
     }
 }

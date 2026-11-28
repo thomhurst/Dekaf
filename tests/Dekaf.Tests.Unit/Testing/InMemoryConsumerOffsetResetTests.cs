@@ -355,10 +355,7 @@ public sealed class InMemoryConsumerOffsetResetTests
 
     private static async Task AssertResetExceptionAsync(InMemoryConsumer<string, string> consumer, bool snapshot)
     {
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-        {
-            _ = await ReadAsync(consumer, snapshot);
-        });
+        var exception = await Assert.ThrowsAsync<KafkaException>(async () => _ = await ReadAsync(consumer, snapshot));
         var expected = Assert.Throws<KafkaException>(() => AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             new ConsumerOptions { BootstrapServers = [], GroupId = "group", AutoOffsetReset = AutoOffsetReset.None },
             DateTimeOffset.UtcNow, new TopicPartition("events", 0)));

@@ -28,17 +28,20 @@ public sealed class ConsumerWarmupTests
             var cycles = 0;
             using var cancellation = new CancellationTokenSource();
 
-            async Task RunAsync() => await StressTestHelpers.RunConsumerAsync(options,
-                new ConsumerBatchStressTest(), (throughput, _) =>
-                {
-                    cycles++;
-                    throughput.RecordMessage(1000);
-                    if (cancel)
+            async Task RunAsync()
+            {
+                await StressTestHelpers.RunConsumerAsync(options,
+                    new ConsumerBatchStressTest(), (throughput, _) =>
                     {
-                        cancellation.Cancel();
-                    }
-                    return fail ? Task.FromException(new InvalidOperationException("replay failed")) : Task.CompletedTask;
-                }, connectionsPerBroker: 3, cancellationToken: cancellation.Token);
+                        cycles++;
+                        throughput.RecordMessage(1000);
+                        if (cancel)
+                        {
+                            cancellation.Cancel();
+                        }
+                        return fail ? Task.FromException(new InvalidOperationException("replay failed")) : Task.CompletedTask;
+                    }, connectionsPerBroker: 3, cancellationToken: cancellation.Token);
+            }
 
             if (cancel)
             {

@@ -204,10 +204,7 @@ public sealed class PartitionInflightTrackerTests
         // Cancel while waiting
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await waitTask;
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await waitTask);
     }
 
     [Test]
@@ -246,16 +243,10 @@ public sealed class PartitionInflightTrackerTests
         tracker.FailAll(Tp0, testException);
 
         // entry2 was waiting on entry1 — should get the exception
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await wait2;
-        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await wait2);
 
         // entry3 was waiting on entry2 — should also get the exception
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await wait3;
-        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await wait3);
 
         await Assert.That(tracker.GetInflightCount(Tp0)).IsEqualTo(0);
     }

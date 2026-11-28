@@ -309,10 +309,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await producer.FlushAsync(cts.Token).ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await producer.FlushAsync(cts.Token).ConfigureAwait(false));
     }
 
     // NOTE: Timing-based cancellation tests removed - converted to unit tests in ProducerCancellationTests.cs
@@ -812,10 +809,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         cts.Cancel();
 
         // Act & Assert - Should throw immediately
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await producer.FlushAsync(cts.Token).ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await producer.FlushAsync(cts.Token).ConfigureAwait(false));
     }
 
     // NOTE: FlushAsync timing-based cancellation test removed

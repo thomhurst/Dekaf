@@ -2503,10 +2503,12 @@ internal sealed class SchemaCompiler : IDisposable
         }
         return [.. compiled];
 
-        static string? GetOptionalString(JsonElement owner, string name) =>
-            owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        static string? GetOptionalString(JsonElement owner, string name)
+        {
+            return owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()
                 : null;
+        }
     }
 
     private void AssignValidationRuleMemberTables()

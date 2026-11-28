@@ -109,10 +109,7 @@ public sealed class ConsumerGroupHeartbeatRequest : IKafkaRequest<ConsumerGroupH
 
         writer.WriteCompactNullableArray(
             SubscribedTopicNames,
-            static (ref KafkaProtocolWriter w, string topic) =>
-            {
-                w.WriteCompactString(topic);
-            });
+            static (ref KafkaProtocolWriter w, string topic) => w.WriteCompactString(topic));
 
         // v1+ adds SubscribedTopicRegex as a positional field.
         if (version >= 1)

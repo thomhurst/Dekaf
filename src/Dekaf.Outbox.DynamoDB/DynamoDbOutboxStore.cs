@@ -142,7 +142,10 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         var owned = new List<int>(plan.Keep.Count + plan.Claim.Count);
         var write = new LeaseWrite(request.RelayId, now, expiry);
 
-        long SeenExpiry(int bucket) => coordination.SeenExpiry[bucket];
+        long SeenExpiry(int bucket)
+        {
+            return coordination.SeenExpiry[bucket];
+        }
 
         // Renew first: these leases are the ones being published and the closest to expiry.
         var keep = LeasesThatMoveForward(plan.Keep, coordination.SeenExpiry, expiry, request.RelayId);

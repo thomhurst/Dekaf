@@ -26,13 +26,17 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
             builder.AddGlobalProducerInterceptor<string, string, ProviderInterceptor>();
             builder.AddGlobalConsumerInterceptor<string, string, ProviderInterceptor>();
 
-            void ConfigureProducer(ProducerBuilder<string, string> producer) =>
+            void ConfigureProducer(ProducerBuilder<string, string> producer)
+            {
                 producer.WithBootstrapServers(KafkaContainer.BootstrapServers);
+            }
 
-            void ConfigureConsumer(ConsumerBuilder<string, string> consumer) =>
+            void ConfigureConsumer(ConsumerBuilder<string, string> consumer)
+            {
                 consumer.WithBootstrapServers(KafkaContainer.BootstrapServers)
                     .WithGroupId($"di-isolation-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest);
+            }
 
             if (keyed)
             {
@@ -73,13 +77,19 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(disposedInterceptor.SendCount).IsEqualTo(0);
         await Assert.That(disposedInterceptor.ConsumeCount).IsEqualTo(0);
 
-        IKafkaProducer<string, string> ResolveProducer(ServiceProvider provider) => keyed
-            ? provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("client")
-            : provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> ResolveProducer(ServiceProvider provider)
+        {
+            return keyed
+                ? provider.GetRequiredKeyedService<IKafkaProducer<string, string>>("client")
+                : provider.GetRequiredService<IKafkaProducer<string, string>>();
+        }
 
-        IKafkaConsumer<string, string> ResolveConsumer(ServiceProvider provider) => keyed
-            ? provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("client")
-            : provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> ResolveConsumer(ServiceProvider provider)
+        {
+            return keyed
+                ? provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("client")
+                : provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        }
     }
 
     private sealed class ProviderInterceptor

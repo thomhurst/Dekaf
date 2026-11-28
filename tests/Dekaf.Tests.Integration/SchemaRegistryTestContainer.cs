@@ -151,7 +151,10 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
             return $"{Environment.NewLine}Schema Registry container logs unavailable: {exception.Message}";
         }
 
-        static string Tail(string text) => text.Length <= 4000 ? text : text[^4000..];
+        static string Tail(string text)
+        {
+            return text.Length <= 4000 ? text : text[^4000..];
+        }
     }
 
     /// <summary>Names the startup stage a deadline failure stalled in.</summary>

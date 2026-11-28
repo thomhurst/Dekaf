@@ -8315,9 +8315,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // Clamp before converting to int so large deadlines cannot overflow on older runtimes.
         // No deadline arithmetic is needed when the shutdown budgets are disabled.
-        int RemainingMs() => hasTimeout
-            ? (int)Math.Clamp((totalDeadline - DateTimeOffset.UtcNow).TotalMilliseconds, 0, int.MaxValue)
-            : 0;
+        int RemainingMs()
+        {
+            return hasTimeout
+                ? (int)Math.Clamp((totalDeadline - DateTimeOffset.UtcNow).TotalMilliseconds, 0, int.MaxValue)
+                : 0;
+        }
 
         using var shutdownCts = hasTimeout
             ? new CancellationTokenSource(TimeSpan.FromMilliseconds(gracefulMs))

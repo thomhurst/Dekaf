@@ -717,8 +717,9 @@ public sealed class FlushCheckpointTests
         ReadyBatch? olderBatch = null;
         ReadyBatch? finalBatch = null;
 
-        bool Append(PooledValueTaskSource<RecordMetadata> completion) =>
-            accumulator.TryAppendFromSpansWithCompletion(
+        bool Append(PooledValueTaskSource<RecordMetadata> completion)
+        {
+            return accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -729,6 +730,7 @@ public sealed class FlushCheckpointTests
                 headers: null,
                 headerCount: 0,
                 completion);
+        }
 
         try
         {
