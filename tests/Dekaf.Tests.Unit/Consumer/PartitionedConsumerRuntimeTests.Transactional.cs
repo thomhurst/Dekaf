@@ -70,6 +70,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             await Task.Delay(1, timeout.Token).ConfigureAwait(false);
         }
+
         await StopRuntimeAsync(stop, runTask.WaitAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(transactions.AbortedCount).IsEqualTo(0);
