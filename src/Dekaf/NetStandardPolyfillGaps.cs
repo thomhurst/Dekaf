@@ -222,7 +222,7 @@ internal static class SocketCompatibilityExtensions
 
 namespace Polyfills
 {
-static partial class DekafValueTaskPolyfill
+internal static partial class DekafValueTaskPolyfill
 {
     extension(ValueTask)
     {
