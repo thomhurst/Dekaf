@@ -317,9 +317,15 @@ public class ConsumerHotPathBenchmarks
 
         public int Count => 1;
 
-        public RecordBatch this[int index] => index == 0
-            ? Batch
-            : throw new ArgumentOutOfRangeException(nameof(index));
+        public RecordBatch this[int index]
+        {
+            get
+            {
+                return index == 0
+                    ? Batch
+                    : throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
 
         public IEnumerator<RecordBatch> GetEnumerator()
         {

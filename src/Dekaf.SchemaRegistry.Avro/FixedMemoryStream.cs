@@ -20,8 +20,14 @@ internal sealed class FixedMemoryStream : Stream
 
     public override long Position
     {
-        get => _position;
-        set => throw new NotSupportedException();
+        get
+        {
+            return _position;
+        }
+        set
+        {
+            throw new NotSupportedException();
+        }
     }
 
     public override void Write(byte[] buffer, int offset, int count)

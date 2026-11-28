@@ -118,7 +118,13 @@ public sealed class Headers : IReadOnlyList<Header>
     /// <summary>
     /// Gets the header at the specified index.
     /// </summary>
-    public Header this[int index] => GetSerializationHeader(index);
+    public Header this[int index]
+    {
+        get
+        {
+            return GetSerializationHeader(index);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Header GetSerializationHeader(int index)

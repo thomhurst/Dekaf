@@ -44,11 +44,14 @@ public class RoutingSerdeBenchmarks
 
     private sealed class RoutingConfig : ManualConfig
     {
-        public RoutingConfig() => AddColumn(
-            StatisticColumn.OperationsPerSecond,
-            StatisticColumn.P50,
-            P99Column.Instance,
-            StatisticColumn.Max);
+        public RoutingConfig()
+        {
+            AddColumn(
+                StatisticColumn.OperationsPerSecond,
+                StatisticColumn.P50,
+                P99Column.Instance,
+                StatisticColumn.Max);
+        }
     }
 
     [GlobalSetup]

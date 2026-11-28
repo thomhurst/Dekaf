@@ -436,8 +436,14 @@ public class InMemoryConsumerBenchmarks
     {
         public event Action<KafkaFaultObservation>? FaultConsumed
         {
-            add => inner.FaultConsumed += value;
-            remove => inner.FaultConsumed -= value;
+            add
+            {
+                inner.FaultConsumed += value;
+            }
+            remove
+            {
+                inner.FaultConsumed -= value;
+            }
         }
 
         public int Count => inner.Count;

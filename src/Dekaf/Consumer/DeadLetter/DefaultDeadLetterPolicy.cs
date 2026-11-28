@@ -13,7 +13,10 @@ public sealed class DefaultDeadLetterPolicy<TKey, TValue> : IDeadLetterPolicy<TK
     /// Creates a new default dead letter policy with the specified options.
     /// </summary>
     /// <param name="options">The dead letter queue options.</param>
-    public DefaultDeadLetterPolicy(DeadLetterOptions options) => _options = options;
+    public DefaultDeadLetterPolicy(DeadLetterOptions options)
+    {
+        _options = options;
+    }
 
     /// <inheritdoc/>
     public bool ShouldDeadLetter(ConsumeResult<TKey, TValue> result, Exception exception, int failureCount)

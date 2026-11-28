@@ -708,9 +708,15 @@ public sealed class Kip126BatchSplittingTests
 
         public int Count => count;
 
-        public Record this[int index] => index < readableCount
-            ? new Record { Value = s_value, OffsetDelta = index }
-            : throw new InvalidOperationException("Injected record read failure.");
+        public Record this[int index]
+        {
+            get
+            {
+                return index < readableCount
+                    ? new Record { Value = s_value, OffsetDelta = index }
+                    : throw new InvalidOperationException("Injected record read failure.");
+            }
+        }
 
         public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException();
 

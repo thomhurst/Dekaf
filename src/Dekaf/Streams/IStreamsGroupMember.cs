@@ -326,8 +326,14 @@ public sealed class StreamsGroupHeartbeatResult
     [Obsolete($"Kafka 4.4 reports a 64-bit lag. Use {nameof(AcceptableRecoveryLagOffsets)} instead.")]
     public int AcceptableRecoveryLag
     {
-        get => (int)Math.Min(AcceptableRecoveryLagOffsets, int.MaxValue);
-        init => AcceptableRecoveryLagOffsets = value;
+        get
+        {
+            return (int)Math.Min(AcceptableRecoveryLagOffsets, int.MaxValue);
+        }
+        init
+        {
+            AcceptableRecoveryLagOffsets = value;
+        }
     }
 
     /// <summary>
@@ -472,8 +478,14 @@ public sealed class StreamsGroupMemberSnapshot
     [Obsolete($"Kafka 4.4 reports a 64-bit lag. Use {nameof(AcceptableRecoveryLagOffsets)} instead.")]
     public int AcceptableRecoveryLag
     {
-        get => (int)Math.Min(AcceptableRecoveryLagOffsets, int.MaxValue);
-        init => AcceptableRecoveryLagOffsets = value;
+        get
+        {
+            return (int)Math.Min(AcceptableRecoveryLagOffsets, int.MaxValue);
+        }
+        init
+        {
+            AcceptableRecoveryLagOffsets = value;
+        }
     }
 
     /// <summary>

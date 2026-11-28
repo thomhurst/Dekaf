@@ -3668,14 +3668,26 @@ public sealed class ConnectionPoolTests
 
         public long LastUsedTimestampMs
         {
-            get => Volatile.Read(ref _lastUsedTimestampMs);
-            set => Volatile.Write(ref _lastUsedTimestampMs, value);
+            get
+            {
+                return Volatile.Read(ref _lastUsedTimestampMs);
+            }
+            set
+            {
+                Volatile.Write(ref _lastUsedTimestampMs, value);
+            }
         }
 
         public int PendingRequestCount
         {
-            get => Volatile.Read(ref _pendingRequestCount);
-            set => Volatile.Write(ref _pendingRequestCount, value);
+            get
+            {
+                return Volatile.Read(ref _pendingRequestCount);
+            }
+            set
+            {
+                Volatile.Write(ref _pendingRequestCount, value);
+            }
         }
 
         public Func<int>? PendingRequestCountProvider
@@ -3695,8 +3707,14 @@ public sealed class ConnectionPoolTests
 
         public long LastSuccessfulRequestTimestampMs
         {
-            get => Volatile.Read(ref _lastSuccessfulRequestTimestampMs);
-            set => Volatile.Write(ref _lastSuccessfulRequestTimestampMs, value);
+            get
+            {
+                return Volatile.Read(ref _lastSuccessfulRequestTimestampMs);
+            }
+            set
+            {
+                Volatile.Write(ref _lastSuccessfulRequestTimestampMs, value);
+            }
         }
 
         long IIdleTrackedKafkaConnection.LastUsedTimestampMs => LastUsedTimestampMs;

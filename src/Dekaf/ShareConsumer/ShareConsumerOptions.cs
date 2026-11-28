@@ -254,8 +254,14 @@ public sealed class ShareConsumerOptions
     /// </summary>
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     /// <summary>
@@ -361,7 +367,10 @@ public sealed class ShareConsumerOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);

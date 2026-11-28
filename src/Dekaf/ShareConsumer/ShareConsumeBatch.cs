@@ -203,7 +203,10 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     public struct Enumerator
     {
         private readonly ShareConsumeBatch<TKey, TValue> batch;
-        internal Enumerator(ShareConsumeBatch<TKey, TValue> batch) => this.batch = batch;
+        internal Enumerator(ShareConsumeBatch<TKey, TValue> batch)
+        {
+            this.batch = batch;
+        }
         /// <summary>Gets the current borrowed record view.</summary>
         public ShareBatchRecord<TKey, TValue> Current
         {
@@ -295,8 +298,14 @@ internal sealed class ShareBatchStorage<TKey, TValue>
     }
     internal int ReplayStart
     {
-        get => _modeAndReplayStart & int.MaxValue;
-        set => _modeAndReplayStart = (_modeAndReplayStart & int.MinValue) | value;
+        get
+        {
+            return _modeAndReplayStart & int.MaxValue;
+        }
+        set
+        {
+            _modeAndReplayStart = (_modeAndReplayStart & int.MinValue) | value;
+        }
     }
     internal int TrackerIndex
     {

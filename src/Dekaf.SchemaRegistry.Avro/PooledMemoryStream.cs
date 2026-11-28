@@ -97,7 +97,10 @@ internal sealed class PooledMemoryStream : Stream
     public override long Length => _length;
     public override long Position
     {
-        get => _position;
+        get
+        {
+            return _position;
+        }
         set
         {
             if (value < 0 || value > Array.MaxLength)

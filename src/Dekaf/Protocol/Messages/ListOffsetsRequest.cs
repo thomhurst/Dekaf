@@ -13,11 +13,17 @@ public sealed class ListOffsetsRequest : IKafkaRequest<ListOffsetsResponse>, IRe
     private IRequestWriteSequenceSource? _writeSequenceSource;
     private long _writeSequence;
 
-    public ListOffsetsRequest() => _requestWriteStarted = OnRequestWriteStarted;
+    public ListOffsetsRequest()
+    {
+        _requestWriteStarted = OnRequestWriteStarted;
+    }
 
     IRequestWriteSequenceSource? IRequestWriteSequenceTarget.WriteSequenceSource
     {
-        set => _writeSequenceSource = value;
+        set
+        {
+            _writeSequenceSource = value;
+        }
     }
 
     Action IRequestWriteSequenceTarget.RequestWriteStarted => _requestWriteStarted;

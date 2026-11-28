@@ -3378,7 +3378,10 @@ internal sealed class AvroMemberResolver
 
         internal AvroSchema? Schema
         {
-            get => _schema;
+            get
+            {
+                return _schema;
+            }
             set
             {
                 _schema = value;

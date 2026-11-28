@@ -2004,8 +2004,14 @@ public sealed partial class KafkaConnectionTests
 
         public override long Position
         {
-            get => _response.Position;
-            set => throw new NotSupportedException();
+            get
+            {
+                return _response.Position;
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
 
         public override void Flush()
@@ -2070,8 +2076,14 @@ public sealed partial class KafkaConnectionTests
 
         public override long Position
         {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
+            get
+            {
+                throw new NotSupportedException();
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
 
         public override void Flush()
@@ -2172,8 +2184,14 @@ public sealed partial class KafkaConnectionTests
 
         public override long Position
         {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
+            get
+            {
+                throw new NotSupportedException();
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
 
         public override void Flush()

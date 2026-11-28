@@ -798,7 +798,10 @@ public sealed class InMemoryAsyncSerdeTests
     {
         private readonly string _prefix;
 
-        public AsyncPrefixSerde(string prefix) => _prefix = prefix;
+        public AsyncPrefixSerde(string prefix)
+        {
+            _prefix = prefix;
+        }
 
         public int SerializeCalls
         {

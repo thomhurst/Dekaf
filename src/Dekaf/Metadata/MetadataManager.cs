@@ -85,8 +85,14 @@ public sealed partial class MetadataManager : IAsyncDisposable
         /// <summary>The failure the fetch is currently retrying, for a waiter whose budget ends first.</summary>
         public Exception? LastFailure
         {
-            get => Volatile.Read(ref _lastFailure);
-            set => Volatile.Write(ref _lastFailure, value);
+            get
+            {
+                return Volatile.Read(ref _lastFailure);
+            }
+            set
+            {
+                Volatile.Write(ref _lastFailure, value);
+            }
         }
     }
 

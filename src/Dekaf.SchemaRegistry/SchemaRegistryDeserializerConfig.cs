@@ -17,7 +17,10 @@ public sealed class SchemaRegistryDeserializerConfig
     /// </remarks>
     public SchemaIdDeserializerStrategy SchemaIdStrategy
     {
-        get => _schemaIdStrategy;
+        get
+        {
+            return _schemaIdStrategy;
+        }
         init
         {
             _schemaIdStrategy = value;

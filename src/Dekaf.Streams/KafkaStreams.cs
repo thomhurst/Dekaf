@@ -138,7 +138,10 @@ public sealed class KafkaStreamsBuilder
     private IStateStoreEngine? _storeEngine;
     private ILoggerFactory? _loggerFactory;
 
-    internal KafkaStreamsBuilder(Topology topology) => _topology = topology;
+    internal KafkaStreamsBuilder(Topology topology)
+    {
+        _topology = topology;
+    }
 
     /// <summary>Sets the bootstrap servers as a comma-separated list.</summary>
     public KafkaStreamsBuilder WithBootstrapServers(string servers)

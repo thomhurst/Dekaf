@@ -2780,8 +2780,14 @@ public sealed class AvroSerializerTests
     {
         object? System.Collections.IList.this[int index]
         {
-            get => throw new InvalidOperationException("The non-generic indexer must not be read.");
-            set => throw new NotSupportedException();
+            get
+            {
+                throw new InvalidOperationException("The non-generic indexer must not be read.");
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
     }
 

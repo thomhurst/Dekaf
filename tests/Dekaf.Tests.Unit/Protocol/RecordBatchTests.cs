@@ -1046,7 +1046,10 @@ public class RecordBatchTests
     {
         private readonly byte[] _data;
 
-        public MockPooledMemory(byte[] data) => _data = data;
+        public MockPooledMemory(byte[] data)
+        {
+            _data = data;
+        }
 
         public ReadOnlyMemory<byte> Memory => _data;
         public bool IsDisposed

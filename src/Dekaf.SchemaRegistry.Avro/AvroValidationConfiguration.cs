@@ -40,8 +40,10 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
     private readonly ISchemaRegistryClient? _schemaRegistry;
     private SchemaValidatorCacheEntry? _lastSchema;
 
-    internal AvroInlineRuleValidatorProvider(ISchemaRegistryClient? schemaRegistry = null) =>
+    internal AvroInlineRuleValidatorProvider(ISchemaRegistryClient? schemaRegistry = null)
+    {
         _schemaRegistry = schemaRegistry;
+    }
 
     internal AvroInlineRuleValidator Get(AvroSchema schema) =>
         _schemas.GetValue(schema, static value => new AvroInlineRuleValidator(value));

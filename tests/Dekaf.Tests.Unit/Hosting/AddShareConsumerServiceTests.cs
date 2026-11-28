@@ -247,7 +247,10 @@ public class AddShareConsumerServiceTests
     private sealed class Worker : KafkaShareConsumerService<string, string>
     {
         public Worker(IKafkaShareConsumer<string, string> consumer, DeadLetterOptions? deadLetterOptions = null)
-            : base(consumer, NullLogger.Instance, deadLetterOptions) => Consumer = consumer;
+            : base(consumer, NullLogger.Instance, deadLetterOptions)
+        {
+            Consumer = consumer;
+        }
         public IKafkaShareConsumer<string, string> Consumer
         {
             get;

@@ -12,9 +12,15 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
         get; private set;
     }
 
-    public ConsumeResult<TKey, TValue> this[int index] => (uint)index < (uint)Count
-        ? _records[index]
-        : throw new ArgumentOutOfRangeException(nameof(index));
+    public ConsumeResult<TKey, TValue> this[int index]
+    {
+        get
+        {
+            return (uint)index < (uint)Count
+                ? _records[index]
+                : throw new ArgumentOutOfRangeException(nameof(index));
+        }
+    }
 
     internal void Add(ConsumeResult<TKey, TValue> record)
     {

@@ -57,7 +57,10 @@ public interface IValueState<TState>
 /// <summary>Declares a state store. Create one with <see cref="Stores"/>.</summary>
 public abstract class StoreDefinition
 {
-    private protected StoreDefinition(string name) => Name = name;
+    private protected StoreDefinition(string name)
+    {
+        Name = name;
+    }
 
     /// <summary>Gets the store name, unique in the topology.</summary>
     public string Name

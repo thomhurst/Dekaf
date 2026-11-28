@@ -11,12 +11,15 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private static bool UseCompactKeys
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => ((Unsafe.SizeOf<PartitionMessageKey<TKey>.Uncached>() + IntPtr.Size - 1) & -IntPtr.Size)
-            < ((Unsafe.SizeOf<PartitionMessageKey<TKey>>() + IntPtr.Size - 1) & -IntPtr.Size)
-            && typeof(TKey) != typeof(byte[])
-            && typeof(TKey) != typeof(ReadOnlyMemory<byte>)
-            && typeof(TKey) != typeof(Memory<byte>)
-            && typeof(TKey) != typeof(ArraySegment<byte>);
+        get
+        {
+            return ((Unsafe.SizeOf<PartitionMessageKey<TKey>.Uncached>() + IntPtr.Size - 1) & -IntPtr.Size)
+                < ((Unsafe.SizeOf<PartitionMessageKey<TKey>>() + IntPtr.Size - 1) & -IntPtr.Size)
+                && typeof(TKey) != typeof(byte[])
+                && typeof(TKey) != typeof(ReadOnlyMemory<byte>)
+                && typeof(TKey) != typeof(Memory<byte>)
+                && typeof(TKey) != typeof(ArraySegment<byte>);
+        }
     }
 
     // Only the constructor assigns _lanes, using the same predicate as every access.

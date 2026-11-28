@@ -217,7 +217,10 @@ public class SchemaRegistryRuleExecutorBenchmarks
             get;
         } = new(RuleType);
 
-        public PassThroughRuleHandler(string type) => Type = type;
+        public PassThroughRuleHandler(string type)
+        {
+            Type = type;
+        }
 
         public string Type
         {

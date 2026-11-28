@@ -1170,7 +1170,10 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
 /// <summary>Rules buffer and sizing state for one serializer on one thread.</summary>
 internal sealed class AvroPocoSerializerBufferState
 {
-    internal AvroPocoSerializerBufferState(int threadId) => ThreadId = threadId;
+    internal AvroPocoSerializerBufferState(int threadId)
+    {
+        ThreadId = threadId;
+    }
 
     internal int ThreadId
     {

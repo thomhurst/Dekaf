@@ -503,7 +503,10 @@ internal sealed class ProtobufMessageRulePlan
         get; private set;
     }
 
-    private ProtobufMessageRulePlan(MessageDescriptor descriptor) => _descriptor = descriptor;
+    private ProtobufMessageRulePlan(MessageDescriptor descriptor)
+    {
+        _descriptor = descriptor;
+    }
 
     internal static ProtobufMessageRulePlan Create(
         MessageDescriptor descriptor,
@@ -1361,7 +1364,13 @@ internal ref struct ProtobufSingularChildEntries
         get; private set;
     }
 
-    internal ref readonly ProtobufSingularChildEntry this[int index] => ref _entries![index];
+    internal ref readonly ProtobufSingularChildEntry this[int index]
+    {
+        get
+        {
+            return ref _entries![index];
+        }
+    }
 
     internal void Capture(
         ReadOnlySpan<ProtobufFieldRulePlan> fields,
@@ -1432,7 +1441,13 @@ internal ref struct ProtobufMapEntries
         get; private set;
     }
 
-    internal ref readonly ProtobufMapEntry this[int index] => ref _entries![index];
+    internal ref readonly ProtobufMapEntry this[int index]
+    {
+        get
+        {
+            return ref _entries![index];
+        }
+    }
 
     internal void Add(
         ProtobufFieldRulePlan field,
@@ -3473,8 +3488,13 @@ internal ref struct ProtobufSemanticMessageState
         get;
     }
 
-    internal ref readonly ProtobufSemanticFieldState this[int index] =>
-        ref _fields![index];
+    internal ref readonly ProtobufSemanticFieldState this[int index]
+    {
+        get
+        {
+            return ref _fields![index];
+        }
+    }
 
     private static bool ContainsUnknownPackedEnumValue(
         FieldDescriptor descriptor,
@@ -4071,8 +4091,13 @@ internal ref struct ProtobufSemanticMapState
         get; private set;
     }
 
-    internal readonly ProtobufSemanticMapEntry this[int index] =>
-        _rentedEntries is null ? _initialEntries[index] : _rentedEntries[index];
+    internal readonly ProtobufSemanticMapEntry this[int index]
+    {
+        get
+        {
+            return _rentedEntries is null ? _initialEntries[index] : _rentedEntries[index];
+        }
+    }
 
     internal bool TryGet(ValidationCelValue key, out ProtobufSemanticFieldState value)
     {

@@ -348,7 +348,13 @@ public sealed class AdminClientDetailedMutationTests
     private sealed class InvalidTopicResults(InvalidOperationException failure) : IReadOnlyList<CreateTopicsResponseTopic>
     {
         public int Count => 1;
-        public CreateTopicsResponseTopic this[int index] => throw failure;
+        public CreateTopicsResponseTopic this[int index]
+        {
+            get
+            {
+                throw failure;
+            }
+        }
         public IEnumerator<CreateTopicsResponseTopic> GetEnumerator() => throw failure;
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }

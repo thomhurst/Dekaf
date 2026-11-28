@@ -257,7 +257,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             new(StringComparer.Ordinal);
         private readonly HashSet<INamedTypeSymbol> _building = new(SymbolEqualityComparer.Default);
 
-        internal ModelBuilder(SourceProductionContext context) => _context = context;
+        internal ModelBuilder(SourceProductionContext context)
+        {
+            _context = context;
+        }
 
         internal bool HasErrors
         {
@@ -1057,7 +1060,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         private readonly RecordModel _record;
         private int _localId;
 
-        internal CodecEmitter(RecordModel record) => _record = record;
+        internal CodecEmitter(RecordModel record)
+        {
+            _record = record;
+        }
 
         internal string Emit()
         {

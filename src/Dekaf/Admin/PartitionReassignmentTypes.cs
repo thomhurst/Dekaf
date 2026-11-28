@@ -28,8 +28,10 @@ public readonly struct Optional<T>
         ? _value!
         : throw new InvalidOperationException("Optional value is not present.");
 
-    public static implicit operator Optional<T>(T? value) =>
-        value is null ? default : Optional.Some(value);
+    public static implicit operator Optional<T>(T? value)
+    {
+        return value is null ? default : Optional.Some(value);
+    }
 }
 
 /// <summary>

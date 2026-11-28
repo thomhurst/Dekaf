@@ -4536,7 +4536,10 @@ internal sealed partial class PocoAllocatingConstructorCollection
 [AvroRecord(Name = "PocoAllocatingConstructorItem", Namespace = "Dekaf.Tests")]
 internal sealed partial class PocoAllocatingConstructorItem
 {
-    public PocoAllocatingConstructorItem() => Hidden = new byte[4096];
+    public PocoAllocatingConstructorItem()
+    {
+        Hidden = new byte[4096];
+    }
 
     [AvroField(DefaultJson = "0")]
     public long Value
@@ -4571,7 +4574,10 @@ internal sealed partial class PocoWriteOverflowRecord
             _laterMemberReadCount++;
             return _later;
         }
-        init => _later = value;
+        init
+        {
+            _later = value;
+        }
     }
 
     [AvroIgnore]
@@ -4598,7 +4604,10 @@ internal sealed partial class PocoFixedWriteOverflowRecord
             _laterMemberReadCount++;
             return _later;
         }
-        init => _later = value;
+        init
+        {
+            _later = value;
+        }
     }
 
     [AvroIgnore]
@@ -4627,7 +4636,10 @@ internal sealed partial class PocoCollectionOverflowItem
             _valueReadCount++;
             return _value;
         }
-        init => _value = value;
+        init
+        {
+            _value = value;
+        }
     }
 
     [AvroIgnore]

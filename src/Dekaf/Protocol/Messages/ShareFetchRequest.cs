@@ -260,7 +260,10 @@ public sealed class ShareFetchRequestPartition
             }
             return (IReadOnlyList<ShareFetchAcknowledgementBatch>?)_acknowledgementBatches;
         }
-        init => _acknowledgementBatches = value;
+        init
+        {
+            _acknowledgementBatches = value;
+        }
     }
 
     public void Write(ref KafkaProtocolWriter writer, short version)

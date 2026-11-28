@@ -51,8 +51,14 @@ public sealed class TxnOffsetCommitRequest : IKafkaRequest<TxnOffsetCommitRespon
     /// </summary>
     public int GenerationIdOrMemberEpoch
     {
-        get => _generationIdOrMemberEpoch;
-        init => _generationIdOrMemberEpoch = value;
+        get
+        {
+            return _generationIdOrMemberEpoch;
+        }
+        init
+        {
+            _generationIdOrMemberEpoch = value;
+        }
     }
 
     /// <summary>
@@ -62,8 +68,14 @@ public sealed class TxnOffsetCommitRequest : IKafkaRequest<TxnOffsetCommitRespon
     [Obsolete($"Use {nameof(GenerationIdOrMemberEpoch)} instead.")]
     public int GenerationId
     {
-        get => _generationIdOrMemberEpoch;
-        init => _generationIdOrMemberEpoch = value;
+        get
+        {
+            return _generationIdOrMemberEpoch;
+        }
+        init
+        {
+            _generationIdOrMemberEpoch = value;
+        }
     }
 
     /// <summary>

@@ -82,9 +82,15 @@ public class PendingFetchDataStartOffsetTests
     private sealed class FaultingRecords : IReadOnlyList<Record>
     {
         public int Count => 3;
-        public Record this[int index] => index < 2
-            ? new Record { OffsetDelta = index * 5 }
-            : throw new InvalidOperationException("The next record is malformed.");
+        public Record this[int index]
+        {
+            get
+            {
+                return index < 2
+                    ? new Record { OffsetDelta = index * 5 }
+                    : throw new InvalidOperationException("The next record is malformed.");
+            }
+        }
         public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }

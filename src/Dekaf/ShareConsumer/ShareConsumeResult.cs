@@ -74,8 +74,14 @@ public sealed class ShareConsumeResult<TKey, TValue>
     /// </summary>
     public required string Topic
     {
-        get => _topicOrBatchOwner is ShareRecordBatchOwner owner ? owner.Topic : (string)_topicOrBatchOwner;
-        init => _topicOrBatchOwner = value;
+        get
+        {
+            return _topicOrBatchOwner is ShareRecordBatchOwner owner ? owner.Topic : (string)_topicOrBatchOwner;
+        }
+        init
+        {
+            _topicOrBatchOwner = value;
+        }
     }
 
     /// <summary>
@@ -83,10 +89,16 @@ public sealed class ShareConsumeResult<TKey, TValue>
     /// </summary>
     public required int Partition
     {
-        get => _partitionOrGeneration < 0 && _topicOrBatchOwner is ShareRecordBatchOwner owner
-            ? owner.Partition
-            : _partitionOrGeneration;
-        init => _partitionOrGeneration = value;
+        get
+        {
+            return _partitionOrGeneration < 0 && _topicOrBatchOwner is ShareRecordBatchOwner owner
+                ? owner.Partition
+                : _partitionOrGeneration;
+        }
+        init
+        {
+            _partitionOrGeneration = value;
+        }
     }
 
     /// <summary>
@@ -150,7 +162,10 @@ public sealed class ShareConsumeResult<TKey, TValue>
     /// </summary>
     internal AcknowledgeType AcknowledgeType
     {
-        get => (AcknowledgeType)_acknowledgement;
+        get
+        {
+            return (AcknowledgeType)_acknowledgement;
+        }
         set
         {
             System.Diagnostics.Debug.Assert((byte)value <= (byte)AcknowledgeType.Renew);
