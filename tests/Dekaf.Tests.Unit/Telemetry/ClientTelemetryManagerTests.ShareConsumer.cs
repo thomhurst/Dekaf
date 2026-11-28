@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Reflection;
+using Dekaf.Admin;
 using Dekaf.Compression;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
@@ -60,7 +61,7 @@ public sealed partial class ClientTelemetryManagerTests
     [Arguments(false)]
     public async Task ShareConsumer_GroupConfigAdmin_InheritsMetricsPush(bool enabled)
     {
-        var adminOptions = KafkaShareConsumer<string, string>.CreateGroupConfigAdminOptions(new ShareConsumerOptions
+        AdminClientOptions adminOptions = KafkaShareConsumer<string, string>.CreateGroupConfigAdminOptions(new ShareConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
             GroupId = "share-telemetry",

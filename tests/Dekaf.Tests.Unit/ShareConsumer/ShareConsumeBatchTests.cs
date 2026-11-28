@@ -233,7 +233,7 @@ public sealed class ShareConsumeBatchTests
     [Test]
     public async Task Parser_CreateTimeRejectsUnrepresentableTimestamp()
     {
-        await using var consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
+        await using KafkaShareConsumer<int, int> consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
         await Assert.That(async () => await consumer.ParseRecordBatchAsync(
             new TopicPartition("batch", 0), CreateSource(3, baseTimestamp: long.MaxValue - 1),
             Acquired(100, 102), 3, default))
@@ -246,15 +246,15 @@ public sealed class ShareConsumeBatchTests
         // BaseTimestamp + delta overflows for the third record, but a LogAppendTime record never adds
         // its delta: every record takes the broker's append time in MaxTimestamp (#4209).
         const long appendTime = 1_795_880_559_800;
-        await using var consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
-        using var batch = await consumer.ParseRecordBatchAsync(
+        await using KafkaShareConsumer<int, int> consumer = CreateConsumer(ShareAcknowledgementMode.Explicit);
+        using ShareConsumeBatch<int, int> batch = await consumer.ParseRecordBatchAsync(
             new TopicPartition("batch", 0),
             CreateSource(3, attributes: RecordBatchAttributes.TimestampTypeLogAppendTime,
                 baseTimestamp: long.MaxValue - 1, maxTimestamp: appendTime),
             Acquired(100, 102), 3, default);
         await Assert.That(batch.Count).IsEqualTo(3);
-        var iterator = batch.GetEnumerator();
-        for (var index = 0; index < 3; index++)
+        ShareConsumeBatch<int, int>.Enumerator iterator = batch.GetEnumerator();
+        for (int index = 0; index < 3; index++)
         {
             await Assert.That(iterator.MoveNext()).IsTrue();
             await Assert.That(iterator.Current.TimestampMs).IsEqualTo(appendTime);

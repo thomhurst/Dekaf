@@ -36,7 +36,7 @@ public sealed class ClientTelemetryMetricCollectorTests
         collector.RecordRequestLatency(1, Stopwatch.GetTimestamp(), ApiKey.Produce);
         collector.RecordRequestLatency(-1, Stopwatch.GetTimestamp(), ApiKey.Produce);
 
-        var snapshot = collector.Collect(Subscription(deltaTemporality: false, string.Empty));
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(deltaTemporality: false, string.Empty));
         await Assert.That(collector.IsDisabled).IsTrue();
         // Connection creation, node latency and request-rate metrics all share the producer prefix.
         await Assert.That(snapshot.Metrics.Any(m =>

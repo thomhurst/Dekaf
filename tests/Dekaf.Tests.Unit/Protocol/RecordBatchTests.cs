@@ -81,7 +81,7 @@ public class RecordBatchTests
     {
         // KIP-32: the broker stamps a LogAppendTime batch's max timestamp with the append time and
         // leaves the producer's base timestamp and deltas in place; every record takes the max (#4209).
-        var logAppend = ReadWrittenBatch(new RecordBatch
+        RecordBatch logAppend = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 0,
             Attributes = RecordBatchAttributes.TimestampTypeLogAppendTime,
@@ -93,7 +93,7 @@ public class RecordBatchTests
                 new Record { OffsetDelta = 1, TimestampDelta = 5, Value = "b"u8.ToArray() }
             ]
         });
-        var createTime = ReadWrittenBatch(new RecordBatch
+        RecordBatch createTime = ReadWrittenBatch(new RecordBatch
         {
             BaseOffset = 2,
             BaseTimestamp = 2000,
@@ -107,7 +107,7 @@ public class RecordBatchTests
 
         long[] expectedTimestamps = [1_795_880_559_800L, 1_795_880_559_800L, 2007L];
         TimestampType[] expectedTypes = [TimestampType.LogAppendTime, TimestampType.LogAppendTime, TimestampType.CreateTime];
-        for (var i = 0; i < expectedTimestamps.Length; i++)
+        for (int i = 0; i < expectedTimestamps.Length; i++)
         {
             await Assert.That(pending.MoveNext()).IsTrue();
             await Assert.That(pending.GetRecordTimestamp(pending.CurrentRecord.TimestampDelta)).IsEqualTo(expectedTimestamps[i]);

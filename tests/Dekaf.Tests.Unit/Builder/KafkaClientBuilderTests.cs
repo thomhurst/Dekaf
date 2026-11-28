@@ -65,14 +65,14 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task RootClient_MetricsPushDisabled_DisablesTelemetryUnlessChildReenablesIt()
     {
-        await using var client = new KafkaClientBuilder()
+        await using KafkaClient client = new KafkaClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var consumer = client.CreateConsumer<string, string>("group-a").Build();
-        await using var admin = client.CreateAdminClient().Build();
-        await using var reenabled = client.CreateProducer<string, string>().WithMetricsPush(true).Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("group-a").Build();
+        await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IKafkaProducer<string, string> reenabled = client.CreateProducer<string, string>().WithMetricsPush(true).Build();
 
         await Assert.That(GetField<ClientTelemetryManager>(producer, "_telemetryManager").IsDisabled).IsTrue();
         await Assert.That(GetField<ClientTelemetryManager>(consumer, "_telemetryManager").IsDisabled).IsTrue();
@@ -83,19 +83,19 @@ public sealed class KafkaClientBuilderTests
     [Test]
     public async Task StandaloneBuilders_WithMetricsPushFalse_DisableTelemetry()
     {
-        await using var producer = new ProducerBuilder<string, string>()
+        await using IKafkaProducer<string, string> producer = new ProducerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var consumer = new ConsumerBuilder<string, string>()
+        await using IKafkaConsumer<string, string> consumer = new ConsumerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var admin = new AdminClientBuilder()
+        await using IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetricsPush(false)
             .Build();
-        await using var defaultProducer = new ProducerBuilder<string, string>()
+        await using IKafkaProducer<string, string> defaultProducer = new ProducerBuilder<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
