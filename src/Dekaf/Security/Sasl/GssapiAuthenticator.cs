@@ -131,6 +131,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
             {
                 throw new AuthenticationException($"GSSAPI security-layer offer verification failed: {unwrapStatus}");
             }
+
             ValidateSecurityLayerOffer(unwrapped.WrittenSpan);
 
             // Kafka uses SASL for authentication only. Select no post-authentication
@@ -141,6 +142,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
             {
                 throw new AuthenticationException($"GSSAPI security-layer selection failed: {wrapStatus}");
             }
+
             _state = GssapiState.Complete;
             return wrapped.WrittenSpan.ToArray();
         }
@@ -170,6 +172,7 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
         {
             throw new AuthenticationException("GSSAPI security-layer offer must contain exactly four bytes.");
         }
+
         if ((offer[0] & 1) == 0)
         {
             throw new AuthenticationException("GSSAPI server does not support authentication without a security layer.");

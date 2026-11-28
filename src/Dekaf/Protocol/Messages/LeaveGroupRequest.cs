@@ -71,6 +71,7 @@ public sealed class LeaveGroupRequestMember
             {
                 writer.WriteCompactNullableString(Reason);
             }
+
             writer.WriteEmptyTaggedFields();
             return;
         }

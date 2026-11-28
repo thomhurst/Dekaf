@@ -26,6 +26,7 @@ public static class ShareConsumerTelemetryExtensions
         {
             throw new NotSupportedException("The share consumer does not support application telemetry registration.");
         }
+
         telemetry.RegisterMetricForSubscription(metric);
     }
 
@@ -39,6 +40,7 @@ public static class ShareConsumerTelemetryExtensions
         {
             throw new NotSupportedException("The share consumer does not support application telemetry registration.");
         }
+
         telemetry.UnregisterMetricFromSubscription(name);
     }
 }

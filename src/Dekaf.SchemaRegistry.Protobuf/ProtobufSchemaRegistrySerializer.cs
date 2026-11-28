@@ -81,6 +81,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         {
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         if (_config.CustomSubjectNameStrategy is null)
         {
             _asyncSubjectNameStrategy = _config.AsyncSubjectNameStrategy
@@ -88,6 +89,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                     ? new AssociatedNameStrategy(schemaRegistry)
                     : null);
         }
+
         _ownsClient = ownsClient;
 
         // Get the message descriptor from the type
@@ -121,6 +123,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         {
             _resolvedMessageIndexes = new ConditionalWeakTable<Schema, ResolvedMessageIndexes>();
         }
+
         if (_asyncSubjectNameStrategy is not null)
         {
             _associatedSubjectSchemaIdCache = new SubjectSchemaIdCache();
@@ -261,6 +264,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             {
                 WriteIdentityHeader(context, in schemaEntry);
             }
+
             destination.Advance(totalSize);
             return;
         }
@@ -336,6 +340,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 ruleContext.Return();
             }
         }
+
         var protobufPayloadLength = _payloadTransformMode == ProtobufPayloadTransformMode.RuleExecutor
             ? transformedPayload.Length
             : protoSize;
@@ -365,6 +370,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
             {
                 WriteIdentityHeader(context, in schemaEntry);
             }
+
             destination.Advance(totalSize);
             return;
         }
@@ -409,11 +415,13 @@ public sealed class ProtobufSchemaRegistrySerializer<
         {
             _inlineRuleExecutor.Validate(payload, schemaId, context.Schema, _config.ValidationRulesFailFast);
         }
+
         payload = ruleExecutor.TransformSerializedDomainPayload(payload, context);
         if (_config.ValidationRulesExecution == ValidationRulesExecution.AfterDomainRules)
         {
             _inlineRuleExecutor.Validate(payload, schemaId, context.Schema, _config.ValidationRulesFailFast);
         }
+
         return ruleExecutor.TransformSerializedEncodingPayload(payload, context);
     }
 
@@ -780,6 +788,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 {
                     continue;
                 }
+
                 if (matchingReference is not null)
                 {
                     throw new InvalidOperationException(
@@ -1358,6 +1367,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                     indexes.Add(index);
                     return;
                 }
+
                 index++;
             }
         }
@@ -1372,6 +1382,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
                     indexes.Add(index);
                     return;
                 }
+
                 index++;
             }
         }
@@ -1384,6 +1395,7 @@ public sealed class ProtobufSchemaRegistrySerializer<
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 

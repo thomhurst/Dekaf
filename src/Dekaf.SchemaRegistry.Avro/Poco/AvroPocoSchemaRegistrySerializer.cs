@@ -80,6 +80,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         if (AvroPocoRuleSupport.IsSupported)
         {
             _taggedFieldTransformers = new AvroTaggedFieldTransformerProvider();
@@ -96,6 +97,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 migrations: false);
             _taggedFieldTransformers = null!;
         }
+
         if (_config.CustomSubjectNameStrategy is null)
         {
             _asyncSubjectNameStrategy = _config.AsyncSubjectNameStrategy
@@ -103,6 +105,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                     ? new AssociatedNameStrategy(schemaRegistry)
                     : null);
         }
+
         _ownsClient = ownsClient;
         _schema = new RegistrySchema
         {
@@ -146,6 +149,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             preparation = new ValueTask<ResolvedSchemaContext>(ToResolvedContext(cached));
             return PrepareInlineValidationAsync(preparation, cancellationToken);
         }
+
         if (_asyncSubjectNameStrategy is not null)
         {
             cache = Volatile.Read(ref _associatedSubjectCache)!;
@@ -161,6 +165,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                     cache,
                     cancellationToken);
             }
+
             return PrepareInlineValidationAsync(preparation, cancellationToken);
         }
 
@@ -180,6 +185,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             preparation = AwaitResolutionAsync(topic, isKey, subject, cache, resolution);
         }
+
         return PrepareInlineValidationAsync(preparation, cancellationToken);
     }
 
@@ -192,6 +198,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             return preparation;
         }
+
         if (preparation.IsCompletedSuccessfully)
         {
             var resolved = preparation.Result;
@@ -200,6 +207,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 return new ValueTask<ResolvedSchemaContext>(resolved);
             }
+
             var validationPreparation = _inlineRuleValidators.PrepareSerializerSchemaAsync(
                 resolved.Schema,
                 GeneratedSchema.Value,
@@ -209,6 +217,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 CacheInlineValidationDecision(resolved.SchemaId, validationPreparation.Result);
                 return new ValueTask<ResolvedSchemaContext>(resolved);
             }
+
             return AwaitValidationCompletionAsync(this, resolved, validationPreparation);
         }
 
@@ -235,6 +244,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 return resolved;
             }
+
             var validator = await serializer._inlineRuleValidators!.PrepareSerializerSchemaAsync(
                     resolved.Schema,
                     GeneratedSchema.Value,
@@ -354,6 +364,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 SerializeDirectWithHeader(value, ref destination, context, entry);
             }
+
             return;
         }
 
@@ -415,6 +426,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 SerializeDirectWithHeader(value, ref destination, context, entry);
             }
+
             return;
         }
 
@@ -544,6 +556,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                         ? RetainedThenOversizedPayloadPattern
                         : StableOversizedPayloadPattern;
             }
+
             return;
         }
 
@@ -596,6 +609,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 {
                     RetainRuleBuffer(bufferState, nextBuffer);
                 }
+
                 buffer = nextBuffer;
                 bufferIsPooled = nextBufferIsPooled;
             }
@@ -643,6 +657,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 bufferState.RuleBufferInUse = false;
             }
+
             if (bufferIsPooled)
             {
                 ArrayPool<byte>.Shared.Return(buffer);
@@ -712,6 +727,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                 {
                     RetainRuleBuffer(bufferState, nextBuffer);
                 }
+
                 buffer = nextBuffer;
                 bufferIsPooled = nextBufferIsPooled;
             }
@@ -740,6 +756,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 bufferState.RuleBufferInUse = false;
             }
+
             if (bufferIsPooled)
             {
                 ArrayPool<byte>.Shared.Return(buffer);
@@ -797,12 +814,14 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             validator.Validate(payload, entry.SchemaId, _config.ValidationRulesFailFast);
         }
+
         payload = ruleExecutor.TransformSerializedDomainPayload(payload, context);
         if (validator is not null &&
             _config.ValidationRulesExecution == ValidationRulesExecution.AfterDomainRules)
         {
             validator.Validate(payload, entry.SchemaId, _config.ValidationRulesFailFast);
         }
+
         return ruleExecutor.TransformSerializedEncodingPayload(payload, context);
     }
 
@@ -1040,6 +1059,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             throw new NotSupportedException($"Avro payloads larger than {maximum} bytes are not supported.");
         }
+
         return (int)Math.Min((long)current * 2, maximum);
     }
 
@@ -1067,6 +1087,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
             {
                 return created;
             }
+
             if (primary.ThreadId == threadId)
             {
                 return primary;
@@ -1137,6 +1158,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
                         ? RetainedThenOversizedPayloadPattern
                         : StableOversizedPayloadPattern;
             }
+
             return;
         }
 
@@ -1160,6 +1182,7 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 

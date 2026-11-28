@@ -98,6 +98,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         {
             return results;
         }
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (timeoutMs == 0)
         {
@@ -107,6 +108,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
         {
             deadline.CancelAfter(timeoutMs);
         }
+
         var token = deadline.Token;
         if (shareGroupId is not null)
         {
@@ -117,9 +119,11 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                 {
                     results.Add(key(item), groupResult);
                 }
+
                 return results;
             }
         }
+
         foreach (var item in items)
         {
             var identifier = key(item);
@@ -138,6 +142,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                         var target = scope(item);
                         await ApplyAdminFaultAsync(token, target.Topic, target.Partition, getGroupId?.Invoke(item) ?? shareGroupId).ConfigureAwait(false);
                     }
+
                     token.ThrowIfCancellationRequested();
                     result = AdminMutationResult.FromResponse(apply(item), null);
                 }
@@ -160,12 +165,14 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                             "The simulated mutation did not receive a definitive response.", failure);
                     }
                 }
+
                 results[identifier] = result;
                 var canRetry = shareGroupId is null && getGroupId is null ? AdminMutationResult.IsSafeControllerRetry(result) : AdminMutationResult.IsSafeCoordinatorRetry(result);
                 if (!canRetry || attempt >= RetryHelper.MaxRetries || token.IsCancellationRequested)
                 {
                     break;
                 }
+
                 try
                 {
                     await Task.Delay(1, token).ConfigureAwait(false);
@@ -177,6 +184,7 @@ public sealed partial class InMemoryAdminClient : IDetailedTopicMutationAdminCli
                 }
             }
         }
+
         return results;
     }
 }

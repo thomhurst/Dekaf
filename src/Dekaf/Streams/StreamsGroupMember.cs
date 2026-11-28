@@ -113,6 +113,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             _assignmentNotifier = new StreamsGroupAssignmentNotifier(assignmentListener, _logger);
         }
+
         _heartbeatTimer = new Timer(
             static state => ((StreamsGroupMember)state!).QueueHeartbeat(),
             this,
@@ -339,6 +340,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             throw new ArgumentOutOfRangeException(nameof(options));
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         MemberCommand command;
         var enqueueClose = false;
@@ -539,6 +541,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                                 command,
                                 new ObjectDisposedException(nameof(StreamsGroupMember)));
                         }
+
                         await CompleteCloseAsync(racedCloseCommand).ConfigureAwait(false);
                         return;
                     }
@@ -630,6 +633,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 continue;
             }
+
             CompleteAbandonedCommand(pending, disposed);
         }
     }
@@ -675,6 +679,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             throw new InvalidOperationException("JoinAsync must complete before updating a Streams group member.");
         }
+
         if (command.Kind == MemberCommandKind.Join && _memberEpoch > 0)
         {
             throw new InvalidOperationException("The Streams group member has already joined.");
@@ -742,6 +747,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             Volatile.Write(ref _backgroundFailure, null);
         }
+
         ScheduleHeartbeat();
         return result;
     }
@@ -787,6 +793,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             MarkUnjoined();
         }
+
         Volatile.Write(
             ref _backgroundFailure,
             fatal ? exception : null);
@@ -808,6 +815,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 return;
             }
+
             current.Cancellation.Dispose();
             current = null;
         }
@@ -1110,17 +1118,21 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         // reached the broker when its completion was lost.
                         ambiguousCompletionObserved = true;
                     }
+
                     if (attempt == attemptLimit - 1)
                     {
                         throw;
                     }
+
                     if (recoverFencing)
                     {
                         request = CreateRecoveryRequest(recoveryRejoins, shutdownApplication);
                     }
+
                     await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
+
                 if (response.ErrorCode == ErrorCode.None)
                 {
                     // A successful join always assigns a positive epoch. Anything else means the
@@ -1152,6 +1164,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     {
                         unreleasedStartedAt = Stopwatch.GetTimestamp();
                     }
+
                     var elapsed = Stopwatch.GetElapsedTime(unreleasedStartedAt);
                     if (elapsed >= _options.RebalanceTimeout)
                     {
@@ -1185,10 +1198,12 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     {
                         _coordinatorId = -1;
                     }
+
                     if (recoverFencing)
                     {
                         request = CreateRecoveryRequest(recoveryRejoins, shutdownApplication);
                     }
+
                     await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -1224,6 +1239,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 MarkUnjoined();
             }
+
             throw;
         }
     }
@@ -1318,9 +1334,11 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                     {
                         break;
                     }
+
                     await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
+
                 if (coordinator.ErrorCode != ErrorCode.None)
                 {
                     throw new GroupException(
@@ -1343,6 +1361,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                         exception)
                     { GroupId = GroupId };
                 }
+
                 await DelayForRetryAsync(attempt + 1, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -1443,6 +1462,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             _steadyRequestCache.Invalidate();
         }
+
         var assignmentReturned = response.ActiveTasks is not null
             || response.StandbyTasks is not null
             || response.WarmupTasks is not null;
@@ -1461,6 +1481,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 WarmupTasks = warmup
             };
         }
+
         var snapshotChanged = current.IsJoined != (response.MemberEpoch > 0)
             || current.MemberId != _memberId
             || current.MemberEpoch != response.MemberEpoch
@@ -1540,35 +1561,43 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 _activeTasks = MapTaskSets(update.ActiveTasks);
             }
+
             if (update.StandbyTasks is not null)
             {
                 _standbyTasks = MapTaskSets(update.StandbyTasks);
             }
+
             if (update.WarmupTasks is not null)
             {
                 _warmupTasks = MapTaskSets(update.WarmupTasks);
             }
         }
+
         if (update.ProcessId is not null)
         {
             _processId = update.ProcessId;
         }
+
         if (update.UserEndpoint is not null)
         {
             _userEndpoint = MapEndpoint(update.UserEndpoint);
         }
+
         if (update.ClientTags is not null)
         {
             _clientTags = MapKeyValues(update.ClientTags);
         }
+
         if (update.TaskOffsets is not null)
         {
             _taskOffsets = MapTaskOffsets(update.TaskOffsets);
         }
+
         if (update.TaskEndOffsets is not null)
         {
             _taskEndOffsets = MapTaskOffsets(update.TaskEndOffsets);
         }
+
         _steadyRequestCache.Invalidate();
     }
 
@@ -1693,6 +1722,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             return false;
         }
+
         if (_commands.Writer.TryWrite(MemberCommand.Heartbeat))
         {
             return true;
@@ -1771,6 +1801,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             {
                 nodes[j] = MapTopologyNode(item.Nodes[j]);
             }
+
             subtopologies[i] = new StreamsTopologyDescriptionSubtopologyData
             {
                 SubtopologyId = item.SubtopologyId,
@@ -1816,6 +1847,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 TopicConfigs = MapKeyValues(item.TopicConfigs)
             };
         }
+
         return result;
     }
 
@@ -1833,6 +1865,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 RepartitionSourceTopics = Copy(item.RepartitionSourceTopics)
             };
         }
+
         return result;
     }
 
@@ -1848,6 +1881,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 Partitions = Copy(item.Partitions)
             };
         }
+
         return result;
     }
 
@@ -1863,6 +1897,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 Partitions = Copy(item.Partitions)
             };
         }
+
         return result;
     }
 
@@ -1880,6 +1915,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 Offset = item.Offset
             };
         }
+
         return result;
     }
 
@@ -1891,6 +1927,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             var item = source[i];
             result[i] = new StreamsGroupHeartbeatKeyValue { Key = item.Key, Value = item.Value };
         }
+
         return result;
     }
 
@@ -1912,6 +1949,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 StatusDetail = item.StatusDetail
             };
         }
+
         return result;
     }
 
@@ -1933,6 +1971,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 StandbyPartitions = MapTopicPartitions(item.StandbyPartitions)
             };
         }
+
         return result;
     }
 
@@ -1949,6 +1988,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
                 Partitions = Copy(item.Partitions)
             };
         }
+
         return result;
     }
 
@@ -1958,11 +1998,13 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         {
             return [];
         }
+
         var result = new T[source.Count];
         for (var i = 0; i < result.Length; i++)
         {
             result[i] = source[i];
         }
+
         return result;
     }
 

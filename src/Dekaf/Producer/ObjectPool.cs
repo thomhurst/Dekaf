@@ -112,6 +112,7 @@ internal abstract class ObjectPool<T> where T : class
                 retiredPool.Pool.Clear();
                 retiredPool.Pool.Dispose();
             }
+
             currentPool.Clear();
             // A return may have captured the old pool before publication. Keep that one generation
             // reachable so the next ratchet can forward late returns before releasing its storage.

@@ -96,6 +96,7 @@ public static class AspireDekafProducerExtensions
             {
                 producer.WithBootstrapServers(settings.ConnectionString);
             }
+
             configureBuilder?.Invoke(services, producer);
         }
 

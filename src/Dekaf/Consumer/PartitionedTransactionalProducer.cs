@@ -97,6 +97,7 @@ internal sealed class TransactionReadGate : IDisposable
             {
                 return true;
             }
+
             state = observed;
         }
 
@@ -127,6 +128,7 @@ internal sealed class TransactionReadGate : IDisposable
             {
                 break;
             }
+
             state = observed;
         }
 
@@ -152,6 +154,7 @@ internal sealed class TransactionReadGate : IDisposable
             {
                 break;
             }
+
             state = observed;
         }
 

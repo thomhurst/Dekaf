@@ -155,6 +155,7 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
         {
             return false;
         }
+
         return Type == other.Type && Name == other.Name;
     }
 

@@ -20,6 +20,7 @@ public sealed partial class InMemoryAdminClient : IClassicGroupDescriptionAdminC
         {
             return new(new Dictionary<string, ClassicGroupDescriptionResult>(StringComparer.Ordinal));
         }
+
         return ExecuteWithTimeoutAsync<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>>(async token =>
         {
             var results = new Dictionary<string, ClassicGroupDescriptionResult>(groups.Length, StringComparer.Ordinal);
@@ -37,6 +38,7 @@ public sealed partial class InMemoryAdminClient : IClassicGroupDescriptionAdminC
                     results.Add(group, AdminClient.ClassicGroupError(group, code, exception.Message));
                 }
             }
+
             token.ThrowIfCancellationRequested();
             return results;
         }, opts.TimeoutMs, nameof(DescribeClassicGroupsAsync), cancellationToken);

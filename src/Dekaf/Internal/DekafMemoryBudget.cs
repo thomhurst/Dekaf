@@ -116,6 +116,7 @@ public static class DekafMemoryBudget
             _explicitBudget = bytes;
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -136,6 +137,7 @@ public static class DekafMemoryBudget
             _percentOfAvailable = percentOfAvailable;
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -146,6 +148,7 @@ public static class DekafMemoryBudget
             _producers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -159,8 +162,10 @@ public static class DekafMemoryBudget
                 {
                     return;
                 }
+
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)
@@ -182,6 +187,7 @@ public static class DekafMemoryBudget
             _consumers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -195,8 +201,10 @@ public static class DekafMemoryBudget
                 {
                     return;
                 }
+
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)
@@ -222,6 +230,7 @@ public static class DekafMemoryBudget
             _explicitlyReserved += bytes;
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -236,6 +245,7 @@ public static class DekafMemoryBudget
                     : 0;
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)

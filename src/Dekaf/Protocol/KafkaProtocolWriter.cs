@@ -192,6 +192,7 @@ public ref struct KafkaProtocolWriter
             span[pos++] = (byte)(value | 0x80);
             value >>= 7;
         }
+
         span[pos++] = (byte)value;
         _output.Advance(pos);
         _bytesWritten += pos;
@@ -235,6 +236,7 @@ public ref struct KafkaProtocolWriter
             span[pos++] = (byte)(value | 0x80);
             value >>= 7;
         }
+
         span[pos++] = (byte)value;
 
         _output.Advance(pos);
@@ -433,6 +435,7 @@ public ref struct KafkaProtocolWriter
             WriteInt32(-1);
             return;
         }
+
         WriteBytes(value);
     }
 
@@ -455,6 +458,7 @@ public ref struct KafkaProtocolWriter
             WriteUnsignedVarInt(0);
             return;
         }
+
         WriteCompactBytes(value);
     }
 
@@ -522,6 +526,7 @@ public ref struct KafkaProtocolWriter
             WriteInt32(-1);
             return;
         }
+
         WriteArray(items, writeItem);
     }
 
@@ -536,6 +541,7 @@ public ref struct KafkaProtocolWriter
             WriteInt32(-1);
             return;
         }
+
         WriteArray(items, writeItem);
     }
 
@@ -575,6 +581,7 @@ public ref struct KafkaProtocolWriter
             WriteUnsignedVarInt(0);
             return;
         }
+
         WriteCompactArray(items, writeItem);
     }
 
@@ -589,6 +596,7 @@ public ref struct KafkaProtocolWriter
             WriteUnsignedVarInt(0);
             return;
         }
+
         WriteCompactArray(items, writeItem);
     }
 
@@ -624,6 +632,7 @@ public ref struct KafkaProtocolWriter
             WriteInt32(-1);
             return;
         }
+
         WriteArray(items, writeItem, state);
     }
 
@@ -664,6 +673,7 @@ public ref struct KafkaProtocolWriter
             WriteUnsignedVarInt(0);
             return;
         }
+
         WriteCompactArray(items, writeItem, state);
     }
 

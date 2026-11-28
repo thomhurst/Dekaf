@@ -81,6 +81,7 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         {
             return results;
         }
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (timeoutMs == 0)
         {
@@ -90,6 +91,7 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         {
             deadline.CancelAfter(timeoutMs);
         }
+
         var groups = new Dictionary<int, List<ConfigMutation>>();
         foreach (var item in items)
         {
@@ -101,8 +103,10 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
             {
                 groups.Add(endpoint, group = new());
             }
+
             group.Add(item);
         }
+
         foreach (var group in groups)
         {
             // One total budget includes earlier endpoint batches and their retries.
@@ -114,6 +118,7 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
                 results.Add(outcome.Key, outcome.Value);
             }
         }
+
         return results;
     }
 
@@ -123,6 +128,7 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
         {
             return endpoint < 0 ? controller.LeaseActiveControllerAsync(apiKey, token) : controller.LeaseControllerAsync(endpoint, apiKey, token);
         }
+
         return endpoint < 0 ? LeaseAnyBrokerConnectionAsync(token) : _connectionPool.LeaseConnectionAsync(endpoint, token);
     }
 
@@ -142,10 +148,12 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
             {
                 throw new ArgumentOutOfRangeException(nameof(configs), "Unknown configuration resource type.");
             }
+
             if (resource.Type != ConfigResourceType.Broker)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(resource.Name, nameof(configs));
             }
+
             if (resource.Type == ConfigResourceType.BrokerLogger || (resource.Type == ConfigResourceType.Broker && resource.Name.Length != 0))
             {
                 if (!int.TryParse(resource.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id < 0)
@@ -153,10 +161,12 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
                     throw new ArgumentException("Broker and logger resource names must be nonnegative node IDs.", nameof(configs));
                 }
             }
+
             if (!resources.Add(resource))
             {
                 throw new ArgumentException("Configuration mutations cannot repeat a resource.", nameof(configs));
             }
+
             ArgumentNullException.ThrowIfNull(pair.Value);
             var names = new HashSet<string>(StringComparer.Ordinal);
             var changes = new ConfigAlter[pair.Value.Count];
@@ -170,14 +180,18 @@ public sealed partial class AdminClient : IDetailedConfigMutationAdminClient
                 {
                     throw new ArgumentOutOfRangeException(nameof(configs), "Unknown incremental configuration operation.");
                 }
+
                 if (!names.Add(change.Name))
                 {
                     throw new ArgumentException("A resource cannot repeat a configuration key.", nameof(configs));
                 }
+
                 changes[i] = change;
             }
+
             items.Add(new(new() { Type = resource.Type, Name = resource.Name }, System.Array.AsReadOnly(changes)));
         }
+
         return items;
     }
 }

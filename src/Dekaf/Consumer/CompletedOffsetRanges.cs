@@ -126,6 +126,7 @@ internal sealed class OffsetCompletionBatch
         {
             _remaining = 0;
         }
+
         TryReturn();
     }
 
@@ -155,6 +156,7 @@ internal sealed class OffsetCompletionBatch
         {
             return;
         }
+
         if (_owner is OffsetCompletionPair pair)
         {
             _owner = pair.LaneIdentity;
@@ -164,6 +166,7 @@ internal sealed class OffsetCompletionBatch
         {
             ((CompletedOffsetRanges)_owner).RemoveReservation(this);
         }
+
         ReturnStorage();
     }
 
@@ -226,6 +229,7 @@ internal sealed class OffsetCompletionPair : IDisposable
         {
             _second = batch;
         }
+
         batch.Join(this);
     }
 
@@ -239,6 +243,7 @@ internal sealed class OffsetCompletionPair : IDisposable
         {
             _second = null;
         }
+
         if (_first is null && _second is null)
         {
             Dispose();
@@ -288,6 +293,7 @@ internal sealed class CompletedOffsetRanges
             batch.Abandon();
             return;
         }
+
         if (_reservations is null)
         {
             _reservations = ArrayPool<object?>.Shared.Rent(16);
@@ -296,6 +302,7 @@ internal sealed class CompletedOffsetRanges
         {
             GrowReservations();
         }
+
         var index = ReservationCount;
         batch.ReservationIndex = index;
         _reservations[index] = batch;
@@ -303,6 +310,7 @@ internal sealed class CompletedOffsetRanges
         {
             _weakReservations[index] = default;
         }
+
         _reservationState++;
     }
 
@@ -324,6 +332,7 @@ internal sealed class CompletedOffsetRanges
             ArrayPool<object?>.Shared.Return(next, clearArray: true);
             throw;
         }
+
         Array.Copy(previous, next, ReservationCount);
         if (previousWeak is not null)
         {
@@ -346,6 +355,7 @@ internal sealed class CompletedOffsetRanges
         {
             return;
         }
+
         RemoveReservation(index);
         batch.ReservationIndex = -1;
     }
@@ -357,6 +367,7 @@ internal sealed class CompletedOffsetRanges
         {
             return;
         }
+
         RemoveReservation(index);
         pair.ReservationIndex = -1;
     }
@@ -379,10 +390,12 @@ internal sealed class CompletedOffsetRanges
         {
             _reservationState &= ~FinishedReservationFlag;
         }
+
         if (_weakReservations is not null && _weakReservations[index].IsAllocated)
         {
             _weakReservations[index].Free();
         }
+
         var last = --_reservationState & ReservationCountMask;
         if (index != last)
         {
@@ -392,8 +405,10 @@ internal sealed class CompletedOffsetRanges
             {
                 _weakReservations[index] = _weakReservations[last];
             }
+
             SetReservationIndex(moved, index);
         }
+
         _reservations![last] = null;
         if (_weakReservations is not null)
         {
@@ -410,6 +425,7 @@ internal sealed class CompletedOffsetRanges
         {
             return;
         }
+
         if ((_reservationState & FinishedReservationFlag) != 0)
         {
             if (_reservations![0] is OffsetCompletionBatch previous)
@@ -425,6 +441,7 @@ internal sealed class CompletedOffsetRanges
                 _reservations[0] = pair;
                 return;
             }
+
             var finishedPair = (OffsetCompletionPair)_reservations[0]!;
             if (!finishedPair.IsFull)
             {
@@ -432,6 +449,7 @@ internal sealed class CompletedOffsetRanges
                 finishedPair.Add(batch);
                 return;
             }
+
             if (_weakReservations is null)
             {
                 _weakReservations = ArrayPool<GCHandle>.Shared.Rent(_reservations!.Length);
@@ -442,6 +460,7 @@ internal sealed class CompletedOffsetRanges
             _weakReservations[0] = GCHandle.Alloc(_reservations![0], GCHandleType.WeakTrackResurrection);
             _reservations[0] = null;
         }
+
         PromoteReservation(batch, batch.ReservationIndex);
     }
 
@@ -456,10 +475,12 @@ internal sealed class CompletedOffsetRanges
                 _weakReservations[index] = _weakReservations[0];
                 _weakReservations[0] = default;
             }
+
             SetReservationIndex(first, index);
             _reservations[0] = reservation;
             SetReservationIndex(reservation, 0);
         }
+
         _reservationState |= FinishedReservationFlag;
     }
 
@@ -486,12 +507,14 @@ internal sealed class CompletedOffsetRanges
                 ((OffsetCompletionPair)GetReservation(ReservationCount - 1)).Dispose();
             }
         }
+
         if (_reservations is not null)
         {
             var reservations = _reservations;
             _reservations = null;
             ArrayPool<object?>.Shared.Return(reservations, clearArray: true);
         }
+
         if (_weakReservations is not null)
         {
             var reservations = _weakReservations;
@@ -506,6 +529,7 @@ internal sealed class CompletedOffsetRanges
         {
             return;
         }
+
         Clear(node.Left);
         Clear(node.Right);
         Free(node);
@@ -524,11 +548,13 @@ internal sealed class CompletedOffsetRanges
             owner.Complete();
             return true;
         }
+
         var left = Floor(previous);
         if (left is not null && left.End >= offset)
         {
             return false;
         }
+
         var right = Find(offset);
         var advances = previous == committed;
         if (right is not null)
@@ -570,6 +596,7 @@ internal sealed class CompletedOffsetRanges
                 _root = Insert(_root, node);
             }
         }
+
         owner.Complete();
         return advances;
     }
@@ -584,8 +611,10 @@ internal sealed class CompletedOffsetRanges
             {
                 return node;
             }
+
             node = start < key ? node.Left : node.Right;
         }
+
         return default;
     }
 
@@ -605,6 +634,7 @@ internal sealed class CompletedOffsetRanges
                 node = node.Right;
             }
         }
+
         return floor;
     }
 
@@ -620,6 +650,7 @@ internal sealed class CompletedOffsetRanges
         {
             return node;
         }
+
         if (node.Start < root.Start)
         {
             root.Left = Insert(root.Left, node);
@@ -628,6 +659,7 @@ internal sealed class CompletedOffsetRanges
         {
             root.Right = Insert(root.Right, node);
         }
+
         return Balance(root);
     }
 
@@ -649,17 +681,20 @@ internal sealed class CompletedOffsetRanges
                 Free(root);
                 return child;
             }
+
             var successor = root.Right;
             while (successor.Left is not null)
             {
                 successor = successor.Left;
             }
+
             root.Start = successor.Start;
             root.End = successor.End;
             root.Epoch = successor.Epoch;
             root.Sequence = successor.Sequence;
             root.Right = Remove(root.Right, successor.Start);
         }
+
         return Balance(root);
     }
 
@@ -680,16 +715,20 @@ internal sealed class CompletedOffsetRanges
             {
                 node.Left = RotateLeft(left!);
             }
+
             return RotateRight(node);
         }
+
         if (balance < -1)
         {
             if (Height(right!.Right) < Height(right!.Left))
             {
                 node.Right = RotateRight(right!);
             }
+
             return RotateLeft(node);
         }
+
         return node;
     }
 

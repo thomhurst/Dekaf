@@ -203,6 +203,7 @@ public static class DekafBuilderShareConsumerExtensions
             {
                 consumerBuilder.WithLoggerFactory(loggerFactory);
             }
+
             configure(provider, consumerBuilder);
             DeadLetterOptions? options = null;
             if (configureDeadLetterQueue is not null)
@@ -213,8 +214,10 @@ public static class DekafBuilderShareConsumerExtensions
                 {
                     deadLetterBuilder.WithDefaultBootstrapServers(servers);
                 }
+
                 options = deadLetterBuilder.Build();
             }
+
             return new Registration<TKey, TValue>(consumerBuilder, options);
         });
         if (serviceKey is null)
@@ -229,11 +232,13 @@ public static class DekafBuilderShareConsumerExtensions
             builder.Services.AddSingleton<IInitializableKafkaClient>(provider => provider
                 .GetRequiredKeyedService<IKafkaShareConsumer<TKey, TValue>>(serviceKey));
         }
+
         if (configureDeadLetterQueue is not null)
         {
             builder.Services.AddKeyedSingleton<DeadLetterOptions>(DeadLetterOptionsKey<TKey, TValue>(serviceKey),
                 (provider, _) => provider.GetRequiredKeyedService<Registration<TKey, TValue>>(stateKey).DeadLetterOptions!);
         }
+
         return builder;
     }
 

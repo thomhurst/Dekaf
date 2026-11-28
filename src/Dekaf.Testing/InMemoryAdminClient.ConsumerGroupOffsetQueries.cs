@@ -29,6 +29,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
             {
                 results.Add(groupId, ConsumerGroupOffsetsResult.FromStreamsResult(fetched[groupId]));
             }
+
             token.ThrowIfCancellationRequested();
             return results;
         }, opts.TimeoutMs, nameof(ListConsumerGroupOffsetsAsync), cancellationToken).ConfigureAwait(false);
@@ -58,8 +59,10 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
                     }
                 }
             }
+
             requests[index++] = (groupId, partitions);
         }
+
         return requests;
     }
 
@@ -99,6 +102,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
                     changed ??= signal;
                     continue;
                 }
+
                 results.Add(groupId, CreateGroupOffsetsResult(groupId, selectedPartitions, stableOffsets));
             }
             else
@@ -128,6 +132,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
                         changed ??= signal;
                     }
                 }
+
                 pending.RemoveRange(remaining, pending.Count - remaining);
             }
 
@@ -138,8 +143,10 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
             {
                 ordered.Add(groupId, results[groupId]);
             }
+
             results = ordered;
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         return results;
     }
@@ -165,6 +172,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupOffsetQueryAdmin
                 offsets.Add(partition, CreateGroupOffsetDescription(partition, true, offset));
             }
         }
+
         return new StreamsGroupOffsetsResult { GroupId = groupId, ErrorCode = ErrorCode.None, Offsets = offsets };
     }
 

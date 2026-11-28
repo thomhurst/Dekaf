@@ -365,10 +365,12 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             {
                 throw;
             }
+
             if (IsAliCloudFailure(ex))
             {
                 throw new SchemaRegistryKmsException("Alibaba Cloud KMS wrap failed.", ex);
             }
+
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -414,10 +416,12 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             {
                 throw;
             }
+
             if (IsAliCloudFailure(ex))
             {
                 throw new SchemaRegistryKmsException("Alibaba Cloud KMS unwrap failed.", ex);
             }
+
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -659,10 +663,12 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             {
                 return CredentialKind.RamRoleArn;
             }
+
             if (securityToken is not null)
             {
                 return CredentialKind.Sts;
             }
+
             return accessKeyId is not null || accessKeySecret is not null
                 ? CredentialKind.AccessKey
                 : CredentialKind.Default;
@@ -758,6 +764,7 @@ public sealed class AliCloudKmsProvider : ISchemaRegistryKmsProvider
             {
                 throw new SchemaRegistryKmsException("Alibaba Cloud KMS CA file cannot be empty.");
             }
+
             return content;
         }
         catch (Exception ex) when (ex is

@@ -204,6 +204,7 @@ internal ref struct PooledReadOnlyList<T>
             catch
             {
             }
+
             throw;
         }
 
@@ -217,6 +218,7 @@ internal ref struct PooledReadOnlyList<T>
             {
                 Return(rentedArray, count);
             }
+
             throw;
         }
 

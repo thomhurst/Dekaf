@@ -173,10 +173,12 @@ internal readonly struct RecordHeaderRoutingLookup(
                     {
                         return false;
                     }
+
                     if (string.Equals(header.Key, headerName, StringComparison.Ordinal))
                     {
                         return true;
                     }
+
                     bucket = (bucket + 1) & mask;
                 }
 
@@ -333,6 +335,7 @@ internal static class RecordHeaderDeserializer
         {
             context.Headers = null;
         }
+
         return deserializer.Deserialize(data, context);
     }
 
@@ -365,6 +368,7 @@ internal static class RecordHeaderDeserializer
         {
             context.Headers = null;
         }
+
         return deserializer.Deserialize(data, context);
     }
 }

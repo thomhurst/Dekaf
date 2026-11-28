@@ -100,6 +100,7 @@ public sealed class VaultAppRoleTokenProvider : IVaultTokenProvider
         {
             throw new ArgumentException("Vault AppRole role ID cannot be null or whitespace.", nameof(roleId));
         }
+
         if (string.IsNullOrWhiteSpace(secretId))
         {
             throw new ArgumentException("Vault AppRole secret ID cannot be null or whitespace.", nameof(secretId));
@@ -407,6 +408,7 @@ public sealed class VaultTransitHttpClient : IVaultTransitClient
             {
                 builder.Append('/');
             }
+
             builder.Append(Uri.EscapeDataString(segments[index]));
         }
 

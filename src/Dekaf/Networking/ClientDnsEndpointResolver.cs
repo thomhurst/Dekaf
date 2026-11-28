@@ -65,6 +65,7 @@ internal sealed class ClientDnsEndpointResolver
                 seen.Add(candidate);
             }
         }
+
         if (seen.Count == 0)
         {
             return [];
@@ -108,6 +109,7 @@ internal sealed class ClientDnsEndpointResolver
             var created = new PreferenceBucket();
             bucket = Interlocked.CompareExchange(ref _successfulPreferences[index], created, null) ?? created;
         }
+
         bucket.SetAddress(key, hash, address);
     }
 
@@ -132,6 +134,7 @@ internal sealed class ClientDnsEndpointResolver
                 Array.Copy(endpoints, 0, endpoints, 1, index);
                 endpoints[0] = selected;
             }
+
             return;
         }
     }
@@ -157,6 +160,7 @@ internal sealed class ClientDnsEndpointResolver
                         return _entries[index].Address;
                     }
                 }
+
                 return null;
             }
         }

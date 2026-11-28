@@ -136,17 +136,20 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         {
             return Task.CompletedTask;
         }
+
         var pending = Volatile.Read(ref _assignmentChanged);
         if (pending is not null)
         {
             return pending.Task;
         }
+
         var created = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending = Interlocked.CompareExchange(ref _assignmentChanged, created, null) ?? created;
         if (Volatile.Read(ref _disposed) != 0)
         {
             NotifyAssignmentChange();
         }
+
         return pending.Task;
     }
 
@@ -732,6 +735,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                 {
                     LogUnknownTopicIdInAssignment(tp.TopicId);
                 }
+
                 unknownTopics++;
                 continue;
             }
@@ -758,6 +762,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             {
                 _unresolvedRefresher.Reset();
             }
+
             _unresolvedRefresher.Request();
         }
 
@@ -771,6 +776,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
             {
                 RecordRebalance(counted);
             }
+
             return;
         }
 
@@ -895,6 +901,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
                             CompleteJoin();
                             break;
                         }
+
                         continue;
                     }
 
@@ -1158,6 +1165,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         {
             await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
+
         try
         {
             var memberId = _memberId;
@@ -1280,6 +1288,7 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         {
             return;
         }
+
         NotifyAssignmentChange();
         LogCoordinatorDisposing();
 

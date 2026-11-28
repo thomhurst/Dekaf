@@ -107,6 +107,7 @@ internal sealed class PooledMemoryStream : Stream
             {
                 throw new ArgumentOutOfRangeException(nameof(value), $"Position must be between 0 and {Array.MaxLength}.");
             }
+
             _position = (int)value;
         }
     }

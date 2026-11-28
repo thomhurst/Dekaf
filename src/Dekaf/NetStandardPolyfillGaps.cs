@@ -292,6 +292,7 @@ internal static class BitOperationsCompat
         {
             result++;
         }
+
         return result;
     }
 
@@ -302,6 +303,7 @@ internal static class BitOperationsCompat
         {
             result++;
         }
+
         return result;
     }
 
@@ -486,6 +488,7 @@ internal static class Rfc2898DeriveBytesCompat
         {
             return new System.Security.Cryptography.HMACSHA256(key);
         }
+
         if (hashAlgorithm == HashAlgorithmName.SHA512)
         {
             return new System.Security.Cryptography.HMACSHA512(key);

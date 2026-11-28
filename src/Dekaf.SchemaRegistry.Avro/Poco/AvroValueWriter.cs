@@ -36,6 +36,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         _destination[_position++] = value ? (byte)1 : (byte)0;
     }
 
@@ -47,6 +48,7 @@ public ref struct AvroValueWriter
         {
             return false;
         }
+
         _destination[_position++] = value ? (byte)1 : (byte)0;
         return true;
     }
@@ -74,6 +76,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         _destination[_position++] = (byte)encoded;
     }
 
@@ -91,6 +94,7 @@ public ref struct AvroValueWriter
         {
             return false;
         }
+
         _destination[_position++] = (byte)encoded;
         return true;
     }
@@ -102,6 +106,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         BinaryPrimitives.WriteSingleLittleEndian(_destination.Slice(_position, sizeof(float)), value);
         _position += sizeof(float);
     }
@@ -114,6 +119,7 @@ public ref struct AvroValueWriter
         {
             return false;
         }
+
         BinaryPrimitives.WriteSingleLittleEndian(_destination.Slice(_position, sizeof(float)), value);
         _position += sizeof(float);
         return true;
@@ -126,6 +132,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         BinaryPrimitives.WriteDoubleLittleEndian(_destination.Slice(_position, sizeof(double)), value);
         _position += sizeof(double);
     }
@@ -138,6 +145,7 @@ public ref struct AvroValueWriter
         {
             return false;
         }
+
         BinaryPrimitives.WriteDoubleLittleEndian(_destination.Slice(_position, sizeof(double)), value);
         _position += sizeof(double);
         return true;
@@ -151,6 +159,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         value.CopyTo(_destination.Slice(_position));
         _position += value.Length;
     }
@@ -168,12 +177,14 @@ public ref struct AvroValueWriter
             _ = Overflow();
             return;
         }
+
         var byteCount = StrictUtf8.GetByteCount(value);
         WriteInt64(byteCount);
         if (!Ensure(byteCount))
         {
             return;
         }
+
         _position += StrictUtf8.GetBytes(value, _destination.Slice(_position, byteCount));
     }
 
@@ -186,6 +197,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         Span<char> characters = stackalloc char[formattedLength];
         if (!value.TryFormat(characters, out var charsWritten, "D") || charsWritten != formattedLength)
         {
@@ -211,6 +223,7 @@ public ref struct AvroValueWriter
         {
             AvroValueReader.ThrowCollectionLimit();
         }
+
         WriteInt64(count);
     }
 
@@ -222,6 +235,7 @@ public ref struct AvroValueWriter
         {
             AvroValueReader.ThrowCollectionLimit();
         }
+
         return TryWriteInt64(count);
     }
 
@@ -249,6 +263,7 @@ public ref struct AvroValueWriter
             {
                 return;
             }
+
             _destination[_position++] = (byte)((encoded & 0x7F) | 0x80);
             encoded >>= 7;
         }
@@ -257,6 +272,7 @@ public ref struct AvroValueWriter
         {
             return;
         }
+
         _destination[_position++] = (byte)encoded;
     }
 
@@ -269,6 +285,7 @@ public ref struct AvroValueWriter
             {
                 return false;
             }
+
             _destination[_position++] = (byte)((encoded & 0x7F) | 0x80);
             encoded >>= 7;
         }
@@ -277,6 +294,7 @@ public ref struct AvroValueWriter
         {
             return false;
         }
+
         _destination[_position++] = (byte)encoded;
         return true;
     }

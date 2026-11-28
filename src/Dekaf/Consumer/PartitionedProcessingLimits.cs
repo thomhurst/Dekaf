@@ -66,6 +66,7 @@ internal sealed class PartitionedBufferBudget
             {
                 return true;
             }
+
             current = observed;
         }
 
@@ -237,6 +238,7 @@ internal sealed class HandlerSlotLimiter
             {
                 return true;
             }
+
             current = observed;
         }
 
@@ -388,6 +390,7 @@ internal sealed class AsyncHandlerSlotWaiter : HandlerSlotWaiter, IValueTaskSour
         {
             Volatile.Write(ref State, Idle);
         }
+
         return granted;
     }
 

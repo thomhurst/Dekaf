@@ -72,18 +72,22 @@ public readonly struct KafkaFaultScope
         {
             throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown fault operation.");
         }
+
         if (topic is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(topic);
         }
+
         if (partition < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(partition), partition, "Partition cannot be negative.");
         }
+
         if (groupId is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
         }
+
         if (operation is KafkaFaultOperation.JoinGroup or
             KafkaFaultOperation.SyncGroup or
             KafkaFaultOperation.Rebalance)
@@ -139,10 +143,12 @@ public readonly struct KafkaFaultScope
         {
             return false;
         }
+
         if (Topic is not null && !string.Equals(Topic, context.Topic, StringComparison.Ordinal))
         {
             return false;
         }
+
         if (Partition is not null && Partition != context.Partition)
         {
             return false;
@@ -580,6 +586,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             {
                 Volatile.Write(ref _hasEntries, 0);
             }
+
             if (removed != 0)
             {
                 PublishScopeIndexUnderLock();
@@ -611,6 +618,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 Volatile.Write(ref _shareFaultIndex, ShareFaultIndex.Empty);
                 Interlocked.Increment(ref _shareFaultIndexVersion);
             }
+
             PublishScopeIndexUnderLock();
             return removed;
         }
@@ -638,6 +646,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                     Volatile.Write(ref _shareFaultIndex, index);
                     Interlocked.Increment(ref _shareFaultIndexVersion);
                 }
+
                 break;
         }
     }
@@ -662,6 +671,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 {
                     index = ShareFaultIndex.Empty;
                 }
+
                 Volatile.Write(ref _shareFaultIndex, index);
                 Interlocked.Increment(ref _shareFaultIndexVersion);
                 break;
@@ -683,12 +693,14 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                     {
                         produceScopes.Add(scope.Topic);
                     }
+
                     break;
                 case KafkaFaultOperation.TransactionProduce:
                     if (scope.GroupId is null)
                     {
                         transactionProduceScopes.Add(scope.Topic);
                     }
+
                     break;
             }
         }
@@ -895,6 +907,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 {
                     _activeScopeCount++;
                 }
+
                 return this;
             }
 
@@ -907,6 +920,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 {
                     _activeScopeCount++;
                 }
+
                 return this;
             }
 
@@ -1292,6 +1306,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 {
                     Volatile.Write(ref _hasEntries, 0);
                 }
+
                 RemoveFaultIndexUnderLock(entry.Scope);
                 PublishScopeIndexUnderLock();
             }
@@ -1496,14 +1511,17 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             {
                 return false;
             }
+
             if (ruleScope.GroupId is not null && ruleScope.GroupId != candidate.GroupId)
             {
                 return false;
             }
+
             if (ruleScope.Topic is not null && ruleScope.Topic != candidate.Topic)
             {
                 return false;
             }
+
             return ruleScope.Partition is null || ruleScope.Partition == candidate.Partition;
         }
     }

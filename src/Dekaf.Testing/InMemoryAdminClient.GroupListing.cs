@@ -27,6 +27,7 @@ public sealed partial class InMemoryAdminClient : IGroupListingAdminClient
         {
             return inventory;
         }
+
         var result = new List<GroupListing>();
         for (var i = 0; i < inventory.Count; i++)
         {
@@ -38,6 +39,7 @@ public sealed partial class InMemoryAdminClient : IGroupListingAdminClient
                 result.Add(group);
             }
         }
+
         return result;
     }
 }

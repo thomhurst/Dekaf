@@ -114,10 +114,12 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(options.KafkaClusterId);
         }
+
         if (!Enum.IsDefined(options.FallbackStrategy))
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.FallbackStrategy, "Unknown fallback strategy.");
         }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxCachedSubjects, 1);
         if (options.LookupTimeout <= TimeSpan.Zero
             || options.LookupTimeout > TimeSpan.FromMilliseconds(int.MaxValue))
@@ -215,6 +217,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
             {
                 _invalidatedPending.Add(pending);
             }
+
             _cache.Clear();
             _order.Clear();
             _orderNodes.Clear();
@@ -292,6 +295,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
                     {
                         InvalidateCachedAliasesUnderLock(key);
                     }
+
                     Publish(key, subject);
                     if (pending.IsRefresh)
                     {
@@ -351,6 +355,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
             {
                 throw new InvalidOperationException($"The subject association for topic '{key.Topic}' is empty.");
             }
+
             return subject;
         }
 

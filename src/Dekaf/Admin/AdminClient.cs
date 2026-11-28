@@ -163,6 +163,7 @@ public sealed partial class AdminClient :
                 options.BootstrapControllers,
                 metadataOptions);
         }
+
         _telemetryMetricCollector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Admin);
         _telemetryMetricCollector.RegisterMetricsForSubscription(options.ApplicationMetrics);
         _telemetryManager = new ClientTelemetryManager(
@@ -212,8 +213,10 @@ public sealed partial class AdminClient :
                     endpoint.Port,
                     aliases);
             }
+
             brokers = statusSource.GetEndpointConnectionStatus(endpoints);
         }
+
         return KafkaClientStatusFactory.Capture(
             KafkaClientRole.Admin,
             _connectionPool,
@@ -277,6 +280,7 @@ public sealed partial class AdminClient :
             {
                 throw new Errors.BrokerVersionException($"Broker {connection.BrokerId} does not support ListClientMetricsResources (API key 74).");
             }
+
             var request = new ListClientMetricsResourcesRequest();
 
             var apiVersion = _metadataManager.GetNegotiatedApiVersion(
@@ -429,6 +433,7 @@ public sealed partial class AdminClient :
                             ambiguousTopics.Add(topic.Name);
                         }
                     }
+
                     throw;
                 }
 
@@ -458,6 +463,7 @@ public sealed partial class AdminClient :
                     {
                         ambiguousTopics.Add(topic.Name);
                     }
+
                     (retryTopics ??= new HashSet<string>(StringComparer.Ordinal)).Add(topic.Name);
                     retryFailure ??= failure;
                 }
@@ -562,6 +568,7 @@ public sealed partial class AdminClient :
         {
             return false;
         }
+
         if (requested.Assignments is not { } assignments)
         {
             return true;
@@ -576,11 +583,13 @@ public sealed partial class AdminClient :
             {
                 continue;
             }
+
             var expected = assignments[assignmentIndex].BrokerIds;
             if (partition.ErrorCode != Protocol.ErrorCode.None || partition.ReplicaNodes.Count != expected.Count)
             {
                 return false;
             }
+
             for (var index = 0; index < expected.Count; index++)
             {
                 if (partition.ReplicaNodes[index] != expected[index])
@@ -588,8 +597,10 @@ public sealed partial class AdminClient :
                     return false;
                 }
             }
+
             matched++;
         }
+
         return matched == assignments.Count;
     }
 
@@ -662,6 +673,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousTopics.UnionWith(pending);
                 }
+
                 throw;
             }
 
@@ -690,6 +702,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousTopics.Add(topic.Name);
                 }
+
                 (retryTopics ??= new HashSet<string>(StringComparer.Ordinal)).Add(topic.Name);
                 retryFailure ??= failure;
             }
@@ -777,6 +790,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousIds.UnionWith(unresolvedIds);
                 }
+
                 throw;
             }
 
@@ -1424,6 +1438,7 @@ public sealed partial class AdminClient :
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
                 }
+
                 groups.Add(groupId);
             }
 
@@ -1924,6 +1939,7 @@ public sealed partial class AdminClient :
         {
             ArgumentOutOfRangeException.ThrowIfNegative(options.TimeoutMs);
         }
+
         var transactionTimeoutMs = options?.TimeoutMs ?? _options.RequestTimeoutMs;
 
         // Kept across attempts. Each InitProducerId bumps the producer epoch, so an ID whose fence
@@ -2092,6 +2108,7 @@ public sealed partial class AdminClient :
         {
             EnsureControllerOperationSupported(nameof(ForceTerminateTransactionAsync));
         }
+
         var results = await FenceProducersAsync(
             [transactionalId],
             options?.TimeoutMs is { } configuredTimeoutMs
@@ -2214,6 +2231,7 @@ public sealed partial class AdminClient :
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
                 }
+
                 groups.Add(groupId);
             }
 
@@ -2248,6 +2266,7 @@ public sealed partial class AdminClient :
                     {
                         ambiguousGroups.UnionWith(groups);
                     }
+
                     throw;
                 }
 
@@ -2270,6 +2289,7 @@ public sealed partial class AdminClient :
                     {
                         ambiguousGroups.Add(groupResult.GroupId);
                     }
+
                     var groupFailure = new Errors.GroupException(groupResult.ErrorCode,
                         FormatDeleteGroupFailure("DeleteConsumerGroups", groupResult))
                     {
@@ -2289,6 +2309,7 @@ public sealed partial class AdminClient :
                 {
                     throw definitiveFailure;
                 }
+
                 if (failure is not null)
                 {
                     throw failure;
@@ -2361,6 +2382,7 @@ public sealed partial class AdminClient :
                     Reason = apiVersion >= 5 ? options.Reason : null
                 };
             }
+
             var request = new LeaveGroupRequest
             {
                 GroupId = groupId,
@@ -2414,6 +2436,7 @@ public sealed partial class AdminClient :
                     ErrorCode = member.ErrorCode
                 };
             }
+
             return new RemoveMembersFromConsumerGroupResult
             {
                 GroupId = groupId,
@@ -2476,14 +2499,17 @@ public sealed partial class AdminClient :
                         break;
                     }
                 }
+
                 if (matchedGroup is null)
                 {
                     throw ConsumerGroupOffsetQueryError(groupId, Protocol.ErrorCode.UnknownServerError);
                 }
+
                 if (matchedGroup.ErrorCode != Protocol.ErrorCode.None)
                 {
                     throw ConsumerGroupOffsetQueryError(groupId, matchedGroup.ErrorCode);
                 }
+
                 topics = matchedGroup.Topics;
             }
 
@@ -2500,6 +2526,7 @@ public sealed partial class AdminClient :
                         {
                             throw ConsumerGroupOffsetQueryError(groupId, partition.ErrorCode);
                         }
+
                         if (partition.CommittedOffset >= 0)
                         {
                             result[new TopicPartition(topic.Name, partition.PartitionIndex)] = partition.CommittedOffset;
@@ -2624,6 +2651,7 @@ public sealed partial class AdminClient :
                     leaderOffsets = [];
                     partitionsByLeader[leaderId] = leaderOffsets;
                 }
+
                 leaderOffsets.Add((tp, offset));
             }
 
@@ -2749,6 +2777,7 @@ public sealed partial class AdminClient :
                         ambiguousTopics.Add(topic.Name);
                     }
                 }
+
                 throw;
             }
 
@@ -2786,6 +2815,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousTopics.Add(topicResult.Name);
                 }
+
                 (retryTopics ??= new HashSet<string>(StringComparer.Ordinal)).Add(topicResult.Name);
                 retryFailure ??= failure;
             }
@@ -2867,6 +2897,7 @@ public sealed partial class AdminClient :
                 {
                     AddReassignmentPartitions(ambiguousPartitions, topics);
                 }
+
                 throw;
             }
 
@@ -2883,6 +2914,7 @@ public sealed partial class AdminClient :
                 {
                     AddReassignmentPartitions(ambiguousPartitions, topics);
                 }
+
                 throw new KafkaException(response.ErrorCode,
                     $"AlterPartitionReassignments failed: {response.ErrorMessage ?? response.ErrorCode.ToString()}");
             }
@@ -2916,6 +2948,7 @@ public sealed partial class AdminClient :
                     {
                         ambiguousPartitions.Add(topicPartition);
                     }
+
                     (retryPartitions ??= []).Add(topicPartition);
                     retryFailure ??= failure;
                 }
@@ -3231,6 +3264,7 @@ public sealed partial class AdminClient :
         {
             (deletionOnlyUsers ??= new HashSet<string>(StringComparer.Ordinal)).Add(deletion.Name);
         }
+
         if (deletionOnlyUsers is not null)
         {
             foreach (var upsertion in upsertions)
@@ -3246,10 +3280,12 @@ public sealed partial class AdminClient :
         {
             pendingUsers.Add(deletion.Name);
         }
+
         foreach (var upsertion in upsertions)
         {
             pendingUsers.Add(upsertion.Name);
         }
+
         var ambiguousUsers = new HashSet<string>(StringComparer.Ordinal);
         var writeContext = new KafkaRequestWriteContext(CancellationToken.None);
 
@@ -3292,6 +3328,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousUsers.UnionWith(pendingUsers);
                 }
+
                 throw;
             }
 
@@ -3322,6 +3359,7 @@ public sealed partial class AdminClient :
                 {
                     ambiguousUsers.Add(result.User);
                 }
+
                 retryFailure ??= failure;
             }
 
@@ -3587,6 +3625,7 @@ public sealed partial class AdminClient :
             {
                 groups.Add(endpoint, group = []);
             }
+
             group.Add(resource);
         }
 
@@ -3792,6 +3831,7 @@ public sealed partial class AdminClient :
                 {
                     expireMayHaveApplied = true;
                 }
+
                 throw KafkaException.FromErrorCode(response.ErrorCode, $"ExpireDelegationToken failed: {response.ErrorCode}");
             }
 
@@ -4513,6 +4553,7 @@ public sealed partial class AdminClient :
                 {
                     deleteMayHaveApplied = true;
                 }
+
                 throw new Errors.GroupException(response.ErrorCode,
                     $"DeleteConsumerGroupOffsets failed for group '{groupId}': {response.ErrorCode}")
                 {
@@ -4531,6 +4572,7 @@ public sealed partial class AdminClient :
                         {
                             deleteMayHaveApplied = true;
                         }
+
                         throw new Errors.GroupException(partition.ErrorCode,
                             $"DeleteConsumerGroupOffsets failed for {topic.Name}-{partition.PartitionIndex}: {partition.ErrorCode}")
                         {
@@ -4935,6 +4977,7 @@ public sealed partial class AdminClient :
                 {
                     addMayHaveApplied = true;
                 }
+
                 throw KafkaException.FromErrorCode(
                     response.ErrorCode,
                     response.ErrorMessage ?? $"AddRaftVoter failed: {response.ErrorCode}");
@@ -5008,6 +5051,7 @@ public sealed partial class AdminClient :
                 {
                     removeMayHaveApplied = true;
                 }
+
                 throw KafkaException.FromErrorCode(
                     response.ErrorCode,
                     response.ErrorMessage ?? $"RemoveRaftVoter failed: {response.ErrorCode}");
@@ -5066,6 +5110,7 @@ public sealed partial class AdminClient :
                 {
                     unregisterMayHaveApplied = true;
                 }
+
                 throw KafkaException.FromErrorCode(
                     response.ErrorCode,
                     response.ErrorMessage ?? $"UnregisterBroker failed: {response.ErrorCode}");
@@ -5525,6 +5570,7 @@ public sealed partial class AdminClient :
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
                 }
+
                 groups.Add(groupId);
             }
 
@@ -5763,6 +5809,7 @@ public sealed partial class AdminClient :
                     groups = [];
                     groupsByCoordinator[coordinatorId] = groups;
                 }
+
                 groups.Add(groupId);
             }
 
@@ -5902,6 +5949,7 @@ public sealed partial class AdminClient :
                     coordinatorGroups = [];
                     groupsByCoordinator[coordinatorId] = coordinatorGroups;
                 }
+
                 coordinatorGroups.Add(groupId);
             }
 
@@ -5935,6 +5983,7 @@ public sealed partial class AdminClient :
                     {
                         ambiguousGroups.UnionWith(coordinatorGroups);
                     }
+
                     retryFailure ??= exception;
                     continue;
                 }
@@ -5956,6 +6005,7 @@ public sealed partial class AdminClient :
                         {
                             ambiguousGroups.Add(groupResult.GroupId);
                         }
+
                         retryFailure ??= new Errors.GroupException(
                             errorCode,
                             FormatDeleteGroupFailure("DeleteShareGroups", groupResult))
@@ -6221,6 +6271,7 @@ public sealed partial class AdminClient :
                 {
                     deleteMayHaveApplied = true;
                 }
+
                 throw new Errors.GroupException(response.ErrorCode,
                     $"DeleteShareGroupOffsets failed for group '{groupId}': {response.ErrorCode}")
                 {
@@ -6236,6 +6287,7 @@ public sealed partial class AdminClient :
                     {
                         deleteMayHaveApplied = true;
                     }
+
                     throw new Errors.GroupException(topic.ErrorCode,
                         $"DeleteShareGroupOffsets failed for group '{groupId}', topic '{topic.TopicName}': {topic.ErrorCode}")
                     {
@@ -7051,6 +7103,7 @@ public sealed partial class AdminClient :
             {
                 return null;
             }
+
             List<TopicPartition>? assignments = null;
 
             for (var i = 0; i < topicCount; i++)
@@ -7060,6 +7113,7 @@ public sealed partial class AdminClient :
                 {
                     return null;
                 }
+
                 var topicOffset = (int)reader.Consumed;
                 reader.Skip(topicLength);
                 var partitionCount = reader.ReadInt32();
@@ -7067,6 +7121,7 @@ public sealed partial class AdminClient :
                 {
                     return null;
                 }
+
                 if (partitionCount == 0)
                 {
                     continue;
@@ -7082,6 +7137,7 @@ public sealed partial class AdminClient :
                     {
                         return null;
                     }
+
                     assignments.Add(new TopicPartition(topic, partition));
                 }
             }
@@ -7090,11 +7146,13 @@ public sealed partial class AdminClient :
             {
                 return null;
             }
+
             var userDataLength = reader.ReadInt32();
             if (userDataLength < -1 || userDataLength > reader.Remaining)
             {
                 return null;
             }
+
             if (userDataLength > 0)
             {
                 reader.Skip(userDataLength);
@@ -7944,6 +8002,7 @@ public sealed class AdminClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -7961,6 +8020,7 @@ public sealed class AdminClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -7977,6 +8037,7 @@ public sealed class AdminClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Maximum retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMaxMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -8126,11 +8187,13 @@ public sealed class AdminClientBuilder
         {
             throw new InvalidOperationException("Bootstrap servers or controllers must be specified");
         }
+
         if (_bootstrapServers.Count > 0 && _bootstrapControllers.Count > 0)
         {
             throw new InvalidOperationException(
                 "Bootstrap servers and bootstrap controllers are mutually exclusive.");
         }
+
         var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,

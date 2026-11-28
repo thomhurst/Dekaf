@@ -63,6 +63,7 @@ internal sealed class MemoryBudgetDispatcher
                     ReportBookkeepingError(ex);
                 }
             }
+
             foreach (var consumer in consumers)
             {
                 try

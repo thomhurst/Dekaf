@@ -114,6 +114,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     reader.Skip();
                 }
+
                 throw failure!;
             }
 
@@ -187,6 +188,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             compositionMatches.Dispose();
         }
+
         if (violations is not null)
         {
             throw new ValidationRulesFailedException(violations);
@@ -253,6 +255,7 @@ internal sealed class StreamingJsonSchemaValidator(
                             {
                                 return false;
                             }
+
                             (violations ??= []).Add(new ValidationRuleError(
                                 compiledRule.Rule,
                                 path.ToString(),
@@ -269,6 +272,7 @@ internal sealed class StreamingJsonSchemaValidator(
                         {
                             return false;
                         }
+
                         (violations ??= []).Add(new ValidationRuleError(
                             compiledRule.Rule,
                             path.ToString(),
@@ -292,6 +296,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 throw new SchemaRegistryRuleException("Inline validation reference depth exceeded 128.");
             }
+
             var referencedReader = reader;
             if (!WalkValidationRules(
                     ref referencedReader,
@@ -308,6 +313,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 return false;
             }
+
             if (!node.HasLocalValidationTraversal)
             {
                 reader = referencedReader;
@@ -338,6 +344,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     return false;
                 }
+
                 traversedReader = branchReader;
             }
 
@@ -369,6 +376,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             return false;
         }
+
         if (node.HasOneOf && !WalkMatchingBranches(
                 ref reader,
                 payload,
@@ -452,6 +460,7 @@ internal sealed class StreamingJsonSchemaValidator(
                             "oneOf",
                             ref path);
                     }
+
                     directMatchingBranch = index;
                     continue;
                 }
@@ -473,6 +482,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     return false;
                 }
+
                 directTraversedReader = branchReader;
             }
 
@@ -486,12 +496,15 @@ internal sealed class StreamingJsonSchemaValidator(
                         "anyOf",
                         ref path);
                 }
+
                 if (preserveAdvancedReader)
                 {
                     reader = directTraversedReader;
                 }
+
                 return true;
             }
+
             if (directMatchingBranch < 0)
             {
                 return FailCompositionMatch(
@@ -518,6 +531,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 reader = directSelectedReader;
             }
+
             return directCompleted;
         }
 
@@ -535,6 +549,7 @@ internal sealed class StreamingJsonSchemaValidator(
                     ref compositionMatches);
                 compositionMatches.EndBranch(matchIndex, matched);
             }
+
             compositionMatches.BeginRead();
         }
 
@@ -558,6 +573,7 @@ internal sealed class StreamingJsonSchemaValidator(
                             "oneOf",
                             ref path);
                     }
+
                     matchingBranch = index;
                     selectedMatchIndex = matchIndex;
                 }
@@ -581,9 +597,11 @@ internal sealed class StreamingJsonSchemaValidator(
                     {
                         return false;
                     }
+
                     traversedReader = branchReader;
                 }
             }
+
             compositionMatches.SkipTo(match.EndIndex);
         }
 
@@ -597,12 +615,15 @@ internal sealed class StreamingJsonSchemaValidator(
                     "anyOf",
                     ref path);
             }
+
             if (preserveAdvancedReader)
             {
                 reader = traversedReader;
             }
+
             return true;
         }
+
         if (matchingBranch < 0)
         {
             return FailCompositionMatch(
@@ -631,6 +652,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             reader = selectedReader;
         }
+
         return completed;
     }
 
@@ -645,6 +667,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             ThrowFailure(schemaId, keyword, path.ToString(), innerException: null);
         }
+
         return false;
     }
 
@@ -724,12 +747,14 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     return true;
                 }
+
                 if (hasFinalProperties && !finalProperties.IsLast(ref reader, payload.Span))
                 {
                     if (!reader.Read())
                     {
                         return true;
                     }
+
                     reader.Skip();
                     continue;
                 }
@@ -745,6 +770,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     path.AppendMapKey(ref reader);
                 }
+
                 if (!reader.Read())
                 {
                     return true;
@@ -831,8 +857,10 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     reader.Skip();
                 }
+
                 path.Truncate(pathMark);
             }
+
             return true;
         }
         finally
@@ -866,6 +894,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 return AggregatePropertyLookahead.Found;
             }
+
             if (inspected + 1 >= MaxAggregatePropertyLookahead)
             {
                 return AggregatePropertyLookahead.LimitReached;
@@ -875,6 +904,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 return AggregatePropertyLookahead.NotFound;
             }
+
             scan.Skip();
         }
 
@@ -922,9 +952,11 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 reader.Skip();
             }
+
             path.Truncate(pathMark);
             index++;
         }
+
         return true;
     }
 
@@ -965,6 +997,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 _value = GetCurrentValue(ref reader, payload);
             }
+
             return _value;
         }
 
@@ -980,6 +1013,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 _sizes = CompiledValidationRule.GrowSizeValues(_sizes, count);
             }
+
             return _sizes;
         }
 
@@ -990,6 +1024,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 _equalityGeneration = CompiledValidationRule.BeginEqualityResolution();
             }
+
             return _equalityGeneration;
         }
     }
@@ -1116,6 +1151,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     compositionMatches.EndBranch(matchIndex, branchMatched);
                 }
+
                 path.Truncate(pathMark);
                 matched |= branchMatched;
                 if (matched && !recordCompositionMatches)
@@ -1123,6 +1159,7 @@ internal sealed class StreamingJsonSchemaValidator(
                     break;
                 }
             }
+
             if (!matched)
             {
                 return Fail(schemaId, "anyOf", ref path, out failure);
@@ -1152,12 +1189,14 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     compositionMatches.EndBranch(matchIndex, matched);
                 }
+
                 path.Truncate(pathMark);
                 if (matched && ++matches > 1)
                 {
                     break;
                 }
             }
+
             if (matches != 1)
             {
                 return Fail(schemaId, "oneOf", ref path, out failure);
@@ -1236,10 +1275,12 @@ internal sealed class StreamingJsonSchemaValidator(
                     {
                         return Fail(schemaId, "required", ref path, out failure);
                     }
+
                     if (propertyCount < node.MinProperties)
                     {
                         return Fail(schemaId, "minProperties", ref path, out failure);
                     }
+
                     if (propertyCount > node.MaxProperties)
                     {
                         return Fail(schemaId, "maxProperties", ref path, out failure);
@@ -1253,12 +1294,14 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     return Fail(schemaId, "$parse", ref path, out failure);
                 }
+
                 if (lastPropertyWins && !properties.IsLast(ref reader, compositionMatches.Source))
                 {
                     if (!reader.Read())
                     {
                         return Fail(schemaId, "$parse", ref path, out failure);
                     }
+
                     reader.Skip();
                     continue;
                 }
@@ -1357,6 +1400,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     return Fail(schemaId, "minItems", ref path, out failure);
                 }
+
                 if (index > node.MaxItems)
                 {
                     return Fail(schemaId, "maxItems", ref path, out failure);
@@ -1416,6 +1460,7 @@ internal sealed class StreamingJsonSchemaValidator(
         {
             return Fail(schemaId, "minLength", ref path, out failure);
         }
+
         if (length > node.MaxLength)
         {
             return Fail(schemaId, "maxLength", ref path, out failure);
@@ -1537,6 +1582,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 throw new JsonException("Invalid UTF-8 JSON string.");
             }
+
             value = value[consumed..];
             count++;
         }
@@ -1635,6 +1681,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 _currentStorageCheckpointReferences++;
             }
+
             return new ValidationCompositionMatchCheckpoint(
                 _rentedMatches,
                 _count,
@@ -1670,6 +1717,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 _rentedMatches[matchIndex].BranchIndex = branchIndex;
             }
+
             return matchIndex;
         }
 
@@ -1710,6 +1758,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 throw new InvalidOperationException(
                     $"Expected cached composition branch {expectedBranchIndex} but found {match.BranchIndex}.");
             }
+
             return match;
         }
 
@@ -1732,10 +1781,12 @@ internal sealed class StreamingJsonSchemaValidator(
                     ArrayPool<ValidationCompositionBranchMatch>.Shared.Return(matches);
                 }
             }
+
             if (_rentedMatches is not null)
             {
                 ArrayPool<ValidationCompositionBranchMatch>.Shared.Return(_rentedMatches);
             }
+
             if (_rentedRetainedStorage is not null)
             {
                 ArrayPool<RetainedValidationCompositionStorage>.Shared.Return(
@@ -1771,6 +1822,7 @@ internal sealed class StreamingJsonSchemaValidator(
                     RetainStorage(_rentedMatches, _currentStorageCheckpointReferences);
                 }
             }
+
             _rentedMatches = rentedMatches;
             _currentStorageCheckpointReferences = 0;
         }
@@ -1787,6 +1839,7 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 return;
             }
+
             if (ReferenceEquals(checkpoint.RentedMatches, _rentedMatches))
             {
                 _currentStorageCheckpointReferences--;
@@ -1800,6 +1853,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     continue;
                 }
+
                 if (--retained.References != 0)
                 {
                     return;
@@ -1811,6 +1865,7 @@ internal sealed class StreamingJsonSchemaValidator(
                 {
                     retained = GetRetainedStorage(lastIndex);
                 }
+
                 GetRetainedStorage(lastIndex) = default;
                 return;
             }
@@ -1841,12 +1896,14 @@ internal sealed class StreamingJsonSchemaValidator(
             {
                 storage[index] = GetRetainedStorage(index);
             }
+
             if (_rentedRetainedStorage is not null)
             {
                 ArrayPool<RetainedValidationCompositionStorage>.Shared.Return(
                     _rentedRetainedStorage,
                     clearArray: true);
             }
+
             _rentedRetainedStorage = storage;
         }
 
@@ -2046,6 +2103,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return;
         }
+
         if (schema.ValueKind != JsonValueKind.Object)
         {
             return;
@@ -2131,10 +2189,12 @@ internal sealed class SchemaCompiler : IDisposable
         {
             existing = new SchemaAnchor(target, false);
         }
+
         if (isDynamic && !existing.IsDynamic)
         {
             _dynamicAnchorCounts[name] = _dynamicAnchorCounts.GetValueOrDefault(name) + 1;
         }
+
         _anchorsByUri[key] = existing with { IsDynamic = existing.IsDynamic || isDynamic };
     }
 
@@ -2256,6 +2316,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             baseUri = GetEffectiveBaseUri(schema, baseUri);
         }
+
         dialect = GetDialect(schema, dialect);
         if (schema.TryGetProperty("$ref", out var referenceElement))
         {
@@ -2304,6 +2365,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             AttachDynamicReference(node, CompileRecursiveReference(schema, baseUri, depth));
         }
+
         node.HasAnyOf = schema.TryGetProperty("anyOf", out _);
         node.AnyOf = CompileSchemaArray(document, schema, "anyOf", pointer, baseUri, dialect, depth);
         node.HasOneOf = schema.TryGetProperty("oneOf", out _);
@@ -2334,6 +2396,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return;
         }
+
         if (node.Reference is null)
         {
             node.Reference = reference;
@@ -2409,6 +2472,7 @@ internal sealed class SchemaCompiler : IDisposable
                 return true;
             }
         }
+
         return false;
     }
 
@@ -2425,6 +2489,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return [];
         }
+
         if (elements.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidOperationException($"JSON Schema '{keyword}' at '{pointer}' must be an array.");
@@ -2443,6 +2508,7 @@ internal sealed class SchemaCompiler : IDisposable
                 depth + 1));
             index++;
         }
+
         return [.. compiled];
     }
 
@@ -2459,6 +2525,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return [];
         }
+
         if (rules.ValueKind != JsonValueKind.Array)
         {
             ValidationRulesDeclarationError ??= "JSON Schema 'confluent:rules' must be an array.";
@@ -2496,11 +2563,13 @@ internal sealed class SchemaCompiler : IDisposable
             usesCachedEquality |= compiledRule.UsesCachedEquality;
             compiled.Add(compiledRule);
         }
+
         if (usedMemberIndexes.Count != 0)
         {
             memberIndexes = [.. usedMemberIndexes];
             Array.Sort(memberIndexes);
         }
+
         return [.. compiled];
 
         static string? GetOptionalString(JsonElement owner, string name)
@@ -2528,6 +2597,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             parents[index] = index;
         }
+
         return parents;
     }
 
@@ -2584,9 +2654,11 @@ internal sealed class SchemaCompiler : IDisposable
             {
                 membersByRoot.Add(root, groupMembers = []);
             }
+
             groupMembers.UnionWith(localMembers);
             memberNodeCounts[root] = memberNodeCounts.GetValueOrDefault(root) + 1;
         }
+
         return membersByRoot;
     }
 
@@ -2605,6 +2677,7 @@ internal sealed class SchemaCompiler : IDisposable
                     indexes,
                     _validationMemberPaths.Count));
         }
+
         return tablesByRoot;
     }
 
@@ -2618,6 +2691,7 @@ internal sealed class SchemaCompiler : IDisposable
                 counts[FindValidationMemberRoot(parents, index)]++;
             }
         }
+
         return counts;
     }
 
@@ -2638,6 +2712,7 @@ internal sealed class SchemaCompiler : IDisposable
                 node.SharesValidationRuleMembers = memberNodeCounts[root] > 1;
                 node.ValidationRuleMemberGroupId = root + 1;
             }
+
             node.SharesValidationRuleSizes = sizeNodeCounts[root] > 1;
             node.ValidationRuleMemberIndexes = [];
         }
@@ -2650,12 +2725,14 @@ internal sealed class SchemaCompiler : IDisposable
         {
             root = parents[root];
         }
+
         while (parents[index] != index)
         {
             var parent = parents[index];
             parents[index] = root;
             index = parent;
         }
+
         return root;
     }
 
@@ -2695,6 +2772,7 @@ internal sealed class SchemaCompiler : IDisposable
                 {
                     throw new InvalidOperationException($"JSON Schema required name '{name}' is duplicated.");
                 }
+
                 if (required.Count > MaxRequiredProperties)
                 {
                     throw new NotSupportedException(
@@ -2876,10 +2954,12 @@ internal sealed class SchemaCompiler : IDisposable
                 resource.BaseUri,
                 resource.Dialect);
         }
+
         if (pointer[0] != '#')
         {
             throw new InvalidOperationException($"JSON Schema reference '{reference}' has an invalid fragment.");
         }
+
         pointer = pointer[1..];
         if (pointer.Length == 0)
         {
@@ -2890,6 +2970,7 @@ internal sealed class SchemaCompiler : IDisposable
                 resource.BaseUri,
                 resource.Dialect);
         }
+
         if (pointer[0] != '/')
         {
             if (resource.Dialect == SchemaDialect.Draft7 ||
@@ -2897,6 +2978,7 @@ internal sealed class SchemaCompiler : IDisposable
             {
                 throw new NotSupportedException($"JSON Schema anchor reference '{reference}' is not supported.");
             }
+
             isDynamicAnchor = anchor.IsDynamic;
             return anchor.Target;
         }
@@ -2938,6 +3020,7 @@ internal sealed class SchemaCompiler : IDisposable
             {
                 break;
             }
+
             position = separator + 1;
         }
 
@@ -2955,6 +3038,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return ParseType(typeElement.GetString()!);
         }
+
         if (typeElement.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidOperationException("JSON Schema 'type' must be a string or array.");
@@ -2965,6 +3049,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             types |= ParseType(item.GetString() ?? throw new InvalidOperationException("JSON Schema types must be strings."));
         }
+
         return types;
     }
 
@@ -2986,10 +3071,12 @@ internal sealed class SchemaCompiler : IDisposable
         {
             SetMinimum(node, CompiledJsonNumber.Parse(minimum), exclusive: false);
         }
+
         if (schema.TryGetProperty("maximum", out var maximum))
         {
             SetMaximum(node, CompiledJsonNumber.Parse(maximum), exclusive: false);
         }
+
         if (schema.TryGetProperty("exclusiveMinimum", out var exclusiveMinimum))
         {
             if (exclusiveMinimum.ValueKind == JsonValueKind.Number)
@@ -3001,6 +3088,7 @@ internal sealed class SchemaCompiler : IDisposable
                 node.ExclusiveMinimum = true;
             }
         }
+
         if (schema.TryGetProperty("exclusiveMaximum", out var exclusiveMaximum))
         {
             if (exclusiveMaximum.ValueKind == JsonValueKind.Number)
@@ -3012,6 +3100,7 @@ internal sealed class SchemaCompiler : IDisposable
                 node.ExclusiveMaximum = true;
             }
         }
+
         if (schema.TryGetProperty("multipleOf", out var multipleOf))
         {
             var compiled = CompiledJsonNumber.Parse(multipleOf, requireCoefficient: true);
@@ -3019,6 +3108,7 @@ internal sealed class SchemaCompiler : IDisposable
             {
                 throw new InvalidOperationException("JSON Schema 'multipleOf' must be greater than zero.");
             }
+
             node.MultipleOf = compiled;
         }
 
@@ -3100,10 +3190,12 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return defaultValue;
         }
+
         if (!value.TryGetInt32(out var result) || result < 0)
         {
             throw new InvalidOperationException($"JSON Schema '{propertyName}' must be a non-negative integer.");
         }
+
         return result;
     }
 
@@ -3134,10 +3226,12 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return SchemaDialect.Draft7;
         }
+
         if (value.Contains("2019-09", StringComparison.OrdinalIgnoreCase))
         {
             return SchemaDialect.Draft201909;
         }
+
         if (value.Contains("2020-12", StringComparison.OrdinalIgnoreCase))
         {
             return SchemaDialect.Draft202012;
@@ -3152,6 +3246,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return absolute;
         }
+
         return new Uri(baseUri, value);
     }
 
@@ -3161,6 +3256,7 @@ internal sealed class SchemaCompiler : IDisposable
         {
             return uri;
         }
+
         var builder = new UriBuilder(uri) { Fragment = string.Empty };
         return builder.Uri;
     }
@@ -3446,6 +3542,7 @@ internal struct ValidationPathBuilder
                     break;
             }
         }
+
         _buffer[Length++] = '"';
         _buffer[Length++] = ']';
     }
@@ -3464,6 +3561,7 @@ internal struct ValidationPathBuilder
         {
             return false;
         }
+
         for (var index = 1; index < name.Length; index++)
         {
             if (!IsAsciiIdentifierStart(name[index]) && name[index] is not (>= '0' and <= '9'))
@@ -3471,6 +3569,7 @@ internal struct ValidationPathBuilder
                 return false;
             }
         }
+
         return true;
     }
 
@@ -3513,6 +3612,7 @@ internal struct ValidationPathBuilder
         {
             return;
         }
+
         var expanded = new char[Math.Max(Length + additionalLength, _buffer.Length * 2)];
         _buffer.AsSpan(0, Length).CopyTo(expanded);
         _buffer = expanded;
@@ -3574,6 +3674,7 @@ internal readonly struct CompiledJsonNumber
         {
             return Sign.CompareTo(other.Sign);
         }
+
         if (Sign == 0)
         {
             return 0;
@@ -3597,6 +3698,7 @@ internal readonly struct CompiledJsonNumber
             {
                 return false;
             }
+
             coefficient = (coefficient * 10) + digit;
         }
 
@@ -3688,6 +3790,7 @@ internal readonly ref struct JsonNumberView
         {
             return Sign.CompareTo(other.Sign);
         }
+
         if (Sign == 0)
         {
             return 0;
@@ -3721,6 +3824,7 @@ internal readonly ref struct JsonNumberView
         {
             return true;
         }
+
         if (Exponent < divisor.Exponent)
         {
             return false;
@@ -3777,6 +3881,7 @@ internal readonly ref struct JsonNumberView
             {
                 return negative ? long.MinValue : long.MaxValue;
             }
+
             result = (result * 10) + digit;
         }
 
@@ -3810,6 +3915,7 @@ internal readonly ref struct JsonNumberView
                 {
                     continue;
                 }
+
                 Current = _value[_position];
                 return true;
             }
@@ -3856,10 +3962,12 @@ internal static class JsonNumberMath
         {
             return long.MaxValue;
         }
+
         if (addend < 0 && value < long.MinValue - addend)
         {
             return long.MinValue;
         }
+
         return value + addend;
     }
 
@@ -3869,6 +3977,7 @@ internal static class JsonNumberMath
         {
             return long.MaxValue;
         }
+
         return left - right;
     }
 
@@ -3892,6 +4001,7 @@ internal static class JsonNumberMath
             {
                 result = AddModulo(result, left, modulus);
             }
+
             right >>= 1;
             if (right != 0)
             {
@@ -3912,6 +4022,7 @@ internal static class JsonNumberMath
             {
                 result = MultiplyModulo(result, value, modulus);
             }
+
             exponent >>= 1;
             if (exponent != 0)
             {
@@ -3973,6 +4084,7 @@ internal sealed class CompiledPropertyTable
         {
             capacity <<= 1;
         }
+
         _buckets = new int[capacity];
         for (var i = 0; i < _properties.Length; i++)
         {
@@ -3983,6 +4095,7 @@ internal sealed class CompiledPropertyTable
             {
                 bucket = (bucket + 1) & (capacity - 1);
             }
+
             _buckets[bucket] = i + 1;
         }
     }
@@ -4033,11 +4146,13 @@ internal sealed class CompiledPropertyTable
             {
                 return null;
             }
+
             var property = _properties[stored - 1];
             if (property.Hash == hash && name.SequenceEqual(property.Utf8Name))
             {
                 return property;
             }
+
             bucket = (bucket + 1) & (_buckets.Length - 1);
         }
     }
@@ -4051,6 +4166,7 @@ internal sealed class CompiledPropertyTable
         {
             hash = (hash ^ value[i]) * prime;
         }
+
         return hash;
     }
 }
@@ -4087,9 +4203,11 @@ internal struct JsonPathBuilder
                 EnsureCapacity(1);
                 _buffer[Length++] = '\\';
             }
+
             EnsureCapacity(1);
             _buffer[Length++] = character;
         }
+
         EnsureCapacity(2);
         _buffer[Length++] = '\'';
         _buffer[Length++] = ']';

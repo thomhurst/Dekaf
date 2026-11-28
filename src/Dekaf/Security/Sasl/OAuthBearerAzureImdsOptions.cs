@@ -77,18 +77,22 @@ public sealed class OAuthBearerAzureImdsOptions
         {
             throw new InvalidOperationException("Azure IMDS token endpoint is required.");
         }
+
         if (!Uri.TryCreate(TokenEndpoint, UriKind.Absolute, out _))
         {
             throw new InvalidOperationException("Azure IMDS token endpoint must be an absolute URI.");
         }
+
         if (string.IsNullOrWhiteSpace(ApiVersion))
         {
             throw new InvalidOperationException("Azure IMDS API version is required.");
         }
+
         if (string.IsNullOrWhiteSpace(Resource))
         {
             throw new InvalidOperationException("Azure IMDS resource is required.");
         }
+
         if (TokenRefreshBufferSeconds < 0)
         {
             throw new InvalidOperationException("Token refresh buffer must be non-negative.");

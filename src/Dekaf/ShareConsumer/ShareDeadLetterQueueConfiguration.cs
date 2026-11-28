@@ -26,14 +26,17 @@ internal static class ShareDeadLetterQueueConfiguration
         {
             throw new ArgumentException("The dead-letter queue topic name must not be empty.", paramName);
         }
+
         if (topicName is "." or ".." || topicName.Length > MaxTopicNameLength)
         {
             throw new ArgumentException($"'{topicName}' is not a valid topic name.", paramName);
         }
+
         if (topicName.StartsWith("__", StringComparison.Ordinal))
         {
             throw new ArgumentException($"The dead-letter queue topic name '{topicName}' must not start with \"__\".", paramName);
         }
+
         foreach (var c in topicName)
         {
             if (c is not ((>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-'))

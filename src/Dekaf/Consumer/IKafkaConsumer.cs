@@ -1064,6 +1064,7 @@ public readonly struct ConsumeResult<TKey, TValue>
         {
             headerRouting.CopyTo(headerWorkspace);
         }
+
         var materializedHeaders = headerWorkspace;
         TKey? key = default;
         if (!isKeyNull && keyDeserializer is not null)
@@ -1164,6 +1165,7 @@ public readonly struct ConsumeResult<TKey, TValue>
         {
             serializationHeaders.Add(headers[index]);
         }
+
         return serializationHeaders;
     }
 
@@ -1300,6 +1302,7 @@ public readonly struct ConsumeResult<TKey, TValue>
                 {
                     return Array.Empty<Header>();
                 }
+
                 return _pooledHeaderCount == DeferredHeaderSnapshot
                     ? LazyConsumeHeaders.CreateSnapshot(headers)
                     : headers;

@@ -46,12 +46,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return null;
         }
+
         var contexts = _hostedRequestContexts ??= [];
         if (!contexts.TryGetValue(brokerId, out var context))
         {
             context = new KafkaRequestWriteContext(_hostedRequestCancellationToken);
             contexts.Add(brokerId, context);
         }
+
         return context;
     }
 
@@ -121,6 +123,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 .Slice(raw.Start + Math.Max(0, raw.KeyLength), raw.ValueLength).ToArray();
             return true;
         }
+
         key = null;
         value = null;
         return false;

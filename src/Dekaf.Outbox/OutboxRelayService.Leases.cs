@@ -177,6 +177,7 @@ public sealed partial class OutboxRelayService
             ResetLeaseState();
             return new ValueTask<bool>(false);
         }
+
         if (_renewalStore is not null)
         {
             return _leaseTimestamp == 0 || leaseAge >= _options.LeaseRenewInterval

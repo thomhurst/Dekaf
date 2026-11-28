@@ -399,6 +399,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             {
                 throw new SchemaRegistryRuleException($"Schema Registry rule '{context.Rule.Name}' failed to encode an encrypted JSON field.");
             }
+
             output.Advance(written);
             output.Append((byte)'"');
             return;
@@ -548,10 +549,12 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 {
                     offset++;
                 }
+
                 if (offset == start)
                 {
                     throw InvalidJsonPath(ruleName, path);
                 }
+
                 node = node.GetOrAddProperty(path[start..offset]);
                 continue;
             }
@@ -563,6 +566,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 {
                     offset++;
                 }
+
                 if (offset == start || offset >= path.Length || path[offset] != ']' ||
                     !int.TryParse(path.AsSpan(start, offset - start), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
                 {
@@ -799,6 +803,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             {
                 CryptographicOperations.ZeroMemory(rawKey);
             }
+
             var winner = version is { } dekVersion
                 ? WaitFor(_schemaRegistryClient.GetDekAsync(
                     settings.KekName,
@@ -1145,6 +1150,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 {
                     return false;
                 }
+
                 offset += (int)length;
                 return offset <= data.Length;
             case 5:
@@ -1371,6 +1377,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             {
                 output[offset + i] = (byte)(input[offset + i] ^ keyStream[i]);
             }
+
             offset += count;
         }
     }
@@ -1501,6 +1508,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             message.Slice(lastOffset, remaining).CopyTo(block);
             XorSivTail(block[..remaining], lastOffset, message.Length, xorLast16);
         }
+
         if (remaining == 16)
         {
             XorInPlace(block, k1);
@@ -1510,6 +1518,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             block[remaining] = 0x80;
             XorInPlace(block, k2);
         }
+
         XorInPlace(block, state);
         cipher.EncryptBlock(block, destination);
     }
@@ -1969,6 +1978,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                     {
                         _ = _sortedMetadataVersion.Current;
                     }
+
                     break;
                 case FrozenDictionary<string, IReadOnlySet<string>> or
                     IImmutableDictionary<string, IReadOnlySet<string>>:
@@ -2217,6 +2227,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             {
                 Cipher.Dispose();
             }
+
             GC.SuppressFinalize(this);
         }
 
@@ -2231,6 +2242,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 {
                     result ^= current;
                 }
+
                 current = (current & 1) == 0 ? current >> 1 : (current >> 1) ^ reduction;
             }
 
@@ -2320,6 +2332,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 {
                     ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                 }
+
                 _temporaries[slot] = replacement;
                 buffer = replacement;
             }
@@ -2388,6 +2401,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
             {
                 _oversizedOutputMask &= ~slotMask;
             }
+
             return memory;
         }
 
@@ -2536,6 +2550,7 @@ public sealed class SchemaRegistryCsfleRuleHandler : ISchemaRegistryRuleTransfor
                 CryptographicOperations.ZeroMemory(InitialState);
                 CryptographicOperations.ZeroMemory(LegacyInitialState);
             }
+
             GC.SuppressFinalize(this);
         }
     }

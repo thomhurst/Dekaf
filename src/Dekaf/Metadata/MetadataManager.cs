@@ -646,6 +646,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                                     initializationToken)
                                 .ConfigureAwait(false);
                         }
+
                         break;
                     }
                     catch (BootstrapResolutionPendingException ex) when (!initializationToken.IsCancellationRequested)
@@ -694,6 +695,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                             bootstrapResolutionCompleted = true;
                             metadataStartedAt = Stopwatch.GetTimestamp();
                         }
+
                         if (metadataFailureCount >= _options.MaxInitRetries)
                         {
                             LogMetadataInitializationAbandoned(ex, metadataFailureCount + 1);
@@ -1129,6 +1131,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     {
                         sharedFetch.LastFailure = lastRefreshFailure;
                     }
+
                     await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -1595,6 +1598,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
         {
             deadlineCts.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, remainingMs)));
         }
+
         try
         {
             await refresh.ConfigureAwait(false);
@@ -1786,6 +1790,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                     connection = null;
                     continue;
                 }
+
                 attemptedConnections.Add(connection);
 
                 KafkaConnectionCapabilities? negotiatedCapabilities = null;
@@ -2126,6 +2131,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                 hash.Add(broker.Host);
                 hash.Add(broker.Port);
             }
+
             var currentBrokerHash = hash.ToHashCode();
 
             // Cache is valid if broker hash hasn't changed

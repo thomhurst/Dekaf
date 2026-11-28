@@ -210,6 +210,7 @@ public static class PartitionedConsumerExtensions
                     {
                         break;
                     }
+
                     if (!await slot.WaitAsync(cancellationToken).ConfigureAwait(false))
                     {
                         // A seek is discarding this lane: release its queued records without a slot.
@@ -298,6 +299,7 @@ public static class PartitionedConsumerExtensions
                         completedRecords++;
                     }
                 }
+
                 if (completedOffset >= 0)
                 {
                     progress.Publish(completedOffset, leaderEpoch, completedRecords);
@@ -309,6 +311,7 @@ public static class PartitionedConsumerExtensions
                 {
                     records[i].ReleaseStorage();
                 }
+
                 batch.Clear();
                 slot?.Release();
             }
@@ -1595,6 +1598,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                     {
                         RestartRewoundLane(lane);
                     }
+
                     completion.TrySetException(abortedCommit);
                     return;
                 }
@@ -1760,6 +1764,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                 PartitionStopReason.Revoke,
                 cancellationToken).ConfigureAwait(false);
         }
+
         _partitionsToStop.Clear();
 
         StartAssignedPartitions(assignment);
@@ -1800,6 +1805,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         {
             transitions.Remove(_reconciledTransitions[i]);
         }
+
         _reconciledTransitions.Clear();
     }
 
@@ -1847,9 +1853,11 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             {
                 _pausedByRuntime.Remove(partition);
             }
+
             _ignoreRestartFailures.Remove(partition);
             _ignoreRestartRecords.Remove(partition);
         }
+
         _partitionsToStop.Clear();
     }
 
@@ -1886,6 +1894,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         {
             lane.RecordArrival();
         }
+
         var completionBatch = lane.CreateCompletionBatch(Math.Min(batch.MaximumRecordCount, MaximumCompletionReservation));
         var published = 0;
         var publicationContinuesAsync = false;
@@ -1906,6 +1915,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                 {
                     published++;
                 }
+
                 PauseIfNeeded(lane);
             }
             while (records.MoveNext());
@@ -2011,6 +2021,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                 {
                     published++;
                 }
+
                 PauseIfNeeded(lane);
             }
             while (records.MoveNext());
@@ -2124,6 +2135,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             {
                 budget.RequestResume();
             }
+
             return;
         }
 
@@ -2262,6 +2274,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
                     break;
             }
         }
+
         cancellationToken.ThrowIfCancellationRequested();
     }
 
@@ -3159,6 +3172,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             {
                 BeginNextTransaction();
             }
+
             return null;
         }
         catch (Exception exception) when (_transaction is not null || _uncommittedTransaction is not null)
@@ -3327,6 +3341,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             {
                 throw timeoutException;
             }
+
             LogTransactionAbortFailed(timeoutException);
         }
         catch (Exception exception) when (!throwOnFailure)
@@ -3569,6 +3584,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             _timeline = new OutstandingRecordTimeline();
             monitor.Register(this);
         }
+
         _capacity = capacity;
         _limits = limits;
         _budget = limits?.Buffer;
@@ -3743,11 +3759,13 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
 
                     abandoned.ReleaseStorage();
                 }
+
                 _budget?.Release(abandonedCount);
                 lock (_completedRanges)
                 {
                     _completedRanges.Retire();
                 }
+
                 _monitor?.Unregister(this);
             }
         });
@@ -3772,6 +3790,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         {
             timeline.Prune(GetNextUnprocessedOffset(), _lastEnqueuedOffset);
         }
+
         timeline.Append(_lastEnqueuedOffset, DateTime.UtcNow.Ticks);
     }
 
@@ -3831,6 +3850,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         {
             completionBatch = null;
         }
+
         var isEof = result.IsPartitionEof;
         var index = isEof || completionBatch is null ? 0 : completionBatch.PrepareRecord(_lastEnqueuedOffset, _enqueuedRecords + 1);
         var queued = result with { ProcessingIndex = index, ProcessingBatch = completionBatch };
@@ -3851,6 +3871,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             // Monitor reads race this write; the volatile store keeps it atomic on 32-bit runtimes.
             Volatile.Write(ref _lastEnqueuedOffset, result.Offset);
         }
+
         Interlocked.Increment(ref _bufferedCount);
         return true;
     }
@@ -3861,12 +3882,14 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         {
             return null;
         }
+
         lock (_completedRanges)
         {
             if (_automaticProgress is not null)
             {
                 return null;
             }
+
             var batch = new OffsetCompletionBatch(capacity, _completedRanges);
             _completedRanges.AddReservation(batch);
             return batch;
@@ -3879,6 +3902,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         {
             return;
         }
+
         lock (_completedRanges)
         {
             batch.Finish(published);
@@ -3934,6 +3958,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             {
                 Volatile.Write(ref _lastReadOffset, message.Offset);
             }
+
             return true;
         }
         finally
@@ -4025,6 +4050,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         {
             throw new InvalidOperationException("Cannot mark a message that was not delivered through manual partition completion tracking as processed.");
         }
+
         if (!ReferenceEquals(completionBatch.LaneIdentity, _completedRanges))
         {
             throw new InvalidOperationException("Cannot mark a message from another partition or processing epoch as processed.");
@@ -4059,6 +4085,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             {
                 return;
             }
+
             _markedRecords++;
             if (_completedRanges.Complete(completionBatch, node, message.Offset,
                     message.LeaderEpoch ?? -1, _lastCompletedOffset, out var completed, out var epoch, out var completedRecords))
@@ -4116,6 +4143,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
                     completedRecords = _markedRecords;
                 }
             }
+
             return Math.Max(0, completedRecords - CommittedRecords);
         }
     }
@@ -4146,6 +4174,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             {
                 return;
             }
+
             current = observed;
         }
     }
@@ -4188,6 +4217,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
             _completedRanges.Retire();
             Volatile.Write(ref _automaticProgress, progress);
         }
+
         return progress;
     }
 

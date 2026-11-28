@@ -27,6 +27,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         {
             return results;
         }
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (timeoutMs == 0)
         {
@@ -36,6 +37,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
         {
             deadline.CancelAfter(timeoutMs);
         }
+
         var token = deadline.Token;
         const string operation = "DeleteConsumerGroupsDetailed";
         HashSet<string>? stoppedGroups = null;
@@ -70,6 +72,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     {
                         continue;
                     }
+
                     token.ThrowIfCancellationRequested();
                     int coordinator;
                     try
@@ -87,12 +90,15 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         {
                             StopUnsentGroup(group, exception);
                         }
+
                         continue;
                     }
+
                     if (!byCoordinator.TryGetValue(coordinator, out var pending))
                     {
                         byCoordinator.Add(coordinator, pending = []);
                     }
+
                     pending.Add(group);
                 }
 
@@ -122,8 +128,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                                 StopUnsentGroup(group, exception);
                             }
                         }
+
                         continue;
                     }
+
                     using var lease = acquiredLease;
                     var request = new DeleteGroupsRequest { GroupsNames = batch.Value };
                     token.ThrowIfCancellationRequested();
@@ -140,6 +148,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                             results[group] = AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown,
                                 "The mutation may have applied; no definitive response was received.", failure);
                         }
+
                         continue;
                     }
 
@@ -156,6 +165,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         }
                     }
                 }
+
                 if (retryFailure is not null)
                 {
                     throw retryFailure;
@@ -167,6 +177,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             AddNotAttemptedMutations(groups, static group => group, results,
                 MutationFailure(exception, deadline, timeoutMs, operation, cancellationToken));
         }
+
         return results;
     }
 
@@ -194,6 +205,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     {
                         topics.Add(item.Topic, partitions = []);
                     }
+
                     partitions.Add(new()
                     {
                         PartitionIndex = item.Partition,
@@ -202,6 +214,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         CommittedMetadata = item.Metadata
                     });
                 }
+
                 var requests = new List<OffsetCommitRequestTopic>(topics.Count);
                 var snapshot = version >= OffsetCommitRequest.TopicIdVersion ? _metadataManager.Metadata.CaptureSnapshot() : null;
                 identitiesById = snapshot is null ? null : new(topics.Count);
@@ -217,8 +230,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                                 $"AlterConsumerGroupOffsetsDetailed requires a topic ID for '{topic.Key}', but metadata has no current mapping"));
                             continue;
                         }
+
                         id = metadata.TopicId;
                     }
+
                     var requestTopic = new OffsetCommitRequestTopic { Name = topic.Key, TopicId = id, Partitions = topic.Value };
                     if (identitiesById is not null && !identitiesById.TryAdd(id, (requestTopic, false)))
                     {
@@ -231,11 +246,14 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         {
                             ExcludeTopic(previousName, exception);
                         }
+
                         ExcludeTopic(topic.Key, exception);
                         continue;
                     }
+
                     requests.Add(requestTopic);
                 }
+
                 if (excludedTopics is not null)
                 {
                     // A collision invalidates the first topic's already-built request too.
@@ -247,6 +265,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                             requests[retained++] = requests[index];
                         }
                     }
+
                     requests.RemoveRange(retained, requests.Count - retained);
                     retained = 0;
                     for (var index = 0; index < pending.Count; index++)
@@ -256,8 +275,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                             pending[retained++] = pending[index];
                         }
                     }
+
                     pending.RemoveRange(retained, pending.Count - retained);
                 }
+
                 return new() { GroupId = groupId, GenerationIdOrMemberEpoch = -1, MemberId = string.Empty, Topics = requests };
 
                 void ExcludeTopic(string name, KafkaException exception)
@@ -287,6 +308,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         {
                             continue;
                         }
+
                         name = requestedTopic.Name;
                         if (identity.Matched)
                         {
@@ -298,8 +320,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                                 results[new(name, partition.PartitionIndex)] = AdminMutationResult.Unconfirmed(
                                     AdminMutationOutcome.Unknown, "The response contained duplicate topic identities.");
                             }
+
                             continue;
                         }
+
                         identitiesById[topic.TopicId] = (requestedTopic, true);
                         if (!current!.Topics.TryGetValue(name, out var metadata) || metadata.TopicId != topic.TopicId ||
                             !current.TopicsById.TryGetValue(topic.TopicId, out var currentById) ||
@@ -308,11 +332,13 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                             continue; // The original identity is no longer current; omitted entries remain unknown.
                         }
                     }
+
                     foreach (var partition in topic.Partitions)
                     {
                         AddMutationResult(results, new(name, partition.PartitionIndex), AdminMutationResult.FromResponse(partition.ErrorCode, null));
                     }
                 }
+
                 return results;
             }, cancellationToken);
     }
@@ -340,13 +366,16 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     {
                         topics.Add(item.Topic, topicPartitions = []);
                     }
+
                     topicPartitions.Add(new() { PartitionIndex = item.Partition });
                 }
+
                 var requests = new List<OffsetDeleteRequestTopic>(topics.Count);
                 foreach (var topic in topics)
                 {
                     requests.Add(new() { Name = topic.Key, Partitions = topic.Value });
                 }
+
                 return new() { GroupId = groupId, Topics = requests };
             },
             static (pending, response) =>
@@ -358,8 +387,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                     {
                         results.Add(item, AdminMutationResult.FromResponse(response.ErrorCode, null));
                     }
+
                     return results;
                 }
+
                 foreach (var topic in response.Topics)
                 {
                     foreach (var partition in topic.Partitions)
@@ -367,6 +398,7 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
                         AddMutationResult(results, new(topic.Name, partition.PartitionIndex), AdminMutationResult.FromResponse(partition.ErrorCode, null));
                     }
                 }
+
                 return results;
             }, cancellationToken);
     }
@@ -384,8 +416,10 @@ public sealed partial class AdminClient : IDetailedConsumerGroupMutationAdminCli
             {
                 throw new ArgumentException("Offsets must contain distinct topic partitions.", nameof(offsets));
             }
+
             items.Add(offset);
         }
+
         return items;
     }
 

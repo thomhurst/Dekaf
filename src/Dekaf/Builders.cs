@@ -197,6 +197,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(strategy));
         }
+
         _bufferMemoryAllocationStrategy = strategy;
         return this;
     }
@@ -218,6 +219,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(maxBlock), "MaxBlock must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBlock.TotalMilliseconds, int.MaxValue, nameof(maxBlock));
 
         _maxBlockMs = (int)maxBlock.TotalMilliseconds;
@@ -243,6 +245,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(target), "DeliveryLatencyTarget cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(target.TotalMilliseconds, int.MaxValue, nameof(target));
 
         _deliveryLatencyTargetMs = (int)target.TotalMilliseconds;
@@ -339,6 +342,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             _maxConnectionsPerBroker = Math.Max(_maxConnectionsPerBroker, connectionsPerBroker);
         }
+
         return this;
     }
 
@@ -505,6 +509,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Transaction timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _transactionTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -565,6 +570,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Partitioner availability timeout cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _partitionerAvailabilityTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -1148,6 +1154,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Delivery timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _deliveryTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -1177,6 +1184,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -1293,6 +1301,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
 
         _retryBackoffMs = (int)backoff.TotalMilliseconds;
@@ -1310,6 +1319,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Maximum retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
 
         _retryBackoffMaxMs = (int)backoff.TotalMilliseconds;
@@ -1322,6 +1332,7 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Close timeout cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _closeTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -1464,6 +1475,7 @@ public sealed class ProducerBuilder<TKey, TValue>
                 $"MaxConnectionsPerBroker ({_maxConnectionsPerBroker}) must be >= ConnectionsPerBroker ({_connectionsPerBroker}). " +
                 $"Adaptive scaling would be permanently disabled since the initial connection count already exceeds the maximum.");
         }
+
         var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
@@ -1519,6 +1531,7 @@ public sealed class ProducerBuilder<TKey, TValue>
                 "Both a synchronous and an asynchronous key serializer are configured. Configure only one of " +
                 "WithKeySerializer(ISerializer<TKey>) or WithKeySerializer(IAsyncSerializer<TKey>).");
         }
+
         if (_valueSerializer is not null && _asyncValueSerializer is not null)
         {
             throw new InvalidOperationException(
@@ -1696,26 +1709,32 @@ public sealed class ProducerBuilder<TKey, TValue>
         {
             return (ISerializer<T>)(object)Serializers.String;
         }
+
         if (typeof(T) == typeof(byte[]))
         {
             return (ISerializer<T>)(object)Serializers.ByteArray;
         }
+
         if (typeof(T) == typeof(ReadOnlyMemory<byte>))
         {
             return (ISerializer<T>)(object)Serializers.RawBytes;
         }
+
         if (typeof(T) == typeof(int))
         {
             return (ISerializer<T>)(object)Serializers.Int32;
         }
+
         if (typeof(T) == typeof(long))
         {
             return (ISerializer<T>)(object)Serializers.Int64;
         }
+
         if (typeof(T) == typeof(Guid))
         {
             return (ISerializer<T>)(object)Serializers.Guid;
         }
+
         if (typeof(T) == typeof(Ignore))
         {
             return (ISerializer<T>)(object)Serializers.Ignore;
@@ -2159,6 +2178,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(minBytes), "Fetch min bytes must be at least 1");
         }
+
         _fetchMinBytes = minBytes;
         return this;
     }
@@ -2176,11 +2196,13 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(maxBytes), "Fetch max bytes must be at least 1");
         }
+
         _fetchMaxBytes = maxBytes;
         if (_usesHighThroughputAdaptiveDefaults)
         {
             ApplyHighThroughputAdaptiveDefaults();
         }
+
         return this;
     }
 
@@ -2212,11 +2234,13 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(maxBytes), "Max partition fetch bytes must be at least 1");
         }
+
         _maxPartitionFetchBytes = maxBytes;
         if (_usesHighThroughputAdaptiveDefaults)
         {
             ApplyHighThroughputAdaptiveDefaults();
         }
+
         return this;
     }
 
@@ -2252,6 +2276,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(maxWait), "Fetch max wait must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxWait.TotalMilliseconds, int.MaxValue, nameof(maxWait));
         _fetchMaxWaitMs = (int)maxWait.TotalMilliseconds;
         return this;
@@ -2282,6 +2307,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Session timeout must be at least one millisecond");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
         _sessionTimeoutMs = (int)timeout.TotalMilliseconds;
         return this;
@@ -2300,6 +2326,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Default API timeout must be at least one millisecond");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _defaultApiTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -2323,6 +2350,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(interval), "Heartbeat interval must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(interval.TotalMilliseconds, int.MaxValue, nameof(interval));
 
         _heartbeatIntervalMs = (int)interval.TotalMilliseconds;
@@ -2688,6 +2716,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(maxCachedBytes), maxCachedBytes, "Value must be positive.");
         }
+
         if (maxCachedEntries <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(maxCachedEntries), maxCachedEntries, "Value must be positive.");
@@ -2746,6 +2775,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Partition stop timeout must be at least one millisecond");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _partitionStopTimeout = timeout;
@@ -2801,6 +2831,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(count), "Queued min messages must be at least 1");
         }
+
         _queuedMinMessages = count;
         return this;
     }
@@ -2816,6 +2847,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(kbytes), "Queued max messages kbytes must be at least 1");
         }
+
         _queuedMaxMessagesKbytes = kbytes;
         return this;
     }
@@ -2839,6 +2871,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(depth), "Prefetch pipeline depth must be between 1 and 8");
         }
+
         _prefetchPipelineDepth = depth;
         return this;
     }
@@ -2869,6 +2902,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             _maxConnectionsPerBroker = Math.Max(_maxConnectionsPerBroker, connectionsPerBroker);
         }
+
         return this;
     }
 
@@ -3024,6 +3058,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -3040,6 +3075,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Maximum retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMaxMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -3185,12 +3221,14 @@ public sealed class ConsumerBuilder<TKey, TValue>
             _connectionsPerBroker = 3;
             _maxConnectionsPerBroker = Math.Max(_maxConnectionsPerBroker, 3);
         }
+
         _enableAdaptiveFetchSizing = true; // Intentional: ForHighThroughput always enables adaptive sizing
         if (_adaptiveFetchSizingOptions is null || _usesHighThroughputAdaptiveDefaults)
         {
             _usesHighThroughputAdaptiveDefaults = true;
             ApplyHighThroughputAdaptiveDefaults();
         }
+
         return this;
     }
 
@@ -3320,6 +3358,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(interval), "Max poll interval must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(interval.TotalMilliseconds, int.MaxValue, nameof(interval));
 
         _maxPollIntervalMs = (int)interval.TotalMilliseconds;
@@ -3332,6 +3371,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Rebalance timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _rebalanceTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -3344,6 +3384,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -3439,6 +3480,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
                 "Both a synchronous and an asynchronous key deserializer are configured. Configure only one of " +
                 "WithKeyDeserializer(IDeserializer<TKey>) or WithKeyDeserializer(IAsyncDeserializer<TKey>).");
         }
+
         if (_valueDeserializer is not null && _asyncValueDeserializer is not null)
         {
             throw new InvalidOperationException(
@@ -3483,6 +3525,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
                 $"MaxConnectionsPerBroker ({_maxConnectionsPerBroker}) must be >= ConnectionsPerBroker ({_connectionsPerBroker}). " +
                 $"Adaptive scaling would be permanently disabled since the initial connection count already exceeds the maximum.");
         }
+
         var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,
@@ -3645,26 +3688,32 @@ public sealed class ConsumerBuilder<TKey, TValue>
         {
             return (IDeserializer<T>)(object)Serializers.String;
         }
+
         if (typeof(T) == typeof(byte[]))
         {
             return (IDeserializer<T>)(object)Serializers.ByteArray;
         }
+
         if (typeof(T) == typeof(ReadOnlyMemory<byte>))
         {
             return (IDeserializer<T>)(object)Serializers.RawBytes;
         }
+
         if (typeof(T) == typeof(int))
         {
             return (IDeserializer<T>)(object)Serializers.Int32;
         }
+
         if (typeof(T) == typeof(long))
         {
             return (IDeserializer<T>)(object)Serializers.Int64;
         }
+
         if (typeof(T) == typeof(Guid))
         {
             return (IDeserializer<T>)(object)Serializers.Guid;
         }
+
         if (typeof(T) == typeof(Ignore))
         {
             return (IDeserializer<T>)(object)Serializers.Ignore;
@@ -3812,10 +3861,12 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentException("Use WithAutoOffsetResetByDuration(TimeSpan) to configure duration-based offset reset.", nameof(autoOffsetReset));
         }
+
         if (autoOffsetReset is not (AutoOffsetReset.Earliest or AutoOffsetReset.Latest))
         {
             throw new ArgumentOutOfRangeException(nameof(autoOffsetReset), autoOffsetReset, "Share groups support Earliest, Latest, or ByDuration.");
         }
+
         _autoOffsetReset = autoOffsetReset;
         _autoOffsetResetDuration = null;
         return this;
@@ -3856,6 +3907,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             ShareDeadLetterQueueConfiguration.ValidateTopicName(topicName, nameof(topicName));
         }
+
         _deadLetterQueueTopic = topicName;
         _deadLetterQueueCopyRecord = copyRecord;
         return this;
@@ -3981,6 +4033,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -3997,6 +4050,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Maximum retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMaxMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -4479,6 +4533,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             throw new InvalidOperationException("Bootstrap servers must be specified. Call WithBootstrapServers() before Build().");
         }
+
         ArgumentNullException.ThrowIfNullOrEmpty(_groupId, nameof(_groupId));
         var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
@@ -4574,26 +4629,32 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
         {
             return (IDeserializer<T>)(object)Serializers.String;
         }
+
         if (typeof(T) == typeof(byte[]))
         {
             return (IDeserializer<T>)(object)Serializers.ByteArray;
         }
+
         if (typeof(T) == typeof(ReadOnlyMemory<byte>))
         {
             return (IDeserializer<T>)(object)Serializers.RawBytes;
         }
+
         if (typeof(T) == typeof(int))
         {
             return (IDeserializer<T>)(object)Serializers.Int32;
         }
+
         if (typeof(T) == typeof(long))
         {
             return (IDeserializer<T>)(object)Serializers.Int64;
         }
+
         if (typeof(T) == typeof(Guid))
         {
             return (IDeserializer<T>)(object)Serializers.Guid;
         }
+
         if (typeof(T) == typeof(Ignore))
         {
             return (IDeserializer<T>)(object)Serializers.Ignore;

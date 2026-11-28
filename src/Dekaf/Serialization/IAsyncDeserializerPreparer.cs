@@ -83,6 +83,7 @@ internal static class DeserializerPreparation
         {
             return headerPreparer.TryDeserialize(data, context, in headers, out value);
         }
+
         if (deserializer is IAsyncDeserializerPreparer<T> preparer)
         {
             return preparer.TryDeserialize(data, context, out value);

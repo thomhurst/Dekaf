@@ -31,8 +31,10 @@ internal sealed class SaslReauthenticationGate
             {
                 return true;
             }
+
             active = observed;
         }
+
         return false;
     }
 
@@ -47,6 +49,7 @@ internal sealed class SaslReauthenticationGate
             {
                 return;
             }
+
             if (resumed is not null)
             {
                 await resumed.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -67,12 +70,15 @@ internal sealed class SaslReauthenticationGate
             {
                 break;
             }
+
             active = observed;
         }
+
         if (active == 0 || Volatile.Read(ref _closed) != 0)
         {
             drained.TrySetResult(true);
         }
+
         return drained.Task.WaitAsync(cancellationToken);
     }
 
@@ -87,8 +93,10 @@ internal sealed class SaslReauthenticationGate
             {
                 break;
             }
+
             active = observed;
         }
+
         Volatile.Write(ref _drained, null);
         Interlocked.Exchange(ref _resumed, null)?.TrySetResult(true);
     }

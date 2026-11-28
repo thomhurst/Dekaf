@@ -20,14 +20,17 @@ public static class AvroDecimalCodec
             {
                 throw new OverflowException("Decimal cannot be represented at the configured Avro scale.");
             }
+
             valueScale++;
         }
+
         while (valueScale > scale)
         {
             if (magnitude.DivideBy10() != 0)
             {
                 throw new InvalidOperationException("Decimal has more fractional digits than the configured Avro scale.");
             }
+
             valueScale--;
         }
 
@@ -101,6 +104,7 @@ public static class AvroDecimalCodec
         {
             encoded = encoded.Slice(1);
         }
+
         if (encoded.Length > 13)
         {
             throw new OverflowException("Avro decimal exceeds CLR decimal range.");
@@ -143,6 +147,7 @@ public static class AvroDecimalCodec
         {
             throw new ArgumentOutOfRangeException(nameof(precision), "CLR decimal precision must be between 1 and 29.");
         }
+
         if (scale < 0 || scale > 28 || scale > precision)
         {
             throw new ArgumentOutOfRangeException(nameof(scale), "CLR decimal scale must be between 0 and 28 and no greater than precision.");
@@ -187,6 +192,7 @@ public static class AvroDecimalCodec
             {
                 return 1;
             }
+
             var copy = this;
             var digits = 0;
             while (!copy.IsZero)
@@ -194,6 +200,7 @@ public static class AvroDecimalCodec
                 _ = copy.DivideBy10();
                 digits++;
             }
+
             return digits;
         }
     }

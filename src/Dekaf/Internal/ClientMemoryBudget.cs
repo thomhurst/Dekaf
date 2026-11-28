@@ -23,6 +23,7 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
         {
             throw new ArgumentOutOfRangeException(nameof(explicitBudget));
         }
+
         if (percentOfAvailable is not (> 0.0 and <= 1.0))
         {
             throw new ArgumentOutOfRangeException(nameof(percentOfAvailable),
@@ -63,6 +64,7 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
             _producers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -76,8 +78,10 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
                 {
                     return;
                 }
+
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)
@@ -93,6 +97,7 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
             _consumers.Add(instance);
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -106,8 +111,10 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
                 {
                     return;
                 }
+
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)
@@ -123,6 +130,7 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
             _explicitlyReserved += bytes;
             ScheduleRebalanceUnlocked();
         }
+
         _dispatcher.Dispatch();
     }
 
@@ -137,6 +145,7 @@ internal sealed class ClientMemoryBudget : IDekafMemoryBudget
                     : 0;
                 ScheduleRebalanceUnlocked();
             }
+
             _dispatcher.Dispatch();
         }
         catch (Exception ex)

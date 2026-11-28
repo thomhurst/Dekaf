@@ -101,8 +101,10 @@ internal static class OutboxMetrics
                     value.OldestAge = Math.Max(value.OldestAge ?? 0, age);
                 }
             }
+
             groups[state.Name] = value;
         }
+
         foreach (var group in groups)
         {
             if (select(group.Value) is { } value)

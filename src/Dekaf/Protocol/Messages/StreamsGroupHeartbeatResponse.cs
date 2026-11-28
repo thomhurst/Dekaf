@@ -91,11 +91,13 @@ internal sealed class StreamsGroupHeartbeatResponse : IKafkaResponse
         {
             writer.WriteInt32((int)Math.Min(AcceptableRecoveryLag, int.MaxValue));
         }
+
         writer.WriteInt32(TaskOffsetIntervalMs);
         if (version >= 1)
         {
             writer.WriteInt64(AcceptableRecoveryLag);
         }
+
         writer.WriteCompactNullableArray(
             Status,
             static (ref KafkaProtocolWriter w, StreamsGroupHeartbeatStatus item) => item.Write(ref w));
@@ -106,6 +108,7 @@ internal sealed class StreamsGroupHeartbeatResponse : IKafkaResponse
         {
             writer.WriteBoolean(TopologyDescriptionRequired);
         }
+
         writer.WriteInt32(EndpointInformationEpoch);
         writer.WriteCompactNullableArray(
             PartitionsByUserEndpoint,

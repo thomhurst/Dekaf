@@ -728,6 +728,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             {
                 validationRules!.ValidateRules(payload, schemaId, validationRulesFailFast);
             }
+
             return payload;
         }
 
@@ -741,6 +742,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
                 {
                     validationRules!.ValidateRules(payload, schemaId, validationRulesFailFast);
                 }
+
                 return payload;
             case { } enabledEnvironment:
                 throw new SchemaRegistryRuleException(
@@ -762,6 +764,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
             {
                 validationRules!.ValidateRules(payload, schemaId, validationRulesFailFast);
             }
+
             return ApplyRules(
                 payload,
                 context,
@@ -777,6 +780,7 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         {
             validationRules!.ValidateRules(payload, schemaId, validationRulesFailFast);
         }
+
         return ApplyRules(payload, context, ruleSet.EncodingRules, SchemaRegistryRuleDirection.Write);
     }
 
@@ -799,11 +803,13 @@ public sealed class SchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
         {
             validationRules.ValidateRules(payload, schemaId, validationRulesFailFast);
         }
+
         payload = TransformDeserializedDomainPayload(payload, context);
         if (validationRulesExecution == ValidationRulesExecution.AfterDomainRules)
         {
             validationRules.ValidateRules(payload, schemaId, validationRulesFailFast);
         }
+
         return payload;
     }
 

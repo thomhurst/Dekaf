@@ -107,6 +107,7 @@ internal sealed class ProtobufInlineRuleExecutor(
         {
             return null;
         }
+
         var resolved = ProtobufInlineRuleValidator.IsSerializedDescriptor(candidate.SchemaString)
             ? candidate
             : null;
@@ -221,6 +222,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
 
             return false;
         }
+
         return schema.Length != 0;
     }
 
@@ -329,10 +331,12 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
             {
                 continue;
             }
+
             if (registeredFiles is null || !registeredFiles.TryGetValue(name, out var data))
             {
                 _knownFiles.TryGetValue(name, out data);
             }
+
             if (data is null)
             {
                 throw new SchemaRegistryRuleException(
@@ -351,6 +355,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
         {
             return null;
         }
+
         if (_schemaRegistry is null)
         {
             throw new SchemaRegistryRuleException(
@@ -419,6 +424,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                         $"Could not decode Protobuf schema reference '{reference.Name}'.",
                         exception);
                 }
+
                 resolvedReference = new ResolvedReference(registered.Schema, data);
                 resolved.Add(key, resolvedReference);
             }
@@ -429,6 +435,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
                 throw new SchemaRegistryRuleException(
                     $"Protobuf schema reference '{reference.Name}' resolves to conflicting versions.");
             }
+
             files[reference.Name] = resolvedReference.Data;
             if (expanded.Add(key) && resolvedReference.Schema.References is { Count: > 0 } nested)
             {
@@ -451,6 +458,7 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
             {
                 return;
             }
+
             for (var index = 0; index < file.Dependencies.Count; index++)
             {
                 AddFile(file.Dependencies[index], files);
@@ -469,12 +477,14 @@ internal sealed class ProtobufInlineRuleValidator : IInlineValidationRuleExecuto
             {
                 return message;
             }
+
             var nested = FindMessage(message.NestedTypes, fullName);
             if (nested is not null)
             {
                 return nested;
             }
         }
+
         return null;
     }
 
@@ -568,11 +578,13 @@ internal sealed class ProtobufMessageRulePlan
             {
                 (ruleFields ??= []).Add(field);
             }
+
             _usesSizes |= descriptor.IsRepeated || rules.UsesSize;
             if (!descriptor.HasPresence)
             {
                 _implicitRootSize++;
             }
+
             _hasMaps |= descriptor.IsMap;
             _requiresRuleSnapshots |= rules.RequiresMemberResolution;
         }
@@ -640,6 +652,7 @@ internal sealed class ProtobufMessageRulePlan
         {
             return;
         }
+
         if (remainingDepth == 0)
         {
             throw new SchemaRegistryRuleException(
@@ -676,6 +689,7 @@ internal sealed class ProtobufMessageRulePlan
                     ref path,
                     rootSize: 0);
             }
+
             return;
         }
 
@@ -701,6 +715,7 @@ internal sealed class ProtobufMessageRulePlan
                 {
                     rootSize++;
                 }
+
                 field.Observe(wireField, values, sizes, oneofOffset, ref mergedMessages);
             }
 
@@ -737,6 +752,7 @@ internal sealed class ProtobufMessageRulePlan
                         {
                             continue;
                         }
+
                         field.GetMapValue(
                             wireField.Payload,
                             out var mapKey,
@@ -744,6 +760,7 @@ internal sealed class ProtobufMessageRulePlan
                             out var rentedMapPayload);
                         mapEntries.Add(field, mapKey, mapPayload, rentedMapPayload);
                     }
+
                     mapEntries.ApplyUniqueSizes(_allFields, sizes);
                 }
 
@@ -837,6 +854,7 @@ internal sealed class ProtobufMessageRulePlan
         {
             return 0;
         }
+
         var count = 0;
         for (var index = 0; index < _allFields.Length; index++)
         {
@@ -846,6 +864,7 @@ internal sealed class ProtobufMessageRulePlan
                 count = checked(count + fieldCount);
             }
         }
+
         return count;
     }
 
@@ -900,6 +919,7 @@ internal sealed class ProtobufMessageRulePlan
                 {
                     continue;
                 }
+
                 var mark = path.Length;
                 path.AppendField(entry.Field.Descriptor.Name);
                 path.AppendMapKey(entry.Key);
@@ -1017,6 +1037,7 @@ internal sealed class ProtobufFieldRulePlan(
                         mergedLength = requiredLength;
                         valuePayload = rentedValuePayload.AsMemory(0, mergedLength);
                     }
+
                     valueObserved = true;
                 }
             }
@@ -1027,6 +1048,7 @@ internal sealed class ProtobufFieldRulePlan(
             {
                 ArrayPool<byte>.Shared.Return(rentedValuePayload);
             }
+
             rentedValuePayload = null;
             throw;
         }
@@ -1049,6 +1071,7 @@ internal sealed class ProtobufFieldRulePlan(
             {
                 current = 0;
             }
+
             sizes.Set(RuntimeIndex + 1, checked(current + count));
             values.SetValue(
                 RuntimeIndex,
@@ -1064,6 +1087,7 @@ internal sealed class ProtobufFieldRulePlan(
                 values.Clear(previous);
                 mergedMessages.Clear(previous);
             }
+
             sizes.Set(oneofSlot, RuntimeIndex);
         }
 
@@ -1079,6 +1103,7 @@ internal sealed class ProtobufFieldRulePlan(
                 RuntimeIndex,
                 ref mergedMessages);
         }
+
         if (ProtobufValidationValueDecoder.IsImplicitDefault(Descriptor, decoded))
         {
             values.SetDefaultValue(RuntimeIndex, decoded);
@@ -1095,6 +1120,7 @@ internal sealed class ProtobufFieldRulePlan(
         {
             return;
         }
+
         if (Descriptor.IsRepeated)
         {
             sizes.Set(RuntimeIndex + 1, 0);
@@ -1134,6 +1160,7 @@ internal sealed class ProtobufFieldRulePlan(
         {
             return -1;
         }
+
         return sizes.TryGet(RuntimeIndex + 1, out var count) ? count : 0;
     }
 }
@@ -1189,6 +1216,7 @@ internal ref struct ProtobufMergedMessageBuffers
         {
             return;
         }
+
         ArrayPool<byte>.Shared.Return(buffer);
         _buffers[fieldIndex] = null!;
         _lengths![fieldIndex] = 0;
@@ -1200,6 +1228,7 @@ internal ref struct ProtobufMergedMessageBuffers
         {
             return;
         }
+
         _buffers = ArrayPool<byte[]>.Shared.Rent(_fieldCount);
         Array.Clear(_buffers, 0, _fieldCount);
         _lengths = ArrayPool<int>.Shared.Rent(_fieldCount);
@@ -1212,6 +1241,7 @@ internal ref struct ProtobufMergedMessageBuffers
         {
             return;
         }
+
         for (var index = 0; index < _fieldCount; index++)
         {
             if (_buffers[index] is { } buffer)
@@ -1219,6 +1249,7 @@ internal ref struct ProtobufMergedMessageBuffers
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
+
         ArrayPool<byte[]>.Shared.Return(_buffers, clearArray: true);
         ArrayPool<int>.Shared.Return(_lengths!);
         _buffers = null;
@@ -1270,6 +1301,7 @@ internal ref struct ProtobufRuleFieldEntries
         {
             fields[index].ApplyDefault(values, sizes);
         }
+
         if (!_capture)
         {
             return;
@@ -1285,6 +1317,7 @@ internal ref struct ProtobufRuleFieldEntries
                 break;
             }
         }
+
         if (!_capture)
         {
             return;
@@ -1300,6 +1333,7 @@ internal ref struct ProtobufRuleFieldEntries
             {
                 continue;
             }
+
             entry.Value = field.GetRuleValue(values);
             entry.MessagePayload = field.GetMessagePayload(values);
             entry.CollectionSize = field.GetCollectionSize(sizes);
@@ -1331,6 +1365,7 @@ internal ref struct ProtobufRuleFieldEntries
             collectionSize = default;
             return false;
         }
+
         value = field.GetRuleValue(values);
         messagePayload = field.GetMessagePayload(values);
         collectionSize = field.GetCollectionSize(sizes);
@@ -1343,6 +1378,7 @@ internal ref struct ProtobufRuleFieldEntries
         {
             ArrayPool<ProtobufRuleFieldEntry>.Shared.Return(_entries, clearArray: true);
         }
+
         _entries = null;
     }
 }
@@ -1399,6 +1435,7 @@ internal ref struct ProtobufSingularChildEntries
         {
             ArrayPool<ProtobufSingularChildEntry>.Shared.Return(_entries, clearArray: true);
         }
+
         _entries = null;
         Count = 0;
     }
@@ -1431,6 +1468,7 @@ internal ref struct ProtobufMapEntries
         {
             bucketCount <<= 1;
         }
+
         _buckets = ArrayPool<int>.Shared.Rent(bucketCount);
         _bucketCount = bucketCount;
         Array.Clear(_buckets, 0, _bucketCount);
@@ -1459,6 +1497,7 @@ internal ref struct ProtobufMapEntries
         {
             TrackRentedPayload(rentedPayload);
         }
+
         EnsureCapacity(Count + 1);
         var buckets = _buckets!;
         var bucket = (int)(Hash(field.RuntimeIndex, key) & (uint)(_bucketCount - 1));
@@ -1471,6 +1510,7 @@ internal ref struct ProtobufMapEntries
                 existing.Payload = payload;
                 return;
             }
+
             bucket = (bucket + 1) & (_bucketCount - 1);
         }
 
@@ -1494,6 +1534,7 @@ internal ref struct ProtobufMapEntries
                 {
                     return false;
                 }
+
                 existingBucket = (existingBucket + 1) & (_bucketCount - 1);
             }
         }
@@ -1544,11 +1585,13 @@ internal ref struct ProtobufMapEntries
         {
             _entries.AsSpan(0, Count).CopyTo(entries);
         }
+
         var bucketCount = 4;
         while (bucketCount < requiredCount * 2)
         {
             bucketCount <<= 1;
         }
+
         var buckets = ArrayPool<int>.Shared.Rent(bucketCount);
         Array.Clear(buckets, 0, bucketCount);
         for (var index = 0; index < Count; index++)
@@ -1559,6 +1602,7 @@ internal ref struct ProtobufMapEntries
             {
                 bucket = (bucket + 1) & (bucketCount - 1);
             }
+
             buckets[bucket] = index + 1;
         }
 
@@ -1566,10 +1610,12 @@ internal ref struct ProtobufMapEntries
         {
             ArrayPool<ProtobufMapEntry>.Shared.Return(_entries, clearArray: true);
         }
+
         if (_buckets is not null)
         {
             ArrayPool<int>.Shared.Return(_buckets);
         }
+
         _entries = entries;
         _buckets = buckets;
         _bucketCount = bucketCount;
@@ -1587,6 +1633,7 @@ internal ref struct ProtobufMapEntries
                 sizes.Set(field.RuntimeIndex + 1, 0);
             }
         }
+
         for (var index = 0; index < Count; index++)
         {
             var fieldIndex = _entries![index].Field.RuntimeIndex + 1;
@@ -1602,15 +1649,18 @@ internal ref struct ProtobufMapEntries
         {
             return (hash ^ (key.Boolean ? 1u : 0u)) * 16777619u;
         }
+
         if (key.Kind == ValidationCelValueKind.Number)
         {
             return (hash ^ unchecked((uint)key.Number.GetHashCode())) * 16777619u;
         }
+
         var bytes = key.Utf8Literal.Span;
         for (var index = 0; index < bytes.Length; index++)
         {
             hash = (hash ^ bytes[index]) * 16777619u;
         }
+
         return hash;
     }
 
@@ -1620,6 +1670,7 @@ internal ref struct ProtobufMapEntries
         {
             return false;
         }
+
         return left.Kind switch
         {
             ValidationCelValueKind.Boolean => left.Boolean == right.Boolean,
@@ -1638,16 +1689,20 @@ internal ref struct ProtobufMapEntries
             {
                 ArrayPool<byte>.Shared.Return(_rentedPayloads[index]);
             }
+
             ArrayPool<byte[]>.Shared.Return(_rentedPayloads, clearArray: true);
         }
+
         if (_entries is not null)
         {
             ArrayPool<ProtobufMapEntry>.Shared.Return(_entries, clearArray: true);
         }
+
         if (_buckets is not null)
         {
             ArrayPool<int>.Shared.Return(_buckets);
         }
+
         _entries = null;
         _buckets = null;
         _rentedPayloads = null;
@@ -1777,10 +1832,12 @@ internal sealed class ProtobufCompiledRuleSet
         {
             sizes.Set(0, rootSize);
         }
+
         if (_members is not null)
         {
             _members.Resolve(messagePayload, memberValues, sizes);
         }
+
         var equalityGeneration = _usesCachedEquality
             ? CompiledValidationRule.BeginEqualityResolution()
             : 0;
@@ -1799,6 +1856,7 @@ internal sealed class ProtobufCompiledRuleSet
                     {
                         continue;
                     }
+
                     (violations ??= []).Add(new ValidationRuleError(
                         rule.Rule,
                         path.ToString(),
@@ -1937,6 +1995,7 @@ internal sealed class ProtobufMemberResolver
         {
             resolver.Add(descriptor, paths[memberIndex], memberIndex, depth: 0);
         }
+
         resolver.Freeze();
         return resolver;
     }
@@ -1970,6 +2029,7 @@ internal sealed class ProtobufMemberResolver
             node = new ProtobufMemberNode(field);
             _fields.Add(field.FieldNumber, node);
         }
+
         if (field.ContainingOneof is { } oneof)
         {
             for (var index = 0; index < oneof.Fields.Count; index++)
@@ -1991,6 +2051,7 @@ internal sealed class ProtobufMemberResolver
             throw new SchemaRegistryRuleException(
                 $"Protobuf validation member path cannot descend through '{field.FullName}'.");
         }
+
         node.Child ??= new ProtobufMemberResolver(field.MessageType, _memberDescriptors);
         node.Child.Add(field.MessageType, path, memberIndex, depth + 1);
     }
@@ -2157,6 +2218,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
                 {
                     current = 0;
                 }
+
                 sizes.Set(MemberIndex + 1, checked(current + count));
                 values.SetValue(
                     MemberIndex,
@@ -2176,6 +2238,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
                         RuntimeIndex,
                         ref nestedPayloads);
                 }
+
                 if (ProtobufValidationValueDecoder.IsImplicitDefault(descriptor, decoded))
                 {
                     values.SetDefaultValue(MemberIndex, decoded);
@@ -2203,12 +2266,14 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
         {
             return;
         }
+
         if (descriptor.IsRepeated)
         {
             if (!values.IsSet(MemberIndex))
             {
                 sizes.Set(MemberIndex + 1, 0);
             }
+
             values.SetValue(
                 MemberIndex,
                 ValidationCelValue.FromCollection(
@@ -2241,8 +2306,10 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
             {
                 current = 0;
             }
+
             sizes.Set(MemberIndex + 1, checked(current + 1));
         }
+
         values.SetValue(
             MemberIndex,
             ValidationCelValue.FromCollection(ValidationCelValueKind.Array, MemberIndex + 1));
@@ -2256,6 +2323,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
         {
             values.Clear(MemberIndex);
         }
+
         nestedPayloads.Clear(RuntimeIndex);
     }
 
@@ -2272,6 +2340,7 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
                 key = ProtobufValidationValueDecoder.Decode(mapKey, field);
             }
         }
+
         return key;
     }
 }
@@ -2293,6 +2362,7 @@ internal ref struct ProtobufOneofSelections
             _rented = ArrayPool<int>.Shared.Rent(count);
             _selections = _rented.AsSpan(0, count);
         }
+
         _selections.Fill(-1);
     }
 
@@ -2302,6 +2372,7 @@ internal ref struct ProtobufOneofSelections
         {
             return -1;
         }
+
         ref var selected = ref _selections[oneofIndex];
         var previous = selected;
         selected = runtimeIndex;
@@ -2314,6 +2385,7 @@ internal ref struct ProtobufOneofSelections
         {
             ArrayPool<int>.Shared.Return(_rented);
         }
+
         _rented = null;
         _selections = default;
     }
@@ -2358,6 +2430,7 @@ internal ref struct ProtobufNestedMemberPayloads
             _payloads[index] = default;
             _observed![index] = 0;
         }
+
         _childMerged.Clear(index);
         _memberMerged.Clear(index);
     }
@@ -2369,6 +2442,7 @@ internal ref struct ProtobufNestedMemberPayloads
             payload = default;
             return false;
         }
+
         payload = _payloads[index];
         return true;
     }
@@ -2379,6 +2453,7 @@ internal ref struct ProtobufNestedMemberPayloads
         {
             return;
         }
+
         _payloads = ArrayPool<ReadOnlyMemory<byte>>.Shared.Rent(_count);
         Array.Clear(_payloads, 0, _count);
         _observed = ArrayPool<byte>.Shared.Rent(_count);
@@ -2393,10 +2468,12 @@ internal ref struct ProtobufNestedMemberPayloads
         {
             ArrayPool<ReadOnlyMemory<byte>>.Shared.Return(_payloads, clearArray: true);
         }
+
         if (_observed is not null)
         {
             ArrayPool<byte>.Shared.Return(_observed);
         }
+
         _payloads = null;
         _observed = null;
     }
@@ -2462,6 +2539,7 @@ internal static class ProtobufValidationValueDecoder
         {
             return DecodeMessage(descriptor.MessageType, field.Payload);
         }
+
         return descriptor.FieldType switch
         {
             FieldType.Double => ValidationCelValue.FromFloating(
@@ -2525,6 +2603,7 @@ internal static class ProtobufValidationValueDecoder
         {
             return Default(descriptor);
         }
+
         if (descriptor.FieldType is FieldType.Message or FieldType.Group)
         {
             return IsWrapper(descriptor.MessageType.FullName)
@@ -2578,6 +2657,7 @@ internal static class ProtobufValidationValueDecoder
         {
             return payload.Length / sizeof(ulong);
         }
+
         if (wireType == ProtobufWireType.Fixed32)
         {
             return payload.Length / sizeof(uint);
@@ -2596,6 +2676,7 @@ internal static class ProtobufValidationValueDecoder
                     count++;
                 }
             }
+
             return count;
         }
 
@@ -2604,6 +2685,7 @@ internal static class ProtobufValidationValueDecoder
             _ = ProtobufValidationWireReader.ReadVarint(span, ref offset);
             count++;
         }
+
         return count;
     }
 
@@ -2716,6 +2798,7 @@ internal static class ProtobufValidationValueDecoder
                 Utf8Literal = payload
             };
         }
+
         if (IsWrapper(descriptor.FullName) && descriptor.FindFieldByNumber(1) is { } valueField)
         {
             var reader = new ProtobufValidationWireReader(payload);
@@ -2727,6 +2810,7 @@ internal static class ProtobufValidationValueDecoder
                     value = Decode(valueField, field);
                 }
             }
+
             return value;
         }
 
@@ -2752,6 +2836,7 @@ internal static class ProtobufValidationValueDecoder
                 return true;
             }
         }
+
         return false;
     }
 
@@ -2780,6 +2865,7 @@ internal static class ProtobufValidationValueDecoder
         {
             return ulong.Parse(value[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         }
+
         if (value.Length > 1 && value[0] == '0')
         {
             ulong result = 0;
@@ -2789,10 +2875,13 @@ internal static class ProtobufValidationValueDecoder
                 {
                     throw new SchemaRegistryRuleException($"Invalid octal Protobuf default '{value.ToString()}'.");
                 }
+
                 result = checked(result * 8 + (uint)(value[index] - '0'));
             }
+
             return result;
         }
+
         return ulong.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture);
     }
 
@@ -2812,6 +2901,7 @@ internal static class ProtobufValidationValueDecoder
             {
                 throw new SchemaRegistryRuleException("Protobuf bytes default ends with an escape prefix.");
             }
+
             current = value[index];
             if (current is >= '0' and <= '7')
             {
@@ -2821,6 +2911,7 @@ internal static class ProtobufValidationValueDecoder
                 {
                     octal = octal * 8 + value[++index] - '0';
                 }
+
                 bytes.Add(checked((byte)octal));
                 continue;
             }
@@ -2831,11 +2922,13 @@ internal static class ProtobufValidationValueDecoder
                 {
                     throw new SchemaRegistryRuleException("Protobuf bytes default has an invalid hexadecimal escape.");
                 }
+
                 if (index + 1 < value.Length && TryParseHex(value[index + 1], out var low))
                 {
                     parsed = parsed * 16 + low;
                     index++;
                 }
+
                 bytes.Add(checked((byte)parsed));
                 continue;
             }
@@ -2856,6 +2949,7 @@ internal static class ProtobufValidationValueDecoder
                     $"Invalid Protobuf bytes default escape '\\{current}'.")
             });
         }
+
         return [.. bytes];
     }
 
@@ -2887,6 +2981,7 @@ internal static class ProtobufValidationValueDecoder
                 nanos = unchecked((int)field.Varint);
             }
         }
+
         return seconds * 1_000m + nanos / 1_000_000m;
     }
 
@@ -2929,6 +3024,7 @@ internal static class ProtobufSemanticEquality
         {
             return false;
         }
+
         if (leftDescriptor.IsMap)
         {
             return AreMapValuesEqual(
@@ -2938,6 +3034,7 @@ internal static class ProtobufSemanticEquality
                 right,
                 ProtobufInlineRuleValidator.MaximumValidationDepth);
         }
+
         if (leftDescriptor.FieldType == FieldType.Enum &&
             ProtobufValidationValueDecoder.IsClosedEnum(leftDescriptor))
         {
@@ -2947,6 +3044,7 @@ internal static class ProtobufSemanticEquality
                 rightDescriptor,
                 right);
         }
+
         return AreRepeatedValuesEqual(
             leftDescriptor,
             left,
@@ -2963,6 +3061,7 @@ internal static class ProtobufSemanticEquality
         {
             return false;
         }
+
         if (!left.IsMap)
         {
             return AreValueDescriptorsCompatible(left, right);
@@ -2984,6 +3083,7 @@ internal static class ProtobufSemanticEquality
         {
             return false;
         }
+
         return left.FieldType switch
         {
             FieldType.Message or FieldType.Group =>
@@ -3012,6 +3112,7 @@ internal static class ProtobufSemanticEquality
         {
             return true;
         }
+
         if (remainingDepth <= 0)
         {
             throw new SchemaRegistryRuleException(
@@ -3049,6 +3150,7 @@ internal static class ProtobufSemanticEquality
         {
             return true;
         }
+
         if (remainingDepth == 0)
         {
             throw new SchemaRegistryRuleException(
@@ -3094,6 +3196,7 @@ internal static class ProtobufSemanticEquality
                         {
                             return false;
                         }
+
                         continue;
                     }
 
@@ -3104,6 +3207,7 @@ internal static class ProtobufSemanticEquality
                         return false;
                     }
                 }
+
                 return true;
             }
             finally
@@ -3140,6 +3244,7 @@ internal static class ProtobufSemanticEquality
                 {
                     return false;
                 }
+
                 continue;
             }
 
@@ -3150,6 +3255,7 @@ internal static class ProtobufSemanticEquality
                 return false;
             }
         }
+
         return true;
     }
 
@@ -3184,14 +3290,17 @@ internal static class ProtobufSemanticEquality
             {
                 return false;
             }
+
             var present = left.IsSet ? left.Field : right.Field;
             var presentDescriptor = left.IsSet ? leftDescriptor : rightDescriptor;
             return IsScalarDefaultValue(presentDescriptor, present);
         }
+
         if (!left.IsSet)
         {
             return true;
         }
+
         if (leftDescriptor.FieldType is FieldType.Message or FieldType.Group)
         {
             return AreEqual(
@@ -3200,6 +3309,7 @@ internal static class ProtobufSemanticEquality
                 right.Field.Payload,
                 remainingDepth - 1);
         }
+
         return AreScalarFieldsEqual(
             leftDescriptor,
             left.Field,
@@ -3235,6 +3345,7 @@ internal static class ProtobufSemanticEquality
             {
                 return hasLeft == hasRight;
             }
+
             if (leftDescriptor.FieldType is FieldType.Message or FieldType.Group)
             {
                 if (!AreEqual(
@@ -3282,6 +3393,7 @@ internal static class ProtobufSemanticEquality
             {
                 return hasLeft == hasRight;
             }
+
             if (unchecked((int)leftField.Varint) != unchecked((int)rightField.Varint))
             {
                 return false;
@@ -3317,6 +3429,7 @@ internal static class ProtobufSemanticEquality
                 {
                     return false;
                 }
+
                 var leftValueDescriptor = leftDescriptor.MessageType.FindFieldByNumber(2);
                 var rightValueDescriptor = rightDescriptor.MessageType.FindFieldByNumber(2);
                 for (var index = 0; index < leftMap.Count; index++)
@@ -3333,6 +3446,7 @@ internal static class ProtobufSemanticEquality
                         return false;
                     }
                 }
+
                 return true;
             }
             finally
@@ -3385,6 +3499,7 @@ internal static class ProtobufSemanticEquality
         {
             return false;
         }
+
         return left.Kind switch
         {
             ValidationCelValueKind.Boolean => left.Boolean == right.Boolean,
@@ -3430,11 +3545,13 @@ internal ref struct ProtobufSemanticMessageState
                         HasUnknownFields = true;
                         continue;
                     }
+
                     if (!ProtobufValidationValueDecoder.MatchesField(field, wireField))
                     {
                         HasUnknownFields = true;
                         continue;
                     }
+
                     if (field.IsRepeated &&
                         wireField.WireType == ProtobufWireType.LengthDelimited &&
                         field.FieldType == FieldType.Enum &&
@@ -3443,6 +3560,7 @@ internal ref struct ProtobufSemanticMessageState
                     {
                         HasUnknownFields = true;
                     }
+
                     if (field.IsRepeated)
                     {
                         continue;
@@ -3466,6 +3584,7 @@ internal ref struct ProtobufSemanticMessageState
                                 wireField.Payload)
                         };
                     }
+
                     state = new ProtobufSemanticFieldState(wireField, true);
                 }
             }
@@ -3510,6 +3629,7 @@ internal ref struct ProtobufSemanticMessageState
                 return true;
             }
         }
+
         return false;
     }
 
@@ -3520,6 +3640,7 @@ internal ref struct ProtobufSemanticMessageState
         {
             ProtobufSemanticFieldBuffers.Return(_fields, _fieldCount, _bufferDepth);
         }
+
         _fields = null;
     }
 }
@@ -3555,6 +3676,7 @@ internal static class ProtobufSemanticFieldBuffers
         {
             Array.Clear(fields, 0, count);
         }
+
         return fields;
     }
 
@@ -3658,9 +3780,11 @@ internal ref struct ProtobufUnknownFieldSetState
                         Varint = ProtobufValidationValueDecoder.NormalizeEnumVarint(field.Varint)
                     };
                 }
+
                 Add(field);
                 continue;
             }
+
             if (isClosedEnum &&
                 known.IsRepeated &&
                 field.WireType == ProtobufWireType.LengthDelimited)
@@ -3751,14 +3875,17 @@ internal ref struct ProtobufUnknownFieldSetState
                 {
                     return false;
                 }
+
                 leftValue = left.Next;
                 rightValue = right.Next;
             }
+
             if (leftValue >= 0 || rightValue >= 0)
             {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -3773,6 +3900,7 @@ internal ref struct ProtobufUnknownFieldSetState
             entry = GetEntry(entryIndex);
             return true;
         }
+
         entry = default;
         return false;
     }
@@ -3787,8 +3915,10 @@ internal ref struct ProtobufUnknownFieldSetState
             {
                 return bucket;
             }
+
             bucket = (bucket + 1) & (_bucketCapacity - 1);
         }
+
         return bucket;
     }
 
@@ -3814,6 +3944,7 @@ internal ref struct ProtobufUnknownFieldSetState
         {
             entries[index] = GetEntry(index);
         }
+
         var buckets = ArrayPool<int>.Shared.Rent(bucketCapacity);
         buckets.AsSpan(0, bucketCapacity).Fill(-1);
         for (var index = 0; index < _entryCount; index++)
@@ -3824,6 +3955,7 @@ internal ref struct ProtobufUnknownFieldSetState
             {
                 bucket = (bucket + 1) & (bucketCapacity - 1);
             }
+
             buckets[bucket] = index;
         }
 
@@ -3831,10 +3963,12 @@ internal ref struct ProtobufUnknownFieldSetState
         {
             ArrayPool<Entry>.Shared.Return(_rentedEntries);
         }
+
         if (_rentedBuckets is not null)
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         _rentedEntries = entries;
         _rentedBuckets = buckets;
         _entryCapacity = entryCapacity;
@@ -3854,10 +3988,12 @@ internal ref struct ProtobufUnknownFieldSetState
         {
             values[index] = GetValue(index);
         }
+
         if (_rentedValues is not null)
         {
             ArrayPool<Value>.Shared.Return(_rentedValues, clearArray: true);
         }
+
         _rentedValues = values;
         _valueCapacity = valueCapacity;
     }
@@ -3932,14 +4068,17 @@ internal ref struct ProtobufUnknownFieldSetState
         {
             ArrayPool<Entry>.Shared.Return(_rentedEntries);
         }
+
         if (_rentedBuckets is not null)
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         if (_rentedValues is not null)
         {
             ArrayPool<Value>.Shared.Return(_rentedValues, clearArray: true);
         }
+
         _rentedEntries = null;
         _rentedBuckets = null;
         _rentedValues = null;
@@ -4052,9 +4191,11 @@ internal ref struct ProtobufSemanticMapState
                                     Payload = rentedValuePayload.AsMemory(0, mergedLength)
                                 };
                             }
+
                             value = new ProtobufSemanticFieldState(entryField, true);
                         }
                     }
+
                     if (!value.IsSet && valueDescriptor.FieldType == FieldType.Message)
                     {
                         value = new ProtobufSemanticFieldState(
@@ -4067,6 +4208,7 @@ internal ref struct ProtobufSemanticMapState
                                 0),
                             true);
                     }
+
                     AddOrReplace(key, value, rentedValuePayload);
                     rentedValuePayload = null;
                 }
@@ -4110,6 +4252,7 @@ internal ref struct ProtobufSemanticMapState
                 value = entry.Value;
                 return true;
             }
+
             bucket = (bucket + 1) & (_bucketCapacity - 1);
         }
 
@@ -4135,6 +4278,7 @@ internal ref struct ProtobufSemanticMapState
                     ArrayPool<byte>.Shared.Return(existing.RentedValuePayload);
                     _rentedValuePayloadCount--;
                 }
+
                 existing.Key = key;
                 existing.Value = value;
                 existing.RentedValuePayload = rentedValuePayload;
@@ -4142,9 +4286,11 @@ internal ref struct ProtobufSemanticMapState
                 {
                     _rentedValuePayloadCount++;
                 }
+
                 SetEntry(entryIndex, existing);
                 return;
             }
+
             bucket = (bucket + 1) & (_bucketCapacity - 1);
         }
 
@@ -4158,6 +4304,7 @@ internal ref struct ProtobufSemanticMapState
         {
             _rentedValuePayloadCount++;
         }
+
         SetBucket(bucket, Count++);
     }
 
@@ -4175,6 +4322,7 @@ internal ref struct ProtobufSemanticMapState
         {
             entries[index] = this[index];
         }
+
         var buckets = ArrayPool<int>.Shared.Rent(bucketCount);
         buckets.AsSpan(0, bucketCount).Fill(-1);
         for (var index = 0; index < Count; index++)
@@ -4184,6 +4332,7 @@ internal ref struct ProtobufSemanticMapState
             {
                 bucket = (bucket + 1) & (bucketCount - 1);
             }
+
             buckets[bucket] = index;
         }
 
@@ -4191,10 +4340,12 @@ internal ref struct ProtobufSemanticMapState
         {
             ArrayPool<ProtobufSemanticMapEntry>.Shared.Return(_rentedEntries, clearArray: true);
         }
+
         if (_rentedBuckets is not null)
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         _rentedEntries = entries;
         _rentedBuckets = buckets;
         _entryCapacity = entryCapacity;
@@ -4236,15 +4387,18 @@ internal ref struct ProtobufSemanticMapState
         {
             return (hash ^ (key.Boolean ? 1u : 0u)) * 16777619u;
         }
+
         if (key.Kind == ValidationCelValueKind.Number)
         {
             return (hash ^ unchecked((uint)key.Number.GetHashCode())) * 16777619u;
         }
+
         var bytes = key.Utf8Literal.Span;
         for (var index = 0; index < bytes.Length; index++)
         {
             hash = (hash ^ bytes[index]) * 16777619u;
         }
+
         return hash;
     }
 
@@ -4254,6 +4408,7 @@ internal ref struct ProtobufSemanticMapState
         {
             return false;
         }
+
         return left.Kind switch
         {
             ValidationCelValueKind.Boolean => left.Boolean == right.Boolean,
@@ -4274,17 +4429,21 @@ internal ref struct ProtobufSemanticMapState
                 {
                     ArrayPool<byte>.Shared.Return(entry.RentedValuePayload);
                 }
+
                 SetEntry(index, default);
             }
         }
+
         if (_rentedEntries is not null)
         {
             ArrayPool<ProtobufSemanticMapEntry>.Shared.Return(_rentedEntries, clearArray: true);
         }
+
         if (_rentedBuckets is not null)
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         _rentedEntries = null;
         _rentedBuckets = null;
         _entryCapacity = InitialEntryCapacity;
@@ -4317,14 +4476,17 @@ internal ref struct ProtobufRepeatedValueReader(
                 field = default;
                 return false;
             }
+
             if (field.Number != descriptor.FieldNumber)
             {
                 continue;
             }
+
             if (!ProtobufValidationValueDecoder.MatchesField(descriptor, field))
             {
                 continue;
             }
+
             if (field.WireType != ProtobufWireType.LengthDelimited ||
                 !ProtobufValidationValueDecoder.IsPackable(descriptor))
             {
@@ -4386,6 +4548,7 @@ internal ref struct ProtobufClosedEnumRepeatedValueReader(
                 return true;
             }
         }
+
         return false;
     }
 }
@@ -4400,6 +4563,7 @@ internal static class ProtobufMetaRuleParser
         {
             return [];
         }
+
         var data = options.ToByteArray();
         var reader = new ProtobufValidationWireReader(data);
         List<ValidationRule>? rules = null;
@@ -4410,6 +4574,7 @@ internal static class ProtobufMetaRuleParser
                 ReadMeta(field.Payload, ref rules);
             }
         }
+
         return rules ?? [];
     }
 
@@ -4438,6 +4603,7 @@ internal static class ProtobufMetaRuleParser
             {
                 continue;
             }
+
             var value = Encoding.UTF8.GetString(field.Payload.Span);
             switch (field.Number)
             {
@@ -4523,6 +4689,7 @@ internal ref struct ProtobufValidationWireReader
                 {
                     throw InvalidPayload("length exceeds Int32.MaxValue");
                 }
+
                 EnsureRemaining(span, (int)length);
                 var payload = _source.Slice(_offset, (int)length);
                 _offset += (int)length;
@@ -4559,6 +4726,7 @@ internal ref struct ProtobufValidationWireReader
             {
                 throw InvalidPayload("truncated varint");
             }
+
             var current = source[offset++];
             value |= (ulong)(current & 0x7f) << shift;
             if ((current & 0x80) == 0)
@@ -4566,6 +4734,7 @@ internal ref struct ProtobufValidationWireReader
                 return value;
             }
         }
+
         throw InvalidPayload("varint exceeds 10 bytes");
     }
 
@@ -4593,11 +4762,13 @@ internal ref struct ProtobufValidationWireReader
                 {
                     throw InvalidPayload("mismatched end-group tag");
                 }
+
                 return _source.Slice(payloadStart, tagStart - payloadStart);
             }
 
             SkipValue(source, number, wireType, remainingDepth);
         }
+
         throw InvalidPayload("unterminated group");
     }
 
@@ -4622,6 +4793,7 @@ internal ref struct ProtobufValidationWireReader
                 {
                     throw InvalidPayload("length exceeds Int32.MaxValue");
                 }
+
                 EnsureRemaining(source, (int)length);
                 _offset += (int)length;
                 break;
@@ -4676,6 +4848,7 @@ internal ref struct ProtobufValidationPath
         {
             _buffer[Length++] = '.';
         }
+
         name.AsSpan().CopyTo(_buffer[Length..]);
         Length += name.Length;
     }
@@ -4687,6 +4860,7 @@ internal ref struct ProtobufValidationPath
         {
             throw new InvalidOperationException("Could not format Protobuf validation path index.");
         }
+
         EnsureCapacity(written + 2);
         _buffer[Length++] = '[';
         digits[..written].CopyTo(_buffer[Length..]);
@@ -4719,6 +4893,7 @@ internal ref struct ProtobufValidationPath
                 out written,
                 provider: CultureInfo.InvariantCulture);
         }
+
         if (!success)
         {
             throw new InvalidOperationException("Could not format Protobuf validation map key.");
@@ -4759,6 +4934,7 @@ internal ref struct ProtobufValidationPath
                 _buffer[destination--] = '\\';
             }
         }
+
         Length = start + decoded + escapes;
         _buffer[Length++] = '"';
         _buffer[Length++] = ']';
@@ -4774,6 +4950,7 @@ internal ref struct ProtobufValidationPath
         {
             ArrayPool<char>.Shared.Return(_rented);
         }
+
         _rented = null;
         _buffer = default;
     }
@@ -4785,12 +4962,14 @@ internal ref struct ProtobufValidationPath
         {
             return;
         }
+
         var replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
         _buffer[..Length].CopyTo(replacement);
         if (_rented is not null)
         {
             ArrayPool<char>.Shared.Return(_rented);
         }
+
         _rented = replacement;
         _buffer = replacement;
     }
@@ -4820,6 +4999,7 @@ internal ref struct ProtobufRepeatedIndexes
         {
             ArrayPool<int>.Shared.Return(_rented, clearArray: true);
         }
+
         _rented = null;
         _indexes = default;
     }
@@ -4830,6 +5010,7 @@ internal ref struct ProtobufRepeatedIndexes
         {
             return;
         }
+
         var replacement = ArrayPool<int>.Shared.Rent(Math.Max(required, _indexes.Length * 2));
         replacement.AsSpan().Clear();
         _indexes.CopyTo(replacement);
@@ -4837,6 +5018,7 @@ internal ref struct ProtobufRepeatedIndexes
         {
             ArrayPool<int>.Shared.Return(_rented, clearArray: true);
         }
+
         _rented = replacement;
         _indexes = replacement;
     }

@@ -92,6 +92,7 @@ internal sealed class CachingStringDeserializer : ISerde<string>
         {
             slots >>= 1;
         }
+
         _observeTable = new uint[slots];
         // Start in observe mode: -1 routes every lookup through the observe serde.
         _inner = _observeSerde;

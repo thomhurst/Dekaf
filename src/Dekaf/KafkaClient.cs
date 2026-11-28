@@ -170,6 +170,7 @@ public sealed class KafkaClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Request timeout must be positive");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(timeout.TotalMilliseconds, int.MaxValue, nameof(timeout));
 
         _requestTimeoutMs = (int)timeout.TotalMilliseconds;
@@ -186,6 +187,7 @@ public sealed class KafkaClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -201,6 +203,7 @@ public sealed class KafkaClientBuilder
         {
             throw new ArgumentOutOfRangeException(nameof(backoff), "Maximum retry backoff cannot be negative");
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(backoff.TotalMilliseconds, int.MaxValue, nameof(backoff));
         _retryBackoffMaxMs = (int)backoff.TotalMilliseconds;
         return this;
@@ -524,6 +527,7 @@ public sealed class KafkaClientBuilder
             _maxConnectionsPerBroker = Math.Max(_maxConnectionsPerBroker, connectionsPerBroker);
             _producerMaxConnectionsPerBroker = Math.Max(_producerMaxConnectionsPerBroker, connectionsPerBroker);
         }
+
         return this;
     }
 
@@ -650,11 +654,13 @@ public sealed class KafkaClientBuilder
         {
             throw new InvalidOperationException("Bootstrap servers must be specified. Call WithBootstrapServers() before Build().");
         }
+
         if (_maxConnectionsPerBroker < _connectionsPerBroker)
         {
             throw new InvalidOperationException(
                 $"MaxConnectionsPerBroker ({_maxConnectionsPerBroker}) must be >= ConnectionsPerBroker ({_connectionsPerBroker}).");
         }
+
         var reconnectBackoffMaxMs = ReconnectBackoffValidation.ResolveMaximumMilliseconds(
             _reconnectBackoffMs,
             _reconnectBackoffMaxMs,

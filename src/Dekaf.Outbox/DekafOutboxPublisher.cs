@@ -176,6 +176,7 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
                 {
                     DekafDiagnostics.RecordException(activity, ex);
                 }
+
                 firstError ??= ex;
             }
             finally

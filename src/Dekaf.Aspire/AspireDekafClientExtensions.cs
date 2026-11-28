@@ -72,10 +72,12 @@ public static class AspireDekafClientExtensions
             {
                 client.WithLoggerFactory(loggerFactory);
             }
+
             if (settings.ConnectionString is not null)
             {
                 client.WithBootstrapServers(settings.ConnectionString);
             }
+
             configureBuilder?.Invoke(services, client);
             return client.Build();
         }

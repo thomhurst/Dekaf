@@ -145,18 +145,22 @@ internal sealed class DynamoDbOutboxSchema
         {
             item[Key] = Binary(message.Key);
         }
+
         if (message.Value is not null)
         {
             item[Value] = Binary(message.Value);
         }
+
         if (message.Headers is not null)
         {
             item[Headers] = Binary(message.Headers);
         }
+
         if (message.Partition is { } partition)
         {
             item[Partition] = Number(partition);
         }
+
         return item;
     }
 

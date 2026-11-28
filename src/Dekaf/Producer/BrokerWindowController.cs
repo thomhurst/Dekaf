@@ -241,10 +241,12 @@ internal sealed class BrokerWindowController
             _windowBytes = _capBytes;
             _generation++;
         }
+
         if (_probeBaselineWindow > _capBytes)
         {
             _probeBaselineWindow = _capBytes;
         }
+
         if (_probeCandidateWindow > _capBytes)
         {
             _probeCandidateWindow = _capBytes;
@@ -622,6 +624,7 @@ internal sealed class BrokerWindowController
             {
                 _rejectedAcceleratedDescentBaseline = _probeBaselineWindow;
             }
+
             SetWindow(_probeBaselineWindow);
         }
 

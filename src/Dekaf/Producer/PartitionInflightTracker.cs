@@ -74,6 +74,7 @@ internal sealed class InflightEntry
         {
             return false;
         }
+
         InList = false;
         return true;
     }

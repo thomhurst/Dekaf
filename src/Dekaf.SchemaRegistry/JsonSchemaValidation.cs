@@ -135,12 +135,14 @@ public sealed class JsonSchemaValidationOptions
         {
             return null;
         }
+
         if (ruleExecutor is not null and not SchemaRegistryRuleExecutor &&
             !ReferenceEquals(ruleExecutor, SchemaRegistryMigrationRunner.MarkerRuleExecutor))
         {
             throw new NotSupportedException(
                 "Inline validation rules require SchemaRegistryRuleExecutor so domain and encoding rule boundaries are known.");
         }
+
         return GetValidatorFactory();
     }
 
@@ -230,6 +232,7 @@ internal sealed class JsonSchemaValidationPipelineValidator(
         {
             rulesValidator.ValidateRules(payload, schemaId, failFast);
         }
+
         schemaValidator?.Validate(payload.Span, schemaId);
         if (execution == ValidationRulesExecution.AfterDomainRules)
         {

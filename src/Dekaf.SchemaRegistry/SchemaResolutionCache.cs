@@ -219,6 +219,7 @@ internal sealed class SchemaResolutionCache<TValue>
                         : _maxCachedEntries;
                     Array.Resize(ref _evictionNodes, newCapacity);
                 }
+
                 index = _allocatedEntryCount++;
             }
 
@@ -231,6 +232,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 _oldestEntry = index;
             }
+
             _newestEntry = index;
             _evictionEntries.Add(key, index);
         }
@@ -249,6 +251,7 @@ internal sealed class SchemaResolutionCache<TValue>
         {
             _oldestEntry = node.Next;
         }
+
         if (node.Next >= 0)
         {
             _evictionNodes[node.Next].Previous = node.Previous;
@@ -386,6 +389,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 return true;
             }
+
             if (left is null || right is null)
             {
                 return false;
@@ -402,6 +406,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 return true;
             }
+
             if (left is null || right is null)
             {
                 return false;
@@ -465,6 +470,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 return false;
             }
+
             if (count == 0)
             {
                 return true;
@@ -503,6 +509,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 return false;
             }
+
             if (count == 0)
             {
                 return true;
@@ -541,6 +548,7 @@ internal sealed class SchemaResolutionCache<TValue>
             {
                 return false;
             }
+
             if (count == 0)
             {
                 return true;
@@ -700,6 +708,7 @@ internal static class SchemaDataContractFingerprintCache
         {
             return 0;
         }
+
         if (tags is not Dictionary<string, IReadOnlySet<string>> dictionary)
         {
             return RuntimeHelpers.GetHashCode(tags!);
@@ -725,6 +734,7 @@ internal static class SchemaDataContractFingerprintCache
         {
             return 0;
         }
+
         if (values is not Dictionary<string, string> dictionary)
         {
             return RuntimeHelpers.GetHashCode(values!);
@@ -750,6 +760,7 @@ internal static class SchemaDataContractFingerprintCache
         {
             return 0;
         }
+
         if (values is not HashSet<string> set)
         {
             return RuntimeHelpers.GetHashCode(values!);
