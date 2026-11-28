@@ -33,14 +33,17 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     // The internal admin client runs its own telemetry, so it inherits the consumer's metrics-push opt-out.
-    internal static AdminClientOptions CreateGroupConfigAdminOptions(ShareConsumerOptions options) => new()
+    internal static AdminClientOptions CreateGroupConfigAdminOptions(ShareConsumerOptions options)
     {
-        BootstrapServers = options.BootstrapServers,
-        RequestTimeoutMs = options.RequestTimeoutMs,
-        RetryBackoffMs = options.RetryBackoffMs,
-        RetryBackoffMaxMs = options.RetryBackoffMaxMs,
-        EnableMetricsPush = options.EnableMetricsPush
-    };
+        return new AdminClientOptions
+        {
+            BootstrapServers = options.BootstrapServers,
+            RequestTimeoutMs = options.RequestTimeoutMs,
+            RetryBackoffMs = options.RetryBackoffMs,
+            RetryBackoffMaxMs = options.RetryBackoffMaxMs,
+            EnableMetricsPush = options.EnableMetricsPush
+        };
+    }
 
     private async ValueTask ConfigureGroupAsync(CancellationToken cancellationToken)
     {
