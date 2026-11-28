@@ -37,10 +37,7 @@ public class ValueTaskSourcePoolTests
         var expectedException = new InvalidOperationException("Test exception");
         source.SetException(expectedException);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await source.Task.ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await source.Task.ConfigureAwait(false));
     }
 
     [Test]

@@ -48,11 +48,14 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         builder.Services.AddSingleton(new TestTopicHolder(topic));
         builder.Services.AddDekaf(dekaf =>
         {
-            void ConfigureConsumer(ConsumerBuilder<string, string> consumer) => consumer
-                .WithBootstrapServers(KafkaContainer.BootstrapServers)
-                .WithGroupId(groupId)
-                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
-                .WithQueuedMinMessages(queuedMinMessages);
+            void ConfigureConsumer(ConsumerBuilder<string, string> consumer)
+            {
+                consumer
+                    .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                    .WithGroupId(groupId)
+                    .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                    .WithQueuedMinMessages(queuedMinMessages);
+            }
 
             // Leave commit mode, interval and offset storage at their defaults.
             if (keyed)
@@ -241,10 +244,13 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         builder.Services.AddSingleton<TestTopicHolder>(new TestTopicHolder(topic));
         builder.Services.AddDekaf(dekaf =>
         {
-            void Configure(ConsumerBuilder<string, string> consumer) => consumer
-                .WithBootstrapServers(KafkaContainer.BootstrapServers)
-                .WithGroupId(groupId)
-                .WithAutoOffsetReset(AutoOffsetReset.Earliest);
+            void Configure(ConsumerBuilder<string, string> consumer)
+            {
+                consumer
+                    .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                    .WithGroupId(groupId)
+                    .WithAutoOffsetReset(AutoOffsetReset.Earliest);
+            }
 
             dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(firstServiceKey, Configure);
             dekaf.AddConsumerService<ScaleOutConsumerService, string, string>(secondServiceKey, Configure);

@@ -326,8 +326,10 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
             return string.Empty;
         }
 
-        static string Tail(string value, int maxChars) =>
-            string.IsNullOrEmpty(value) || value.Length <= maxChars ? value : value[^maxChars..];
+        static string Tail(string value, int maxChars)
+        {
+            return string.IsNullOrEmpty(value) || value.Length <= maxChars ? value : value[^maxChars..];
+        }
     }
 
     public virtual async ValueTask DisposeAsync()

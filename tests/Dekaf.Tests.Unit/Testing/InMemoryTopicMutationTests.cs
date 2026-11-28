@@ -73,11 +73,14 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Create() => await admin.CreateTopicsAsync([new()
+        async Task Create()
         {
-            Name = "orders",
-            ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [partition] = [0] }
-        }], new() { ValidateOnly = validateOnly });
+            await admin.CreateTopicsAsync([new()
+                {
+                    Name = "orders",
+                    ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [partition] = [0] }
+                }], new() { ValidateOnly = validateOnly });
+        }
 
         var exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
@@ -95,15 +98,18 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Create() => await admin.CreateTopicsAsync([
-            new() { Name = "before" },
-            new()
-            {
-                Name = "invalid",
-                ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = multiple ? [0, 1] : [1] }
-            },
-            new() { Name = "after" }
-        ], new() { ValidateOnly = validateOnly });
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync([
+                    new() { Name = "before" },
+                    new()
+                    {
+                        Name = "invalid",
+                        ReplicaAssignments = new Dictionary<int, IReadOnlyList<int>> { [0] = multiple ? [0, 1] : [1] }
+                    },
+                    new() { Name = "after" }
+                ], new() { ValidateOnly = validateOnly });
+        }
 
         var exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidReplicaAssignment);
@@ -150,9 +156,12 @@ public sealed class InMemoryTopicMutationTests
         await using var admin = new InMemoryAdminClient(cluster);
         var originalId = (await admin.DescribeTopicsAsync(["orders"]))["orders"].TopicId;
 
-        async Task Create() => await admin.CreateTopicsAsync(
-            [new() { Name = "orders", NumPartitions = partitions }],
-            new() { ValidateOnly = validateOnly });
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync(
+                [new() { Name = "orders", NumPartitions = partitions }],
+                new() { ValidateOnly = validateOnly });
+        }
 
         var exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -195,7 +204,10 @@ public sealed class InMemoryTopicMutationTests
         await producer.ProduceAsync("orders", "key", "value");
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Create() => await admin.CreateTopicsAsync([new() { Name = "orders", NumPartitions = 12 }]);
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync([new() { Name = "orders", NumPartitions = 12 }]);
+        }
 
         var exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -212,9 +224,12 @@ public sealed class InMemoryTopicMutationTests
         cluster.CreateTopic("existing-last");
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Create() => await admin.CreateTopicsAsync(
-            [new() { Name = "before" }, new() { Name = "existing-first" }, new() { Name = "after" }, new() { Name = "existing-last" }],
-            new() { ValidateOnly = validateOnly });
+        async Task Create()
+        {
+            await admin.CreateTopicsAsync(
+                [new() { Name = "before" }, new() { Name = "existing-first" }, new() { Name = "after" }, new() { Name = "existing-last" }],
+                new() { ValidateOnly = validateOnly });
+        }
 
         var exception = await Assert.That(Create).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
@@ -240,7 +255,10 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Delete() => await admin.DeleteTopicsAsync(["missing"]);
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync(["missing"]);
+        }
 
         var exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -269,8 +287,11 @@ public sealed class InMemoryTopicMutationTests
         cluster.CreateTopic("after");
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Delete() => await admin.DeleteTopicsAsync(
-            ["before", "before", "missing", "after", "missing", "after"]);
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync(
+                ["before", "before", "missing", "after", "missing", "after"]);
+        }
 
         var exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -286,7 +307,10 @@ public sealed class InMemoryTopicMutationTests
         cluster.CreateTopic("after");
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Delete() => await admin.DeleteTopicsAsync(["before", "missing-first", "after", "missing-last"]);
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync(["before", "missing-first", "after", "missing-last"]);
+        }
 
         var exception = await Assert.That(Delete).Throws<KafkaException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);

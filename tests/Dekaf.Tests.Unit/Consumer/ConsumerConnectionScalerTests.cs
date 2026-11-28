@@ -17,10 +17,7 @@ public sealed class ConsumerConnectionScalerTests
                 scaleUpCount++;
                 return ValueTask.CompletedTask;
             },
-            scaleDownAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            });
+            scaleDownAsync: ct => ValueTask.CompletedTask);
 
         scaler.ReportPipelineUtilization(3, 3);
         scaler.MaybeScale();
@@ -40,10 +37,7 @@ public sealed class ConsumerConnectionScalerTests
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
-            scaleUpAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            },
+            scaleUpAsync: ct => ValueTask.CompletedTask,
             scaleDownAsync: ct =>
             {
                 scaleDownCount++;
@@ -74,10 +68,7 @@ public sealed class ConsumerConnectionScalerTests
                 scaleUpCount++;
                 return ValueTask.CompletedTask;
             },
-            scaleDownAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            });
+            scaleDownAsync: ct => ValueTask.CompletedTask);
 
         scaler.ReportPipelineUtilization(3, 3);
         scaler.TestAdvanceTime(TimeSpan.FromSeconds(6));
@@ -99,10 +90,7 @@ public sealed class ConsumerConnectionScalerTests
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
-            scaleUpAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            },
+            scaleUpAsync: ct => ValueTask.CompletedTask,
             scaleDownAsync: ct =>
             {
                 scaleDownCount++;
@@ -128,10 +116,7 @@ public sealed class ConsumerConnectionScalerTests
                 scaleUpCount++;
                 return ValueTask.CompletedTask;
             },
-            scaleDownAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            });
+            scaleDownAsync: ct => ValueTask.CompletedTask);
 
         // First scale-up
         scaler.ReportPipelineUtilization(3, 3);
@@ -166,10 +151,7 @@ public sealed class ConsumerConnectionScalerTests
                 scaleUpCount++;
                 return ValueTask.CompletedTask;
             },
-            scaleDownAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            });
+            scaleDownAsync: ct => ValueTask.CompletedTask);
 
         scaler.ReportPipelineUtilization(3, 3);
         scaler.TestAdvanceTime(TimeSpan.FromSeconds(3));
@@ -193,10 +175,7 @@ public sealed class ConsumerConnectionScalerTests
                 scaleUpCount++;
                 return ValueTask.CompletedTask;
             },
-            scaleDownAsync: ct =>
-            {
-                return ValueTask.CompletedTask;
-            });
+            scaleDownAsync: ct => ValueTask.CompletedTask);
 
         scaler.ReportPipelineUtilization(3, 3);
         scaler.TestAdvanceTime(TimeSpan.FromSeconds(6));

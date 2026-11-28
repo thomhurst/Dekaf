@@ -200,10 +200,7 @@ public class AddConsumerServiceTests
 
         var services = new ServiceCollection();
 
-        services.AddDekaf(builder =>
-        {
-            builder.AddConsumerService<TestService, string, string>(configuration);
-        });
+        services.AddDekaf(builder => builder.AddConsumerService<TestService, string, string>(configuration));
 
         await Assert.That(services.Any(d =>
             d.ServiceType == typeof(IKafkaConsumer<string, string>) &&

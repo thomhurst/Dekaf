@@ -62,12 +62,14 @@ public sealed class ProducerLeakEdgeCaseTests
             Task<AppenderResult> StartAppender(
                 int appenderId,
                 CancellationToken token,
-                TaskCompletionSource? reservationWaitObserved = null) =>
-                Task.Run(
+                TaskCompletionSource? reservationWaitObserved = null)
+            {
+                return Task.Run(
                     () => LeakGateHarness.RunAppenderAsync(
                         accumulator, completionPool, counters, appenderId, MessagesPerAppender,
                         PartitionCount, ValueSize, Topic, token, reservationWaitObserved),
                     cancellationToken);
+            }
 
             var survivorTasks = new[] { StartAppender(0, cancellationToken), StartAppender(1, cancellationToken) };
 

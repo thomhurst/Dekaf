@@ -1110,7 +1110,10 @@ public sealed class InMemoryKafkaClusterTests
         await admin.CreateTopicsAsync([new NewTopic { Name = "events", NumPartitions = 1 }]);
         var topicId = (await admin.ListTopicsAsync()).Single().TopicId;
 
-        async Task Delete() => await admin.DeleteTopicsAsync([topicId, Guid.Empty]);
+        async Task Delete()
+        {
+            await admin.DeleteTopicsAsync([topicId, Guid.Empty]);
+        }
 
         await Assert.That(Delete).Throws<ArgumentException>();
         await Assert.That(await admin.ListTopicsAsync()).Contains(topic => topic.TopicId == topicId);

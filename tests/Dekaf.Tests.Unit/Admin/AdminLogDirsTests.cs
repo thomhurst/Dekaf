@@ -87,7 +87,10 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeReplicaLogDirsAsync(null!);
+        async Task Act()
+        {
+            await context.Client.DescribeReplicaLogDirsAsync(null!);
+        }
 
         await Assert.That(Act).Throws<ArgumentNullException>();
     }
@@ -97,7 +100,10 @@ public sealed class AdminLogDirsTests
     {
         var client = Substitute.For<IAdminClient>();
 
-        async Task Act() => await client.DescribeReplicaLogDirsAsync([]);
+        async Task Act()
+        {
+            await client.DescribeReplicaLogDirsAsync([]);
+        }
 
         await Assert.That(Act).Throws<NotSupportedException>();
     }
@@ -196,8 +202,11 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeReplicaLogDirsAsync(
-            [new TopicPartitionReplica(topic, partition, brokerId)]);
+        async Task Act()
+        {
+            await context.Client.DescribeReplicaLogDirsAsync(
+                [new TopicPartitionReplica(topic, partition, brokerId)]);
+        }
 
         await Assert.That(Act).Throws<ArgumentException>();
     }
@@ -209,9 +218,12 @@ public sealed class AdminLogDirsTests
         using var cancellationSource = new CancellationTokenSource();
         await cancellationSource.CancelAsync();
 
-        async Task Act() => await context.Client.DescribeReplicaLogDirsAsync(
-            [new TopicPartitionReplica("topic-a", 0, 1)],
-            cancellationSource.Token);
+        async Task Act()
+        {
+            await context.Client.DescribeReplicaLogDirsAsync(
+                [new TopicPartitionReplica("topic-a", 0, 1)],
+                cancellationSource.Token);
+        }
 
         await Assert.That(Act).Throws<OperationCanceledException>();
     }
@@ -222,8 +234,11 @@ public sealed class AdminLogDirsTests
         await using var context = new AdminTestContext();
         context.FailNextDescribe(new KafkaTimeoutException("Describe replica log directories timed out."));
 
-        async Task Act() => await context.Client.DescribeReplicaLogDirsAsync(
-            [new TopicPartitionReplica("topic-a", 0, 1)]);
+        async Task Act()
+        {
+            await context.Client.DescribeReplicaLogDirsAsync(
+                [new TopicPartitionReplica("topic-a", 0, 1)]);
+        }
 
         await Assert.That(Act).Throws<KafkaTimeoutException>();
     }
@@ -292,7 +307,10 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeLogDirsAsync(null!);
+        async Task Act()
+        {
+            await context.Client.DescribeLogDirsAsync(null!);
+        }
 
         await Assert.That(Act).Throws<ArgumentNullException>();
     }
@@ -302,7 +320,10 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeLogDirsAsync([-1]);
+        async Task Act()
+        {
+            await context.Client.DescribeLogDirsAsync([-1]);
+        }
 
         await Assert.That(Act).Throws<ArgumentOutOfRangeException>();
     }
@@ -312,9 +333,12 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeLogDirsAsync(
-            [1],
-            [new TopicPartition("topic-a", -1)]);
+        async Task Act()
+        {
+            await context.Client.DescribeLogDirsAsync(
+                [1],
+                [new TopicPartition("topic-a", -1)]);
+        }
 
         await Assert.That(Act).Throws<ArgumentOutOfRangeException>();
     }
@@ -324,7 +348,10 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.AlterReplicaLogDirsAsync(null!);
+        async Task Act()
+        {
+            await context.Client.AlterReplicaLogDirsAsync(null!);
+        }
 
         await Assert.That(Act).Throws<ArgumentNullException>();
     }
@@ -334,10 +361,13 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+        async Task Act()
         {
-            [new TopicPartitionReplica("topic-a", 0, -1)] = "/data-1"
-        });
+            await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+            {
+                [new TopicPartitionReplica("topic-a", 0, -1)] = "/data-1"
+            });
+        }
 
         await Assert.That(Act).Throws<ArgumentOutOfRangeException>();
     }
@@ -347,10 +377,13 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+        async Task Act()
         {
-            [new TopicPartitionReplica("topic-a", 0, 1)] = " "
-        });
+            await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+            {
+                [new TopicPartitionReplica("topic-a", 0, 1)] = " "
+            });
+        }
 
         await Assert.That(Act).Throws<ArgumentException>();
     }

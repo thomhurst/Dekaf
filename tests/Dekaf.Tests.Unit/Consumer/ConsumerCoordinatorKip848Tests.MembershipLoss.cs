@@ -1512,9 +1512,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             return ValueTask.CompletedTask;
         }
 
-        static string Names(IEnumerable<TopicPartition> partitions) => string.Join(',', partitions
-            .OrderBy(static partition => partition.Partition)
-            .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+        static string Names(IEnumerable<TopicPartition> partitions)
+        {
+            return string.Join(',', partitions
+                .OrderBy(static partition => partition.Partition)
+                .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+        }
     }
 
     [Test]
@@ -2133,10 +2136,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         ValueTask Record(string callback, IEnumerable<TopicPartition> partitions)
         {
-            static string Names(IEnumerable<TopicPartition> tps) => string.Join(
-                ',',
-                tps.OrderBy(static partition => partition.Partition)
-                    .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            static string Names(IEnumerable<TopicPartition> tps)
+            {
+                return string.Join(
+                    ',',
+                    tps.OrderBy(static partition => partition.Partition)
+                        .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            }
 
             lock (calls)
             {
@@ -2222,10 +2228,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         ValueTask Record(string callback, IEnumerable<TopicPartition> partitions)
         {
-            static string Names(IEnumerable<TopicPartition> tps) => string.Join(
-                ',',
-                tps.OrderBy(static partition => partition.Partition)
-                    .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            static string Names(IEnumerable<TopicPartition> tps)
+            {
+                return string.Join(
+                    ',',
+                    tps.OrderBy(static partition => partition.Partition)
+                        .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            }
 
             lock (calls)
             {
@@ -2276,10 +2285,13 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 
         ValueTask Record(string callback, IEnumerable<TopicPartition> partitions)
         {
-            static string Names(IEnumerable<TopicPartition> tps) => string.Join(
-                ',',
-                tps.OrderBy(static partition => partition.Partition)
-                    .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            static string Names(IEnumerable<TopicPartition> tps)
+            {
+                return string.Join(
+                    ',',
+                    tps.OrderBy(static partition => partition.Partition)
+                        .Select(static partition => $"{partition.Topic}-{partition.Partition}"));
+            }
 
             lock (calls)
             {

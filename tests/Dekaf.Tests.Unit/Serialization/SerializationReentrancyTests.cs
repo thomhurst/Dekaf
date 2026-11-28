@@ -29,10 +29,7 @@ public sealed class SerializationReentrancyTests
         }));
         var inner = new Dekaf.Serialization.Json.JsonSerializer<Payload>(innerOptions);
         var nested = new ArrayBufferWriter<byte>();
-        var converter = new CallbackConverter(() =>
-        {
-            inner.Serialize(new Payload("inner"), ref nested, Context);
-        });
+        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, Context));
         var outer = new Dekaf.Serialization.Json.JsonSerializer<Payload>(Options(converter));
         var output = new ArrayBufferWriter<byte>();
         Exception? error = null;
@@ -121,10 +118,7 @@ public sealed class SerializationReentrancyTests
         });
         await using var inner = new JsonSchemaRegistrySerializer<Payload>(registry, "{}", Options(innerConverter));
         var nested = new ArrayBufferWriter<byte>();
-        var converter = new CallbackConverter(() =>
-        {
-            inner.Serialize(new Payload("inner"), ref nested, Context);
-        });
+        var converter = new CallbackConverter(() => inner.Serialize(new Payload("inner"), ref nested, Context));
         await using var outer = new JsonSchemaRegistrySerializer<Payload>(registry, "{}", Options(converter));
         var prepared = (IAsyncSerializerPreparationAdmission<Payload>)outer;
         _ = await inner.PrepareAsync(Context.Topic, new Payload("inner"));

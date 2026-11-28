@@ -45,9 +45,12 @@ public sealed class PartitionedRecordLifetimeTests
         await using var ownedConsumer = consumer;
         var consumerType = consumer.GetType();
 
-        System.Reflection.FieldInfo Field(string name) => consumerType.GetField(name,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException($"{name} field not found.");
+        System.Reflection.FieldInfo Field(string name)
+        {
+            return consumerType.GetField(name,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"{name} field not found.");
+        }
 
         Field("_initialized").SetValue(consumer, true);
         consumer.Assign(pending.TopicPartition);

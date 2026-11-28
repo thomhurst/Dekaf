@@ -395,30 +395,33 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             Topics = topics
         };
 
-        static TopicMetadata CreateTopic(string name, Guid topicId) => new()
+        static TopicMetadata CreateTopic(string name, Guid topicId)
         {
-            Name = name,
-            TopicId = topicId,
-            ErrorCode = ErrorCode.None,
-            Partitions =
-            [
-                new PartitionMetadata
-                {
-                    PartitionIndex = 0,
-                    LeaderId = 0,
-                    ErrorCode = ErrorCode.None,
-                    ReplicaNodes = [0],
-                    IsrNodes = [0]
-                },
-                new PartitionMetadata
-                {
-                    PartitionIndex = 1,
-                    LeaderId = 0,
-                    ErrorCode = ErrorCode.None,
-                    ReplicaNodes = [0],
-                    IsrNodes = [0]
-                }
-            ]
-        };
+            return new()
+            {
+                Name = name,
+                TopicId = topicId,
+                ErrorCode = ErrorCode.None,
+                Partitions =
+                [
+                    new PartitionMetadata
+                    {
+                        PartitionIndex = 0,
+                        LeaderId = 0,
+                        ErrorCode = ErrorCode.None,
+                        ReplicaNodes = [0],
+                        IsrNodes = [0]
+                    },
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 1,
+                            LeaderId = 0,
+                            ErrorCode = ErrorCode.None,
+                            ReplicaNodes = [0],
+                            IsrNodes = [0]
+                        }
+                ]
+            };
+        }
     }
 }

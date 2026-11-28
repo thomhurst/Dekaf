@@ -61,10 +61,7 @@ public sealed class ShareGroupHeartbeatRequest : IKafkaRequest<ShareGroupHeartbe
 
         writer.WriteCompactNullableArray(
             SubscribedTopicNames,
-            static (ref KafkaProtocolWriter w, string topic) =>
-            {
-                w.WriteCompactString(topic);
-            });
+            static (ref KafkaProtocolWriter w, string topic) => w.WriteCompactString(topic));
 
         writer.WriteEmptyTaggedFields();
     }

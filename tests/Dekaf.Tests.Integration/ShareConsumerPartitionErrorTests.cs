@@ -94,10 +94,13 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
         }
         await Assert.That(CountOldLeaderRequests(closeApi)).IsEqualTo(beforeClose + 1);
 
-        int CountOldLeaderRequests(ApiKey expectedApi) => logs.Entries.Count(entry =>
-            entry.EventId.Id == KafkaConnection.SendingRequestEventId
-            && entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey) && apiKey == expectedApi
-            && entry.TryGetProperty<int>("Port", out var port) && port == oldLeaderPort);
+        int CountOldLeaderRequests(ApiKey expectedApi)
+        {
+            return logs.Entries.Count(entry =>
+                entry.EventId.Id == KafkaConnection.SendingRequestEventId
+                && entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey) && apiKey == expectedApi
+                && entry.TryGetProperty<int>("Port", out var port) && port == oldLeaderPort);
+        }
     }
 
     [Test]

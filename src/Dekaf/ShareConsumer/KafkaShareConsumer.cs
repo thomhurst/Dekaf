@@ -3111,9 +3111,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
 
         static bool IsStaleAcquisition(Dictionary<TopicPartition, TException> errors, TopicPartition topicPartition)
-            => errors.TryGetValue(topicPartition, out var error)
-               && error is KafkaException { ErrorCode: { } errorCode }
-               && IsAcquisitionLostError(errorCode);
+        {
+            return errors.TryGetValue(topicPartition, out var error)
+                && error is KafkaException { ErrorCode: { } errorCode }
+                && IsAcquisitionLostError(errorCode);
+        }
     }
 
     // A dropped acknowledgement never reaches ApplySuccessfulAcknowledgements, which would

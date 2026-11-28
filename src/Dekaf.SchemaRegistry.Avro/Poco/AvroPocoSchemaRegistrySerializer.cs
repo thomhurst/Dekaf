@@ -320,8 +320,10 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
 
         static async ValueTask<SerializerPreparationAdmission> AwaitAdmissionAsync(
             AvroPocoSchemaRegistrySerializer<T, TCodec> serializer,
-            ValueTask<ResolvedSchemaContext> pending) =>
-            serializer.ToAdmission(await pending.ConfigureAwait(false));
+            ValueTask<ResolvedSchemaContext> pending)
+        {
+            return serializer.ToAdmission(await pending.ConfigureAwait(false));
+        }
     }
 
     /// <inheritdoc />

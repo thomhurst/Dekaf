@@ -97,7 +97,10 @@ public sealed class SchemaRegistryHttpPipelineTests
             .Throws<InvalidOperationException>()
             .WithMessage("handler failure");
 
-        async Task SendAsync() => _ = await client.GetAllSubjectsAsync();
+        async Task SendAsync()
+        {
+            _ = await client.GetAllSubjectsAsync();
+        }
     }
 
     [Test]

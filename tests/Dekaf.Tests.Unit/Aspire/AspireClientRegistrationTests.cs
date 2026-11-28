@@ -54,10 +54,15 @@ public class AspireClientRegistrationTests
             ("Aspire:Dekaf:Producer:Config:ClientId", "configured"));
         builder.Services.AddSingleton(new ClientName("from-services"));
 
-        void Settings(DekafProducerSettings settings) => settings.ConnectionString = "settings:9092";
+        void Settings(DekafProducerSettings settings)
+        {
+            settings.ConnectionString = "settings:9092";
+        }
 
-        void Configure(IServiceProvider services, ProducerBuilder<string, string> producer) =>
+        void Configure(IServiceProvider services, ProducerBuilder<string, string> producer)
+        {
             producer.WithClientId(services.GetRequiredService<ClientName>().Value);
+        }
 
         if (keyed)
         {

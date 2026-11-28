@@ -45,10 +45,7 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-        {
-            Console.WriteLine($"UNHANDLED EXCEPTION: {e.ExceptionObject}");
-        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.WriteLine($"UNHANDLED EXCEPTION: {e.ExceptionObject}");
 
         // A task exception nobody awaited means a background failure escaped every
         // error path — collected here and escalated to a run failure at the end.
@@ -58,10 +55,7 @@ public static class Program
             e.SetObserved();
         };
 
-        Console.CancelKeyPress += (_, e) =>
-        {
-            Console.WriteLine("CANCEL KEY PRESSED");
-        };
+        Console.CancelKeyPress += (_, e) => Console.WriteLine("CANCEL KEY PRESSED");
 
         try
         {
@@ -259,42 +253,45 @@ public static class Program
             ? tmpfsBytes * 2 / 3
             : StressTestOptions.DefaultRoundTripSteadyMaxLogBytes;
 
-        StressTestOptions BuildTestOptions(IStressTestScenario scenario, int connectionsPerBroker, string topic) => new()
+        StressTestOptions BuildTestOptions(IStressTestScenario scenario, int connectionsPerBroker, string topic)
         {
-            OutputDirectory = options.OutputPath,
-            TelemetryReceiverEndpoint = kafka.TelemetryReceiverEndpoint,
-            BootstrapServers = kafka.BootstrapServers,
-            Topic = topic,
-            DurationMinutes = options.DurationMinutes,
-            ProducerWarmupSeconds = options.ProducerWarmupSeconds,
-            MessageSizeBytes = options.MessageSizeBytes,
-            Partitions = options.Partitions,
-            KeyedShape = options.KeyedShape,
-            KeyedRecordsPerPartition = options.KeyedRecordsPerPartition,
-            LingerMs = options.LingerMs,
-            BatchSize = options.BatchSize,
-            ConsumerSeedBatchSizeBytes = UsesProducerTopic(scenario.Name) ? null : ConsumerSeedBatchSizeBytes,
-            Compression = options.Compression,
-            BrokerCount = options.Brokers,
-            ConnectionsPerBroker = connectionsPerBroker,
-            AdaptiveConnections = options.AdaptiveConnections && connectionsPerBroker == 1,
-            RoundTripSteadySeconds = options.RoundTripSteadySeconds,
-            RoundTripSteadyMaxLogBytes = roundTripSteadyMaxLogBytes,
-            EnableProducerDeliveryDiagnostics = options.EnableProducerDeliveryDiagnostics,
-            EnableConsumerFetchDiagnostics = options.EnableConsumerFetchDiagnostics,
-            ProgressWatchdog = progressWatchdog,
-            SoakMessagesPerSecond = options.SoakMessagesPerSecond,
-            ResourceSampleIntervalSeconds = options.ResourceSampleIntervalSeconds,
-            ResourceTrendThresholds = new ResourceTrendThresholds
+            return new()
             {
-                WarmupMinutes = options.SoakWarmupMinutes,
-                MinimumSampleCount = options.SoakMinimumSamples,
-                MaxWorkingSetSlopeMibPerHour = options.MaxWorkingSetSlopeMibPerHour,
-                MaxGcHeapSlopeMibPerHour = options.MaxGcHeapSlopeMibPerHour,
-                MaxLohSlopeMibPerHour = options.MaxLohSlopeMibPerHour,
-                MaxThroughputDecayPercentPerHour = options.MaxThroughputDecayPercentPerHour
-            }
-        };
+                OutputDirectory = options.OutputPath,
+                TelemetryReceiverEndpoint = kafka.TelemetryReceiverEndpoint,
+                BootstrapServers = kafka.BootstrapServers,
+                Topic = topic,
+                DurationMinutes = options.DurationMinutes,
+                ProducerWarmupSeconds = options.ProducerWarmupSeconds,
+                MessageSizeBytes = options.MessageSizeBytes,
+                Partitions = options.Partitions,
+                KeyedShape = options.KeyedShape,
+                KeyedRecordsPerPartition = options.KeyedRecordsPerPartition,
+                LingerMs = options.LingerMs,
+                BatchSize = options.BatchSize,
+                ConsumerSeedBatchSizeBytes = UsesProducerTopic(scenario.Name) ? null : ConsumerSeedBatchSizeBytes,
+                Compression = options.Compression,
+                BrokerCount = options.Brokers,
+                ConnectionsPerBroker = connectionsPerBroker,
+                AdaptiveConnections = options.AdaptiveConnections && connectionsPerBroker == 1,
+                RoundTripSteadySeconds = options.RoundTripSteadySeconds,
+                RoundTripSteadyMaxLogBytes = roundTripSteadyMaxLogBytes,
+                EnableProducerDeliveryDiagnostics = options.EnableProducerDeliveryDiagnostics,
+                EnableConsumerFetchDiagnostics = options.EnableConsumerFetchDiagnostics,
+                ProgressWatchdog = progressWatchdog,
+                SoakMessagesPerSecond = options.SoakMessagesPerSecond,
+                ResourceSampleIntervalSeconds = options.ResourceSampleIntervalSeconds,
+                ResourceTrendThresholds = new ResourceTrendThresholds
+                {
+                    WarmupMinutes = options.SoakWarmupMinutes,
+                    MinimumSampleCount = options.SoakMinimumSamples,
+                    MaxWorkingSetSlopeMibPerHour = options.MaxWorkingSetSlopeMibPerHour,
+                    MaxGcHeapSlopeMibPerHour = options.MaxGcHeapSlopeMibPerHour,
+                    MaxLohSlopeMibPerHour = options.MaxLohSlopeMibPerHour,
+                    MaxThroughputDecayPercentPerHour = options.MaxThroughputDecayPercentPerHour
+                }
+            };
+        }
 
         async Task<StressTestResult> RunScenarioAsync(IStressTestScenario scenario, int connectionsPerBroker)
         {

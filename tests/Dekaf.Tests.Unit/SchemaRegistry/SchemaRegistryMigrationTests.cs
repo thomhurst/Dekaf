@@ -720,11 +720,13 @@ public sealed class SchemaRegistryMigrationTests
     {
         ISchemaRegistryClient registry = new MockSchemaRegistryClient();
 
-        async Task LookupDeletedVersionAsync() =>
+        async Task LookupDeletedVersionAsync()
+        {
             _ = await registry.GetSchemaBySubjectAsync(
                 "orders-value",
                 "2",
                 ignoreDeletedSchemas: false);
+        }
 
         await Assert.That(LookupDeletedVersionAsync)
             .Throws<NotSupportedException>()

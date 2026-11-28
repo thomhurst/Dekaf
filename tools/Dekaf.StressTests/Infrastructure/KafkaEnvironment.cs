@@ -703,13 +703,15 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         // Keep in sync with the triage grep in .github/workflows/stress-tests.yml
         // (Broker Diagnostics step), which covers the workflow-managed single broker.
-        static bool IsInterestingLogLine(string line) =>
-            line.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("FATAL", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("No space", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("IOException", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("offline", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("shutdown", StringComparison.OrdinalIgnoreCase);
+        static bool IsInterestingLogLine(string line)
+        {
+            return line.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("FATAL", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("No space", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("IOException", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("offline", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("shutdown", StringComparison.OrdinalIgnoreCase);
+        }
 
         static IEnumerable<string> EnumerateLines(string text)
         {

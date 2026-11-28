@@ -2184,7 +2184,9 @@ public sealed partial class ShareConsumerRenewalTests
             return new ValueTask<TResponse>((TResponse)response);
 
             static async Task<TResponse> AwaitResponseAsync(Task<ShareAcknowledgeResponse> pending)
-                => (TResponse)(IKafkaResponse)await pending;
+            {
+                return (TResponse)(IKafkaResponse)await pending;
+            }
         }
 
         private ShareGroupHeartbeatResponse CaptureHeartbeat(ShareGroupHeartbeatRequest request)

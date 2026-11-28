@@ -10,10 +10,7 @@ public sealed class BrokerPrefetchSchedulerTests
         var scheduler = new BrokerPrefetchScheduler();
         var slowBrokerCanComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var slowStarted = scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () =>
-        {
-            await slowBrokerCanComplete.Task.ConfigureAwait(false);
-        });
+        var slowStarted = scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await slowBrokerCanComplete.Task.ConfigureAwait(false));
         var fastStarted = scheduler.TryStart(
             (BrokerId: 2, ConnectionIndex: 0),
             static () => Task.CompletedTask);

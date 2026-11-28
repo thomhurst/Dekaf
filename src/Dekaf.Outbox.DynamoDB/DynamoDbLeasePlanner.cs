@@ -123,7 +123,10 @@ internal static class DynamoDbLeasePlanner
         var share = shares[rank];
         var first = starts[rank];
 
-        bool InRange(int bucket) => bucket >= first && bucket < first + share;
+        bool InRange(int bucket)
+        {
+            return bucket >= first && bucket < first + share;
+        }
 
         // Keep the assigned range first. What an over-share relay hands back is then what its
         // peers are assigned, so a joining relay finds its own range free.

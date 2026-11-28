@@ -136,9 +136,12 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(connection.IsResponseAdmissionWaiting).IsFalse();
         await Assert.That(connection.IsConnected).IsTrue();
 
-        Task StartDrain(CancellationToken token) => (Task)typeof(KafkaConnection)
-            .GetMethod("DrainResponsesBeforeReauthenticationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(connection, [token])!;
+        Task StartDrain(CancellationToken token)
+        {
+            return (Task)typeof(KafkaConnection)
+                .GetMethod("DrainResponsesBeforeReauthenticationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(connection, [token])!;
+        }
     }
 
     [Test]

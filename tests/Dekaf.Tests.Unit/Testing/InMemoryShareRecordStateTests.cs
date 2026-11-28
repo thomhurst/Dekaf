@@ -466,10 +466,13 @@ public sealed class InMemoryShareRecordStateTests
             barrier?.Release();
         }
 
-        Task MutateAsync() => delete
-            ? admin.DeleteShareGroupOffsetsAsync("workers", ["shared"]).AsTask()
-            : admin.AlterShareGroupOffsetsAsync("workers",
-                [new ShareGroupOffsetAlteration { TopicPartition = new("shared", 0), StartOffset = 0 }]).AsTask();
+        Task MutateAsync()
+        {
+            return delete
+                ? admin.DeleteShareGroupOffsetsAsync("workers", ["shared"]).AsTask()
+                : admin.AlterShareGroupOffsetsAsync("workers",
+                    [new ShareGroupOffsetAlteration { TopicPartition = new("shared", 0), StartOffset = 0 }]).AsTask();
+        }
     }
 
     private static async Task LeaveAcknowledgementGap(InMemoryKafkaCluster cluster)

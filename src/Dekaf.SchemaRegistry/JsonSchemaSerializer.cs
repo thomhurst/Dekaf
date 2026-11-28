@@ -723,8 +723,10 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
         return AwaitPreparationAsync(preparation);
 
-        static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation) =>
+        static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation)
+        {
             _ = await preparation.ConfigureAwait(false);
+        }
     }
 
     ValueTask<SerializerPreparationAdmission>
@@ -745,8 +747,10 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
         static async ValueTask<SerializerPreparationAdmission> AwaitAdmissionAsync(
             JsonSchemaRegistrySerializer<T> serializer,
-            ValueTask<ResolvedSchemaContext> pending) =>
-            serializer.ToAdmission(await pending.ConfigureAwait(false));
+            ValueTask<ResolvedSchemaContext> pending)
+        {
+            return serializer.ToAdmission(await pending.ConfigureAwait(false));
+        }
     }
 
     public void Serialize<TWriter>(T value, ref TWriter destination, SerializationContext context)

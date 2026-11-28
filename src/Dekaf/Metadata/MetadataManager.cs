@@ -1079,10 +1079,13 @@ public sealed partial class MetadataManager : IAsyncDisposable
         var failureCount = 0;
         Exception? lastRefreshFailure = null;
 
-        int NextRetryDelayMs() => ExponentialRetryBackoff.CalculateDelayMilliseconds(
-            _options.RetryBackoffMs,
-            _options.RetryBackoffMaxMs,
-            ++failureCount);
+        int NextRetryDelayMs()
+        {
+            return ExponentialRetryBackoff.CalculateDelayMilliseconds(
+                _options.RetryBackoffMs,
+                _options.RetryBackoffMaxMs,
+                ++failureCount);
+        }
 
         try
         {

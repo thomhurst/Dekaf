@@ -95,12 +95,15 @@ public sealed class AdminDescribeTopicPartitionsTests
             partitionIndex: 1,
             nextCursor: repeatedCursor));
 
-        async Task Act() => await context.Client.DescribeTopicPartitionsAsync(
-            ["topic-a"],
-            new DescribeTopicPartitionsOptions
-            {
-                ResponsePartitionLimit = 1
-            });
+        async Task Act()
+        {
+            await context.Client.DescribeTopicPartitionsAsync(
+                ["topic-a"],
+                new DescribeTopicPartitionsOptions
+                {
+                    ResponsePartitionLimit = 1
+                });
+        }
 
         await Assert.That(Act).Throws<InvalidOperationException>();
         await Assert.That(context.RequestsOfType<DescribeTopicPartitionsRequest>().Count).IsEqualTo(2);
@@ -111,12 +114,15 @@ public sealed class AdminDescribeTopicPartitionsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeTopicPartitionsAsync(
-            [],
-            new DescribeTopicPartitionsOptions
-            {
-                ResponsePartitionLimit = 0
-            });
+        async Task Act()
+        {
+            await context.Client.DescribeTopicPartitionsAsync(
+                [],
+                new DescribeTopicPartitionsOptions
+                {
+                    ResponsePartitionLimit = 0
+                });
+        }
 
         await Assert.That(Act).Throws<ArgumentOutOfRangeException>();
     }
@@ -126,12 +132,15 @@ public sealed class AdminDescribeTopicPartitionsTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Act() => await context.Client.DescribeTopicPartitionsPageAsync(
-            [],
-            new DescribeTopicPartitionsPageOptions
-            {
-                ResponsePartitionLimit = 0
-            });
+        async Task Act()
+        {
+            await context.Client.DescribeTopicPartitionsPageAsync(
+                [],
+                new DescribeTopicPartitionsPageOptions
+                {
+                    ResponsePartitionLimit = 0
+                });
+        }
 
         await Assert.That(Act).Throws<ArgumentOutOfRangeException>();
     }

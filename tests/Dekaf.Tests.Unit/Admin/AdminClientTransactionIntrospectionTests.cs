@@ -881,7 +881,10 @@ public sealed class AdminClientTransactionIntrospectionTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Act() => await admin.ForceTerminateTransactionAsync("tx-unsupported-client");
+        async Task Act()
+        {
+            await admin.ForceTerminateTransactionAsync("tx-unsupported-client");
+        }
 
         await Assert.That(Act).Throws<NotSupportedException>();
     }

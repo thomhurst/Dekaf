@@ -377,31 +377,34 @@ public sealed partial class ShareConsumerCoordinatorTests
             Topics = topics
         };
 
-        static TopicMetadata CreateTopic(string name, Guid topicId) => new()
+        static TopicMetadata CreateTopic(string name, Guid topicId)
         {
-            ErrorCode = ErrorCode.None,
-            Name = name,
-            TopicId = topicId,
-            Partitions =
-            [
-                new PartitionMetadata
-                {
-                    ErrorCode = ErrorCode.None,
-                    PartitionIndex = 0,
-                    LeaderId = 0,
-                    ReplicaNodes = [0],
-                    IsrNodes = [0]
-                },
-                new PartitionMetadata
-                {
-                    ErrorCode = ErrorCode.None,
-                    PartitionIndex = 1,
-                    LeaderId = 0,
-                    ReplicaNodes = [0],
-                    IsrNodes = [0]
-                }
-            ]
-        };
+            return new()
+            {
+                ErrorCode = ErrorCode.None,
+                Name = name,
+                TopicId = topicId,
+                Partitions =
+                [
+                    new PartitionMetadata
+                    {
+                        ErrorCode = ErrorCode.None,
+                        PartitionIndex = 0,
+                        LeaderId = 0,
+                        ReplicaNodes = [0],
+                        IsrNodes = [0]
+                    },
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 1,
+                            LeaderId = 0,
+                            ReplicaNodes = [0],
+                            IsrNodes = [0]
+                        }
+                ]
+            };
+        }
     }
 
     private static async Task SendHeartbeatAsync(ShareConsumerCoordinator coordinator, CancellationToken cancellationToken)
