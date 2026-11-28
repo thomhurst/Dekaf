@@ -176,9 +176,12 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Describe() => await admin.DescribeTopicsAsync(
-            ["orders"],
-            new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+        async Task Describe()
+        {
+            await admin.DescribeTopicsAsync(
+                ["orders"],
+                new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+        }
 
         await Assert.That(Describe).Throws<InvalidOperationException>();
         await Assert.That(await admin.ListTopicsAsync()).IsEmpty();
