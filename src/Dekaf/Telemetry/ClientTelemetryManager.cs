@@ -190,6 +190,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
             return;
         }
+
         var completesStop = false;
         try
         {

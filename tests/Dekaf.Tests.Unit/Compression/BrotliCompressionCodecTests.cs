@@ -296,11 +296,20 @@ public class BrotliCompressionCodecTests
 
     private sealed class InvalidOperationBufferWriter(InvalidOperationException exception) : IBufferWriter<byte>
     {
-        public void Advance(int count) => throw exception;
+        public void Advance(int count)
+        {
+            throw exception;
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) => throw exception;
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            throw exception;
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => throw exception;
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            throw exception;
+        }
     }
 
     /// <summary>

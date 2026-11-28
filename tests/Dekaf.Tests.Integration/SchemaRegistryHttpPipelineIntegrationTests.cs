@@ -477,12 +477,14 @@ public sealed class SchemaRegistryTlsIntegrationTests
         await Assert.That(server.RequestText).Contains("Authorization: Basic dXNlcjpwYXNz");
     }
 
-    private static SchemaRegistryClient CreateFileTrustClient(string url, string caPath) =>
-        new(new SchemaRegistryConfig
+    private static SchemaRegistryClient CreateFileTrustClient(string url, string caPath)
+    {
+        return new(new SchemaRegistryConfig
         {
             Url = url,
             Tls = new SchemaRegistryTlsConfig { CaCertificatePath = caPath }
         });
+    }
 
     private static async Task<SchemaRegistryTlsConfig> CreateClientTlsConfigAsync(
         ClientCredentialSource source,
@@ -577,8 +579,10 @@ public sealed class SchemaRegistryTlsIntegrationTests
     private static X509Certificate2 CreateLeafCertificate(
         string subject,
         X509Certificate2 issuer,
-        bool server) =>
-        CreateLeafCertificateCore(subject, issuer, server, exportPrivateKey: false, out _);
+        bool server)
+    {
+        return CreateLeafCertificateCore(subject, issuer, server, exportPrivateKey: false, out _);
+    }
 
     private static X509Certificate2 CreateLeafCertificate(
         string subject,
@@ -757,8 +761,10 @@ public sealed class SchemaRegistryTlsIntegrationTests
             await stream.FlushAsync(_stopping.Token);
         }
 
-        private static bool ContainsHeaderTerminator(ReadOnlySpan<byte> bytes) =>
-            bytes.IndexOf("\r\n\r\n"u8) >= 0;
+        private static bool ContainsHeaderTerminator(ReadOnlySpan<byte> bytes)
+        {
+            return bytes.IndexOf("\r\n\r\n"u8) >= 0;
+        }
 
         private bool ValidateClientCertificate(X509Certificate? certificate, X509Chain? presentedChain)
         {

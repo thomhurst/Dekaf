@@ -58,6 +58,7 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
             // owned buckets from this coalesced advisory notification.
             _hints.AddUnknown();
         }
+
         Signal();
     }
 
@@ -74,6 +75,7 @@ internal sealed class OutboxRemoteNotifications(int bucketCount)
         {
             return count;
         }
+
         destination.Span[0] = -1;
         return 1;
     }

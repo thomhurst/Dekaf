@@ -20,6 +20,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         {
             return new(new Dictionary<string, ClassicGroupDescriptionResult>(StringComparer.Ordinal));
         }
+
         return ExecuteWithTimeoutAsync(
             token => DescribeClassicGroupsCoreAsync(groups, opts.IncludeAuthorizedOperations, token),
             opts.TimeoutMs, nameof(DescribeClassicGroupsAsync), cancellationToken);
@@ -40,6 +41,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 throw new ArgumentException($"Group ID '{group}' is duplicated.", nameof(groupIds));
             }
         }
+
         return groups;
     }
 
@@ -56,6 +58,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         {
             throw CancellationWithCause(exception, cancellationToken);
         }
+
         var results = new Dictionary<string, ClassicGroupDescriptionResult>(groupIds.Length, StringComparer.Ordinal);
         var retryErrors = new Dictionary<string, ClassicGroupDescriptionResult>(StringComparer.Ordinal);
         try
@@ -84,6 +87,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                     {
                         continue;
                     }
+
                     try
                     {
                         var coordinatorId = await discoveries[i].ConfigureAwait(false);
@@ -91,6 +95,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                         {
                             batches.Add(coordinatorId, batch = []);
                         }
+
                         batch.Add(groupId);
                     }
                     catch (KafkaException exception) when (exception.ErrorCode is { } code &&
@@ -109,10 +114,12 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                         fatalFailure ??= exception;
                     }
                 }
+
                 if (fatalFailure is not null)
                 {
                     ExceptionDispatchInfo.Capture(fatalFailure).Throw();
                 }
+
                 attemptToken.ThrowIfCancellationRequested();
 
                 var descriptions = new (int CoordinatorId, List<string> Groups, ValueTask<DescribeGroupsResponse> Operation)[batches.Count];
@@ -135,6 +142,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                             {
                                 continue;
                             }
+
                             if (group.ErrorCode.IsRetriable())
                             {
                                 retryErrors[group.GroupId] = ClassicGroupError(group.GroupId, group.ErrorCode, group.ErrorMessage);
@@ -149,6 +157,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                                     : ClassicGroupError(group.GroupId, group.ErrorCode, group.ErrorMessage);
                             }
                         }
+
                         foreach (var groupId in missing)
                         {
                             results[groupId] = ClassicGroupError(groupId, ErrorCode.UnknownServerError,
@@ -173,6 +182,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                                 retryErrors[groupId] = ClassicGroupError(groupId, GetRetryErrorCode(exception), exception.Message);
                             }
                         }
+
                         retryFailure ??= exception;
                     }
                     catch (Exception exception)
@@ -180,10 +190,12 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                         fatalFailure ??= exception;
                     }
                 }
+
                 if (fatalFailure is not null)
                 {
                     ExceptionDispatchInfo.Capture(fatalFailure).Throw();
                 }
+
                 attemptToken.ThrowIfCancellationRequested();
                 if (retryFailure is not null)
                 {
@@ -209,6 +221,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 }
             }
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         return results;
     }
@@ -244,6 +257,7 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
                 Assignment = consumer ? ParseMemberAssignment(member.MemberAssignment) : null
             };
         }
+
         return new ClassicGroupDescriptionResult
         {
             GroupId = group.GroupId,

@@ -411,7 +411,8 @@ public sealed partial class ConsumerDirtyCommitTests
     private sealed class ReplacingInterceptor : IConsumerInterceptor<string, string>
     {
         public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
-            => new(
+        {
+            return new(
                 result.Topic,
                 result.Partition,
                 result.Offset,
@@ -425,6 +426,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 leaderEpoch: null,
                 keyDeserializer: null,
                 valueDeserializer: Serializers.String);
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
@@ -585,9 +587,11 @@ public sealed partial class ConsumerDirtyCommitTests
     }
 
     private static void SetMemberEpoch(KafkaConsumer<string, string> consumer, int epoch)
-        => typeof(ConsumerCoordinator)
+    {
+        typeof(ConsumerCoordinator)
             .GetField("_generationId", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(GetCoordinator(consumer), epoch);
+    }
 
     [Test]
     public async Task GroupConsumer_RevokedAndReassignedBeforeSync_RevocationDrained_IsNotOwnedUntilSyncStartsTheNewOwnership()
@@ -1252,9 +1256,11 @@ public sealed partial class ConsumerDirtyCommitTests
     }
 
     private static int GetMapCount(KafkaConsumer<string, string> consumer, string field)
-        => ((System.Collections.ICollection)typeof(KafkaConsumer<string, string>)
+    {
+        return ((System.Collections.ICollection)typeof(KafkaConsumer<string, string>)
             .GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!).Count;
+    }
 
     /// <summary>Moves the process-wide fetch generation forward by <paramref name="distance"/>.</summary>
     private static void AdvanceFetchGeneration(long distance)
@@ -1536,7 +1542,8 @@ public sealed partial class ConsumerDirtyCommitTests
 
     /// <summary>A record of P0 as the consumer delivers it from <paramref name="fetch"/>.</summary>
     private static ConsumeResult<string, string> CreateFetchedResult(PendingFetchData fetch, long offset)
-        => new(
+    {
+        return new(
             "topic-a",
             0,
             offset,
@@ -1552,6 +1559,7 @@ public sealed partial class ConsumerDirtyCommitTests
             leaderEpoch: 0,
             keyDeserializer: null,
             valueDeserializer: null);
+    }
 
     /// <summary>
     /// Publishes the consumer's assignment, which the coordinator's assignment matches, and
@@ -1611,9 +1619,11 @@ public sealed partial class ConsumerDirtyCommitTests
         List<TopicPartition> revoked,
         long generation,
         long revocationSequence)
-        => typeof(ConsumerCoordinator)
+    {
+        typeof(ConsumerCoordinator)
             .GetMethod("EnqueueRevokedPartitions", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(coordinator, [revoked, generation, revocationSequence]);
+    }
 
     /// <summary>The publication of assignment sync: publish, then apply the drained revocations.</summary>
     private static void PublishSynchronized(
@@ -1641,5 +1651,7 @@ public sealed partial class ConsumerDirtyCommitTests
 
     private static IReadOnlyDictionary<TopicPartition, long> GetDirtyStoredOffsets(
         KafkaConsumer<string, string> consumer)
-        => consumer.DirtyStoredOffsetsForTest;
+    {
+        return consumer.DirtyStoredOffsetsForTest;
+    }
 }

@@ -58,7 +58,10 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     }
 
     [IterationCleanup(Target = nameof(ConsumeNormalProofPath))]
-    public void CleanupNormalProofPath() => _normalCancellation.Dispose();
+    public void CleanupNormalProofPath()
+    {
+        _normalCancellation.Dispose();
+    }
 
     [Benchmark(OperationsPerInvoke = NormalRecordCount)]
     [InvocationCount(1)]
@@ -87,7 +90,10 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
     }
 
     [IterationCleanup(Target = nameof(ConsumeHeaderProofPath))]
-    public void CleanupHeaderProofPath() => _headerCancellation.Dispose();
+    public void CleanupHeaderProofPath()
+    {
+        _headerCancellation.Dispose();
+    }
 
     [Benchmark(OperationsPerInvoke = NormalRecordCount)]
     [InvocationCount(1)]
@@ -173,8 +179,9 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
         _headerConsumer.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    private static InMemoryConsumer<Ignore, Ignore> CreateConsumer(InMemoryKafkaCluster cluster) =>
-        new(
+    private static InMemoryConsumer<Ignore, Ignore> CreateConsumer(InMemoryKafkaCluster cluster)
+    {
+        return new(
             cluster,
             new InMemoryConsumerOptions
             {
@@ -184,4 +191,5 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
                 EnableAutoOffsetStore = true,
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
+    }
 }

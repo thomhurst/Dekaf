@@ -38,8 +38,14 @@ public class ShareBatchChunkedRenewalBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> AcquireRenewAndDrainChunks() => _poll.PollBorrowedChunkedRenewalCycle();
+    public ValueTask<long> AcquireRenewAndDrainChunks()
+    {
+        return _poll.PollBorrowedChunkedRenewalCycle();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

@@ -144,8 +144,10 @@ internal static class FaultInjectionRunner
     internal static bool IsFaultWindowDeliveryError(
         long messageId,
         long firstFaultMessageId,
-        long firstPostHealMessageId) =>
-        messageId >= firstFaultMessageId && messageId < firstPostHealMessageId;
+        long firstPostHealMessageId)
+    {
+        return messageId >= firstFaultMessageId && messageId < firstPostHealMessageId;
+    }
 
     private static async Task RunWindowAsync(
         FaultInjectionKafkaEnvironment environment,
@@ -969,8 +971,10 @@ internal static class FaultInjectionRunner
         }
     }
 
-    internal static string FormatTransactionRecordKey(long transactionId, int index) =>
-        string.Create(CultureInfo.InvariantCulture, $"{transactionId}:{index}");
+    internal static string FormatTransactionRecordKey(long transactionId, int index)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{transactionId}:{index}");
+    }
 
     internal static bool TryParseTransactionRecordKey(string? key, out VisibleTransactionRecord record)
     {
@@ -1016,8 +1020,9 @@ internal static class FaultInjectionRunner
         string bootstrapServers,
         string topic,
         int partitionCount,
-        CancellationToken cancellationToken) =>
-        Task.Run<IReadOnlyList<VisibleTransactionRecord>>(() =>
+        CancellationToken cancellationToken)
+    {
+        return Task.Run<IReadOnlyList<VisibleTransactionRecord>>(() =>
         {
             var config = new ConfluentConsumerConfig
             {
@@ -1078,13 +1083,15 @@ internal static class FaultInjectionRunner
             consumer.Close();
             return records;
         }, cancellationToken);
+    }
 
     private static Task<IReadOnlyList<long>> ReadBrokerLogWithConfluentAsync(
         string bootstrapServers,
         string topic,
         int partitionCount,
-        CancellationToken cancellationToken) =>
-        Task.Run<IReadOnlyList<long>>(() =>
+        CancellationToken cancellationToken)
+    {
+        return Task.Run<IReadOnlyList<long>>(() =>
         {
             var config = new ConfluentConsumerConfig
             {
@@ -1136,6 +1143,7 @@ internal static class FaultInjectionRunner
             consumer.Close();
             return ids;
         }, cancellationToken);
+    }
 
     private static string FirstLine(string? text)
     {
@@ -1150,14 +1158,16 @@ internal static class FaultInjectionRunner
 
     private static bool IsAllowedFailure(
         FaultWindowRunResult window,
-        IReadOnlySet<string> allowedFailureWindows) =>
+        IReadOnlySet<string> allowedFailureWindows)
+    {
         // The allowance covers the live consumer's recovery alone. Every flag is recorded before
         // the first failure is thrown, so another failure in the same window is never hidden by it.
-        window.LiveConsumerRecoveryFailed
-        && !window.JoiningConsumerRecoveryFailed
-        && !window.TransactionalProducerRecoveryFailed
-        && window.TransactionViolations.Count == 0
-        && allowedFailureWindows.Contains(window.Name);
+        return window.LiveConsumerRecoveryFailed
+            && !window.JoiningConsumerRecoveryFailed
+            && !window.TransactionalProducerRecoveryFailed
+            && window.TransactionViolations.Count == 0
+            && allowedFailureWindows.Contains(window.Name);
+    }
 
     private sealed record ProducerOutcome(
         long AcceptedMessages,

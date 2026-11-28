@@ -421,23 +421,29 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         await Assert.That(calls).IsEqualTo(2);
     }
 
-    private static string ProfileFile(string prefix) => $"""
-        [msk]
-        aws_access_key_id = {prefix}-access
-        aws_secret_access_key = {prefix}-secret
-        aws_session_token = {prefix}-token
-        """;
-
-    private static HttpResponseMessage CredentialResponse(DateTimeOffset expiration, string access = "access") => new(HttpStatusCode.OK)
+    private static string ProfileFile(string prefix)
     {
-        Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string>
+        return $"""
+            [msk]
+            aws_access_key_id = {prefix}-access
+            aws_secret_access_key = {prefix}-secret
+            aws_session_token = {prefix}-token
+            """;
+    }
+
+    private static HttpResponseMessage CredentialResponse(DateTimeOffset expiration, string access = "access")
+    {
+        return new(HttpStatusCode.OK)
         {
-            ["AccessKeyId"] = access,
-            ["SecretAccessKey"] = "secret",
-            ["Token"] = "token",
-            ["Expiration"] = expiration.ToString("O")
-        }))
-    };
+            Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["AccessKeyId"] = access,
+                ["SecretAccessKey"] = "secret",
+                ["Token"] = "token",
+                ["Expiration"] = expiration.ToString("O")
+            }))
+        };
+    }
 
     private static async Task AssertCredentialsAsync(AwsCredentials credentials, string access, string secret, string token, DateTimeOffset expiration)
     {
@@ -450,7 +456,9 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     private sealed class CredentialHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => send(request, cancellationToken);
+        {
+            return send(request, cancellationToken);
+        }
     }
 
     private sealed class CredentialEnvironment : IDisposable

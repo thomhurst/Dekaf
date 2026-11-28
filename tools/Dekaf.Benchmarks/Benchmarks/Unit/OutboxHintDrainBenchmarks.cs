@@ -39,7 +39,10 @@ public class OutboxHintDrainBenchmarks
     }
 
     [Benchmark]
-    public int EmptyDrain() => _drain(_output, out _);
+    public int EmptyDrain()
+    {
+        return _drain(_output, out _);
+    }
 
     [Benchmark]
     public int KnownHintAndDrain()
@@ -57,5 +60,8 @@ public class OutboxHintDrainBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _provider.Dispose();
+    public void Cleanup()
+    {
+        _provider.Dispose();
+    }
 }

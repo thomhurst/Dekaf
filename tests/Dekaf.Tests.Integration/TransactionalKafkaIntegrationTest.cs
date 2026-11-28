@@ -8,9 +8,11 @@ internal static class TransactionCoordinatorTestGate
 
     private static readonly ConditionalWeakTable<KafkaTestContainer, SemaphoreSlim> Gates = new();
 
-    internal static SemaphoreSlim Get(KafkaTestContainer kafka) =>
-        Gates.GetValue(kafka, static _ =>
+    internal static SemaphoreSlim Get(KafkaTestContainer kafka)
+    {
+        return Gates.GetValue(kafka, static _ =>
             new SemaphoreSlim(MaximumConcurrencyPerFixture, MaximumConcurrencyPerFixture));
+    }
 }
 
 /// <summary>

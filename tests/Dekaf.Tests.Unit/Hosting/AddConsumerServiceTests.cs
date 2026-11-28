@@ -366,7 +366,9 @@ public class AddConsumerServiceTests
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed record ConsumerServiceSettings(string BootstrapServers, string GroupId);
@@ -385,7 +387,9 @@ public class AddConsumerServiceTests
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class SecondDlqTestService : KafkaConsumerService<string, string>
@@ -402,7 +406,9 @@ public class AddConsumerServiceTests
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private interface IMissingDependency;
@@ -423,7 +429,9 @@ public class AddConsumerServiceTests
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class DlqBytesService : KafkaConsumerService<string, byte[]>
@@ -440,6 +448,8 @@ public class AddConsumerServiceTests
 
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, byte[]> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -49,14 +49,17 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
             {
                 throw new ArgumentException("Each member requires exactly one GroupInstanceId or MemberId.", nameof(options));
             }
+
             var id = member.GroupInstanceId ?? member.MemberId!;
             ArgumentException.ThrowIfNullOrWhiteSpace(id);
             if (!identities.Add((member.GroupInstanceId is not null, id)))
             {
                 throw new ArgumentException("Member identities must be unique.", nameof(options));
             }
+
             members[index] = member;
         }
+
         return members;
     }
 
@@ -74,10 +77,12 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
             {
                 throw MemberRemovalError(groupId, ErrorCode.GroupIdNotFound);
             }
+
             if (group.ProtocolType != "consumer" && !(string.IsNullOrEmpty(group.ProtocolType) && group.Members.Count == 0))
             {
                 throw MemberRemovalError(groupId, ErrorCode.UnsupportedVersion);
             }
+
             members = new ConsumerGroupMemberIdentity[group.Members.Count];
             for (var index = 0; index < members.Length; index++)
             {
@@ -92,6 +97,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
                 members = ValidateMemberRemoval(new ConsumerGroupMemberRemovalOptions { Members = members });
             }
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (members.Length == 0)
         {
@@ -116,6 +122,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
                     Reason = version >= 5 ? options.Reason : null
                 };
             }
+
             LeaveGroupResponse response;
             try
             {
@@ -146,6 +153,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
                     "LeaveGroup outcome is unknown after an ambiguous answer. Inspect group membership before retrying removal.",
                     isRetriable: false, MemberRemovalError(groupId, response.ErrorCode));
             }
+
             if (response.ErrorCode != ErrorCode.None)
             {
                 throw MemberRemovalError(groupId, response.ErrorCode);
@@ -160,6 +168,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
                     throw new KafkaException(ErrorCode.UnknownServerError, "LeaveGroup returned duplicate member outcomes.");
                 }
             }
+
             var results = new ConsumerGroupMemberRemovalResult[members.Length];
             for (var index = 0; index < members.Length; index++)
             {
@@ -173,6 +182,7 @@ public sealed partial class AdminClient : IConsumerGroupMemberRemovalAdminClient
                     ErrorCode = outcome?.ErrorCode ?? ErrorCode.UnknownServerError
                 };
             }
+
             return new RemoveMembersFromConsumerGroupResult { GroupId = groupId, Members = results };
         }, cancellationToken, Timeout.Infinite, nameof(RemoveMembersFromConsumerGroupAsync)).ConfigureAwait(false);
     }

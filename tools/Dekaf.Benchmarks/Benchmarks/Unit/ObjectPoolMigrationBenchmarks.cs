@@ -98,7 +98,10 @@ public class ObjectPoolMigrationBenchmarks
     private sealed class TrackedPool(int capacity)
         : Dekaf.Producer.ObjectPool<PooledItem>(capacity)
     {
-        protected override PooledItem Create() => new();
+        protected override PooledItem Create()
+        {
+            return new();
+        }
 
         protected override void Reset(PooledItem item)
         {
@@ -107,9 +110,15 @@ public class ObjectPoolMigrationBenchmarks
 
     private readonly struct PooledItemPolicy : IPooledObjectPolicy<PooledItem>
     {
-        public PooledItem Create() => new();
+        public PooledItem Create()
+        {
+            return new();
+        }
 
-        public bool TryReset(PooledItem obj) => true;
+        public bool TryReset(PooledItem obj)
+        {
+            return true;
+        }
     }
 }
 

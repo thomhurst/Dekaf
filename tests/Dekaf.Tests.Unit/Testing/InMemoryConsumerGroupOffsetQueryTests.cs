@@ -220,7 +220,9 @@ public sealed class InMemoryConsumerGroupOffsetQueryTests
     }
 
     private static Dictionary<string, ListConsumerGroupOffsetsSpec> Query(string groupId, TopicPartition[]? partitions = null)
-        => new() { [groupId] = new() { TopicPartitions = partitions } };
+    {
+        return new() { [groupId] = new() { TopicPartitions = partitions } };
+    }
 
     [Test]
     [Arguments(true)]

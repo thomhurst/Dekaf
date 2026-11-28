@@ -10,7 +10,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
     private static ProducerOptions CreateOptions(
         bool enableDeliveryDiagnostics = false,
         int deliveryLatencyTargetMs = 0,
-        long? unackedByteBudgetCapOverride = null) => new()
+        long? unackedByteBudgetCapOverride = null)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "diagnostics-test",
@@ -21,6 +23,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
             DeliveryLatencyTargetMs = deliveryLatencyTargetMs,
             UnackedByteBudgetCapOverride = unackedByteBudgetCapOverride
         };
+    }
 
     [Test]
     public async Task SnapshotDeliveryDiagnostics_DefaultDisabled_ReturnsDisabledSnapshot()

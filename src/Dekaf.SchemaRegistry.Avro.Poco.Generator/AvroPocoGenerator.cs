@@ -241,6 +241,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             builder.Append(char.IsLetterOrDigit(character) ? character : '_');
         }
+
         return builder.ToString();
     }
 
@@ -273,6 +274,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return existing;
             }
+
             if (!_building.Add(symbol))
             {
                 Error(RecursiveShape, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString());
@@ -307,6 +309,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 _building.Remove(symbol);
                 return null;
             }
+
             var fullName = string.IsNullOrEmpty(avroNamespace)
                 ? avroName
                 : avroNamespace + "." + avroName;
@@ -324,6 +327,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     continue;
                 }
+
                 if (member is IPropertySymbol or IFieldSymbol &&
                     member.DeclaredAccessibility != Accessibility.Public)
                 {
@@ -340,11 +344,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                             Error(InvalidMember, property.Locations.FirstOrDefault(), property.Name);
                             continue;
                         }
+
                         if (property.GetMethod.DeclaredAccessibility != Accessibility.Public ||
                             property.SetMethod.DeclaredAccessibility != Accessibility.Public)
                         {
                             continue;
                         }
+
                         memberType = property.Type;
                         sourceOrder = GetSourceOrder(property);
                         hasBoundedConstructionAllocations &= HasBoundedSetter(property);
@@ -355,6 +361,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                             Error(InvalidMember, field.Locations.FirstOrDefault(), field.Name);
                             continue;
                         }
+
                         memberType = field.Type;
                         sourceOrder = GetSourceOrder(field);
                         break;
@@ -402,6 +409,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     Error(InvalidAvroName, member.Locations.FirstOrDefault(), avroFieldName, "field name");
                     continue;
                 }
+
                 var hasInvalidAlias = false;
                 foreach (var alias in aliases)
                 {
@@ -409,9 +417,11 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     {
                         continue;
                     }
+
                     Error(InvalidAvroName, member.Locations.FirstOrDefault(), alias ?? "<null>", "field alias");
                     hasInvalidAlias = true;
                 }
+
                 if (hasInvalidAlias)
                 {
                     continue;
@@ -444,10 +454,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     Error(DuplicateOrder, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.Order);
                 }
+
                 if (!avroNames.Add(member.AvroName))
                 {
                     Error(DuplicateFieldName, symbol.Locations.FirstOrDefault(), symbol.ToDisplayString(), member.AvroName);
                 }
+
                 foreach (var alias in member.Aliases)
                 {
                     if (!avroNames.Add(alias))
@@ -466,6 +478,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     return order;
                 }
+
                 var sourceOrder = left.SourceOrder.CompareTo(right.SourceOrder);
                 return sourceOrder != 0
                     ? sourceOrder
@@ -518,6 +531,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     }
                 }
             }
+
             return true;
         }
 
@@ -590,11 +604,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         "explicit unions require an object or interface member");
                     return null;
                 }
+
                 var branches = ImmutableArray.CreateBuilder<TypeModel>();
                 if (symbol.NullableAnnotation == NullableAnnotation.Annotated)
                 {
                     branches.Add(TypeModel.Primitive(TypeKindModel.Null));
                 }
+
                 foreach (var unionType in unionTypes)
                 {
                     if (unionType is null)
@@ -604,6 +620,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         return null;
                     }
                 }
+
                 for (var left = 0; left < unionTypes.Length; left++)
                 {
                     for (var right = left + 1; right < unionTypes.Length; right++)
@@ -623,6 +640,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         return null;
                     }
                 }
+
                 foreach (var unionType in unionTypes)
                 {
                     if (symbol.TypeKind == TypeKind.Interface && !IsAssignableTo(unionType, symbol))
@@ -632,13 +650,16 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                             $"union branch does not implement '{symbol.ToDisplayString()}'");
                         return null;
                     }
+
                     var branch = BuildType(unionType, default, null, 0, 0, member, enclosingNamespace);
                     if (branch is null)
                     {
                         return null;
                     }
+
                     branches.Add(branch.WithoutNullable());
                 }
+
                 var identities = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var branch in branches)
                 {
@@ -650,12 +671,14 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         return null;
                     }
                 }
+
                 foreach (var unionType in unionTypes)
                 {
                     if (!symbol.IsReferenceType || unionType is null || !unionType.IsValueType)
                     {
                         continue;
                     }
+
                     Error(
                         UnsupportedType,
                         member.Locations.FirstOrDefault(),
@@ -664,6 +687,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         "value-type union branches cannot use a reference-type carrier because deserialization would box each value");
                     return null;
                 }
+
                 return TypeModel.Union(symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), branches.ToImmutable());
             }
 
@@ -774,6 +798,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             continue;
                         }
+
                         Error(
                             DuplicateEnumValue,
                             member.Locations.FirstOrDefault(),
@@ -791,6 +816,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     {
                         continue;
                     }
+
                     Error(InvalidAvroName, member.Locations.FirstOrDefault(), enumValue, "enum symbol");
                     return null;
                 }
@@ -800,6 +826,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     return null;
                 }
+
                 model = TypeModel.Enum(display, fullName, symbols);
             }
 
@@ -867,6 +894,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return TypeModel.Nullable(display + "?", model);
             }
+
             return model;
         }
 
@@ -887,6 +915,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     return true;
                 }
+
                 Error(
                     DuplicateFullName,
                     location,
@@ -906,10 +935,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return true;
             }
+
             if (source is not INamedTypeSymbol namedSource)
             {
                 return false;
             }
+
             if (target.TypeKind == TypeKind.Interface && namedSource.AllInterfaces.Any(candidate =>
                     SymbolEqualityComparer.Default.Equals(candidate, target)))
             {
@@ -943,6 +974,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     continue;
                 }
+
                 treeOrder = index;
                 break;
             }
@@ -956,6 +988,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return true;
             }
+
             var segments = value.Split('.');
             for (var index = 0; index < segments.Length; index++)
             {
@@ -964,6 +997,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return false;
                 }
             }
+
             return true;
         }
 
@@ -973,6 +1007,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return false;
             }
+
             for (var index = 1; index < value.Length; index++)
             {
                 var character = value[index];
@@ -981,6 +1016,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return false;
                 }
             }
+
             return true;
         }
 
@@ -1051,6 +1087,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return false;
                 }
             }
+
             return true;
         }
 
@@ -1120,6 +1157,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     .Append(member.DefaultJson is null ? "null" : Literal(member.DefaultJson)).Append(", ")
                     .Append(EmitTypeMetadata(member.Type)).AppendLine("),");
             }
+
             code.AppendLine("        ];");
             code.Append("        public static string SchemaJson => ").Append(Literal(schema)).AppendLine(";");
             code.Append("        public static global::System.ReadOnlySpan<byte> SchemaUtf8 => ")
@@ -1141,6 +1179,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 code.AppendLine("            global::System.ArgumentNullException.ThrowIfNull(value);");
             }
+
             for (var index = 0; index < _record.Members.Length; index++)
             {
                 var member = _record.Members[index];
@@ -1155,6 +1194,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     code.AppendLine("                return;");
                 }
             }
+
             code.AppendLine("        }");
             code.AppendLine();
         }
@@ -1184,6 +1224,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.AppendLine("                return ReadWithAllocationBudget(ref reader, plan);");
                 code.AppendLine();
             }
+
             code.AppendLine("            return plan.RequiresWriterUnionDispatch");
             code.AppendLine("                ? ReadWithWriterUnions(ref reader, plan)");
             code.AppendLine("                : ReadFast(ref reader, plan);");
@@ -1231,6 +1272,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     code.Append("            var __seen").Append(index).AppendLine(" = false;");
                 }
             }
+
             code.AppendLine("            for (var __writerIndex = 0; __writerIndex < plan.WriterFieldCount; __writerIndex++)");
             code.AppendLine("            {");
             code.AppendLine("                var __operation = plan.GetOperation(__writerIndex);");
@@ -1245,8 +1287,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     code.Append("                        __seen").Append(index).AppendLine(" = true;");
                 }
+
                 code.AppendLine("                        break;");
             }
+
             code.AppendLine("                    default:");
             code.AppendLine("                        reader.Skip(__operation.WriterType);");
             code.AppendLine("                        break;");
@@ -1259,10 +1303,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     continue;
                 }
+
                 code.Append("            if (!__seen").Append(index).AppendLine(")");
                 code.Append("                __field").Append(index).Append(" = ")
                     .Append(EmitDefault(member.Type, member.DefaultJson)).AppendLine(";");
             }
+
             code.Append("            return new ").Append(_record.TypeName).AppendLine();
             code.AppendLine("            {");
             for (var index = 0; index < _record.Members.Length; index++)
@@ -1270,6 +1316,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append("                ").Append(EscapeIdentifier(_record.Members[index].ClrName))
                     .Append(" = __field").Append(index).AppendLine(",");
             }
+
             code.AppendLine("            };");
             code.AppendLine("        }");
         }
@@ -1336,6 +1383,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     code.Append(indent).Append("var ").Append(local).Append(" = ").Append(value).AppendLine(";");
                     value = local;
                 }
+
                 var branches = type.Branches;
                 var nullIndex = FindKind(branches, TypeKindModel.Null);
                 code.Append(indent).Append("if (").Append(value).AppendLine(" is null)");
@@ -1349,6 +1397,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     code.Append(indent).AppendLine("    throw new global::System.InvalidOperationException(\"Non-nullable POCO union value cannot be null.\");");
                 }
+
                 code.Append(indent).AppendLine("}");
                 code.Append(indent).AppendLine("else");
                 code.Append(indent).AppendLine("{");
@@ -1371,6 +1420,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             continue;
                         }
+
                         code.Append(indent).Append(index == (nullIndex == 0 ? 1 : 0) ? "    if" : "    else if")
                             .Append(" (").Append(value).Append(" is ").Append(branches[index].SymbolType)
                             .Append(" __union").Append(_localId).AppendLine(")");
@@ -1381,11 +1431,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         code.Append(indent).AppendLine("    }");
                         _localId++;
                     }
+
                     code.Append(indent).AppendLine("    else");
                     code.Append(indent).AppendLine("    {");
                     code.Append(indent).AppendLine("        throw new global::System.InvalidOperationException(\"POCO union value has no configured Avro branch.\");");
                     code.Append(indent).AppendLine("    }");
                 }
+
                 code.Append(indent).AppendLine("}");
                 return;
             }
@@ -1445,6 +1497,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                             .AppendLine(".Ticks >= global::System.TimeSpan.TicksPerDay)");
                         code.Append(indent).AppendLine("    throw new global::System.InvalidOperationException(\"Avro time-micros requires a TimeSpan from zero through less than 24 hours.\");");
                     }
+
                     EmitFixedWrite(code, "Int64", value + ".Ticks / 10L", indent, stopOnOverflow);
                     break;
                 case TypeKindModel.TimestampMicroseconds:
@@ -1454,6 +1507,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                             .AppendLine(".Kind != global::System.DateTimeKind.Utc)");
                         code.Append(indent).AppendLine("    throw new global::System.InvalidOperationException(\"Avro timestamp-micros requires a UTC DateTime.\");");
                     }
+
                     EmitTimestampMicrosecondsWrite(code, type, value, indent, stopOnOverflow);
                     break;
                 case TypeKindModel.Uuid:
@@ -1516,6 +1570,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             continue;
                         }
+
                         var readerBranchIndex = FindBranchIndex(type.Branches, unionBranch);
                         code.Append(indent).Append(first ? "    if" : "    else if").Append(" (")
                             .Append(branch).Append(".ReaderUnionBranchIndex == ").Append(readerBranchIndex).AppendLine(")");
@@ -1529,11 +1584,13 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         code.Append(indent).AppendLine("    }");
                         first = false;
                     }
+
                     code.Append(indent).AppendLine("    else");
                     code.Append(indent).AppendLine("    {");
                     code.Append(indent).AppendLine("        throw new global::System.IO.InvalidDataException(\"Writer union branch has no generated POCO target.\");");
                     code.Append(indent).AppendLine("    }");
                 }
+
                 code.Append(indent).AppendLine("}");
                 return;
             }
@@ -1687,6 +1744,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 code.Append("writer.WriteIndex(");
             }
+
             code.AppendLine(value + " switch");
             code.Append(indent).AppendLine("{");
             for (var index = 0; index < type.Symbols.Length; index++)
@@ -1694,6 +1752,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).Append("    ").Append(type.SymbolType).Append('.')
                     .Append(EscapeIdentifier(type.Symbols[index])).Append(" => ").Append(index).AppendLine(",");
             }
+
             code.Append(indent).AppendLine("    _ => throw new global::System.InvalidOperationException(\"Enum value is not declared in the generated Avro schema.\")");
             code.Append(indent).AppendLine(enumIndex is not null ? "};" : "});");
             if (enumIndex is not null)
@@ -1717,6 +1776,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).Append("    ").Append(index).Append(" => ").Append(type.SymbolType)
                     .Append('.').Append(EscapeIdentifier(type.Symbols[index])).AppendLine(",");
             }
+
             code.Append(indent).AppendLine("    _ => throw new global::System.IO.InvalidDataException(\"Writer enum symbol has no generated POCO target.\")");
             code.Append(indent).AppendLine("};");
         }
@@ -1745,6 +1805,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).AppendLine("            if (writer.WrittenCount == int.MaxValue)");
                 code.Append(indent).AppendLine("                return;");
             }
+
             code.Append(indent).Append("            ").Append(index).AppendLine("++;");
             code.Append(indent).Append("        } while (").Append(index).Append(" < ").Append(end).AppendLine(");");
             code.Append(indent).AppendLine("        if (writer.WrittenCount == int.MaxValue)");
@@ -1805,6 +1866,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 code.Append(indent).Append("var ").Append(offset).AppendLine(" = 0;");
             }
+
             code.Append(indent).Append("while (").Append(block).AppendLine(" != 0)");
             code.Append(indent).AppendLine("{");
             if (type.Kind == TypeKindModel.Array)
@@ -1820,6 +1882,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     .Append(", ").Append(capacity).AppendLine(");");
                 code.Append(indent).AppendLine("    }");
             }
+
             EmitReadCollectionItems(code, type, node, result, offset, block, index, indent + "    ",
                 resolveWriterUnions, trackDecodedReferences);
             code.Append(indent).Append("    ").Append(block).AppendLine(" = reader.ReadBlockCount();");
@@ -1841,6 +1904,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 code.Append(indent).Append("    global::System.Array.Resize(ref ").Append(result)
                     .Append(", ").Append(offset).AppendLine(");");
             }
+
             code.Append(indent).Append(target).Append(" = ").Append(result).AppendLine(";");
         }
 
@@ -1882,6 +1946,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 code.Append(indent).Append("    ").Append(result).Append(".Add(").Append(item).AppendLine(");");
             }
+
             code.Append(indent).AppendLine("}");
         }
 
@@ -1992,6 +2057,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     maximum = Math.Max(maximum, GetMinimumDecodedAllocationSize(branch));
                 }
+
                 return maximum;
             }
 
@@ -2024,8 +2090,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     return UnboundedDecodedAllocationSize;
                 }
+
                 allocation += memberAllocation;
             }
+
             return allocation;
         }
 
@@ -2037,6 +2105,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 size = checked(size + GetMinimumFieldStorageSize(member.Type));
             }
+
             return (size + 7) & ~7;
         }
 
@@ -2049,6 +2118,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     maximum = Math.Max(maximum, GetMinimumFieldStorageSize(branch));
                 }
+
                 return maximum;
             }
 
@@ -2059,6 +2129,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     size = checked(size + GetMinimumFieldStorageSize(member.Type));
                 }
+
                 return Math.Max(8, size);
             }
 
@@ -2084,10 +2155,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return 0;
             }
+
             if (type.Kind is TypeKindModel.Nullable or TypeKindModel.Union)
             {
                 return GetMinimumDefaultAllocationSize(type.Branches[0], value);
             }
+
             if (type.Kind != TypeKindModel.Bytes)
             {
                 return 0;
@@ -2110,6 +2183,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                     return index;
                 }
             }
+
             return -1;
         }
 
@@ -2159,12 +2233,14 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     builder.Append(',');
                 }
+
                 builder.Append("{\"name\":");
                 AppendJsonString(builder, record.Members[index].AvroName);
                 builder.Append(",\"type\":");
                 AppendCanonicalType(builder, record.Members[index].Type, emitted);
                 builder.Append('}');
             }
+
             builder.Append("]}");
         }
 
@@ -2221,8 +2297,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(',');
                         }
+
                         AppendCanonicalType(builder, type.Branches[index], emitted);
                     }
+
                     builder.Append(']');
                     return;
                 case TypeKindModel.Record:
@@ -2234,6 +2312,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         AppendJsonString(builder, type.FullName!);
                         return;
                     }
+
                     builder.Append("{\"name\":");
                     AppendJsonString(builder, type.FullName!);
                     builder.Append(",\"type\":\"enum\",\"symbols\":[");
@@ -2243,8 +2322,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(',');
                         }
+
                         AppendJsonString(builder, type.Symbols[index]);
                     }
+
                     builder.Append("]}");
                     return;
                 default:
@@ -2263,6 +2344,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     value = (value >> 1) ^ (empty & unchecked(0UL - (value & 1)));
                 }
+
                 table[index] = value;
             }
 
@@ -2271,6 +2353,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 fingerprint = (fingerprint >> 8) ^ table[(byte)(fingerprint ^ value)];
             }
+
             return unchecked((long)fingerprint);
         }
 
@@ -2289,6 +2372,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 builder.Append(",\"namespace\":");
                 AppendJsonString(builder, record.AvroNamespace);
             }
+
             builder.Append(",\"fields\":[");
             for (var index = 0; index < record.Members.Length; index++)
             {
@@ -2296,6 +2380,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     builder.Append(',');
                 }
+
                 var member = record.Members[index];
                 builder.Append("{\"name\":");
                 AppendJsonString(builder, member.AvroName);
@@ -2310,16 +2395,21 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(',');
                         }
+
                         AppendJsonString(builder, member.Aliases[aliasIndex]);
                     }
+
                     builder.Append(']');
                 }
+
                 if (member.DefaultJson is not null)
                 {
                     builder.Append(",\"default\":").Append(member.DefaultJson);
                 }
+
                 builder.Append('}');
             }
+
             builder.Append("]}");
         }
 
@@ -2371,8 +2461,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(',');
                         }
+
                         AppendTypeSchema(builder, type.Branches[index], emitted);
                     }
+
                     builder.Append(']');
                     return;
                 case TypeKindModel.Record:
@@ -2384,6 +2476,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         AppendJsonString(builder, type.FullName!);
                         return;
                     }
+
                     var separator = type.FullName!.LastIndexOf('.');
                     var enumName = separator < 0 ? type.FullName : type.FullName.Substring(separator + 1);
                     var enumNamespace = separator < 0 ? string.Empty : type.FullName.Substring(0, separator);
@@ -2394,6 +2487,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         builder.Append(",\"namespace\":");
                         AppendJsonString(builder, enumNamespace);
                     }
+
                     builder.Append(",\"symbols\":[");
                     for (var index = 0; index < type.Symbols.Length; index++)
                     {
@@ -2401,8 +2495,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(',');
                         }
+
                         AppendJsonString(builder, type.Symbols[index]);
                     }
+
                     builder.Append("]}");
                     return;
                 case TypeKindModel.Date:
@@ -2435,6 +2531,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 builder.Append(", item: ").Append(EmitTypeMetadata(type.Item));
             }
+
             if (!type.Branches.IsDefaultOrEmpty)
             {
                 builder.Append(", branches: new global::Dekaf.SchemaRegistry.Avro.Poco.AvroPocoType[] { ");
@@ -2442,24 +2539,30 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     builder.Append(EmitTypeMetadata(branch)).Append(", ");
                 }
+
                 builder.Append('}');
             }
+
             if (type.FullName is not null)
             {
                 builder.Append(", fullName: ").Append(Literal(type.FullName));
             }
+
             if (type.Record is not null)
             {
                 builder.Append(", fields: ").Append(type.SymbolType).Append(".AvroCodec.Fields");
             }
+
             if (!type.Symbols.IsDefaultOrEmpty)
             {
                 builder.Append(", symbols: ").Append(EmitStringArray(type.Symbols));
             }
+
             if (type.Kind == TypeKindModel.Decimal)
             {
                 builder.Append(", precision: ").Append(type.Precision).Append(", scale: ").Append(type.Scale);
             }
+
             builder.Append(')');
             return builder.ToString();
         }
@@ -2487,10 +2590,12 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             {
                 return "default!";
             }
+
             if (type.Kind is TypeKindModel.Nullable or TypeKindModel.Union)
             {
                 return EmitDefault(type.Branches[0], value);
             }
+
             return type.Kind switch
             {
                 TypeKindModel.Boolean => value.GetBoolean() ? "true" : "false",
@@ -2514,12 +2619,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     throw new InvalidOperationException("Avro bytes defaults must contain only Unicode code points 0 through 255.");
                 }
+
                 if (index != 0)
                 {
                     builder.Append(", ");
                 }
+
                 builder.Append("(byte)").Append((int)value[index]);
             }
+
             return builder.Append(" }").ToString();
         }
 
@@ -2560,9 +2668,11 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         {
                             builder.Append(character);
                         }
+
                         break;
                 }
             }
+
             builder.Append('"');
         }
 
@@ -2596,12 +2706,15 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 {
                     return "partial record";
                 }
+
                 return symbol.IsReadOnly ? "readonly partial record struct" : "partial record struct";
             }
+
             if (symbol.TypeKind == TypeKind.Struct)
             {
                 return symbol.IsReadOnly ? "readonly partial struct" : "partial struct";
             }
+
             return "partial class";
         }
 
@@ -2868,6 +2981,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             return fallback;
         }
+
         foreach (var pair in attribute.NamedArguments)
         {
             if (pair.Key == name && pair.Value.Value is int value)
@@ -2875,6 +2989,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                 return value;
             }
         }
+
         return fallback;
     }
 
@@ -2884,14 +2999,17 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             return ImmutableArray<string>.Empty;
         }
+
         foreach (var pair in attribute.NamedArguments)
         {
             if (pair.Key != name || pair.Value.Kind != TypedConstantKind.Array)
             {
                 continue;
             }
+
             return pair.Value.Values.Select(static value => (string)value.Value!).ToImmutableArray();
         }
+
         return ImmutableArray<string>.Empty;
     }
 
@@ -2901,14 +3019,17 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         {
             return ImmutableArray<ITypeSymbol>.Empty;
         }
+
         foreach (var pair in attribute.NamedArguments)
         {
             if (pair.Key != name || pair.Value.Kind != TypedConstantKind.Array)
             {
                 continue;
             }
+
             return pair.Value.Values.Select(static value => (ITypeSymbol)value.Value!).ToImmutableArray();
         }
+
         return ImmutableArray<ITypeSymbol>.Empty;
     }
 }

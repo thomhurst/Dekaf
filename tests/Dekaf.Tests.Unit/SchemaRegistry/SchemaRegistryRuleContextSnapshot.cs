@@ -4,8 +4,9 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 internal static class SchemaRegistryRuleContextSnapshot
 {
-    public static SchemaRegistryRuleContext Capture(SchemaRegistryRuleContext context) =>
-        new()
+    public static SchemaRegistryRuleContext Capture(SchemaRegistryRuleContext context)
+    {
+        return new()
         {
             Topic = context.Topic,
             Component = context.Component,
@@ -14,4 +15,5 @@ internal static class SchemaRegistryRuleContextSnapshot
             Schema = context.Schema,
             PayloadFormat = context.PayloadFormat
         };
+    }
 }

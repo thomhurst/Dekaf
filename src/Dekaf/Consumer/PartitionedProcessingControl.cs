@@ -79,6 +79,9 @@ public sealed class PartitionedProcessingControl
         Interlocked.CompareExchange(ref _target, null, target);
     }
 
+    /// <summary>The attached run, for tests that observe its state.</summary>
+    internal IPartitionedProcessingSeekTarget? Target => Volatile.Read(ref _target);
+
     private IPartitionedProcessingSeekTarget GetTarget()
     {
         return Volatile.Read(ref _target)

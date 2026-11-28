@@ -124,6 +124,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         {
             buckets.Add(messages[index].Bucket);
         }
+
         bucketNotifier.NotifyCommitted(buckets);
     }
 
@@ -159,6 +160,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         {
             return;
         }
+
         if (messages.Count > MaxTransactionItems)
         {
             throw new ArgumentException(

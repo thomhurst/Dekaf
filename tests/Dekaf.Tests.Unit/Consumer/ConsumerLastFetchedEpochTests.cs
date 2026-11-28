@@ -131,7 +131,10 @@ public sealed class ConsumerLastFetchedEpochTests
             get; private set;
         }
 
-        public void ReplaceLog(params (int Epoch, long EndOffset)[] log) => _log = log;
+        public void ReplaceLog(params (int Epoch, long EndOffset)[] log)
+        {
+            _log = log;
+        }
 
         public FetchResponse Fetch(FetchRequest request)
         {

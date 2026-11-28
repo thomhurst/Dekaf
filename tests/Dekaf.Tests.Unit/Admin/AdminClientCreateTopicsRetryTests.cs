@@ -325,39 +325,42 @@ public sealed class AdminClientCreateTopicsRetryTests
         return (admin, connection, metadataManager);
     }
 
-    private static MetadataResponse CreateMetadataResponse(int controllerId = 1) => new()
+    private static MetadataResponse CreateMetadataResponse(int controllerId = 1)
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = controllerId,
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = TopicName,
-                ErrorCode = ErrorCode.None,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        LeaderEpoch = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1],
-                        OfflineReplicas = [],
-                        ErrorCode = ErrorCode.None
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = controllerId,
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    Name = TopicName,
+                    ErrorCode = ErrorCode.None,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            LeaderEpoch = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1],
+                            OfflineReplicas = [],
+                            ErrorCode = ErrorCode.None
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

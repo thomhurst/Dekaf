@@ -121,6 +121,7 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
         {
             lengthSize++;
         }
+
         return 1 + lengthSize + payloadSize;
     }
 

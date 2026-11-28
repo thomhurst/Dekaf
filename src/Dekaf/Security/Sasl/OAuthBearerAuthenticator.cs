@@ -101,6 +101,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
                 CompleteRefresh(token);
                 return new ValueTask<OAuthBearerToken>(token);
             }
+
             return AwaitTokenAsync(pendingToken);
         }
         catch (Exception exception)
@@ -139,10 +140,12 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
             {
                 Volatile.Write(ref _currentToken, token);
             }
+
             _refreshInProgress = false;
             waiters = _refreshWaiters;
             _refreshWaiters = null;
         }
+
         waiters?.TrySetResult(true);
     }
 
@@ -159,6 +162,7 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
                 throw new InvalidOperationException(
                     "Token not available. Call GetTokenAsync before authentication for dynamic token providers.");
             }
+
             token = _currentToken;
         }
 

@@ -163,16 +163,19 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return false;
         }
+
         if (!x.HasValue)
         {
             return true;
         }
+
         var left = GetBytes(x.Value!);
         var right = GetBytes(y.Value!);
         if (left.SequenceEqual(right))
         {
             return true;
         }
+
         return ObserveCollision(x, left.Length, right.Length);
     }
 
@@ -190,6 +193,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
                 keys[state.Count++] = key;
             }
         }
+
         return false;
     }
 
@@ -201,10 +205,12 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
             Array.Clear(state.Keys!, 0, state.Count);
             state.Count = 0;
         }
+
         if (obj.HasBinaryHashCode)
         {
             return obj.BinaryHashCode;
         }
+
         return ComputeHashCode(obj);
     }
 
@@ -221,6 +227,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return 0;
         }
+
         var bytes = GetBytes(obj.Value!);
         sampled = bytes.Length > 64 && UsesSampledHashing;
         return sampled ? HashSample(bytes) : unchecked((int)XxHash3.HashToUInt64(bytes));
@@ -257,6 +264,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return;
         }
+
         _state = null;
         CollisionStatePool.Instance.Return(state);
     }
@@ -267,6 +275,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return;
         }
+
         if (state.SampledLanes < -1)
         {
             state.SampledLanes++;
@@ -285,11 +294,13 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return false;
         }
+
         var bytes = GetBytes(key.Value!);
         if (bytes.Length <= 64)
         {
             return false;
         }
+
         sampledKey = key.WithBinaryHashCode(HashSample(bytes));
         return true;
     }
@@ -316,6 +327,7 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
             {
                 Array.Clear(keys, 0, keys.Length);
             }
+
             state.Count = 0;
             state.SampledLanes = -1;
         }
@@ -341,10 +353,12 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         {
             return Unsafe.As<TKey, byte[]>(ref value);
         }
+
         if (typeof(TKey) == typeof(ReadOnlyMemory<byte>))
         {
             return Unsafe.As<TKey, ReadOnlyMemory<byte>>(ref value).Span;
         }
+
         if (typeof(TKey) == typeof(Memory<byte>))
         {
             return Unsafe.As<TKey, Memory<byte>>(ref value).Span;

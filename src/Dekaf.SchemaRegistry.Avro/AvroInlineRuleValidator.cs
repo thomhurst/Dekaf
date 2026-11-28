@@ -52,6 +52,7 @@ internal sealed class AvroInlineRuleValidator
             {
                 CompiledValidationRule.RestoreValueResolutionDepth(valueResolutionDepth);
             }
+
             path.Dispose();
         }
 
@@ -142,6 +143,7 @@ internal sealed class AvroValueRulePlan
                             field.Schema),
                         child);
                 }
+
                 break;
             case global::Avro.ArraySchema array:
                 _children = [Create(array.ItemSchema, plans)];
@@ -155,6 +157,7 @@ internal sealed class AvroValueRulePlan
                 {
                     _children[index] = Create(union[index], plans);
                 }
+
                 break;
         }
 
@@ -165,6 +168,7 @@ internal sealed class AvroValueRulePlan
             {
                 continue;
             }
+
             HasAnyRules = true;
             _hasNestedRules = true;
         }
@@ -186,14 +190,17 @@ internal sealed class AvroValueRulePlan
                         {
                             continue;
                         }
+
                         plan._hasNestedRules = true;
                         break;
                     }
+
                     for (var index = 0; !plan._hasNestedRules && index < plan._children.Length; index++)
                     {
                         plan._hasNestedRules = plan._children[index].HasAnyRules;
                     }
                 }
+
                 if (!plan.HasAnyRules && plan._hasNestedRules)
                 {
                     plan.HasAnyRules = true;
@@ -217,16 +224,19 @@ internal sealed class AvroValueRulePlan
         {
             return ValidationStrategy.AggregateRootAndMembers;
         }
+
         if (!_hasNestedRules || _schemaRules.IsEmpty)
         {
             return ValidationStrategy.Standard;
         }
+
         if (_schemaRules.UsesRootValue
             && !_schemaRules.HasMembers
             && _schema is global::Avro.RecordSchema or global::Avro.ArraySchema or global::Avro.MapSchema)
         {
             return ValidationStrategy.AggregateRoot;
         }
+
         if (!_schemaRules.UsesRootValue && _schemaRules.HasMembers)
         {
             return _schema switch
@@ -236,6 +246,7 @@ internal sealed class AvroValueRulePlan
                 _ => ValidationStrategy.Standard
             };
         }
+
         return ValidationStrategy.Standard;
     }
 
@@ -255,8 +266,10 @@ internal sealed class AvroValueRulePlan
             {
                 continue;
             }
+
             (deferred ??= []).Add(index);
         }
+
         if (deferred is not null)
         {
             _deferredSchemaRuleFieldIndexes = [.. deferred];
@@ -365,11 +378,13 @@ internal sealed class AvroValueRulePlan
                     ref violations,
                     ref path);
             }
+
             if (failFast && violations is not null)
             {
                 reader = preview;
                 return value;
             }
+
             if (!_hasNestedRules)
             {
                 reader = preview;
@@ -404,8 +419,10 @@ internal sealed class AvroValueRulePlan
                 {
                     reader = preview;
                 }
+
                 break;
         }
+
         return value;
     }
 
@@ -511,11 +528,13 @@ internal sealed class AvroValueRulePlan
                     ref violations,
                     ref path);
             }
+
             if (failFast && violations is not null)
             {
                 reader = preview;
                 return value;
             }
+
             if (!_hasNestedRules)
             {
                 reader = preview;
@@ -550,8 +569,10 @@ internal sealed class AvroValueRulePlan
                 {
                     reader = preview;
                 }
+
                 break;
         }
+
         return value;
     }
 
@@ -590,6 +611,7 @@ internal sealed class AvroValueRulePlan
             default:
                 throw new InvalidOperationException("Deferred member validation requires a map or union schema.");
         }
+
         _schemaRules.EvaluateResolvedWithoutRoot(
             resolution,
             reader.Position - start,
@@ -639,6 +661,7 @@ internal sealed class AvroValueRulePlan
                 throw new InvalidOperationException(
                     "Mixed root/member validation requires a record or map schema.");
         }
+
         var payload = reader.Source.Slice(start, reader.Position - start);
         var value = ValidationCelValue.FromCollection(ValidationCelValueKind.Object, payload, sizeIndex: 0);
         _schemaRules.EvaluateResolved(
@@ -691,6 +714,7 @@ internal sealed class AvroValueRulePlan
                     ref path,
                     out size);
             }
+
             rules.ResolveRecordField(
                 index,
                 reader.Source.Slice(start, reader.Position - start),
@@ -844,6 +868,7 @@ internal sealed class AvroValueRulePlan
                         ref violations,
                         ref path);
             }
+
             return ValidationCelValue.FromCollection(
                 kind,
                 reader.Source.Slice(start, reader.Position - start),
@@ -924,6 +949,7 @@ internal sealed class AvroValueRulePlan
                 reader = preview;
                 break;
         }
+
         return value;
     }
 
@@ -1051,6 +1077,7 @@ internal sealed class AvroValueRulePlan
                 default:
                     goto Deferred;
             }
+
             return ValidationCelValue.FromCollection(
                 ValidationCelValueKind.Object,
                 reader.Source.Slice(start, reader.Position - start),
@@ -1114,6 +1141,7 @@ internal sealed class AvroValueRulePlan
                 default:
                     goto Deferred;
             }
+
             value = ValidationCelValue.FromCollection(
                 ValidationCelValueKind.Object,
                 reader.Source.Slice(start, reader.Position - start),
@@ -1166,6 +1194,7 @@ internal sealed class AvroValueRulePlan
                     default:
                         goto DeferredBranch;
                 }
+
                 var value = ValidationCelValue.FromCollection(
                     ValidationCelValueKind.Object,
                     reader.Source.Slice(childStart, reader.Position - childStart),
@@ -1265,6 +1294,7 @@ internal sealed class AvroValueRulePlan
                     ref path,
                     out size);
             }
+
             memberResolver.ResolveRecordField(
                 index,
                 reader.Source.Slice(start, reader.Position - start),
@@ -1329,6 +1359,7 @@ internal sealed class AvroValueRulePlan
                     ref path,
                     out size);
             }
+
             if (fieldResolver.HasTargets)
             {
                 fieldResolver.ResolveCaptured(
@@ -1359,6 +1390,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
@@ -1408,6 +1440,7 @@ internal sealed class AvroValueRulePlan
                         resolution.Members,
                         resolution.Sizes);
                 }
+
                 path.Truncate(mark);
             }
         }
@@ -1461,6 +1494,7 @@ internal sealed class AvroValueRulePlan
                 ref nestedViolations,
                 ref path);
         }
+
         if (rules.HasMapEntrySizeDemand)
         {
             return ValidateMapWithSizedMemberResolution(
@@ -1481,6 +1515,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
@@ -1524,6 +1559,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
@@ -1569,6 +1605,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
@@ -1578,6 +1615,7 @@ internal sealed class AvroValueRulePlan
                 {
                     rules.TryGetMapEntryResolver(key, out memberResolver);
                 }
+
                 var valueStart = reader.Position;
                 if (nestedViolations is not null)
                 {
@@ -1648,12 +1686,14 @@ internal sealed class AvroValueRulePlan
         {
             return;
         }
+
         violations ??= new List<ValidationRuleError>(failFast ? 1 : nestedViolations.Count);
         if (failFast)
         {
             violations.Add(nestedViolations[0]);
             return;
         }
+
         for (var index = 0; index < nestedViolations.Count; index++)
         {
             violations.Add(nestedViolations[index]);
@@ -1759,6 +1799,7 @@ internal sealed class AvroValueRulePlan
                     _ = field.Child.Validate(ref reader, now, failFast, ref violations, ref path);
                 }
             }
+
             path.Truncate(mark);
             if (failFast && violations is not null)
             {
@@ -1768,6 +1809,7 @@ internal sealed class AvroValueRulePlan
                         ref reader,
                         path.RemainingValidationDepth);
                 }
+
                 return;
             }
         }
@@ -1786,6 +1828,7 @@ internal sealed class AvroValueRulePlan
         {
             throw InvalidPayload($"invalid union index {branch}");
         }
+
         _ = _children[(int)branch].Validate(
             ref reader,
             now,
@@ -1810,6 +1853,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemIndex;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var mark = path.Length;
@@ -1823,6 +1867,7 @@ internal sealed class AvroValueRulePlan
                     {
                         item.SkipValue(ref reader, path.RemainingValidationDepth);
                     }
+
                     itemIndex = checked(itemIndex + (int)remainingInBlock +
                         SkipRemainingCollection(
                             item,
@@ -1850,6 +1895,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 itemCount = checked(itemCount + 1);
@@ -1866,6 +1912,7 @@ internal sealed class AvroValueRulePlan
                         _ = reader.ReadLengthPrefixed();
                         valuePlan.SkipValue(ref reader, path.RemainingValidationDepth);
                     }
+
                     itemCount = checked(itemCount + (int)remainingInBlock +
                         SkipRemainingMap(
                             valuePlan,
@@ -1890,6 +1937,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             itemCount = checked(itemCount + (int)count);
             for (long index = 0; index < count; index++)
             {
@@ -1911,6 +1959,7 @@ internal sealed class AvroValueRulePlan
             {
                 return itemCount;
             }
+
             itemCount = checked(itemCount + (int)count);
             for (long index = 0; index < count; index++)
             {
@@ -1943,6 +1992,7 @@ internal sealed class AvroValueRulePlan
                     ref violations,
                     ref path);
             }
+
             if (failFast && violations is not null)
             {
                 SkipValue(ref reader, CurrentValueDecodingDepth(ref path));
@@ -1980,6 +2030,7 @@ internal sealed class AvroValueRulePlan
                     ref violations,
                     ref path);
             }
+
             if (failFast && violations is not null)
             {
                 SkipRecordFields(
@@ -2056,6 +2107,7 @@ internal sealed class AvroValueRulePlan
                     break;
                 }
             }
+
             return ValidationCelValue.Missing;
         }
         finally
@@ -2143,12 +2195,14 @@ internal sealed class AvroValueRulePlan
                 {
                     value = capturedValue;
                 }
+
                 if (size < 0)
                 {
                     size = capturedSize;
                 }
             }
         }
+
         path.Truncate(mark);
         return value;
     }
@@ -2184,6 +2238,7 @@ internal sealed class AvroValueRulePlan
                 remainingValidationDepth);
             return;
         }
+
         AvroValidationValueDecoder.Skip(_schema, ref reader);
     }
 
@@ -2211,6 +2266,7 @@ internal sealed class AvroValueRulePlan
             {
                 throw InvalidPayload($"invalid union index {branch}");
             }
+
             return _children[(int)branch].ReadRuleValue(
                 ref reader,
                 remainingValidationDepth,
@@ -2438,6 +2494,7 @@ internal sealed class AvroCompiledRuleSet
             {
                 sizes.Set(0, rootSize);
             }
+
             _members?.Resolve(payload, memberValues, sizes);
             var equalityGeneration = _usesCachedEquality
                 ? CompiledValidationRule.BeginEqualityResolution()
@@ -2465,6 +2522,7 @@ internal sealed class AvroCompiledRuleSet
                         {
                             continue;
                         }
+
                         (violations ??= []).Add(new ValidationRuleError(
                             rule.Rule,
                             path.ToString(),
@@ -2535,6 +2593,7 @@ internal sealed class AvroCompiledRuleSet
                     {
                         continue;
                     }
+
                     (violations ??= []).Add(new ValidationRuleError(
                         rule.Rule,
                         path.ToString(),
@@ -2640,12 +2699,14 @@ internal sealed class AvroCompiledRuleSet
         {
             frame.MemberValues = values = new ValidationCelMemberSlot[Math.Max(count, 8)];
         }
+
         frame.MemberGeneration = unchecked(frame.MemberGeneration + 1);
         if (frame.MemberGeneration == 0)
         {
             Array.Clear(values);
             frame.MemberGeneration = 1;
         }
+
         return new ValidationCelMemberValues(values, frame.MemberGeneration);
     }
 
@@ -2658,12 +2719,14 @@ internal sealed class AvroCompiledRuleSet
         {
             frame.SizeValues = values = new ValidationCelSizeSlot[Math.Max(count, 8)];
         }
+
         frame.SizeGeneration = unchecked(frame.SizeGeneration + 1);
         if (frame.SizeGeneration == 0)
         {
             Array.Clear(values);
             frame.SizeGeneration = 1;
         }
+
         return new ValidationCelSizeValues(values, frame.SizeGeneration);
     }
 
@@ -2674,6 +2737,7 @@ internal sealed class AvroCompiledRuleSet
             throw new InvalidOperationException(
                 "Isolated Avro member resolutions must be released in reverse order.");
         }
+
         t_isolatedMemberResolutionDepth--;
     }
 
@@ -2788,6 +2852,7 @@ internal sealed class AvroCompiledRuleSet
                     {
                         continue;
                     }
+
                     (violations ??= []).Add(new ValidationRuleError(
                         rule.Rule,
                         path.ToString(),
@@ -2827,6 +2892,7 @@ internal sealed class AvroCompiledRuleSet
             throw new SchemaRegistryRuleException(
                 $"Could not evaluate Avro validation rules: invalid union index {branch}.");
         }
+
         return _rootUnionComparers[(int)branch];
     }
 }
@@ -2858,6 +2924,7 @@ internal sealed class AvroMemberResolver
                     return index;
                 }
             }
+
             return -1;
         }
     }
@@ -2885,6 +2952,7 @@ internal sealed class AvroMemberResolver
             _unionRequiresBoundedValueDecoding[index] =
                 AvroAggregateEqualityComparer.IsRecursive(unionSchema[index]);
         }
+
         _fields = [];
     }
 
@@ -2912,10 +2980,12 @@ internal sealed class AvroMemberResolver
         {
             return CreateRecord(record, paths, usedIndexes, sizedIndexes, aggregateComparerFactory);
         }
+
         if (valueSchema is global::Avro.MapSchema map)
         {
             return CreateMap(map, paths, usedIndexes, sizedIndexes, aggregateComparerFactory);
         }
+
         if (valueSchema is not global::Avro.UnionSchema union)
         {
             return null;
@@ -2961,8 +3031,10 @@ internal sealed class AvroMemberResolver
                         sizedIndexes.Contains(memberIndex),
                         depth: 0);
                 }
+
                 resolvedIndexes[memberIndex] = true;
             }
+
             resolver._unionBranches![branchIndex] = branchResolver;
         }
 
@@ -2974,6 +3046,7 @@ internal sealed class AvroMemberResolver
                     $"Avro validation rule refers to unknown field '{Encoding.UTF8.GetString(paths[memberIndex][0])}' on every record union branch.");
             }
         }
+
         return resolver;
     }
 
@@ -2994,6 +3067,7 @@ internal sealed class AvroMemberResolver
                 sizedIndexes.Contains(memberIndex),
                 depth: 0);
         }
+
         return resolver;
     }
 
@@ -3023,6 +3097,7 @@ internal sealed class AvroMemberResolver
                 sizedIndexes.Contains(memberIndex),
                 depth: 0);
         }
+
         return resolver;
     }
 
@@ -3050,6 +3125,7 @@ internal sealed class AvroMemberResolver
             node.AddMemberIndex(memberIndex, needsSize);
             return;
         }
+
         _hasDescendantTargets = true;
         node.AddChild(field.Schema, path, memberIndex, needsSize, depth + 1);
     }
@@ -3067,12 +3143,14 @@ internal sealed class AvroMemberResolver
             node = new AvroMemberNode(_aggregateComparerFactory) { Schema = schema.ValueSchema };
             _mapValues.Add(key, node);
         }
+
         if (depth == path.Length - 1)
         {
             node.AddMemberIndex(memberIndex, needsSize);
             _hasMapEntrySizeDemand |= needsSize;
             return;
         }
+
         _hasDescendantTargets = true;
         node.AddChild(schema.ValueSchema, path, memberIndex, needsSize, depth + 1);
     }
@@ -3106,6 +3184,7 @@ internal sealed class AvroMemberResolver
                 remainingValidationDepth);
             return;
         }
+
         if (_unionBranches is not null)
         {
             var union = (global::Avro.UnionSchema)_valueSchema;
@@ -3115,6 +3194,7 @@ internal sealed class AvroMemberResolver
                 throw new SchemaRegistryRuleException(
                     $"Could not evaluate Avro validation rules: invalid union index {branch}.");
             }
+
             var resolver = _unionBranches[(int)branch];
             if (resolver is null)
             {
@@ -3128,13 +3208,16 @@ internal sealed class AvroMemberResolver
             {
                 resolver.Resolve(ref reader, values, sizes, remainingValidationDepth);
             }
+
             return;
         }
+
         if (_requiresValidationDepthGuard)
         {
             remainingValidationDepth =
                 AvroValidationValueDecoder.ConsumeRecordDepth(remainingValidationDepth);
         }
+
         for (var index = 0; index < _fields.Length; index++)
         {
             var node = _fields[index];
@@ -3143,6 +3226,7 @@ internal sealed class AvroMemberResolver
             {
                 throw new InvalidOperationException("Avro validation member resolver is incomplete.");
             }
+
             if (node!.HasTargets)
             {
                 var start = reader.Position;
@@ -3173,6 +3257,7 @@ internal sealed class AvroMemberResolver
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var key = reader.ReadLengthPrefixed();
@@ -3208,6 +3293,7 @@ internal sealed class AvroMemberResolver
                 remainingValidationDepth);
             return;
         }
+
         AvroValidationValueDecoder.Skip(schema, ref reader);
     }
 
@@ -3322,6 +3408,7 @@ internal sealed class AvroMemberResolver
                 deferredFieldOffsets[deferredPosition * 2 + 1] = fieldLength;
                 deferredPosition++;
             }
+
             if (node.HasTargets)
             {
                 node.Resolve(
@@ -3330,6 +3417,7 @@ internal sealed class AvroMemberResolver
                     sizes);
             }
         }
+
         return new AvroFieldPayload(lastFieldStart, lastFieldLength);
     }
 
@@ -3342,11 +3430,13 @@ internal sealed class AvroMemberResolver
             {
                 return field;
             }
+
             var aliases = field.Aliases;
             if (aliases is null)
             {
                 continue;
             }
+
             for (var aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
             {
                 if (string.Equals(aliases[aliasIndex], name, StringComparison.Ordinal))
@@ -3355,6 +3445,7 @@ internal sealed class AvroMemberResolver
                 }
             }
         }
+
         return null;
     }
 
@@ -3370,14 +3461,17 @@ internal sealed class AvroMemberResolver
             return field is not null &&
                 (depth == path.Length - 1 || CanResolve(field.Schema, path, depth + 1));
         }
+
         if (schema is global::Avro.MapSchema map)
         {
             return depth == path.Length - 1 || CanResolve(map.ValueSchema, path, depth + 1);
         }
+
         if (schema is not global::Avro.UnionSchema union)
         {
             return false;
         }
+
         for (var index = 0; index < union.Count; index++)
         {
             if (CanResolve(union[index], path, depth))
@@ -3385,6 +3479,7 @@ internal sealed class AvroMemberResolver
                 return true;
             }
         }
+
         return false;
     }
 
@@ -3429,6 +3524,7 @@ internal sealed class AvroMemberResolver
                 {
                     return;
                 }
+
                 _unionComparers = new AvroAggregateEqualityComparer?[union.Count];
                 _unionEnumSymbols = new ReadOnlyMemory<byte>[]?[union.Count];
                 _unionRequiresBoundedValueDecoding = new bool[union.Count];
@@ -3461,6 +3557,7 @@ internal sealed class AvroMemberResolver
                     remainingValidationDepth);
                 return;
             }
+
             AvroValidationValueDecoder.Skip(Schema!, ref reader);
         }
 
@@ -3479,6 +3576,7 @@ internal sealed class AvroMemberResolver
                 MemberIndex = memberIndex;
                 return;
             }
+
             if (MemberIndex == memberIndex)
             {
                 return;
@@ -3490,6 +3588,7 @@ internal sealed class AvroMemberResolver
                 _additionalMemberIndexes = [memberIndex];
                 return;
             }
+
             for (var index = 0; index < indexes.Length; index++)
             {
                 if (indexes[index] == memberIndex)
@@ -3497,6 +3596,7 @@ internal sealed class AvroMemberResolver
                     return;
                 }
             }
+
             Array.Resize(ref _additionalMemberIndexes, indexes.Length + 1);
             _additionalMemberIndexes[^1] = memberIndex;
         }
@@ -3519,13 +3619,16 @@ internal sealed class AvroMemberResolver
                     {
                         continue;
                     }
+
                     if (!CanResolve(branch, path, depth))
                     {
                         continue;
                     }
+
                     AddResolverChild(branch, path, memberIndex, needsSize, depth);
                     found = true;
                 }
+
                 if (found)
                 {
                     return;
@@ -3558,6 +3661,7 @@ internal sealed class AvroMemberResolver
                 };
                 _children.Add(schema, child);
             }
+
             if (schema is global::Avro.RecordSchema recordSchema)
             {
                 child.Add(recordSchema, path, memberIndex, needsSize, depth);
@@ -3591,11 +3695,13 @@ internal sealed class AvroMemberResolver
                     {
                         sizes.Set(sizeIndex, size);
                     }
+
                     if (value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
                         value.SizeIndex == 0)
                     {
                         value = value with { SizeIndex = sizeIndex };
                     }
+
                     values.SetValue(MemberIndex, value, aggregateComparer);
                 }
                 else
@@ -3618,6 +3724,7 @@ internal sealed class AvroMemberResolver
             {
                 return;
             }
+
             var childReader = new AvroValidationReader(payload);
             schema = AvroValueRulePlan.Unwrap(schema);
             if (schema is global::Avro.UnionSchema union)
@@ -3628,8 +3735,10 @@ internal sealed class AvroMemberResolver
                     throw new SchemaRegistryRuleException(
                         $"Could not evaluate Avro validation rules: invalid union index {branch}.");
                 }
+
                 schema = AvroValueRulePlan.Unwrap(union[(int)branch]);
             }
+
             if (_children.TryGetValue(schema, out var child))
             {
                 child.Resolve(
@@ -3663,6 +3772,7 @@ internal sealed class AvroMemberResolver
                     throw new SchemaRegistryRuleException(
                         $"Could not evaluate Avro validation rules: invalid union index {branch}.");
                 }
+
                 schema = AvroValueRulePlan.Unwrap(union[(int)branch]);
                 aggregateComparer = _unionComparers![(int)branch];
                 payload = branchReader.Source.Slice(branchReader.Position);
@@ -3691,6 +3801,7 @@ internal sealed class AvroMemberResolver
             {
                 return;
             }
+
             if (_children.TryGetValue(schema, out var child))
             {
                 child.Resolve(payload, values, sizes);
@@ -3720,6 +3831,7 @@ internal sealed class AvroMemberResolver
                     throw new SchemaRegistryRuleException(
                         $"Could not evaluate Avro validation rules: invalid union index {branch}.");
                 }
+
                 aggregateComparer = _unionComparers![(int)branch];
             }
 
@@ -3729,6 +3841,7 @@ internal sealed class AvroMemberResolver
             {
                 return;
             }
+
             for (var index = 0; index < additionalIndexes.Length; index++)
             {
                 SetMemberValue(
@@ -3754,11 +3867,13 @@ internal sealed class AvroMemberResolver
             {
                 sizes.Set(sizeIndex, size);
             }
+
             if (value.Kind is ValidationCelValueKind.Array or ValidationCelValueKind.Object &&
                 value.SizeIndex == 0)
             {
                 value = value with { SizeIndex = sizeIndex };
             }
+
             values.SetValue(memberIndex, value, aggregateComparer);
         }
 
@@ -3795,6 +3910,7 @@ internal sealed class AvroMemberResolver
                 throw new SchemaRegistryRuleException(
                     $"Could not evaluate Avro validation rules: invalid union index {branch}.");
             }
+
             aggregateComparer = _unionComparers![(int)branch];
             return _unionRequiresBoundedValueDecoding![(int)branch]
                 ? AvroValidationValueDecoder.ReadBounded(
@@ -3835,6 +3951,7 @@ internal sealed class AvroUtf8MemoryComparer : IEqualityComparer<ReadOnlyMemory<
         {
             hash = (hash ^ span[index]) * 16777619u;
         }
+
         return unchecked((int)hash);
     }
 }
@@ -3857,6 +3974,7 @@ internal static class AvroInlineRuleParser
         {
             return [];
         }
+
         try
         {
             using var document = JsonDocument.Parse(json);
@@ -3864,6 +3982,7 @@ internal static class AvroInlineRuleParser
             {
                 throw InvalidDeclaration($"Avro {owner} 'confluent:rules' must be an array");
             }
+
             var rules = new List<ValidationRule>();
             foreach (var element in document.RootElement.EnumerateArray())
             {
@@ -3871,6 +3990,7 @@ internal static class AvroInlineRuleParser
                 {
                     throw InvalidDeclaration($"Avro {owner} 'confluent:rules' entries must be objects");
                 }
+
                 rules.Add(new ValidationRule
                 {
                     Name = GetOptionalString(element, "name"),
@@ -3879,6 +3999,7 @@ internal static class AvroInlineRuleParser
                     Sql = GetOptionalString(element, "sql")
                 });
             }
+
             return rules;
         }
         catch (JsonException exception)
@@ -3920,6 +4041,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         {
             throw InvalidPayload("payload ended before the value completed");
         }
+
         var result = Source.Slice(Position, length);
         Position += length;
         return result;
@@ -3933,6 +4055,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         {
             ThrowInvalidBoolean(value);
         }
+
         return value != 0;
     }
 
@@ -3945,17 +4068,20 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
             {
                 throw InvalidPayload("payload ended inside a variable-length integer");
             }
+
             var current = Source.Span[Position++];
             if (shift == 63 && current > 1)
             {
                 throw InvalidPayload("variable-length integer is invalid");
             }
+
             encoded |= (ulong)(current & 0x7f) << shift;
             if ((current & 0x80) == 0)
             {
                 return (long)(encoded >> 1) ^ -((long)encoded & 1);
             }
         }
+
         throw InvalidPayload("variable-length integer is invalid");
     }
 
@@ -3966,6 +4092,7 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         {
             throw InvalidPayload($"length {length} is invalid");
         }
+
         return (int)length;
     }
 
@@ -3981,16 +4108,19 @@ internal ref struct AvroValidationReader(ReadOnlyMemory<byte> source)
         {
             return count;
         }
+
         if (count == long.MinValue)
         {
             throw InvalidPayload("collection block count is invalid");
         }
+
         count = -count;
         var byteCount = ReadLong();
         if (byteCount < 0 || byteCount > Source.Length - Position)
         {
             throw InvalidPayload("collection block byte count is invalid");
         }
+
         return count;
     }
 
@@ -4021,6 +4151,7 @@ internal static class AvroValidationValueDecoder
         {
             symbols[index] = Encoding.UTF8.GetBytes(enumeration.Symbols[index]);
         }
+
         return symbols;
     }
 
@@ -4057,10 +4188,12 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
                 }
+
                 if (enumSymbols is null)
                 {
                     throw new InvalidOperationException("Avro enum symbols were not compiled for validation.");
                 }
+
                 return ValidationCelValue.FromUtf8String(enumSymbols[(int)symbolIndex]);
             case AvroSchema.Type.Float:
                 return ValidationCelValue.FromFloating(
@@ -4082,10 +4215,12 @@ internal static class AvroValidationValueDecoder
                 {
                     Skip(record.Fields[index].Schema, ref reader);
                 }
+
                 if (needsSize)
                 {
                     size = record.Fields.Count;
                 }
+
                 return ValidationCelValue.FromCollection(
                     ValidationCelValueKind.Object,
                     reader.Source.Slice(recordStart, reader.Position - recordStart),
@@ -4102,6 +4237,7 @@ internal static class AvroValidationValueDecoder
                     {
                         SkipCollection(itemSchema, isMap: false, ref reader);
                     }
+
                     return ValidationCelValue.FromCollection(
                         ValidationCelValueKind.Array,
                         reader.Source.Slice(collectionStart, reader.Position - collectionStart),
@@ -4119,6 +4255,7 @@ internal static class AvroValidationValueDecoder
                     {
                         SkipCollection(valueSchema, isMap: true, ref reader);
                     }
+
                     return ValidationCelValue.FromCollection(
                         ValidationCelValueKind.Object,
                         reader.Source.Slice(collectionStart, reader.Position - collectionStart),
@@ -4131,6 +4268,7 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid union index {branch}");
                 }
+
                 return Read(union[(int)branch], enumSymbols, ref reader, needsSize, out size);
             default:
                 throw InvalidPayload($"unsupported schema type {schema.Tag}");
@@ -4158,6 +4296,7 @@ internal static class AvroValidationValueDecoder
                     {
                         size = ((global::Avro.RecordSchema)schema).Fields.Count;
                     }
+
                     return ValidationCelValue.FromCollection(
                         ValidationCelValueKind.Object,
                         reader.Source.Slice(start, reader.Position - start),
@@ -4183,6 +4322,7 @@ internal static class AvroValidationValueDecoder
                             ref reader,
                             remainingValidationDepth);
                     }
+
                     return ValidationCelValue.FromCollection(
                         ValidationCelValueKind.Array,
                         reader.Source.Slice(start, reader.Position - start),
@@ -4208,6 +4348,7 @@ internal static class AvroValidationValueDecoder
                             ref reader,
                             remainingValidationDepth);
                     }
+
                     return ValidationCelValue.FromCollection(
                         ValidationCelValueKind.Object,
                         reader.Source.Slice(start, reader.Position - start),
@@ -4221,6 +4362,7 @@ internal static class AvroValidationValueDecoder
                     {
                         throw InvalidPayload($"invalid union index {branch}");
                     }
+
                     return ReadBounded(
                         union[(int)branch],
                         enumSymbols,
@@ -4265,6 +4407,7 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
                 }
+
                 return;
             case AvroSchema.Type.Float:
                 _ = reader.Read(sizeof(float));
@@ -4291,6 +4434,7 @@ internal static class AvroValidationValueDecoder
                             ref reader,
                             remainingValidationDepth);
                     }
+
                     return;
                 }
             case AvroSchema.Type.Array:
@@ -4314,6 +4458,7 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid union index {branch}");
                 }
+
                 SkipBoundedCore(
                     union[(int)branch],
                     ref reader,
@@ -4331,6 +4476,7 @@ internal static class AvroValidationValueDecoder
         {
             ThrowExcessiveValidationDepth();
         }
+
         return remainingValidationDepth - 1;
     }
 
@@ -4354,12 +4500,14 @@ internal static class AvroValidationValueDecoder
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 if (isMap)
                 {
                     _ = reader.ReadLengthPrefixed();
                 }
+
                 SkipBoundedCore(valueSchema, ref reader, remainingValidationDepth);
             }
         }
@@ -4379,6 +4527,7 @@ internal static class AvroValidationValueDecoder
             {
                 return checked((int)itemCount);
             }
+
             itemCount = checked(itemCount + count);
             for (long index = 0; index < count; index++)
             {
@@ -4386,6 +4535,7 @@ internal static class AvroValidationValueDecoder
                 {
                     _ = reader.ReadLengthPrefixed();
                 }
+
                 SkipBoundedCore(valueSchema, ref reader, remainingValidationDepth);
             }
         }
@@ -4411,6 +4561,7 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
                 }
+
                 return;
             case AvroSchema.Type.Float:
                 _ = reader.Read(sizeof(float));
@@ -4432,6 +4583,7 @@ internal static class AvroValidationValueDecoder
                 {
                     Skip(record.Fields[index].Schema, ref reader);
                 }
+
                 return;
             case AvroSchema.Type.Array:
                 SkipCollection(((global::Avro.ArraySchema)schema).ItemSchema, isMap: false, ref reader);
@@ -4446,6 +4598,7 @@ internal static class AvroValidationValueDecoder
                 {
                     throw InvalidPayload($"invalid union index {branch}");
                 }
+
                 Skip(union[(int)branch], ref reader);
                 return;
             default:
@@ -4464,16 +4617,20 @@ internal static class AvroValidationValueDecoder
             {
                 throw InvalidPayload($"invalid union index {branch}");
             }
+
             schema = AvroValueRulePlan.Unwrap(union[(int)branch]);
         }
+
         if (schema is global::Avro.RecordSchema record)
         {
             return record.Fields.Count;
         }
+
         if (schema is not (global::Avro.ArraySchema or global::Avro.MapSchema))
         {
             return -1;
         }
+
         var count = 0L;
         while (true)
         {
@@ -4482,6 +4639,7 @@ internal static class AvroValidationValueDecoder
             {
                 return checked((int)count);
             }
+
             count = checked(count + blockCount);
             for (long index = 0; index < blockCount; index++)
             {
@@ -4512,12 +4670,15 @@ internal static class AvroValidationValueDecoder
             {
                 throw InvalidPayload($"invalid union index {branch}");
             }
+
             schema = AvroValueRulePlan.Unwrap(union[(int)branch]);
         }
+
         if (schema is global::Avro.RecordSchema record)
         {
             return record.Fields.Count;
         }
+
         if (schema is global::Avro.ArraySchema array)
         {
             return SkipBoundedCollectionAndCount(
@@ -4526,6 +4687,7 @@ internal static class AvroValidationValueDecoder
                 ref reader,
                 remainingValidationDepth);
         }
+
         if (schema is global::Avro.MapSchema map)
         {
             return SkipBoundedCollectionAndCount(
@@ -4534,6 +4696,7 @@ internal static class AvroValidationValueDecoder
                 ref reader,
                 remainingValidationDepth);
         }
+
         return -1;
     }
 
@@ -4549,12 +4712,14 @@ internal static class AvroValidationValueDecoder
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 if (isMap)
                 {
                     _ = reader.ReadLengthPrefixed();
                 }
+
                 Skip(valueSchema, ref reader);
             }
         }
@@ -4573,6 +4738,7 @@ internal static class AvroValidationValueDecoder
             {
                 return checked((int)itemCount);
             }
+
             itemCount = checked(itemCount + count);
             for (long index = 0; index < count; index++)
             {
@@ -4580,6 +4746,7 @@ internal static class AvroValidationValueDecoder
                 {
                     _ = reader.ReadLengthPrefixed();
                 }
+
                 Skip(valueSchema, ref reader);
             }
         }
@@ -4619,6 +4786,7 @@ internal ref struct AvroValidationPath
             throw new SchemaRegistryRuleException(
                 $"Could not evaluate Avro validation rules: value recursion exceeds {AvroInlineRuleValidator.MaximumValidationDepth} levels.");
         }
+
         _remainingValidationDepth--;
     }
 
@@ -4634,6 +4802,7 @@ internal ref struct AvroValidationPath
         {
             _buffer[Length++] = '.';
         }
+
         name.AsSpan().CopyTo(_buffer[Length..]);
         Length += name.Length;
     }
@@ -4645,6 +4814,7 @@ internal ref struct AvroValidationPath
         {
             throw new InvalidOperationException("Could not format Avro validation path index.");
         }
+
         EnsureCapacity(written + 2);
         _buffer[Length++] = '[';
         digits[..written].CopyTo(_buffer[Length..]);
@@ -4660,6 +4830,7 @@ internal ref struct AvroValidationPath
             throw new SchemaRegistryRuleException(
                 "Could not evaluate Avro validation rules: map key is too large.");
         }
+
         EnsureCapacity(characterCount * 2 + 4);
         _buffer[Length++] = '[';
         _buffer[Length++] = '"';
@@ -4673,6 +4844,7 @@ internal ref struct AvroValidationPath
                 escapes++;
             }
         }
+
         var source = start + decoded - 1;
         var destination = start + decoded + escapes - 1;
         while (source >= start)
@@ -4684,6 +4856,7 @@ internal ref struct AvroValidationPath
                 _buffer[destination--] = '\\';
             }
         }
+
         Length = start + decoded + escapes;
         _buffer[Length++] = '"';
         _buffer[Length++] = ']';
@@ -4704,6 +4877,7 @@ internal ref struct AvroValidationPath
         {
             ArrayPool<char>.Shared.Return(_rented);
         }
+
         _rented = null;
         _buffer = default;
     }
@@ -4715,12 +4889,14 @@ internal ref struct AvroValidationPath
         {
             return;
         }
+
         var replacement = ArrayPool<char>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
         _buffer[..Length].CopyTo(replacement);
         if (_rented is not null)
         {
             ArrayPool<char>.Shared.Return(_rented);
         }
+
         _rented = replacement;
         _buffer = replacement;
     }

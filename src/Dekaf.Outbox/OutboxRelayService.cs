@@ -132,6 +132,7 @@ public sealed partial class OutboxRelayService : BackgroundService
             _readyBuckets = new bool[options.BucketCount];
             _ownedBucketFlags = new bool[options.BucketCount];
         }
+
         _metrics = new OutboxMetricState(options.MetricsName, _timeProvider);
         OutboxMetrics.Register(_metrics);
         _leaseRequest = new OutboxLeaseRequest
@@ -212,6 +213,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     // relay, against a store that is already failing.
                     ResetDiscoveryState();
                 }
+
                 cycle = new CycleResult(PublishedAny: false, HadError: true);
             }
 
@@ -241,11 +243,13 @@ public sealed partial class OutboxRelayService : BackgroundService
                     {
                         continue;
                     }
+
                     var untilPoll = _options.PollInterval;
                     if (_notifier is OutboxNotifier && !_discoveryRequired)
                     {
                         untilPoll -= _timeProvider.GetElapsedTime(_probeTimestamp);
                     }
+
                     var delay = _ownedBuckets.Count == 0 || untilRenewal < untilPoll
                         ? untilRenewal : untilPoll;
                     // A bucket backing off from a rejected row is retried when its own backoff
@@ -260,10 +264,12 @@ public sealed partial class OutboxRelayService : BackgroundService
                             delay = untilRetry;
                         }
                     }
+
                     if (delay <= TimeSpan.Zero)
                     {
                         continue;
                     }
+
                     if (_notifier is null)
                     {
                         await Task.Delay(delay, _timeProvider, stoppingToken).ConfigureAwait(false);
@@ -349,6 +355,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             return backoff;
         }
+
         return untilRenewal > floor ? untilRenewal : floor;
     }
 
@@ -383,6 +390,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             _readyBuckets![_pendingBuckets[index]] = true;
         }
+
         for (var index = 0; index < hintCount; index++)
         {
             var bucket = _hintBuckets![index];
@@ -396,6 +404,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             _readyBuckets![_pendingBuckets[index]] = false;
         }
+
         return _pendingBucketCount > readyCount;
     }
 
@@ -424,6 +433,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 _discoveryRequired = true;
                 return;
             }
+
             if (hintCount > 0 && MergeHintedBuckets(hintCount))
             {
                 return;
@@ -444,6 +454,7 @@ public sealed partial class OutboxRelayService : BackgroundService
             {
                 hash = (hash ^ character) * 16777619u;
             }
+
             return (int)hash;
         }
     }
@@ -498,6 +509,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 // Existing custom notifiers carry no consumable bucket identity.
                 discover |= _pendingBucketCount == 0;
             }
+
             if (discover)
             {
                 var pendingBuckets = await _store.GetBucketsWithPendingAsync(_ownedBuckets, cancellationToken)
@@ -507,6 +519,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 {
                     _pendingBuckets[index] = pendingBuckets[index];
                 }
+
                 _probeTimestamp = started;
                 _discoveryRequired = false;
             }
@@ -559,6 +572,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                             {
                                 retryAfter = headRetryDue;
                             }
+
                             continue;
                         }
 
@@ -597,6 +611,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                             {
                                 retryAfter = headRetryDue;
                             }
+
                             break;
                         }
                     }
@@ -658,6 +673,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                                             measurePublish = false;
                                             measureDuration = false;
                                         }
+
                                         if (!await RenewOwnedLeasesAsync(cancellationToken).ConfigureAwait(false))
                                         {
                                             leaseLost = true;
@@ -694,6 +710,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                         {
                             publishFinished = completionObserved ? _observedPublishFinished : _timeProvider.GetTimestamp();
                         }
+
                         if (measurePublish)
                         {
                             RecordPublishResult(result, cancellationToken);
@@ -709,6 +726,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                         {
                             OutboxMetrics.Record(OutboxMetrics.Failures, _metrics, 1);
                         }
+
                         throw;
                     }
                     finally
@@ -778,8 +796,10 @@ public sealed partial class OutboxRelayService : BackgroundService
                             {
                                 await MarkPublishedBeforeStopAsync(bucket, published).ConfigureAwait(false);
                             }
+
                             throw;
                         }
+
                         publishedAny = true;
                         LogBatchPublished(bucket, result.AckedCount);
                     }
@@ -816,6 +836,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                         {
                             retryAfter = retryDue;
                         }
+
                         break;
                     }
 
@@ -823,6 +844,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     {
                         LogHeadRowRecovered(bucket, batch[0].MessageId, _headRowFailures[bucket] + 1);
                     }
+
                     _headRowFailures[bucket] = 0;
 
                     if (renewalError is not null)
@@ -840,8 +862,10 @@ public sealed partial class OutboxRelayService : BackgroundService
                         {
                             continue;
                         }
+
                         _pendingBuckets[retainedCount++] = bucket;
                     }
+
                     break;
                 }
             }
@@ -861,6 +885,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 // cycle that only skips them again.
                 _discoveryRequired = true;
             }
+
             if (hadError || publishedAny || backingOffCount == 0)
             {
                 return new CycleResult(publishedAny, hadError);
@@ -886,6 +911,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             OutboxMetrics.Record(OutboxMetrics.LeaseExpirations, _metrics, 1);
         }
+
         _ownedBuckets = [];
         Volatile.Write(ref _metrics.OwnedBuckets, 0);
         _leaseTimestamp = 0;
@@ -939,6 +965,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             prefix[i] = batch[i];
         }
+
         return prefix;
     }
 
@@ -960,6 +987,7 @@ public sealed partial class OutboxRelayService : BackgroundService
             {
                 continue;
             }
+
             var stillHeld = false;
             for (var heldIndex = 0; heldIndex < held.Count; heldIndex++)
             {
@@ -969,6 +997,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     break;
                 }
             }
+
             if (!stillHeld)
             {
                 _headRowRecheck[bucket] = true;
@@ -1017,6 +1046,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         {
             ResetLeaseState();
         }
+
         _leaseTimestamp = acquisitionTimestamp;
         _rebalanceTimestamp = acquisitionTimestamp;
         _pendingBucketCount = 0;
@@ -1039,6 +1069,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 _ownedBucketFlags[acquired[index]] = true;
             }
         }
+
         UpdateMetricsLease();
         PublishOwnedBuckets(acquired);
         Volatile.Write(ref _metrics.OwnedBuckets, acquired.Count);

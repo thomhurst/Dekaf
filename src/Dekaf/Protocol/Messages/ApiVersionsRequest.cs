@@ -68,6 +68,7 @@ public sealed class ApiVersionsRequest : IKafkaRequest<ApiVersionsResponse>
         {
             throw new InvalidOperationException("Client software name must not be empty for ApiVersions v3+.");
         }
+
         if (string.IsNullOrEmpty(ClientSoftwareVersion))
         {
             throw new InvalidOperationException("Client software version must not be empty for ApiVersions v3+.");

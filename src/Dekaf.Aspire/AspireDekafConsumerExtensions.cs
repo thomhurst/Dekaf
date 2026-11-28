@@ -98,6 +98,7 @@ public static class AspireDekafConsumerExtensions
             {
                 consumer.WithBootstrapServers(settings.ConnectionString);
             }
+
             configureBuilder?.Invoke(services, consumer);
         }
 

@@ -201,7 +201,9 @@ internal static class AvroPocoAotSmoke
             string subject,
             Schema schema,
             CancellationToken cancellationToken = default)
-            => RegisterSchemaAsync(subject, schema, cancellationToken);
+        {
+            return RegisterSchemaAsync(subject, schema, cancellationToken);
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
         {
@@ -289,7 +291,10 @@ internal static class AvroPocoAotSmoke
         {
         }
 
-        private static Guid GuidFromId(int id) => new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        private static Guid GuidFromId(int id)
+        {
+            return new(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
     }
 }
 

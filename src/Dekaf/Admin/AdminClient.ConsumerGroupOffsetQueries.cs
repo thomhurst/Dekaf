@@ -63,6 +63,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
                 // caller's deadline/cancellation outcome instead of leaking that response.
                 throw CancellationWithCause(exception, cancellationToken);
             }
+
             cancellationToken.ThrowIfCancellationRequested();
             Dictionary<string, IReadOnlyList<TopicPartition>?>? unstable = null;
             foreach (var (groupId, result) in fetched)
@@ -77,6 +78,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
                     results.Add(groupId, ConsumerGroupOffsetsResult.FromStreamsResult(result));
                 }
             }
+
             if (unstable is null)
             {
                 break;
@@ -95,6 +97,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
         {
             ordered.Add(groupId, results[groupId]);
         }
+
         return ordered;
     }
 
@@ -104,6 +107,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
         {
             return true;
         }
+
         foreach (var offset in result.Offsets.Values)
         {
             if (offset.ErrorCode == ErrorCode.UnstableOffsetCommit)
@@ -111,6 +115,7 @@ public sealed partial class AdminClient : IConsumerGroupOffsetQueryAdminClient
                 return true;
             }
         }
+
         return false;
     }
 }

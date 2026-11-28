@@ -178,12 +178,18 @@ public sealed class ConsumerAwareRebalanceListenerTests(KafkaTestContainer kafka
         public ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class SeekingRebalanceListener : IConsumerAwareRebalanceListener
@@ -229,12 +235,18 @@ public sealed class ConsumerAwareRebalanceListenerTests(KafkaTestContainer kafka
         public ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class CommittingRebalanceListener : IConsumerAwareRebalanceListener
@@ -248,7 +260,10 @@ public sealed class ConsumerAwareRebalanceListenerTests(KafkaTestContainer kafka
         public ValueTask OnPartitionsAssignedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
@@ -281,6 +296,9 @@ public sealed class ConsumerAwareRebalanceListenerTests(KafkaTestContainer kafka
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

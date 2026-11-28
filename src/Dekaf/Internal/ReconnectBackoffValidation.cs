@@ -8,6 +8,7 @@ internal static class ReconnectBackoffValidation
         {
             throw new ArgumentOutOfRangeException(parameterName, errorMessage);
         }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value.TotalMilliseconds, int.MaxValue, parameterName);
 
         return (int)value.TotalMilliseconds;

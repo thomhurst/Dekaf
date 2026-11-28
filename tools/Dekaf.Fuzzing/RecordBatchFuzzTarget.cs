@@ -90,8 +90,10 @@ public static class RecordBatchFuzzTarget
         return segmented ? (byte)(value | SegmentedInputMask) : (byte)value;
     }
 
-    internal static CompressionType? GetCompressionType(RecordBatchFuzzOperation operation) =>
-        Codecs.TryGetValue(operation, out var codec) ? codec.Type : null;
+    internal static CompressionType? GetCompressionType(RecordBatchFuzzOperation operation)
+    {
+        return Codecs.TryGetValue(operation, out var codec) ? codec.Type : null;
+    }
 
     private static void Execute(RecordBatchFuzzOperation operation, bool segmented, ReadOnlySpan<byte> payload)
     {
@@ -161,8 +163,9 @@ public static class RecordBatchFuzzTarget
         return SegmentedFuzzInput.Create(input);
     }
 
-    private static IReadOnlyDictionary<RecordBatchFuzzOperation, ICompressionCodec> CreateCodecs() =>
-        new Dictionary<RecordBatchFuzzOperation, ICompressionCodec>
+    private static IReadOnlyDictionary<RecordBatchFuzzOperation, ICompressionCodec> CreateCodecs()
+    {
+        return new Dictionary<RecordBatchFuzzOperation, ICompressionCodec>
         {
             [RecordBatchFuzzOperation.None] = new NoneCompressionCodec(),
             [RecordBatchFuzzOperation.Gzip] = new GzipCompressionCodec(),
@@ -171,6 +174,7 @@ public static class RecordBatchFuzzTarget
             [RecordBatchFuzzOperation.Zstd] = new ZstdCompressionCodec(),
             [RecordBatchFuzzOperation.Brotli] = new BrotliCompressionCodec()
         };
+    }
 
     private static CompressionCodecRegistry CreateBatchCodecs()
     {
@@ -187,11 +191,15 @@ public static class RecordBatchFuzzTarget
     {
         public CompressionType Type => inner.Type;
 
-        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination) =>
+        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
             inner.Compress(source, destination);
+        }
 
-        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination) =>
+        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
             inner.Decompress(source, new OutputLimitedBufferWriter(destination, MaxOutputLength));
+        }
     }
 }
 

@@ -182,11 +182,14 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static SerializationContext ValueContext(string topic) => new()
+    private static SerializationContext ValueContext(string topic)
     {
-        Topic = topic,
-        Component = SerializationComponent.Value
-    };
+        return new()
+        {
+            Topic = topic,
+            Component = SerializationComponent.Value
+        };
+    }
 
     private abstract record RoutedEvent(long Id, string Key);
 
@@ -203,8 +206,10 @@ public sealed class RoutingSerdeIntegrationTests(KafkaWithSchemaRegistryContaine
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            _resolved ? new(subject) : ResolveAsync();
+            CancellationToken cancellationToken = default)
+        {
+            return _resolved ? new(subject) : ResolveAsync();
+        }
 
         private async ValueTask<string> ResolveAsync()
         {

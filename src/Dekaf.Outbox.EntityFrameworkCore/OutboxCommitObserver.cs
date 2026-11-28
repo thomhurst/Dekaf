@@ -45,6 +45,7 @@ internal sealed class OutboxCommitObserver
         {
             return;
         }
+
         var pending = _saves.GetValue(context, _createPendingSave);
         pending.Stop(context);
         pending.Refresh();
@@ -61,6 +62,7 @@ internal sealed class OutboxCommitObserver
         {
             return false;
         }
+
         var entries = stateManager.GetEntriesForState(added: true);
         if (entries is Dictionary<object, InternalEntityEntry>.ValueCollection added)
         {
@@ -72,11 +74,14 @@ internal sealed class OutboxCommitObserver
                     {
                         return true;
                     }
+
                     buckets.Add(message.Bucket);
                 }
             }
+
             return buckets is { Count: > 0 };
         }
+
         foreach (var entry in entries)
         {
             if (entry.Entity is OutboxMessage message)
@@ -85,9 +90,11 @@ internal sealed class OutboxCommitObserver
                 {
                     return true;
                 }
+
                 buckets.Add(message.Bucket);
             }
         }
+
         return buckets is { Count: > 0 };
     }
 #pragma warning restore EF1001
@@ -98,11 +105,13 @@ internal sealed class OutboxCommitObserver
         {
             return;
         }
+
         pending.Stop(context);
         if (!pending.HasRows)
         {
             return;
         }
+
         pending.HasRows = false;
         if (context.Database.CurrentTransaction is { } transaction)
         {

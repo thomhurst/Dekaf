@@ -108,6 +108,7 @@ public sealed class AvroSchemaRegistrySerializer<
         {
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         _inlineRuleValidators = AvroValidationConfiguration.Create(
             schemaRegistry,
             _config.ValidationRulesExecution,
@@ -119,6 +120,7 @@ public sealed class AvroSchemaRegistrySerializer<
                     ? new AssociatedNameStrategy(schemaRegistry)
                     : null);
         }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(_config.MaxCachedSchemas, 1);
         _maxCachedSchemas = _config.MaxCachedSchemas;
         _maxOverflowLogicalSchemas = Math.Max(3, _maxCachedSchemas);
@@ -200,6 +202,7 @@ public sealed class AvroSchemaRegistrySerializer<
         {
             return preparation;
         }
+
         if (preparation.IsCompletedSuccessfully)
         {
             var resolved = preparation.Result;
@@ -208,6 +211,7 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 return new ValueTask<ResolvedSchemaContext>(resolved);
             }
+
             var validationPreparation = _inlineRuleValidators.PrepareSerializerSchemaAsync(
                 resolved.Schema,
                 runtimeSchema,
@@ -217,6 +221,7 @@ public sealed class AvroSchemaRegistrySerializer<
                 CacheInlineValidationDecision(resolved.SchemaId, validationPreparation.Result);
                 return new ValueTask<ResolvedSchemaContext>(resolved);
             }
+
             return AwaitValidationCompletionAsync(this, resolved, validationPreparation);
         }
 
@@ -244,6 +249,7 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 return resolved;
             }
+
             var validator = await serializer._inlineRuleValidators!.PrepareSerializerSchemaAsync(
                     resolved.Schema,
                     runtimeSchema,
@@ -339,6 +345,7 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 SerializeDirectWithHeader(value, ref destination, context, schemaEntry, codecState);
             }
+
             return;
         }
 
@@ -395,6 +402,7 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 SerializeDirectWithHeader(value, ref destination, context, schemaEntry, codecState);
             }
+
             return;
         }
 
@@ -640,12 +648,14 @@ public sealed class AvroSchemaRegistrySerializer<
         {
             validator.Validate(payload, schemaId, _config.ValidationRulesFailFast);
         }
+
         payload = ruleExecutor.TransformSerializedDomainPayload(payload, context);
         if (validator is not null &&
             _config.ValidationRulesExecution == ValidationRulesExecution.AfterDomainRules)
         {
             validator.Validate(payload, schemaId, _config.ValidationRulesFailFast);
         }
+
         return ruleExecutor.TransformSerializedEncodingPayload(payload, context);
     }
 
@@ -1187,6 +1197,7 @@ public sealed class AvroSchemaRegistrySerializer<
             IndexOverflowSchemaIdentity(last, schema);
             return PublishLastDynamicSchemaCache(last, schema);
         }
+
         if (previous is not null && AvroSchemaLogicalComparer.Instance.Equals(previous.Key.Schema, schema))
         {
             IndexOverflowSchemaIdentity(previous, schema);
@@ -1276,9 +1287,11 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 IndexEvictedPreviousDynamicSchemaCache(entry);
             }
+
             Volatile.Write(ref _previousDynamicSchemaCache, last);
             Volatile.Write(ref _lastDynamicSchemaCache, entry);
         }
+
         return entry;
     }
 
@@ -1298,6 +1311,7 @@ public sealed class AvroSchemaRegistrySerializer<
             {
                 IndexEvictedPreviousDynamicSchemaCache(entry);
             }
+
             Volatile.Write(ref _previousDynamicSchemaCache, last);
             Volatile.Write(ref _lastDynamicSchemaCache, entry);
         }
@@ -1455,10 +1469,12 @@ public sealed class AvroSchemaRegistrySerializer<
         {
             InvalidateAssociatedCache(cache, invalidated);
         }
+
         foreach (var cache in _overflowDynamicSchemaCaches.Values)
         {
             InvalidateAssociatedCache(cache, invalidated);
         }
+
         foreach (var cache in _weakDynamicSchemaCaches)
         {
             InvalidateAssociatedCache(cache.Value, invalidated);
@@ -1490,6 +1506,7 @@ public sealed class AvroSchemaRegistrySerializer<
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 }

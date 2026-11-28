@@ -45,5 +45,8 @@ internal sealed class GlobalTestSetup
     /// factory bound to <c>TestContext.Current</c>, so producer/consumer debug logs appear
     /// in that test's output in CI reports.
     /// </summary>
-    public static ILoggerFactory GetLoggerFactory() => LoggerFactoryFixture.Create();
+    public static ILoggerFactory GetLoggerFactory()
+    {
+        return LoggerFactoryFixture.Create();
+    }
 }

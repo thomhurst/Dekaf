@@ -262,10 +262,14 @@ public sealed class SnapshotConsumptionTests
             }
         }
 
-        public IEnumerator<Record> GetEnumerator() =>
+        public IEnumerator<Record> GetEnumerator()
+        {
             throw new InvalidOperationException("Records should not be enumerated.");
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
-            GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

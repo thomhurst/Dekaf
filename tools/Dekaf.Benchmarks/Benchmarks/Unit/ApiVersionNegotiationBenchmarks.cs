@@ -50,25 +50,40 @@ public class ApiVersionNegotiationBenchmarks
     }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _metadataManager.DisposeAsync().ConfigureAwait(false);
+    public async Task Cleanup()
+    {
+        await _metadataManager.DisposeAsync().ConfigureAwait(false);
+    }
 
     [Benchmark(Description = "Connection setup: capability snapshot")]
-    public int CreateCapabilitySnapshot() =>
-        KafkaConnectionCapabilities.Create(_response).ApiRangeCount;
+    public int CreateCapabilitySnapshot()
+    {
+        return KafkaConnectionCapabilities.Create(_response).ApiRangeCount;
+    }
 
     [Benchmark(Description = "O(1) packed-array lookup/intersection")]
-    public short ConnectionSnapshotLookup() =>
-        _capabilities.NegotiateVersion(ApiKey.Produce, 3, 13);
+    public short ConnectionSnapshotLookup()
+    {
+        return _capabilities.NegotiateVersion(ApiKey.Produce, 3, 13);
+    }
 
     [Benchmark(Description = "Producer send: exact connection selection")]
-    public short ProducerConnectionSelection() =>
-        _metadataManager.GetNegotiatedApiVersion(_connection, ApiKey.Produce, 3, 13);
+    public short ProducerConnectionSelection()
+    {
+        return _metadataManager.GetNegotiatedApiVersion(_connection, ApiKey.Produce, 3, 13);
+    }
 
     [Benchmark(Description = "Legacy producer volatile cache")]
-    public int VolatileProducerCache() => Volatile.Read(ref _volatileProducerVersion);
+    public int VolatileProducerCache()
+    {
+        return Volatile.Read(ref _volatileProducerVersion);
+    }
 
     [Benchmark(Description = "ConcurrentDictionary cache")]
-    public short ConcurrentDictionaryCache() => _concurrentCache[ApiKey.Produce];
+    public short ConcurrentDictionaryCache()
+    {
+        return _concurrentCache[ApiKey.Produce];
+    }
 
     private sealed class CapabilityConnection(KafkaConnectionCapabilities capabilities) :
         IKafkaConnection,
@@ -83,44 +98,64 @@ public class ApiVersionNegotiationBenchmarks
             get;
         } = capabilities;
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

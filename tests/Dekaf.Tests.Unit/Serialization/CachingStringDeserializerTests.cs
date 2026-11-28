@@ -10,20 +10,30 @@ public class CachingStringDeserializerTests
     private const int KeyCacheMaxEntries = 16_384;
     private const int ValueCacheMaxEntries = 128;
 
-    private static SerializationContext KeyContext(string topic = "test") =>
-        new() { Topic = topic, Component = SerializationComponent.Key };
+    private static SerializationContext KeyContext(string topic = "test")
+    {
+        return new() { Topic = topic, Component = SerializationComponent.Key };
+    }
 
-    private static SerializationContext ValueContext(string topic = "test") =>
-        new() { Topic = topic, Component = SerializationComponent.Value };
+    private static SerializationContext ValueContext(string topic = "test")
+    {
+        return new() { Topic = topic, Component = SerializationComponent.Value };
+    }
 
-    private static ReadOnlyMemory<byte> ToUtf8(string value) =>
-        Encoding.UTF8.GetBytes(value);
+    private static ReadOnlyMemory<byte> ToUtf8(string value)
+    {
+        return Encoding.UTF8.GetBytes(value);
+    }
 
-    private static CachingStringDeserializer CreateKeyCache() =>
-        new(Serializers.String, maxCachedBytes: 128, maxCachedEntries: KeyCacheMaxEntries);
+    private static CachingStringDeserializer CreateKeyCache()
+    {
+        return new(Serializers.String, maxCachedBytes: 128, maxCachedEntries: KeyCacheMaxEntries);
+    }
 
-    private static CachingStringDeserializer CreateValueCache() =>
-        new(Serializers.String, maxCachedBytes: 4 * 1024, maxCachedEntries: ValueCacheMaxEntries);
+    private static CachingStringDeserializer CreateValueCache()
+    {
+        return new(Serializers.String, maxCachedBytes: 4 * 1024, maxCachedEntries: ValueCacheMaxEntries);
+    }
 
     /// <summary>
     /// Cycles a bounded key set through the deserializer until sampled reuse promotes

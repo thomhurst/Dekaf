@@ -22,18 +22,24 @@ internal class OutboxDynamoDbLocalClient(AWSCredentials credentials, AmazonDynam
         // Missing response headers do not prove that DynamoDB did not apply the request.
         // Replaying a conditional lease write can turn a success into a refusal; replaying
         // a counter update can apply it twice. Only read operations are safe to repeat.
-        public override bool CanRetry(IExecutionContext executionContext) =>
-            executionContext.RequestContext.OriginalRequest is
+        public override bool CanRetry(IExecutionContext executionContext)
+        {
+            return executionContext.RequestContext.OriginalRequest is
                 QueryRequest or GetItemRequest or BatchGetItemRequest or ScanRequest or
                 DescribeTableRequest or ListTablesRequest &&
             !executionContext.RequestContext.CancellationToken.IsCancellationRequested &&
             executionContext.ResponseContext.HttpResponse is null &&
             base.CanRetry(executionContext);
+        }
 
-        public override bool RetryForException(IExecutionContext executionContext, Exception exception) =>
-            exception is IOException or HttpRequestException { StatusCode: null };
+        public override bool RetryForException(IExecutionContext executionContext, Exception exception)
+        {
+            return exception is IOException or HttpRequestException { StatusCode: null };
+        }
 
-        public override Task<bool> RetryForExceptionAsync(IExecutionContext executionContext, Exception exception) =>
-            Task.FromResult(RetryForException(executionContext, exception));
+        public override Task<bool> RetryForExceptionAsync(IExecutionContext executionContext, Exception exception)
+        {
+            return Task.FromResult(RetryForException(executionContext, exception));
+        }
     }
 }

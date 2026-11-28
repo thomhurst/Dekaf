@@ -267,7 +267,10 @@ public sealed class ProducerInterceptorTests
 
     private sealed class NoOpProducerInterceptor : IProducerInterceptor<string, string>
     {
-        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+        {
+            return message;
+        }
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
         {
         }
@@ -349,7 +352,10 @@ public sealed class ProducerInterceptorTests
             get;
         } = [];
 
-        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+        {
+            return message;
+        }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
         {
@@ -359,7 +365,10 @@ public sealed class ProducerInterceptorTests
 
     private sealed class ThrowingOnAcknowledgementInterceptor : IProducerInterceptor<string, string>
     {
-        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+        {
+            return message;
+        }
 
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
         {

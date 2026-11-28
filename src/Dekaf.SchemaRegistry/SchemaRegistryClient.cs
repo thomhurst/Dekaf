@@ -102,6 +102,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             {
                 handler.Dispose();
             }
+
             throw;
         }
     }
@@ -778,6 +779,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             {
                 CacheSubjectSchema(result.Id, subject, format, schema, cacheRequest.Generation);
             }
+
             if (schemaGuid is { } guid)
             {
                 CacheGuidSchema(guid, format, schema);
@@ -936,10 +938,12 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             {
                 _schemaByIdCache.TryAdd(id, schema);
             }
+
             if (subject is not null && IsSubjectCacheRequestCurrent(subject, subjectCacheGeneration))
             {
                 _idBySchemaCache.TryAdd((subject, schema, normalize), id);
             }
+
             if (schemaGuid is { } guid)
             {
                 _schemaByGuidCache.TryAdd((guid, null), schemaById ?? schema);
@@ -1199,6 +1203,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         {
             associations[index] = ToAssociation(result[index]);
         }
+
         return associations;
     }
 
@@ -2004,6 +2009,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         {
             return;
         }
+
         _disposed = true;
         _httpClient.Dispose();
     }

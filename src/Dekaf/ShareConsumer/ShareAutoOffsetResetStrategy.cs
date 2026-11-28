@@ -25,6 +25,7 @@ internal static class ShareAutoOffsetResetStrategy
                 {
                     throw new ArgumentException("AutoOffsetResetDuration must be set for AutoOffsetReset.ByDuration.", nameof(options));
                 }
+
                 AutoOffsetResetStrategy.ValidateDuration(duration);
                 return "by_duration:" + XmlConvert.ToString(duration);
             default:

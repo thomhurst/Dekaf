@@ -9,17 +9,20 @@ public class DekafOutboxPublisherTests
 {
     private const string HeaderName = "x-outbox-message-id";
 
-    private static OutboxMessage Row(long id, byte[]? headers = null) => new()
+    private static OutboxMessage Row(long id, byte[]? headers = null)
     {
-        Id = id,
-        MessageId = Guid.NewGuid(),
-        Bucket = 0,
-        Topic = "topic",
-        Key = [1],
-        Value = [2],
-        Headers = headers,
-        CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
-    };
+        return new()
+        {
+            Id = id,
+            MessageId = Guid.NewGuid(),
+            Bucket = 0,
+            Topic = "topic",
+            Key = [1],
+            Value = [2],
+            Headers = headers,
+            CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
+        };
+    }
 
     private static RecordMetadata Metadata
     {

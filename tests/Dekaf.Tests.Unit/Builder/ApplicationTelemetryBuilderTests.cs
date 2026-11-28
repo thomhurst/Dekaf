@@ -117,8 +117,10 @@ public sealed class ApplicationTelemetryBuilderTests
             .Throws<ObjectDisposedException>();
     }
 
-    private static ApplicationTelemetryMetric Metric(string name, Func<double>? observe = null) =>
-        new(name, ApplicationTelemetryMetricKind.Gauge, observe ?? (() => 1));
+    private static ApplicationTelemetryMetric Metric(string name, Func<double>? observe = null)
+    {
+        return new(name, ApplicationTelemetryMetricKind.Gauge, observe ?? (() => 1));
+    }
 
     private static TField GetPrivateField<TField>(object target, string fieldName)
     {

@@ -180,7 +180,9 @@ public partial class AvroInlineRuleValidatorTests
         return new ValidationCase(new AvroInlineRuleValidator(schema), payloads.Valid, payloads.Invalid);
     }
 
-    private static RecordSchema CreateWideValidationSchema() => (RecordSchema)global::Avro.Schema.Parse("""
+    private static RecordSchema CreateWideValidationSchema()
+    {
+        return (RecordSchema)global::Avro.Schema.Parse("""
         {
           "type": "record", "name": "WideStateRecord",
           "confluent:rules": [{ "name": "wide-root", "expr": "size(this) == 10 && this.a == 10 && this.b == 11 && this.c == 12 && this.d == 13 && this.e == 14 && this.f == 15 && this.g == 16 && this.h == 17 && this.marker == this.child.value && size(this.child.items) == this.marker" }],
@@ -203,6 +205,7 @@ public partial class AvroInlineRuleValidatorTests
           ]
         }
         """);
+    }
 
     private static (byte[] Valid, byte[] Invalid) CreateWideValidationPayloads(RecordSchema schema, int itemCount)
     {

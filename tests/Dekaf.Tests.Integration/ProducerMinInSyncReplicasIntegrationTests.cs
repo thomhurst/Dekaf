@@ -298,10 +298,12 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         return null;
     }
 
-    private static ILoggerFactory CreateLoggerFactory(CapturingLoggerProvider logs) =>
-        LoggerFactory.Create(builder => builder
+    private static ILoggerFactory CreateLoggerFactory(CapturingLoggerProvider logs)
+    {
+        return LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Debug)
             .AddProvider(logs));
+    }
 
     private static void AssertAcknowledgementSequence(IReadOnlyList<RecordMetadata> acknowledgements)
     {

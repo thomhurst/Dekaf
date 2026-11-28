@@ -115,5 +115,8 @@ public class ShareConsumerRenewalReplayBenchmarks
     }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _consumer.DisposeAsync();
+    public async Task Cleanup()
+    {
+        await _consumer.DisposeAsync();
+    }
 }

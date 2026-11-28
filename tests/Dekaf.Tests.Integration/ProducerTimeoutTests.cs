@@ -441,9 +441,13 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
     private sealed class FailingDnsLookup : IDnsLookup
     {
         public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
-            => ValueTask.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        {
+            return ValueTask.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        }
 
         public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
-            => ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        {
+            return ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        }
     }
 }

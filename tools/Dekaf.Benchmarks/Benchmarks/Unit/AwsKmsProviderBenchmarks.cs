@@ -22,11 +22,16 @@ public class AwsKmsProviderBenchmarks
     private readonly AwsKmsProvider _provider = new(new SuccessfulClient(), ownsClient: true);
 
     [Benchmark]
-    public ValueTask<byte[]> UnwrapNonExposableResponse() =>
-        _provider.UnwrapKeyAsync(_encryptedKeyMaterial, _keyReference);
+    public ValueTask<byte[]> UnwrapNonExposableResponse()
+    {
+        return _provider.UnwrapKeyAsync(_encryptedKeyMaterial, _keyReference);
+    }
 
     [GlobalCleanup]
-    public void Cleanup() => _provider.Dispose();
+    public void Cleanup()
+    {
+        _provider.Dispose();
+    }
 
     private sealed class SuccessfulClient()
         : AmazonKeyManagementServiceClient(new AnonymousAWSCredentials(), RegionEndpoint.EUWest2)

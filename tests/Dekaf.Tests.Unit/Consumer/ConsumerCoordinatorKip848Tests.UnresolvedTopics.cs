@@ -356,8 +356,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         return () => Volatile.Read(ref heartbeatCount);
     }
 
-    private static ValueTask<ConsumerGroupHeartbeatResponse> LateTopicBeat(ConsumerGroupHeartbeatAssignment? assignment) =>
-        ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
+    private static ValueTask<ConsumerGroupHeartbeatResponse> LateTopicBeat(ConsumerGroupHeartbeatAssignment? assignment)
+    {
+        return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
         {
             ErrorCode = ErrorCode.None,
             MemberId = "member-1",
@@ -365,16 +366,20 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             HeartbeatIntervalMs = 60_000,
             Assignment = assignment
         });
+    }
 
-    private static ConsumerGroupHeartbeatAssignment CreateLateAssignment() => new()
+    private static ConsumerGroupHeartbeatAssignment CreateLateAssignment()
     {
-        AssignedTopicPartitions =
-        [
-            new ConsumerGroupHeartbeatTopicPartitions { TopicId = TestTopicId, Partitions = [0] },
-            new ConsumerGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
-        ],
-        PendingTopicPartitions = []
-    };
+        return new()
+        {
+            AssignedTopicPartitions =
+            [
+                new ConsumerGroupHeartbeatTopicPartitions { TopicId = TestTopicId, Partitions = [0] },
+                new ConsumerGroupHeartbeatTopicPartitions { TopicId = LateTopicId, Partitions = [0] }
+            ],
+            PendingTopicPartitions = []
+        };
+    }
 
     private static MetadataResponse CreateLateTopicMetadata(
         bool includeLateTopic, bool includeTestTopic = true, Guid? testTopicId = null)

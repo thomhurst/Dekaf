@@ -33,6 +33,7 @@ public static class ShareConsumerBatchExtensions
         {
             throw new NotSupportedException("This share consumer does not support borrowed batch delivery.");
         }
+
         return batchConsumer.PollBatchesAsync(cancellationToken);
     }
 }

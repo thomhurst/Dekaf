@@ -364,32 +364,59 @@ public sealed class AdminClientConsumerGroupOffsetQueriesTests
             ApiKeys = [new ApiVersion(ApiKey.OffsetFetch, 6, maximum)]
         });
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return inner.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
     }
 
-    private static Dictionary<string, ListConsumerGroupOffsetsSpec> Specs(params int[] partitions) => new()
+    private static Dictionary<string, ListConsumerGroupOffsetsSpec> Specs(params int[] partitions)
     {
-        [Group] = new() { TopicPartitions = partitions.Select(static partition => new TopicPartition(Topic, partition)).ToArray() }
-    };
+        return new()
+        {
+            [Group] = new() { TopicPartitions = partitions.Select(static partition => new TopicPartition(Topic, partition)).ToArray() }
+        };
+    }
 
-    private static OffsetFetchResponsePartition Partition(int index, long offset, ErrorCode error = ErrorCode.None) => new()
+    private static OffsetFetchResponsePartition Partition(int index, long offset, ErrorCode error = ErrorCode.None)
     {
-        PartitionIndex = index,
-        CommittedOffset = offset,
-        CommittedLeaderEpoch = 7,
-        Metadata = "checkpoint",
-        ErrorCode = error
-    };
+        return new()
+        {
+            PartitionIndex = index,
+            CommittedOffset = offset,
+            CommittedLeaderEpoch = 7,
+            Metadata = "checkpoint",
+            ErrorCode = error
+        };
+    }
 
     private static OffsetFetchResponse Response(OffsetFetchRequest request, short version, OffsetFetchResponsePartition[] partitions)
     {

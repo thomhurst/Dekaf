@@ -158,5 +158,8 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
             .BuildAsync();
     }
 
-    private static string NewTopic() => $"dns-reresolution-{Guid.NewGuid():N}";
+    private static string NewTopic()
+    {
+        return $"dns-reresolution-{Guid.NewGuid():N}";
+    }
 }

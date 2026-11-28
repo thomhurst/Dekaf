@@ -28,6 +28,7 @@ public sealed partial class AdminClient
         {
             topics.Add(pair.Key, new() { TotalCount = pair.Value });
         }
+
         return topics;
     }
 
@@ -83,10 +84,13 @@ public sealed partial class AdminClient
                 {
                     throw new ArgumentException("Replica broker IDs must be nonnegative and unique within a partition.", parameterName);
                 }
+
                 brokerIds[replica] = brokerId;
             }
+
             result[index] = new CreatePartitionsAssignment { BrokerIds = brokerIds };
         }
+
         return result;
     }
 
@@ -100,6 +104,7 @@ public sealed partial class AdminClient
                 return topics[index];
             }
         }
+
         throw new InvalidOperationException($"Unexpected CreatePartitions response topic '{name}'.");
     }
 }

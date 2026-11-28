@@ -11,14 +11,20 @@ namespace Dekaf.Tests.Integration.Security;
 
 public sealed class ReauthKafkaContainer : SaslKafkaContainer
 {
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => base.ConfigureBuilder(builder)
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_CONNECTIONS_MAX_REAUTH_MS", "3000");
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return base.ConfigureBuilder(builder)
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_CONNECTIONS_MAX_REAUTH_MS", "3000");
+    }
 }
 
 public sealed class ReauthOAuthKafkaContainer : OAuthBearerKafkaContainer
 {
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => base.ConfigureBuilder(builder)
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_CONNECTIONS_MAX_REAUTH_MS", "60000");
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return base.ConfigureBuilder(builder)
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_CONNECTIONS_MAX_REAUTH_MS", "60000");
+    }
 }
 
 [Category("Authentication")]
@@ -211,8 +217,10 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         await Assert.That(connection.IsConnected).IsTrue();
     }
 
-    private static T GetPrivateField<T>(KafkaConnection connection, string name) =>
-        (T)typeof(KafkaConnection).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection)!;
+    private static T GetPrivateField<T>(KafkaConnection connection, string name)
+    {
+        return (T)typeof(KafkaConnection).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection)!;
+    }
 
     [Test]
     [Arguments(false)]
@@ -439,7 +447,10 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
         }, logger);
     }
 
-    private static SaslCredentials ValidCredentials() => new(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword);
+    private static SaslCredentials ValidCredentials()
+    {
+        return new(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword);
+    }
 
     private static async Task ReadMetadataAsync(KafkaConnection connection, CancellationToken cancellationToken)
     {

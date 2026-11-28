@@ -443,16 +443,19 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 throw new InvalidOperationException(
                     "Transactions not initialized. Call InitTransactionsAsync() before BeginTransaction().");
             }
+
             if (_preparedRecoveryInProgress)
             {
                 throw new InvalidOperationException("A prepared transaction recovery is already in progress.");
             }
+
             if (_pendingPreparedTransaction is { IsCompleted: false } ||
                 _activeTransaction is { IsCompleted: false, IsPrepared: true })
             {
                 throw new InvalidOperationException(
                     "A prepared transaction is waiting for completion. Complete, commit, or abort it before starting a new one.");
             }
+
             if (_activeTransaction is { IsCompleted: false })
             {
                 throw new InvalidOperationException("A transaction is already active.");
@@ -481,6 +484,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 throw new InvalidOperationException("A transaction is already active. Commit or abort it before initializing transactions.");
             }
+
             recoveryCompletion = StartPreparedRecovery();
         }
 
@@ -519,6 +523,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             throw new ArgumentException("Prepared transaction state must identify a transaction.", nameof(preparedState));
         }
+
         ThrowIfDisposed();
         ThrowIfFatalTransactionError();
 
@@ -536,6 +541,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 Volatile.Write(ref _pendingPreparedTransaction, null);
             }
+
             transaction = _pendingPreparedTransaction ?? (IInMemoryPreparedTransaction?)_activeTransaction;
             if (!Volatile.Read(ref _transactionsInitialized) ||
                 transaction is null || transaction.IsCompleted || !transaction.IsPrepared ||
@@ -568,6 +574,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
         {
             throw new InvalidOperationException("A prepared transaction recovery is already in progress.");
         }
+
         Volatile.Write(ref _preparedRecoveryInProgress, true);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _preparedRecoveryCompletion = completion;
@@ -582,6 +589,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 Volatile.Write(ref _pendingPreparedTransaction, null);
             }
+
             Volatile.Write(ref _preparedRecoveryInProgress, false);
             completion.TrySetResult();
             _preparedRecoveryCompletion = null;
@@ -956,6 +964,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 await preparer.PrepareAsync(value, context, cancellationToken).ConfigureAwait(false);
             }
+
             cancellationToken.ThrowIfCancellationRequested();
             serializer.Serialize(value, ref writer, context);
         }
@@ -1017,6 +1026,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 TransactionalId = _transactionalId
             };
         }
+
         if (Volatile.Read(ref _activeTransaction) is { IsCompleted: false } ||
             Volatile.Read(ref _pendingPreparedTransaction) is { IsCompleted: false } ||
             Volatile.Read(ref _preparedRecoveryInProgress))
@@ -1411,6 +1421,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             {
                 failure = (recoveryContext ?? _producer).CaptureFatalTransactionException(failure);
             }
+
             _producer.CompleteTransaction(this);
             if (failure is not null)
             {
@@ -1450,6 +1461,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     exception = ExceptionForState(operation, state);
                     return false;
                 }
+
                 if ((uint)lifecycle == uint.MaxValue)
                 {
                     exception = new InvalidOperationException(
@@ -1488,6 +1500,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 {
                     ThrowForState("Cannot prepare transaction", state);
                 }
+
                 if ((lifecycle & MutationCountMask) != 0)
                 {
                     throw new InvalidOperationException(
@@ -1574,6 +1587,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 {
                     return;
                 }
+
                 Volatile.Write(ref _lifecycle, Pack(state));
                 completion = _completionAttempt;
                 _completionAttempt = null;

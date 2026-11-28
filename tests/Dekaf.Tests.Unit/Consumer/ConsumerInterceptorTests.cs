@@ -214,7 +214,10 @@ public sealed class ConsumerInterceptorTests
 
     private sealed class NoOpConsumerInterceptor : IConsumerInterceptor<string, string>
     {
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }
@@ -279,7 +282,10 @@ public sealed class ConsumerInterceptorTests
             get;
         } = [];
 
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
@@ -289,7 +295,10 @@ public sealed class ConsumerInterceptorTests
 
     private sealed class ThrowingOnCommitInterceptor : IConsumerInterceptor<string, string>
     {
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {

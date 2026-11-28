@@ -108,6 +108,7 @@ internal sealed class AvroWriterSchema
         {
             return new AvroWriterSchema(primitive, []);
         }
+
         if (trimmed.Length > 0 && trimmed[0] is not ('{' or '[' or '"') && names.TryGet(trimmed, out var named))
         {
             return named;
@@ -139,6 +140,7 @@ internal sealed class AvroWriterSchema
                 return props[index].Value.GetRawText();
             }
         }
+
         return null;
     }
 
@@ -177,10 +179,12 @@ internal sealed class AvroWriterSchema
         {
             return new AvroWriterSchema(primitive, []);
         }
+
         if (names.TryGet(ResolveFullname(name, null, enclosingNamespace), out var named))
         {
             return named;
         }
+
         throw new SchemaParseException($"Undefined name: {name} at '{path}'");
     }
 
@@ -201,11 +205,13 @@ internal sealed class AvroWriterSchema
             {
                 throw new SchemaParseException($"Unions may not immediately contain other unions at '{itemPath}'");
             }
+
             var key = GetUnionBranchKey(branch);
             if (!seen.Add(key))
             {
                 throw new SchemaParseException($"Duplicate type in union: {key} at '{itemPath}'");
             }
+
             branches[index++] = branch;
         }
 
@@ -218,6 +224,7 @@ internal sealed class AvroWriterSchema
         {
             branch = branch.Child!;
         }
+
         return branch.Fullname ?? GetTypeName(branch.Tag);
     }
 
@@ -231,6 +238,7 @@ internal sealed class AvroWriterSchema
         {
             throw new SchemaParseException($"Property 'type' is missing from Avro schema at '{path}'");
         }
+
         var hasLogicalType = element.TryGetProperty("logicalType", out var logicalTypeElement);
         if (typeElement.ValueKind != JsonValueKind.String)
         {
@@ -249,6 +257,7 @@ internal sealed class AvroWriterSchema
                 {
                     throw new AvroTypeException($"Array does not have 'items' at '{path}'");
                 }
+
                 return new AvroWriterSchema(AvroWriterSchemaTag.Array, props)
                 {
                     Child = Parse(items, names, enclosingNamespace, path + ".items")
@@ -258,6 +267,7 @@ internal sealed class AvroWriterSchema
                 {
                     throw new AvroTypeException($"Map does not have 'values' at '{path}'");
                 }
+
                 return new AvroWriterSchema(AvroWriterSchemaTag.Map, props)
                 {
                     Child = Parse(values, names, enclosingNamespace, path + ".values")
@@ -276,10 +286,12 @@ internal sealed class AvroWriterSchema
         {
             return new AvroWriterSchema(primitive, props);
         }
+
         if (IsNamedTypeKeyword(type))
         {
             return ParseNamed(element, type, props, names, enclosingNamespace, path);
         }
+
         return ParseNameReference(type, names, enclosingNamespace, path);
     }
 
@@ -293,6 +305,7 @@ internal sealed class AvroWriterSchema
         {
             throw new SchemaParseException($"Field logicalType is not a string at '{path}'");
         }
+
         var logical = new AvroWriterSchema(AvroWriterSchemaTag.Logical, props)
         {
             Child = baseSchema,
@@ -340,14 +353,17 @@ internal sealed class AvroWriterSchema
                 {
                     throw new SchemaParseException($"No \"size\" JSON field at '{path}'");
                 }
+
                 if (size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out var sizeValue))
                 {
                     throw new SchemaParseException($"Fixed size must be an integer at '{path}'");
                 }
+
                 if (sizeValue <= 0)
                 {
                     throw new SchemaParseException($"size must be greater than zero. at '{path}'");
                 }
+
                 schema.Size = sizeValue;
                 break;
         }
@@ -366,6 +382,7 @@ internal sealed class AvroWriterSchema
         {
             throw new SchemaParseException($"'fields' cannot be null for record at '{path}'");
         }
+
         if (fieldsElement.ValueKind != JsonValueKind.Array)
         {
             throw new SchemaParseException($"'fields' must be an array for record {recordName} at '{path}'");
@@ -381,16 +398,19 @@ internal sealed class AvroWriterSchema
             {
                 throw new SchemaParseException($"Field must be a JSON object at '{fieldPath}'");
             }
+
             var name = GetRequiredString(fieldElement, "name", fieldPath);
             if (!fieldElement.TryGetProperty("type", out var typeElement))
             {
                 throw new SchemaParseException($"'type' was not found for field: {name} at '{fieldPath}'");
             }
+
             var aliases = GetAliases(fieldElement, fieldPath);
             if (!fieldNames.Add(name))
             {
                 throw new SchemaParseException($"field or alias {name} is a duplicate name at '{fieldPath}'");
             }
+
             for (var aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
             {
                 if (!fieldNames.Add(aliases[aliasIndex]))
@@ -405,6 +425,7 @@ internal sealed class AvroWriterSchema
             {
                 throw new SchemaParseException($"Invalid field order '{order}' at '{fieldPath}'");
             }
+
             fields[index] = new AvroWriterField(
                 name,
                 Parse(typeElement, names, recordNamespace, fieldPath + ".type"),
@@ -435,11 +456,13 @@ internal sealed class AvroWriterSchema
             {
                 throw new SchemaParseException($"Enum symbols must be strings: {enumName} at '{path}'");
             }
+
             var value = symbol.GetString()!;
             if (!seen.Add(value))
             {
                 throw new SchemaParseException($"Duplicate symbol: {value} at '{path}'");
             }
+
             symbols[index++] = value;
         }
 
@@ -448,6 +471,7 @@ internal sealed class AvroWriterSchema
         {
             throw new SchemaParseException($"Default symbol: {defaultSymbol} not found in symbols at '{path}'");
         }
+
         return symbols;
     }
 
@@ -473,6 +497,7 @@ internal sealed class AvroWriterSchema
                     throw new AvroTypeException(
                         $"'decimal' can only be used with an underlying bytes or fixed type at '{path}'");
                 }
+
                 var precisionText = logical.GetPropertyText("precision")
                     ?? throw new AvroTypeException($"'decimal' requires a 'precision' property at '{path}'");
                 var precision = ParseDecimalProperty(precisionText, "precision", path);
@@ -481,6 +506,7 @@ internal sealed class AvroWriterSchema
                     throw new AvroTypeException(
                         $"'decimal' requires a 'precision' property that is greater than zero at '{path}'");
                 }
+
                 var scaleText = logical.GetPropertyText("scale");
                 var scale = scaleText is null ? 0 : ParseDecimalProperty(scaleText, "scale", path);
                 if (scale < 0 || scale > precision)
@@ -489,6 +515,7 @@ internal sealed class AvroWriterSchema
                         "'decimal' requires a 'scale' property that is zero or less than or equal to " +
                         $"'precision' at '{path}'");
                 }
+
                 break;
         }
     }
@@ -590,6 +617,7 @@ internal sealed class AvroWriterSchema
         {
             valid = char.IsAsciiLetterOrDigit(name[index]) || name[index] == '_';
         }
+
         if (!valid)
         {
             throw new SchemaParseException($"Invalid schema name: \"{name}\" at '{path}'");
@@ -602,10 +630,12 @@ internal sealed class AvroWriterSchema
         {
             throw new SchemaParseException($"No \"{property}\" JSON field at '{path}'");
         }
+
         if (value.ValueKind != JsonValueKind.String)
         {
             throw new SchemaParseException($"Field {property} is not a string at '{path}'");
         }
+
         return value.GetString()!;
     }
 
@@ -615,10 +645,12 @@ internal sealed class AvroWriterSchema
         {
             return null;
         }
+
         if (value.ValueKind != JsonValueKind.String)
         {
             throw new SchemaParseException($"Field {property} is not a string at '{path}'");
         }
+
         return value.GetString();
     }
 
@@ -629,6 +661,7 @@ internal sealed class AvroWriterSchema
         {
             return [];
         }
+
         if (aliasesElement.ValueKind != JsonValueKind.Array)
         {
             throw new SchemaParseException($"Aliases must be of format JSON array of strings at '{path}'");
@@ -642,8 +675,10 @@ internal sealed class AvroWriterSchema
             {
                 throw new SchemaParseException($"Aliases must be of format JSON array of strings at '{path}'");
             }
+
             aliases[index++] = alias.GetString()!;
         }
+
         return aliases;
     }
 
@@ -667,6 +702,7 @@ internal sealed class AvroWriterSchema
                 (props ??= []).Add((property.Name, property.Value.Clone()));
             }
         }
+
         return props?.ToArray() ?? [];
     }
 

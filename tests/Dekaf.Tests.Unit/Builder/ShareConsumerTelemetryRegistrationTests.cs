@@ -86,10 +86,14 @@ public sealed class ShareConsumerTelemetryRegistrationTests
             .Throws<ArgumentNullException>();
     }
 
-    private static ApplicationTelemetryMetric Metric(string name, double value) =>
-        new(name, ApplicationTelemetryMetricKind.Gauge, () => value);
+    private static ApplicationTelemetryMetric Metric(string name, double value)
+    {
+        return new(name, ApplicationTelemetryMetricKind.Gauge, () => value);
+    }
 
-    private static ShareConsumerOptions Options(IKafkaShareConsumer<string, string> consumer) =>
-        (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!
+    private static ShareConsumerOptions Options(IKafkaShareConsumer<string, string> consumer)
+    {
+        return (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
+    }
 }

@@ -58,38 +58,43 @@ public class SaslSslKafkaContainer : KafkaTestContainer
     /// <summary>
     /// Token provider supplying a valid unsecured JWS for <see cref="SaslUsername"/>.
     /// </summary>
-    public static ValueTask<Dekaf.Security.Sasl.OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken) =>
-        new(OAuthBearerKafkaContainer.CreateToken(SaslUsername));
+    public static ValueTask<Dekaf.Security.Sasl.OAuthBearerToken> GetTokenAsync(CancellationToken cancellationToken)
+    {
+        return new(OAuthBearerKafkaContainer.CreateToken(SaslUsername));
+    }
 
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => builder
-        // External (PLAINTEXT-named) listener uses SASL_SSL; inter-broker stays PLAINTEXT.
-        .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_SSL,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
-        // SSL keystore/truststore (PKCS12). Client auth is not required; SASL provides identity.
-        .WithEnvironment("KAFKA_SSL_KEYSTORE_TYPE", "PKCS12")
-        .WithEnvironment("KAFKA_SSL_KEYSTORE_LOCATION", KeystoreContainerPath)
-        .WithEnvironment("KAFKA_SSL_KEYSTORE_PASSWORD", TestCertificateGenerator.StorePassword)
-        .WithEnvironment("KAFKA_SSL_KEY_PASSWORD", TestCertificateGenerator.StorePassword)
-        .WithEnvironment("KAFKA_SSL_TRUSTSTORE_TYPE", "PKCS12")
-        .WithEnvironment("KAFKA_SSL_TRUSTSTORE_LOCATION", TruststoreContainerPath)
-        .WithEnvironment("KAFKA_SSL_TRUSTSTORE_PASSWORD", TestCertificateGenerator.StorePassword)
-        .WithEnvironment("KAFKA_SSL_CLIENT_AUTH", "none")
-        .WithEnvironment("KAFKA_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM", "")
-        // Enable every SASL mechanism on the external listener.
-        .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
-        // SCRAM hyphens require TRIPLE underscores (KafkaDockerWrapper maps '___' -> '-').
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___256_SASL_JAAS_CONFIG",
-            "org.apache.kafka.common.security.scram.ScramLoginModule required;")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___512_SASL_JAAS_CONFIG",
-            "org.apache.kafka.common.security.scram.ScramLoginModule required;")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_JAAS_CONFIG", OAuthJaasConfig)
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_SERVER_CALLBACK_HANDLER_CLASS", UnsecuredValidatorCallbackHandler)
-        // Mount the server keystore and truststore. The byte[] overload copies the content to an
-        // exact file path; the string-path overload bind-mounts and can create a directory at the
-        // target on some Docker hosts (e.g. Windows).
-        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), FilePath.Of(KeystoreContainerPath))
-        .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(TruststoreContainerPath));
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return builder
+            // External (PLAINTEXT-named) listener uses SASL_SSL; inter-broker stays PLAINTEXT.
+            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_SSL,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
+            // SSL keystore/truststore (PKCS12). Client auth is not required; SASL provides identity.
+            .WithEnvironment("KAFKA_SSL_KEYSTORE_TYPE", "PKCS12")
+            .WithEnvironment("KAFKA_SSL_KEYSTORE_LOCATION", KeystoreContainerPath)
+            .WithEnvironment("KAFKA_SSL_KEYSTORE_PASSWORD", TestCertificateGenerator.StorePassword)
+            .WithEnvironment("KAFKA_SSL_KEY_PASSWORD", TestCertificateGenerator.StorePassword)
+            .WithEnvironment("KAFKA_SSL_TRUSTSTORE_TYPE", "PKCS12")
+            .WithEnvironment("KAFKA_SSL_TRUSTSTORE_LOCATION", TruststoreContainerPath)
+            .WithEnvironment("KAFKA_SSL_TRUSTSTORE_PASSWORD", TestCertificateGenerator.StorePassword)
+            .WithEnvironment("KAFKA_SSL_CLIENT_AUTH", "none")
+            .WithEnvironment("KAFKA_SSL_ENDPOINT_IDENTIFICATION_ALGORITHM", "")
+            // Enable every SASL mechanism on the external listener.
+            .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512,OAUTHBEARER")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
+            // SCRAM hyphens require TRIPLE underscores (KafkaDockerWrapper maps '___' -> '-').
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___256_SASL_JAAS_CONFIG",
+                "org.apache.kafka.common.security.scram.ScramLoginModule required;")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___512_SASL_JAAS_CONFIG",
+                "org.apache.kafka.common.security.scram.ScramLoginModule required;")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_JAAS_CONFIG", OAuthJaasConfig)
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_OAUTHBEARER_SASL_SERVER_CALLBACK_HANDLER_CLASS", UnsecuredValidatorCallbackHandler)
+            // Mount the server keystore and truststore. The byte[] overload copies the content to an
+            // exact file path; the string-path overload bind-mounts and can create a directory at the
+            // target on some Docker hosts (e.g. Windows).
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), FilePath.Of(KeystoreContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(TruststoreContainerPath));
+    }
 
     /// <summary>
     /// Creates an admin client authenticated with SASL/PLAIN over TLS.
@@ -113,8 +118,10 @@ public class SaslSslKafkaContainer : KafkaTestContainer
     }
 
     /// <summary>Admin clients built by the base class connect over TLS.</summary>
-    protected override AdminClientBuilder ApplyTransportSecurity(AdminClientBuilder builder) =>
-        builder.UseTls(DefaultTlsConfig);
+    protected override AdminClientBuilder ApplyTransportSecurity(AdminClientBuilder builder)
+    {
+        return builder.UseTls(DefaultTlsConfig);
+    }
 
     public override async ValueTask DisposeAsync()
     {

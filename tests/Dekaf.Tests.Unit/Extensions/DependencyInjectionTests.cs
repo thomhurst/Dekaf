@@ -2763,10 +2763,12 @@ public class DependencyInjectionTests
 
     #endregion
 
-    private static IConfigurationRoot BuildConfiguration(Dictionary<string, string?> values) =>
-        new ConfigurationBuilder()
+    private static IConfigurationRoot BuildConfiguration(Dictionary<string, string?> values)
+    {
+        return new ConfigurationBuilder()
             .AddInMemoryCollection(values)
             .Build();
+    }
 
     private static ProducerOptions GetProducerOptions<TKey, TValue>(IKafkaProducer<TKey, TValue> producer)
     {
@@ -2799,7 +2801,10 @@ public class DependencyInjectionTests
 
     private sealed class TestProducerInterceptor : IProducerInterceptor<string, string>
     {
-        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+        public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+        {
+            return message;
+        }
         public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
         {
         }
@@ -2807,7 +2812,10 @@ public class DependencyInjectionTests
 
     private sealed class TestConsumerInterceptor : IConsumerInterceptor<string, string>
     {
-        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+        public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+        {
+            return result;
+        }
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }

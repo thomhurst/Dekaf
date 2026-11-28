@@ -261,7 +261,9 @@ public sealed class InMemoryServiceCollectionTests
         } = consumer;
         protected override IEnumerable<string> Topics => ["orders"];
         protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OtherShareOrdersWorker(IKafkaShareConsumer<string, string> consumer) : ShareOrdersWorker(consumer);

@@ -59,5 +59,8 @@ public class OutboxRemoteOwnershipBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _provider.Dispose();
+    public void Cleanup()
+    {
+        _provider.Dispose();
+    }
 }

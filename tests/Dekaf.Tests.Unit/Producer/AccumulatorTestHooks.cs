@@ -12,5 +12,7 @@ internal static class AccumulatorTestHooks
 {
     [ModuleInitializer]
     internal static void EnablePerRecordTestHooks()
-        => AppContext.SetSwitch(RecordAccumulator.PerRecordTestHooksSwitchName, true);
+    {
+        AppContext.SetSwitch(RecordAccumulator.PerRecordTestHooksSwitchName, true);
+    }
 }

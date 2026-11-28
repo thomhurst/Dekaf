@@ -168,8 +168,7 @@ dotnet_diagnostic.IDE1006.severity = warning
 dotnet_diagnostic.IDE0008.severity = suggestion
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
-dotnet_diagnostic.IDE2003.severity = suggestion
 
-# Dekaf: tests and tools do not yet use block-bodied methods (#4212).
+# Dekaf: tests/ and tools/ do not yet follow IDE2003 (#4230); src/ and samples/ do.
 [{tests,tools}/**.cs]
-dotnet_diagnostic.IDE0022.severity = suggestion
+dotnet_diagnostic.IDE2003.severity = suggestion

@@ -124,6 +124,7 @@ internal static class SchemaIdentityFraming
         {
             throw new ArgumentException("The schema GUID cannot be empty.", nameof(schemaGuid));
         }
+
         if (destination.Length < SchemaGuidFrameSize)
         {
             throw new ArgumentException("The destination is too short for a schema GUID frame.", nameof(destination));
@@ -156,6 +157,7 @@ internal static class SchemaIdentityFraming
         {
             ThrowTruncatedSchemaIdPrefix();
         }
+
         if (payload[0] != SchemaIdMagicByte)
         {
             ThrowUnknownPrefixMagicByte(payload[0]);
@@ -204,6 +206,7 @@ internal static class SchemaIdentityFraming
                 {
                     throw new InvalidDataException("The required Schema Registry identity header is missing.");
                 }
+
                 return ReadHeader(in requiredHeader, out trailingHeaderData);
             case SchemaIdDeserializerStrategy.Dual:
                 if (identityHeader is { } optionalHeader)
@@ -270,6 +273,7 @@ internal static class SchemaIdentityFraming
         {
             throw new InvalidDataException("The Schema Registry identity is empty.");
         }
+
         if (source[0] != SchemaGuidMagicByte)
         {
             throw new InvalidDataException($"Unknown Schema Registry header magic byte: {source[0]}.");
@@ -330,10 +334,12 @@ internal static class SchemaRegistrySerializerConfigValidator
         {
             throw new ArgumentOutOfRangeException(nameof(useSchemaId), "The explicit schema ID cannot be negative.");
         }
+
         if (useSchemaId.HasValue)
         {
             return SchemaSelectionMode.ExplicitId;
         }
+
         if (useLatestVersion)
         {
             return SchemaSelectionMode.Latest;
@@ -372,6 +378,7 @@ internal static class SchemaIdentityResolution
             throw new InvalidDataException(
                 $"Schema Registry resolved ID {registeredSchema.Id}; expected schema ID {schemaId}.");
         }
+
         if (!Guid.TryParse(registeredSchema.Guid, out var schemaGuid) || schemaGuid == Guid.Empty)
         {
             throw new InvalidDataException(
@@ -444,6 +451,7 @@ internal static class SchemaIdentitySerialization
             throw new InvalidOperationException(
                 "Header schema identity framing requires a record Headers collection.");
         }
+
         var encodedSchemaGuid = schemaEntry.SchemaGuidFrame;
         if (encodedSchemaGuid is null)
         {

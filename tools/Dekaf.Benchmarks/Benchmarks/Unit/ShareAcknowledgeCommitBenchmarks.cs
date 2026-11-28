@@ -80,10 +80,16 @@ public class ShareAcknowledgeCommitBenchmarks
     }
 
     [IterationSetup(Target = nameof(CommitNonMatchingPlan))]
-    public void SetupNonMatchingPlan() => Prepare(_nonMatchingProducer, _nonMatchingConsumer);
+    public void SetupNonMatchingPlan()
+    {
+        Prepare(_nonMatchingProducer, _nonMatchingConsumer);
+    }
 
     [IterationSetup(Target = nameof(CommitEmptyPlan))]
-    public void SetupEmptyPlan() => Prepare(_emptyProducer, _emptyConsumer);
+    public void SetupEmptyPlan()
+    {
+        Prepare(_emptyProducer, _emptyConsumer);
+    }
 
     [GlobalCleanup]
     public void Cleanup()
@@ -98,15 +104,24 @@ public class ShareAcknowledgeCommitBenchmarks
 
     [Benchmark(OperationsPerInvoke = BatchSize)]
     [InvocationCount(1)]
-    public void CommitMatchingPlan() => _matchingConsumer.CommitAsync().GetAwaiter().GetResult();
+    public void CommitMatchingPlan()
+    {
+        _matchingConsumer.CommitAsync().GetAwaiter().GetResult();
+    }
 
     [Benchmark(OperationsPerInvoke = BatchSize)]
     [InvocationCount(1)]
-    public void CommitNonMatchingPlan() => _nonMatchingConsumer.CommitAsync().GetAwaiter().GetResult();
+    public void CommitNonMatchingPlan()
+    {
+        _nonMatchingConsumer.CommitAsync().GetAwaiter().GetResult();
+    }
 
     [Benchmark(OperationsPerInvoke = BatchSize)]
     [InvocationCount(1)]
-    public void CommitEmptyPlan() => _emptyConsumer.CommitAsync().GetAwaiter().GetResult();
+    public void CommitEmptyPlan()
+    {
+        _emptyConsumer.CommitAsync().GetAwaiter().GetResult();
+    }
 
     private static InMemoryShareConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster)
     {

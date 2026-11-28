@@ -26,8 +26,14 @@ public class TopicPartitionOffsetStoreBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 
     [Benchmark]
-    public void StoreOffset() => _consumer.StoreOffset(_offset);
+    public void StoreOffset()
+    {
+        _consumer.StoreOffset(_offset);
+    }
 }

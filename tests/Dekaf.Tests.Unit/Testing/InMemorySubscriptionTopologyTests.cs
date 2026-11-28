@@ -369,9 +369,13 @@ public sealed class InMemorySubscriptionTopologyTests
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
     }
 
-    private static InMemoryConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster, AutoOffsetReset reset = AutoOffsetReset.Earliest) =>
-        new(cluster, new InMemoryConsumerOptions { GroupId = "group", AutoOffsetReset = reset, OffsetCommitMode = OffsetCommitMode.Manual });
+    private static InMemoryConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster, AutoOffsetReset reset = AutoOffsetReset.Earliest)
+    {
+        return new(cluster, new InMemoryConsumerOptions { GroupId = "group", AutoOffsetReset = reset, OffsetCommitMode = OffsetCommitMode.Manual });
+    }
 
-    private static ValueTask<RecordMetadata> Produce(InMemoryProducer<string, string> producer, string topic, int partition, string value) =>
-        producer.ProduceAsync(new ProducerMessage<string, string> { Topic = topic, Partition = partition, Key = "key", Value = value });
+    private static ValueTask<RecordMetadata> Produce(InMemoryProducer<string, string> producer, string topic, int partition, string value)
+    {
+        return producer.ProduceAsync(new ProducerMessage<string, string> { Topic = topic, Partition = partition, Key = "key", Value = value });
+    }
 }

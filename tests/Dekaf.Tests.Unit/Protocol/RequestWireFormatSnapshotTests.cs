@@ -138,9 +138,11 @@ public class RequestWireFormatSnapshotTests
     {
         private static readonly Guid FixedGuid = new("00112233-4455-6677-8899-aabbccddeeff");
 
-        public static object Create(Type requestType) =>
-            CreateValue(requestType, requestType.Name, depth: 0, [])
+        public static object Create(Type requestType)
+        {
+            return CreateValue(requestType, requestType.Name, depth: 0, [])
             ?? throw new InvalidOperationException($"Could not create deterministic {requestType.FullName} data.");
+        }
 
         private static object? CreateValue(Type type, string memberName, int depth, HashSet<Type> ancestors)
         {
@@ -290,9 +292,11 @@ public class RequestWireFormatSnapshotTests
             }
         }
 
-        private static object CreateInstance(Type type) =>
-            Activator.CreateInstance(type, nonPublic: true)
+        private static object CreateInstance(Type type)
+        {
+            return Activator.CreateInstance(type, nonPublic: true)
             ?? throw new InvalidOperationException($"Activator returned null for {type.FullName}.");
+        }
 
         private static Array CreateArray(Type elementType, string memberName, int depth, HashSet<Type> ancestors)
         {
@@ -306,29 +310,32 @@ public class RequestWireFormatSnapshotTests
             return array;
         }
 
-        private static RecordBatch CreateRecordBatch() => new()
+        private static RecordBatch CreateRecordBatch()
         {
-            BaseOffset = 0,
-            PartitionLeaderEpoch = -1,
-            LastOffsetDelta = 0,
-            BaseTimestamp = 1_700_000_000_000L,
-            MaxTimestamp = 1_700_000_000_000L,
-            ProducerId = -1,
-            ProducerEpoch = -1,
-            BaseSequence = -1,
-            Records =
-            [
-                new Record
-                {
-                    OffsetDelta = 0,
-                    TimestampDelta = 0,
-                    Key = "wire-key"u8.ToArray(),
-                    Value = "wire-value"u8.ToArray(),
-                    Headers = [new Header("wire-header", "wire-header-value"u8.ToArray())],
-                    HeaderCount = 1
-                }
-            ]
-        };
+            return new()
+            {
+                BaseOffset = 0,
+                PartitionLeaderEpoch = -1,
+                LastOffsetDelta = 0,
+                BaseTimestamp = 1_700_000_000_000L,
+                MaxTimestamp = 1_700_000_000_000L,
+                ProducerId = -1,
+                ProducerEpoch = -1,
+                BaseSequence = -1,
+                Records =
+                [
+                    new Record
+                    {
+                        OffsetDelta = 0,
+                        TimestampDelta = 0,
+                        Key = "wire-key"u8.ToArray(),
+                        Value = "wire-value"u8.ToArray(),
+                        Headers = [new Header("wire-header", "wire-header-value"u8.ToArray())],
+                        HeaderCount = 1
+                    }
+                ]
+            };
+        }
 
         private static Type? TryGetListElementType(Type type)
         {
@@ -346,35 +353,43 @@ public class RequestWireFormatSnapshotTests
                 : null;
         }
 
-        private static string CreateString(string memberName) => memberName switch
+        private static string CreateString(string memberName)
         {
-            var name when name.Contains("Topic", StringComparison.OrdinalIgnoreCase) => "wire-topic",
-            var name when name.Contains("Group", StringComparison.OrdinalIgnoreCase) => "wire-group",
-            var name when name.Contains("Transactional", StringComparison.OrdinalIgnoreCase) => "wire-transaction",
-            var name when name.Contains("ClientSoftwareName", StringComparison.OrdinalIgnoreCase) => "dekaf",
-            var name when name.Contains("ClientSoftwareVersion", StringComparison.OrdinalIgnoreCase) => "1.0.0",
-            var name when name.Contains("Mechanism", StringComparison.OrdinalIgnoreCase) => "PLAIN",
-            var name when name.Contains("Host", StringComparison.OrdinalIgnoreCase) => "broker.example",
-            var name when name.Contains("Rack", StringComparison.OrdinalIgnoreCase) => "rack-a",
-            var name when name.Contains("Cluster", StringComparison.OrdinalIgnoreCase) => "wire-cluster",
-            var name when name.Contains("Protocol", StringComparison.OrdinalIgnoreCase) => "consumer",
-            _ => $"wire-{memberName.ToLowerInvariant()}"
-        };
+            return memberName switch
+            {
+                var name when name.Contains("Topic", StringComparison.OrdinalIgnoreCase) => "wire-topic",
+                var name when name.Contains("Group", StringComparison.OrdinalIgnoreCase) => "wire-group",
+                var name when name.Contains("Transactional", StringComparison.OrdinalIgnoreCase) => "wire-transaction",
+                var name when name.Contains("ClientSoftwareName", StringComparison.OrdinalIgnoreCase) => "dekaf",
+                var name when name.Contains("ClientSoftwareVersion", StringComparison.OrdinalIgnoreCase) => "1.0.0",
+                var name when name.Contains("Mechanism", StringComparison.OrdinalIgnoreCase) => "PLAIN",
+                var name when name.Contains("Host", StringComparison.OrdinalIgnoreCase) => "broker.example",
+                var name when name.Contains("Rack", StringComparison.OrdinalIgnoreCase) => "rack-a",
+                var name when name.Contains("Cluster", StringComparison.OrdinalIgnoreCase) => "wire-cluster",
+                var name when name.Contains("Protocol", StringComparison.OrdinalIgnoreCase) => "consumer",
+                _ => $"wire-{memberName.ToLowerInvariant()}"
+            };
+        }
 
-        private static int CreateInt32(string memberName) => memberName switch
+        private static int CreateInt32(string memberName)
         {
-            var name when name.Contains("Timeout", StringComparison.OrdinalIgnoreCase) => 30_000,
-            var name when name.Contains("Partition", StringComparison.OrdinalIgnoreCase) => 2,
-            var name when name.Contains("Epoch", StringComparison.OrdinalIgnoreCase) => 3,
-            var name when name.Contains("Port", StringComparison.OrdinalIgnoreCase) => 9_092,
-            _ => 17
-        };
+            return memberName switch
+            {
+                var name when name.Contains("Timeout", StringComparison.OrdinalIgnoreCase) => 30_000,
+                var name when name.Contains("Partition", StringComparison.OrdinalIgnoreCase) => 2,
+                var name when name.Contains("Epoch", StringComparison.OrdinalIgnoreCase) => 3,
+                var name when name.Contains("Port", StringComparison.OrdinalIgnoreCase) => 9_092,
+                _ => 17
+            };
+        }
 
-        private static long CreateInt64(string memberName) =>
-            memberName.Contains("Timestamp", StringComparison.OrdinalIgnoreCase)
+        private static long CreateInt64(string memberName)
+        {
+            return memberName.Contains("Timestamp", StringComparison.OrdinalIgnoreCase)
                 ? 1_700_000_000_000L
                 : memberName.Contains("Offset", StringComparison.OrdinalIgnoreCase)
                     ? 42L
                     : 1_234_567_890L;
+        }
     }
 }

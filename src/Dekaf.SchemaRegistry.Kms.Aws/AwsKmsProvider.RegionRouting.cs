@@ -56,6 +56,7 @@ public sealed partial class AwsKmsProvider
                 {
                     return new ClientLease(defaultClient);
                 }
+
                 if (_clients.TryGetValue(region, out var existing))
                 {
                     return new ClientLease(existing);
@@ -83,6 +84,7 @@ public sealed partial class AwsKmsProvider
                     return;
                 }
             }
+
             client.Dispose();
         }
 
@@ -95,12 +97,14 @@ public sealed partial class AwsKmsProvider
                 {
                     return;
                 }
+
                 _disposed = true;
                 clients = new List<IAmazonKeyManagementService>(_clients.Values);
                 clients.AddRange(_temporaryClients);
                 _clients.Clear();
                 _temporaryClients.Clear();
             }
+
             foreach (var client in clients)
             {
                 client.Dispose();
@@ -167,18 +171,22 @@ public sealed partial class AwsKmsProvider
         {
             copy.MaxErrorRetry = source.MaxErrorRetry;
         }
+
         if (source.ConnectTimeout.HasValue)
         {
             copy.ConnectTimeout = source.ConnectTimeout;
         }
+
         if (source.Timeout.HasValue)
         {
             copy.Timeout = source.Timeout;
         }
+
         if (source.GetWebProxy() is { } proxy)
         {
             copy.SetWebProxy(proxy);
         }
+
         return copy;
     }
 }

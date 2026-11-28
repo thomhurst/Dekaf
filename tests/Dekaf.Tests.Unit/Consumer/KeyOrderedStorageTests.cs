@@ -31,7 +31,10 @@ public sealed class KeyOrderedStorageTests
             .IsEqualTo(typeof(PartitionMessageKey<ReadOnlyMemory<byte>>));
     }
 
-    private static int SizeOf<T>() => Unsafe.SizeOf<T>();
+    private static int SizeOf<T>()
+    {
+        return Unsafe.SizeOf<T>();
+    }
 
     [Test]
     public async Task CompactKeys_CustomComparerPreservesWireNullAndDefaultValue()
@@ -53,8 +56,14 @@ public sealed class KeyOrderedStorageTests
 
     internal sealed class ModuloTenComparer : IEqualityComparer<int>
     {
-        public bool Equals(int x, int y) => x % 10 == y % 10;
-        public int GetHashCode(int obj) => 0; // Also exercise collisions with the wire-null key.
+        public bool Equals(int x, int y)
+        {
+            return x % 10 == y % 10;
+        }
+        public int GetHashCode(int obj)
+        {
+            return 0;
+        } // Also exercise collisions with the wire-null key.
     }
 
     private static object CreateDictionary<TKey>(IEqualityComparer<TKey>? comparer = null)

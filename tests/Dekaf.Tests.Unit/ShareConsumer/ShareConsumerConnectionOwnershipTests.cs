@@ -385,12 +385,15 @@ public sealed class ShareConsumerConnectionOwnershipTests
             .SetValue(coordinator, memberId);
     }
 
-    private static ShareConsumerOptions CreateOptions() => new()
+    private static ShareConsumerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        GroupId = "share-group",
-        ConnectionsPerBroker = 2
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-group",
+            ConnectionsPerBroker = 2
+        };
+    }
 
     private sealed class TrackingMemory : IPooledMemory
     {
@@ -399,7 +402,10 @@ public sealed class ShareConsumerConnectionOwnershipTests
         {
             get; private set;
         }
-        public void Dispose() => Disposals++;
+        public void Dispose()
+        {
+            Disposals++;
+        }
     }
 
     private sealed class LeaseTrackingConnection(params ApiVersion[] versions) :
@@ -469,13 +475,20 @@ public sealed class ShareConsumerConnectionOwnershipTests
             return false;
         }
 
-        void IRetirableKafkaConnection.ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        void IRetirableKafkaConnection.ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
 
         void IRetirableKafkaConnection.BeginRetirement()
-            => Interlocked.CompareExchange(ref _retirementState, 1, 0);
+        {
+            Interlocked.CompareExchange(ref _retirementState, 1, 0);
+        }
 
         void IRetirableKafkaConnection.CompleteRetirement()
-            => Volatile.Write(ref _retirementState, 2);
+        {
+            Volatile.Write(ref _retirementState, 2);
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -533,7 +546,9 @@ public sealed class ShareConsumerConnectionOwnershipTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -541,7 +556,9 @@ public sealed class ShareConsumerConnectionOwnershipTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -549,7 +566,9 @@ public sealed class ShareConsumerConnectionOwnershipTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -557,11 +576,18 @@ public sealed class ShareConsumerConnectionOwnershipTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

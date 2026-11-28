@@ -780,8 +780,9 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(consumed!.Value).IsEqualTo(7);
     }
 
-    private static Schema CreateSchema(SchemaType schemaType, string schemaString) =>
-        new()
+    private static Schema CreateSchema(SchemaType schemaType, string schemaString)
+    {
+        return new()
         {
             SchemaType = schemaType,
             SchemaString = schemaString,
@@ -790,24 +791,29 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 DomainRules = [CreateRule("domain-xor", "DOMAIN-XOR")]
             }
         };
+    }
 
     internal sealed record InlineValidationPayload(string Name);
 
-    private static SerializationContext CreateContext(string topic) =>
-        new()
+    private static SerializationContext CreateContext(string topic)
+    {
+        return new()
         {
             Topic = topic,
             Component = SerializationComponent.Value
         };
+    }
 
-    private static SchemaRule CreateRule(string name, string type) =>
-        new()
+    private static SchemaRule CreateRule(string name, string type)
+    {
+        return new()
         {
             Name = name,
             Kind = SchemaRuleKind.Transform,
             Mode = SchemaRuleMode.WriteRead,
             Type = type
         };
+    }
 
     private sealed class XorRuleHandler(
         string type,
@@ -818,11 +824,17 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         private ReadOnlyMemory<byte> Transform(
             ReadOnlyMemory<byte> payload,
@@ -848,11 +860,17 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleHandlerContext context) => Transform(payload, context);
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return Transform(payload, context);
+        }
 
         private ReadOnlyMemory<byte> Transform(
             ReadOnlyMemory<byte> payload,
@@ -884,58 +902,78 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) =>
-            inner.RegisterSchemaAsync(subject, schema, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.RegisterSchemaAsync(subject, schema, cancellationToken);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            inner.GetSchemaAsync(id, cancellationToken);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return inner.GetSchemaAsync(id, cancellationToken);
+        }
 
         public Task<Schema> GetSchemaAsync(
             int id,
             string subject,
-            CancellationToken cancellationToken = default) =>
-            inner.GetSchemaAsync(id, subject, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetSchemaAsync(id, subject, cancellationToken);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) =>
-            inner.GetSchemaBySubjectAsync(subject, version, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetSchemaBySubjectAsync(subject, version, cancellationToken);
+        }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
             Schema schema,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) =>
-            inner.LookupSchemaAsync(subject, schema, ignoreDeletedSchemas, normalize, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.LookupSchemaAsync(subject, schema, ignoreDeletedSchemas, normalize, cancellationToken);
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) =>
-            inner.GetOrRegisterSchemaAsync(subject, schema, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetOrRegisterSchemaAsync(subject, schema, cancellationToken);
+        }
 
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
-            inner.GetAllSubjectsAsync(cancellationToken);
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.GetAllSubjectsAsync(cancellationToken);
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) =>
-            inner.GetVersionsAsync(subject, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetVersionsAsync(subject, cancellationToken);
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) =>
-            inner.IsCompatibleAsync(subject, schema, version, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.IsCompatibleAsync(subject, schema, version, cancellationToken);
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) =>
-            inner.DeleteSubjectAsync(subject, permanent, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.DeleteSubjectAsync(subject, permanent, cancellationToken);
+        }
 
         public bool KekDeleted
         {
@@ -973,10 +1011,12 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         public Task<Kek> GetKekAsync(
             string name,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            _keks.TryGetValue(name, out var kek) && (deleted || !KekDeleted)
+            CancellationToken cancellationToken = default)
+        {
+            return _keks.TryGetValue(name, out var kek) && (deleted || !KekDeleted)
                 ? Task.FromResult(kek)
                 : Task.FromException<Kek>(new SchemaRegistryException(40470, $"KEK '{name}' not found"));
+        }
 
         public Task<Dek> RegisterDekAsync(
             string kekName,
@@ -1012,16 +1052,20 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             string subject,
             DekAlgorithm? algorithm = null,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            GetDekAsync(kekName, subject, 1, algorithm ?? DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetDekAsync(kekName, subject, 1, algorithm ?? DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+        }
 
         public Task<Dek> GetDekAsync(
             string kekName,
             string subject,
             int version,
             bool deleted = false,
-            CancellationToken cancellationToken = default) =>
-            GetDekAsync(kekName, subject, version, DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetDekAsync(kekName, subject, version, DekAlgorithm.Aes256Gcm, deleted, cancellationToken);
+        }
 
         public Task<Dek> GetDekAsync(
             string kekName,
@@ -1044,7 +1088,10 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 : Task.FromException<Dek>(new SchemaRegistryException(40471, $"DEK version '{version}' for '{subject}' not found"));
         }
 
-        public void Dispose() => inner.Dispose();
+        public void Dispose()
+        {
+            inner.Dispose();
+        }
     }
 }
 

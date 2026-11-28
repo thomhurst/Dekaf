@@ -9,11 +9,14 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public class IncrementalAssignmentTests
 {
-    private static ConsumerOptions CreateTestOptions() => new()
+    private static ConsumerOptions CreateTestOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "test-consumer"
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-consumer"
+        };
+    }
 
     [Test]
     public async Task IncrementalAssign_AddsPartitionsToEmptyAssignment()

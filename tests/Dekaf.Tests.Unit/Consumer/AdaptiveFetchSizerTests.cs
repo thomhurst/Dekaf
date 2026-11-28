@@ -548,11 +548,15 @@ public class AdaptiveFetchSizerTests
 
     #region Helpers
 
-    private static AdaptiveFetchSizer CreateSizer() =>
-        new(new AdaptiveFetchSizingOptions());
+    private static AdaptiveFetchSizer CreateSizer()
+    {
+        return new(new AdaptiveFetchSizingOptions());
+    }
 
-    private static AdaptiveFetchSizer CreateSizerWithWindowOne() =>
-        new(new AdaptiveFetchSizingOptions { StableWindowCount = 1 });
+    private static AdaptiveFetchSizer CreateSizerWithWindowOne()
+    {
+        return new(new AdaptiveFetchSizingOptions { StableWindowCount = 1 });
+    }
 
     #endregion
 }

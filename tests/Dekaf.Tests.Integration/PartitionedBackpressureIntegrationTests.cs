@@ -221,7 +221,10 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
         }
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class ThirdRecordDeserializer(TaskCompletionSource thirdRecordRead, Action? beforeReturn) : IDeserializer<string>
     {

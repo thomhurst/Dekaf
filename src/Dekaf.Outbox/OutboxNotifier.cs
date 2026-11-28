@@ -40,6 +40,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
         {
             Volatile.Write(ref _pendingHints, 1);
         }
+
         Signal();
     }
 
@@ -73,6 +74,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
             // publish the flag again so a following cycle cannot skip their hints.
             Interlocked.Exchange(ref _pendingHints, 0);
         }
+
         return _hints.Drain(destination, out unknown);
     }
 
@@ -86,6 +88,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
             {
                 NotifyUnknownReceived();
             }
+
             return;
         }
 
@@ -100,6 +103,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
                 relevant = true;
             }
         }
+
         if (relevant)
         {
             SignalHints();
@@ -120,6 +124,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
             NotifyUnknownReceived();
             return;
         }
+
         var owned = Volatile.Read(ref _ownedBuckets);
         // Keep the vectorized scan for small snapshots; large snapshots are sorted
         // once at acquisition so each received ID needs only logarithmic lookup.
@@ -150,6 +155,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
         {
             Array.Sort(snapshot);
         }
+
         Volatile.Write(ref _ownedBuckets, snapshot);
     }
 
@@ -160,6 +166,7 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
         {
             return ValueTask.CompletedTask;
         }
+
         return WaitForNotificationAsync(timeout, cancellationToken);
     }
 

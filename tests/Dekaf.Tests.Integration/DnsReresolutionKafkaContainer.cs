@@ -89,7 +89,10 @@ public sealed class DnsReresolutionKafkaContainer : IAsyncInitializer, IAsyncDis
         SetRelayTargets();
     }
 
-    public ValueTask StopPrimaryRelayAsync() => _primaryRelay?.DisposeAsync() ?? default;
+    public ValueTask StopPrimaryRelayAsync()
+    {
+        return _primaryRelay?.DisposeAsync() ?? default;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -282,7 +285,10 @@ internal sealed class SwitchingDnsLookup(params IPAddress[] addresses) : IDnsLoo
 
     public int InvocationCount => Volatile.Read(ref _invocationCount);
 
-    public void Use(params IPAddress[] currentAddresses) => Volatile.Write(ref _addresses, currentAddresses);
+    public void Use(params IPAddress[] currentAddresses)
+    {
+        Volatile.Write(ref _addresses, currentAddresses);
+    }
 
     public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
     {

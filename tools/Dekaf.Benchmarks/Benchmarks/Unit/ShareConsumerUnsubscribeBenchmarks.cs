@@ -35,8 +35,14 @@ public class ShareConsumerUnsubscribeBenchmarks
     // One operation is a lifecycle, including subscription, one yielded batch, release
     // request construction, sending and iterator cleanup. Allocation is per lifecycle.
     [Benchmark]
-    public ValueTask<long> UnsubscribeAfterFirstBatch() => _poll.PollThenUnsubscribe();
+    public ValueTask<long> UnsubscribeAfterFirstBatch()
+    {
+        return _poll.PollThenUnsubscribe();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

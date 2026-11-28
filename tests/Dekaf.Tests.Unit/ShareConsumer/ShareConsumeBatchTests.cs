@@ -903,16 +903,20 @@ public sealed class ShareConsumeBatchTests
     }
 
     private static KafkaShareConsumer<int, int> CreateConsumer(
-        ShareAcknowledgementMode mode, IDeserializer<int>? key = null, IDeserializer<int>? value = null) =>
-        new(new ShareConsumerOptions
+        ShareAcknowledgementMode mode, IDeserializer<int>? key = null, IDeserializer<int>? value = null)
+    {
+        return new(new ShareConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
             GroupId = "batch-parser",
             AcknowledgementMode = mode
         }, key ?? Serializers.Int32, value ?? Serializers.Int32);
+    }
 
-    private static ShareFetchAcquiredRecords[] Acquired(long first, long last) =>
-        [new ShareFetchAcquiredRecords { FirstOffset = first, LastOffset = last, DeliveryCount = 4 }];
+    private static ShareFetchAcquiredRecords[] Acquired(long first, long last)
+    {
+        return [new ShareFetchAcquiredRecords { FirstOffset = first, LastOffset = last, DeliveryCount = 4 }];
+    }
 
     private static RecordBatch CreateSource(int count, int[]? offsets = null)
     {
@@ -964,7 +968,10 @@ public sealed class ShareConsumeBatchTests
         : IDeserializer<int>, IAsyncDeserializerPreparer<int>
     {
         private bool _prepared;
-        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => 1;
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return 1;
+        }
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out int value)
         {
             value = 1;
@@ -983,8 +990,10 @@ public sealed class ShareConsumeBatchTests
     {
         private int _prepared = -1;
         internal int Preparations;
-        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("The preparation-aware path must be used.");
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out int value)
         {

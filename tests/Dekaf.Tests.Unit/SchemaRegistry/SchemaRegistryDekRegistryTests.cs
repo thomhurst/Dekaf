@@ -285,11 +285,14 @@ public sealed class SchemaRegistryDekRegistryTests
             .IsEqualTo("/dek-registry/v1/keks/payments-kek/deks/orders-value/versions/7?algorithm=AES256_SIV&permanent=true");
     }
 
-    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler) =>
-        new(new SchemaRegistryConfig { Url = "http://schema-registry.local" }, handler);
+    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler)
+    {
+        return new(new SchemaRegistryConfig { Url = "http://schema-registry.local" }, handler);
+    }
 
-    private static string DekJson(string kekName, string subject, int version, string algorithm) =>
-        $$"""
+    private static string DekJson(string kekName, string subject, int version, string algorithm)
+    {
+        return $$"""
         {
           "kekName": "{{kekName}}",
           "subject": "{{subject}}",
@@ -300,6 +303,7 @@ public sealed class SchemaRegistryDekRegistryTests
           "ts": 123
         }
         """;
+    }
 
     private sealed class CapturingSchemaRegistryHandler : HttpMessageHandler
     {

@@ -283,19 +283,25 @@ public sealed class SchemaRegistryAuthenticationTests
         }
     }
 
-    private static OAuthBearerToken NewToken(string tokenValue) => new()
+    private static OAuthBearerToken NewToken(string tokenValue)
     {
-        TokenValue = tokenValue,
-        Expiration = DateTimeOffset.UtcNow.AddHours(1),
-        PrincipalName = "schema-registry"
-    };
+        return new()
+        {
+            TokenValue = tokenValue,
+            Expiration = DateTimeOffset.UtcNow.AddHours(1),
+            PrincipalName = "schema-registry"
+        };
+    }
 
-    private static OAuthBearerConfig NewOAuthConfig() => new()
+    private static OAuthBearerConfig NewOAuthConfig()
     {
-        TokenEndpointUrl = "https://auth.local/token",
-        ClientId = "schema-registry-client",
-        ClientSecret = "secret"
-    };
+        return new()
+        {
+            TokenEndpointUrl = "https://auth.local/token",
+            ClientId = "schema-registry-client",
+            ClientSecret = "secret"
+        };
+    }
 
     private static X509Certificate2 CreateSelfSignedCertificate()
     {

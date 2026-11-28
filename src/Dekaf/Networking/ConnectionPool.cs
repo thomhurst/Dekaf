@@ -774,6 +774,7 @@ public sealed partial class ConnectionPool :
             {
                 throw CreateGroupPublishLostException(brokerId, brokerInfo.Host, brokerInfo.Port);
             }
+
             success = true;
             await ThrowIfDisposedAfterGroupPublishAsync(brokerId, connections, previousGroup: null, tasks).ConfigureAwait(false);
             ThrowIfBrokerMovedAfterPublish(brokerId, brokerInfo.Host, brokerInfo.Port);
@@ -848,6 +849,7 @@ public sealed partial class ConnectionPool :
         {
             _connectionGroupsById.TryUpdate(brokerId, previousGroup, publishedGroup);
         }
+
         await DisposeCompletedTaskConnectionsAsync(createdSetups).ConfigureAwait(false);
         throw new ObjectDisposedException(nameof(ConnectionPool));
     }
@@ -984,6 +986,7 @@ public sealed partial class ConnectionPool :
                     RecordConnectionAttemptFailure(
                         setupKey, brokerId, brokerInfo.Host, brokerInfo.Port, ex.Message);
                 }
+
                 throw;
             }
 
@@ -993,6 +996,7 @@ public sealed partial class ConnectionPool :
             {
                 Array.Copy(currentGroup, newGroup, existingCount);
             }
+
             for (var i = 0; i < additionalCount; i++)
             {
                 newGroup[existingCount + i] = tasks[i].Result;
@@ -1218,6 +1222,7 @@ public sealed partial class ConnectionPool :
                     await connection.DisposeAsync().ConfigureAwait(false);
                 }
                 catch { /* best-effort cleanup of an unpublished replacement */ }
+
                 throw;
             }
 
@@ -1242,6 +1247,7 @@ public sealed partial class ConnectionPool :
                     {
                         BeginConnectionRetirement(oldConnection);
                     }
+
                     connections[index] = connection;
                     storedGroup = connections;
                     stored = true;
@@ -1658,11 +1664,13 @@ public sealed partial class ConnectionPool :
             {
                 TryRemoveExact(_connectionsById, brokerId, connection);
             }
+
             try
             {
                 await connection.DisposeAsync().ConfigureAwait(false);
             }
             catch { /* best-effort cleanup of a connection the disposed pool never handed out */ }
+
             throw new ObjectDisposedException(nameof(ConnectionPool));
         }
 
@@ -1763,6 +1771,7 @@ public sealed partial class ConnectionPool :
             {
                 RecordConnectionSetupFailure(setupKey);
             }
+
             return connection;
         }
         catch (TimeoutException)
@@ -1774,6 +1783,7 @@ public sealed partial class ConnectionPool :
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
             }
+
             throw exception;
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !IsSetupCallerGone(callerCancellationToken))
@@ -1784,6 +1794,7 @@ public sealed partial class ConnectionPool :
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, exception.Message);
             }
+
             throw exception;
         }
         catch (OperationCanceledException ex) when (operationCancellationToken.IsCancellationRequested && !IsSetupCallerGone(callerCancellationToken))
@@ -1793,6 +1804,7 @@ public sealed partial class ConnectionPool :
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, ex.Message);
             }
+
             throw;
         }
         catch (OperationCanceledException) when (IsSetupCallerGone(callerCancellationToken))
@@ -1809,6 +1821,7 @@ public sealed partial class ConnectionPool :
             {
                 RecordConnectionAttemptFailure(setupKey, brokerId, host, port, ex.Message);
             }
+
             throw;
         }
         finally
@@ -2073,6 +2086,7 @@ public sealed partial class ConnectionPool :
             state.FailureCount = 0;
             state.NextAttemptTimestamp = 0;
         }
+
         state.MarkRemoved();
         return true;
     }
@@ -2405,10 +2419,12 @@ public sealed partial class ConnectionPool :
         {
             maximum = Math.Max(maximum, state.MaxObservedThrottleTimeMs);
         }
+
         foreach (var state in _bootstrapThrottleStates.Values)
         {
             maximum = Math.Max(maximum, state.MaxObservedThrottleTimeMs);
         }
+
         return maximum;
     }
 
@@ -2458,6 +2474,7 @@ public sealed partial class ConnectionPool :
             {
                 AccumulateConnectionStatus(connection, ref connections);
             }
+
             _endpointConnectionRuntimeStates.TryGetValue(endpointKey, out var runtimeState);
             AccumulateRuntimeState(runtimeState, ref connections);
             var lastFailure = runtimeState?.LastFailure;
@@ -2477,11 +2494,13 @@ public sealed partial class ConnectionPool :
                     {
                         AccumulateConnectionStatus(connection, ref connections);
                     }
+
                     _endpointConnectionRuntimeStates.TryGetValue(aliasKey, out var aliasRuntimeState);
                     AccumulateRuntimeState(aliasRuntimeState, ref connections);
                     lastFailure = GetLaterFailure(aliasRuntimeState?.LastFailure, lastFailure);
                 }
             }
+
             result.Add(CreateBrokerConnectionStatus(
                 new BrokerInfo(endpoint.NodeId, endpoint.Host, endpoint.Port),
                 ref connections,
@@ -2523,6 +2542,7 @@ public sealed partial class ConnectionPool :
         {
             return current;
         }
+
         if (current is null)
         {
             return candidate;
@@ -2558,6 +2578,7 @@ public sealed partial class ConnectionPool :
                 }
             }
         }
+
         if (_connectionsById.TryGetValue(broker.BrokerId, out var connection)
             && !ContainsReference(group, connection))
         {
@@ -2774,6 +2795,7 @@ public sealed partial class ConnectionPool :
         {
             _connectionReplacementLocks.TryRemove((brokerId, i), out _);
         }
+
         _groupCreationLocks.TryRemove(brokerId, out _);
 
         foreach (var groupedConnection in group)
@@ -3061,6 +3083,7 @@ public sealed partial class ConnectionPool :
                     PreserveSuccessfulRequest(group[i], runtimeState);
                 }
             }
+
             runtimeState.RecordStateChange();
 
             // Iterate the group's actual size: adaptive scaling can grow a group beyond
@@ -3210,6 +3233,7 @@ public sealed partial class ConnectionPool :
         {
             await _idleReaperTask.ConfigureAwait(false);
         }
+
         _idleReaperCts?.Dispose();
 
         await CloseAllAsync().ConfigureAwait(false);

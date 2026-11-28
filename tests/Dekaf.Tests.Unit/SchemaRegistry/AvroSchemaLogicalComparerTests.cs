@@ -64,15 +64,19 @@ public class AvroSchemaLogicalComparerTests
         await Assert.That(schemas.Count).IsEqualTo(2);
     }
 
-    private static RecordSchema CreateChildSchema() =>
-        RecordSchema.Create(
+    private static RecordSchema CreateChildSchema()
+    {
+        return RecordSchema.Create(
             "Child",
             [new Field(AvroSchema.Parse("\"int\""), "value", 0)],
             "Dekaf.Tests");
+    }
 
-    private static RecordSchema CreateRootSchema(AvroSchema first, AvroSchema second) =>
-        RecordSchema.Create(
+    private static RecordSchema CreateRootSchema(AvroSchema first, AvroSchema second)
+    {
+        return RecordSchema.Create(
             "Root",
             [new Field(first, "first", 0), new Field(second, "second", 1)],
             "Dekaf.Tests");
+    }
 }

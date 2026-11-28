@@ -12,9 +12,11 @@ internal static class KafkaFixtureConcurrencyGate
 
     private static readonly ConditionalWeakTable<KafkaTestContainer, SemaphoreSlim> Gates = new();
 
-    internal static SemaphoreSlim Get(KafkaTestContainer kafka) =>
-        Gates.GetValue(kafka, static _ =>
+    internal static SemaphoreSlim Get(KafkaTestContainer kafka)
+    {
+        return Gates.GetValue(kafka, static _ =>
             new SemaphoreSlim(MaximumConcurrencyPerFixture, MaximumConcurrencyPerFixture));
+    }
 }
 
 /// <summary>
@@ -102,7 +104,9 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         TimeSpan timeout,
         int pollIntervalMs = 100,
         string? description = null)
-        => TestWait.WaitForConditionAsync(condition, timeout, pollIntervalMs, description);
+    {
+        return TestWait.WaitForConditionAsync(condition, timeout, pollIntervalMs, description);
+    }
 
     /// <inheritdoc cref="TestWait.WaitForConditionAsync{T}(Func{Task{T}}, Func{T, bool}, int, int, string?)"/>
     protected static Task<T> WaitForConditionAsync<T>(
@@ -111,5 +115,7 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         int maxRetries = 10,
         int initialDelayMs = 500,
         string? description = null)
-        => TestWait.WaitForConditionAsync(check, condition, maxRetries, initialDelayMs, description);
+    {
+        return TestWait.WaitForConditionAsync(check, condition, maxRetries, initialDelayMs, description);
+    }
 }

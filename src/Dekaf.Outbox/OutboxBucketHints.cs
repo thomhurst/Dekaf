@@ -21,6 +21,7 @@ internal sealed class OutboxBucketHints(int bucketCount)
             AddUnknown();
             return;
         }
+
         ref var word = ref _words[bucket / 64];
         var bit = 1L << (bucket % 64);
         // A set bit already covers this committed write. If a drain races after this
@@ -43,6 +44,7 @@ internal sealed class OutboxBucketHints(int bucketCount)
             {
                 continue;
             }
+
             var bits = (ulong)Interlocked.Exchange(ref _words[index], 0);
             while (bits != 0)
             {
@@ -54,10 +56,12 @@ internal sealed class OutboxBucketHints(int bucketCount)
                     unknown = true;
                     break;
                 }
+
                 destination[count++] = index * 64 + bit;
                 bits &= bits - 1;
             }
         }
+
         return count;
     }
 }

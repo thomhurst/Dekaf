@@ -52,6 +52,7 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
                 {
                     return last;
                 }
+
                 var failure = AdminClient.MutationFailure(exception, deadline, timeoutMs, "Share-group offset mutation", callerToken);
                 last = exception is KafkaException { ErrorCode: { } code } brokerFailure
                     ? AdminMutationResult.FromResponse(code, brokerFailure.Message)
@@ -63,6 +64,7 @@ public sealed partial class InMemoryAdminClient : IDetailedShareGroupOffsetAdmin
                     return last;
                 }
             }
+
             try
             {
                 await Task.Delay(1, token).ConfigureAwait(false);

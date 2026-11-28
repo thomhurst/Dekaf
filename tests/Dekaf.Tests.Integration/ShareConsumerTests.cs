@@ -640,8 +640,10 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
 
     private sealed class LabelDeserializer(string label) : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            $"{label}:{Serializers.String.Deserialize(data, context)}";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return $"{label}:{Serializers.String.Deserialize(data, context)}";
+        }
     }
 
     private sealed class RecordHeaderDeserializerDecorator<T>(IDeserializer<T> inner) :
@@ -650,8 +652,10 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     {
         bool IRecordHeaderDeserializer.ConsumesRecordHeaders => true;
 
-        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            inner.Deserialize(data, context);
+        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return inner.Deserialize(data, context);
+        }
     }
 }
 

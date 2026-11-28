@@ -247,6 +247,7 @@ internal sealed class ClusterMetadataSnapshot
                 {
                     builder[partition.LeaderId] = list = [];
                 }
+
                 list.Add(new TopicPartition(topic.Name, partition.PartitionIndex));
             }
         }
@@ -257,6 +258,7 @@ internal sealed class ClusterMetadataSnapshot
         {
             result[key] = list.ToArray();
         }
+
         return result;
     }
 
@@ -367,6 +369,7 @@ public sealed class ClusterMetadata
         {
             result[index++] = broker;
         }
+
         return result;
     }
 
@@ -440,6 +443,7 @@ public sealed class ClusterMetadata
         {
             result[index++] = topic;
         }
+
         return result;
     }
 
@@ -646,6 +650,7 @@ public sealed class ClusterMetadata
                 {
                     topics[name] = info;
                 }
+
                 foreach (var (id, info) in existing.TopicsById)
                 {
                     topicsById[id] = info;

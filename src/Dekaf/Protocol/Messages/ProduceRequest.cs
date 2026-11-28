@@ -153,6 +153,7 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
         {
             writer.WriteString(TransactionalId);
         }
+
         writer.WriteInt16(Acks);
         writer.WriteInt32(TimeoutMs);
 
@@ -418,6 +419,7 @@ public sealed class ProduceRequestPartitionData
             {
                 writer.WriteInt32(recordsLength);
             }
+
             var output = writer.BufferWriter;
             var actualRecordsLength = 0;
             for (var i = 0; i < Records.Count; i++)

@@ -504,34 +504,38 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(((KafkaException)outcomes!.Single().Exception!).ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
     }
 
-    private static MetadataResponse RecreatedTopicMetadata() => new()
+    private static MetadataResponse RecreatedTopicMetadata()
     {
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = "topic",
-                TopicId = Guid.NewGuid(),
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = 1,
-                        ReplicaNodes = [1],
-                        IsrNodes = [1]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = "topic",
+                    TopicId = Guid.NewGuid(),
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = 1,
+                            ReplicaNodes = [1],
+                            IsrNodes = [1]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static ShareFetchResponse CreatePartitionErrorResponse(
         params (int Partition, ErrorCode ErrorCode, int LeaderId, int LeaderEpoch)[] partitions)
-        => new()
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             Responses =
@@ -554,4 +558,5 @@ public sealed partial class ShareConsumerRenewalTests
             ],
             NodeEndpoints = [new ShareFetchNodeEndpoint { NodeId = 2, Host = "localhost", Port = 9093 }]
         };
+    }
 }

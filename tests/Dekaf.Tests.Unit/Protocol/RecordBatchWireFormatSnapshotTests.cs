@@ -98,27 +98,30 @@ public sealed class RecordBatchWireFormatSnapshotTests
         };
     }
 
-    private static RecordBatch CreateControlBatch() => new()
+    private static RecordBatch CreateControlBatch()
     {
-        BaseOffset = 43,
-        PartitionLeaderEpoch = 3,
-        Attributes = RecordBatchAttributes.IsTransactional | RecordBatchAttributes.IsControlBatch,
-        BaseTimestamp = 1_700_000_000_002,
-        MaxTimestamp = 1_700_000_000_002,
-        ProducerId = 99,
-        ProducerEpoch = 2,
-        BaseSequence = 9,
-        Records =
-        [
-            new Record
-            {
-                OffsetDelta = 0,
-                TimestampDelta = 0,
-                Key = new byte[] { 0, 0, 0, 1 },
-                Value = new byte[] { 0, 0, 0, 0, 0, 7 }
-            }
-        ]
-    };
+        return new()
+        {
+            BaseOffset = 43,
+            PartitionLeaderEpoch = 3,
+            Attributes = RecordBatchAttributes.IsTransactional | RecordBatchAttributes.IsControlBatch,
+            BaseTimestamp = 1_700_000_000_002,
+            MaxTimestamp = 1_700_000_000_002,
+            ProducerId = 99,
+            ProducerEpoch = 2,
+            BaseSequence = 9,
+            Records =
+            [
+                new Record
+                {
+                    OffsetDelta = 0,
+                    TimestampDelta = 0,
+                    Key = new byte[] { 0, 0, 0, 1 },
+                    Value = new byte[] { 0, 0, 0, 0, 0, 7 }
+                }
+            ]
+        };
+    }
 
     private static RecordBatchWireSnapshot EncodeRecordBatch(
         string scenario,

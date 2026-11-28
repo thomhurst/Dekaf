@@ -107,6 +107,7 @@ public sealed partial class InMemoryKafkaCluster
                     _shareIsolationLevels.Remove(resource.Name);
                 }
             }
+
             return ErrorCode.None;
         }
     }

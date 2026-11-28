@@ -22,6 +22,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return ValueTask.CompletedTask;
         }
+
         return new ValueTask(changed.WaitAsync(cancellationToken));
     }
 

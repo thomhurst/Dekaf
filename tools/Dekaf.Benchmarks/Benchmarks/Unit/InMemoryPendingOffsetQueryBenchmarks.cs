@@ -59,8 +59,10 @@ public class InMemoryPendingOffsetQueryBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> StableQueryWithPendingTransactions() =>
-        _admin.ListConsumerGroupOffsetsAsync(_query, _stable);
+    public ValueTask<IReadOnlyDictionary<string, ConsumerGroupOffsetsResult>> StableQueryWithPendingTransactions()
+    {
+        return _admin.ListConsumerGroupOffsetsAsync(_query, _stable);
+    }
 
     [GlobalCleanup]
     public void Cleanup()

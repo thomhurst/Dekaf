@@ -88,9 +88,14 @@ public class InMemoryClassicGroupDescriptionBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> Describe() =>
-        _admin.DescribeClassicGroupsAsync(_groups, _options);
+    public ValueTask<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> Describe()
+    {
+        return _admin.DescribeClassicGroupsAsync(_groups, _options);
+    }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _admin.DisposeAsync();
+    public async Task Cleanup()
+    {
+        await _admin.DisposeAsync();
+    }
 }

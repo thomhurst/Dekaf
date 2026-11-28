@@ -834,6 +834,7 @@ internal sealed class SchemaRegistryMigrationRunner
                 {
                     return false;
                 }
+
                 if (Interlocked.CompareExchange(ref _preparationCount, count - 1, count) == count)
                 {
                     return true;

@@ -287,6 +287,9 @@ internal sealed class OutboxStressTest : IStressTestScenario
 
     public sealed class OutboxContext(DbContextOptions<OutboxContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 }

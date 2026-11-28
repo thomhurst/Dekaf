@@ -199,6 +199,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         {
             throw new ArgumentException("The initial Streams group state must include a topology.", nameof(initialState));
         }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_gate)
@@ -273,6 +274,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         {
             throw new ArgumentOutOfRangeException(nameof(options));
         }
+
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_gate)
@@ -623,6 +625,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             {
                 partitions[partitionIndex] = taskSet.Partitions[partitionIndex];
             }
+
             copy[index] = new StreamsGroupTaskSet
             {
                 SubtopologyId = taskSet.SubtopologyId,

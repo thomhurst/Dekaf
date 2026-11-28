@@ -82,6 +82,7 @@ internal sealed class MpscFetchBuffer
         {
             size <<= 1;
         }
+
         _buffer = new PendingFetchData?[size];
         _committedSequences = new long[size];
         _mask = size - 1;
@@ -245,6 +246,7 @@ internal sealed class MpscFetchBuffer
             {
                 throw _completionError;
             }
+
             return HasDataAvailable();
         }
 
@@ -268,6 +270,7 @@ internal sealed class MpscFetchBuffer
                 {
                     throw _completionError;
                 }
+
                 return HasDataAvailable();
             }
 
@@ -309,6 +312,7 @@ internal sealed class MpscFetchBuffer
             {
                 throw _completionError;
             }
+
             return new ValueTask<bool>(HasDataAvailable());
         }
 
@@ -320,6 +324,7 @@ internal sealed class MpscFetchBuffer
             {
                 throw _completionError;
             }
+
             return new ValueTask<bool>(HasDataAvailable());
         }
 
@@ -371,6 +376,7 @@ internal sealed class MpscFetchBuffer
                     {
                         throw _completionError;
                     }
+
                     return new ValueTask<bool>(HasDataAvailable());
                 }
 

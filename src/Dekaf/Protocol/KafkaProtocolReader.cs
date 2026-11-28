@@ -135,8 +135,10 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             return (sbyte)_span[_position++];
         }
+
         return ReadInt8Slow();
     }
 
@@ -147,6 +149,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         return (sbyte)value;
     }
 
@@ -159,8 +162,10 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             return _span[_position++];
         }
+
         return ReadUInt8Slow();
     }
 
@@ -171,6 +176,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         return value;
     }
 
@@ -183,10 +189,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadInt16BigEndian(_span.Slice(_position));
             _position += 2;
             return result;
         }
+
         return ReadInt16Slow();
     }
 
@@ -199,11 +207,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(2);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[2];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(2);
         return BinaryPrimitives.ReadInt16BigEndian(buffer);
     }
@@ -217,10 +227,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadInt32BigEndian(_span.Slice(_position));
             _position += 4;
             return result;
         }
+
         return ReadInt32Slow();
     }
 
@@ -233,11 +245,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(4);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[4];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(4);
         return BinaryPrimitives.ReadInt32BigEndian(buffer);
     }
@@ -251,10 +265,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadInt64BigEndian(_span.Slice(_position));
             _position += 8;
             return result;
         }
+
         return ReadInt64Slow();
     }
 
@@ -267,11 +283,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(8);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[8];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(8);
         return BinaryPrimitives.ReadInt64BigEndian(buffer);
     }
@@ -285,10 +303,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadUInt16BigEndian(_span.Slice(_position));
             _position += 2;
             return result;
         }
+
         return ReadUInt16Slow();
     }
 
@@ -301,11 +321,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(2);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[2];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(2);
         return BinaryPrimitives.ReadUInt16BigEndian(buffer);
     }
@@ -319,10 +341,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadUInt32BigEndian(_span.Slice(_position));
             _position += 4;
             return result;
         }
+
         return ReadUInt32Slow();
     }
 
@@ -335,11 +359,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(4);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[4];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(4);
         return BinaryPrimitives.ReadUInt32BigEndian(buffer);
     }
@@ -353,10 +379,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = Dekaf.KafkaGuid.ReadBigEndian(_span.Slice(_position, 16));
             _position += 16;
             return result;
         }
+
         return ReadUuidSlow();
     }
 
@@ -369,11 +397,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(16);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[16];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(16);
         return Dekaf.KafkaGuid.ReadBigEndian(buffer);
     }
@@ -387,10 +417,12 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var result = BinaryPrimitives.ReadDoubleBigEndian(_span.Slice(_position));
             _position += 8;
             return result;
         }
+
         return ReadFloat64Slow();
     }
 
@@ -403,11 +435,13 @@ public ref struct KafkaProtocolReader
             _reader.Advance(8);
             return result;
         }
+
         Span<byte> buffer = stackalloc byte[8];
         if (!_reader.TryCopyTo(buffer))
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(8);
         return BinaryPrimitives.ReadDoubleBigEndian(buffer);
     }
@@ -443,6 +477,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInvalidProtocolData();
         }
+
         return (int)value;
     }
 
@@ -453,6 +488,7 @@ public ref struct KafkaProtocolReader
         {
             return ReadVarUIntFast();
         }
+
         return ReadVarUIntSlow();
     }
 
@@ -499,6 +535,7 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             var b = _span[_position++];
             result |= (uint)(b & 0x7F) << shift;
             if ((b & 0x80) == 0)
@@ -506,8 +543,10 @@ public ref struct KafkaProtocolReader
                 ThrowIfVarUIntOverflows(b, shift);
                 return result;
             }
+
             shift += 7;
         }
+
         ThrowMalformedVarInt();
         return 0;
     }
@@ -547,6 +586,7 @@ public ref struct KafkaProtocolReader
         {
             return ReadVarULongFast();
         }
+
         return ReadVarULongSlow();
     }
 
@@ -669,6 +709,7 @@ public ref struct KafkaProtocolReader
         {
             return null;
         }
+
         if (length == 0)
         {
             return string.Empty;
@@ -694,6 +735,7 @@ public ref struct KafkaProtocolReader
         {
             return null;
         }
+
         if (length == 0)
         {
             return string.Empty;
@@ -766,6 +808,7 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             _reader.Advance(length);
             return cache.Intern(buffer.AsSpan(0, length));
         }
@@ -815,6 +858,7 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             _reader.Advance(length);
             return Encoding.UTF8.GetString(buffer.AsSpan(0, length));
         }
@@ -834,6 +878,7 @@ public ref struct KafkaProtocolReader
         {
             return null;
         }
+
         if (length == 0)
         {
             return [];
@@ -852,6 +897,7 @@ public ref struct KafkaProtocolReader
         {
             return null;
         }
+
         if (length == 0)
         {
             return [];
@@ -876,6 +922,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(length);
         return result;
     }
@@ -891,6 +938,7 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             _span.Slice(_position, destination.Length).CopyTo(destination);
             _position += destination.Length;
             return;
@@ -900,6 +948,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(destination.Length);
     }
 
@@ -967,6 +1016,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(count);
         return buffer;
     }
@@ -980,6 +1030,7 @@ public ref struct KafkaProtocolReader
         {
             return ReadMemorySliceFallback(count);
         }
+
         if (count == 0)
         {
             return ReadOnlyMemory<byte>.Empty;
@@ -1011,6 +1062,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         return ReadMemorySlice(count);
     }
 
@@ -1032,6 +1084,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1054,6 +1107,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1080,6 +1134,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1101,6 +1156,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1124,6 +1180,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1150,6 +1207,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1177,6 +1235,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this);
         }
+
         return result;
     }
 
@@ -1210,6 +1269,7 @@ public ref struct KafkaProtocolReader
             {
                 ThrowInsufficientData();
             }
+
             _position += count;
             return;
         }
@@ -1218,6 +1278,7 @@ public ref struct KafkaProtocolReader
         {
             ThrowInsufficientData();
         }
+
         _reader.Advance(count);
     }
 
@@ -1260,6 +1321,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1286,6 +1348,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1312,6 +1375,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1344,6 +1408,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1366,6 +1431,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1389,6 +1455,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1416,6 +1483,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1448,6 +1516,7 @@ public ref struct KafkaProtocolReader
         {
             result[i] = readItem(ref this, state);
         }
+
         return result;
     }
 
@@ -1470,6 +1539,7 @@ public ref struct KafkaProtocolReader
         {
             destination.Add(readItem(ref this, state));
         }
+
         return length;
     }
 
@@ -1492,6 +1562,7 @@ public ref struct KafkaProtocolReader
         {
             destination.Add(readItem(ref this, state));
         }
+
         return length;
     }
 

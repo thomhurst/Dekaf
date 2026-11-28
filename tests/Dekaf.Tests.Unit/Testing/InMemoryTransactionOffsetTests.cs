@@ -271,11 +271,14 @@ public sealed class InMemoryTransactionOffsetTests
         await Assert.That(cluster.GetWatermarks(Partition).High).IsEqualTo(0L);
     }
 
-    private static ProducerMessage<string, string> Message(int partition, string value = "value") => new()
+    private static ProducerMessage<string, string> Message(int partition, string value = "value")
     {
-        Topic = Partition.Topic,
-        Partition = partition,
-        Key = "key",
-        Value = value
-    };
+        return new()
+        {
+            Topic = Partition.Topic,
+            Partition = partition,
+            Key = "key",
+            Value = value
+        };
+    }
 }

@@ -464,7 +464,9 @@ public class KafkaConnectionCapabilitiesTests
     }
 
     private static KafkaConnectionCapabilities CreateCapabilities(params ApiVersion[] versions)
-        => KafkaConnectionCapabilities.Create(CreateResponse(versions));
+    {
+        return KafkaConnectionCapabilities.Create(CreateResponse(versions));
+    }
 
     private static async Task SendMetadataAsync(
         MetadataManager metadata,
@@ -484,23 +486,29 @@ public class KafkaConnectionCapabilitiesTests
     private static KafkaConnectionCapabilities CreateFeatureCapabilities(
         long epoch,
         params FinalizedFeature[] features)
-        => KafkaConnectionCapabilities.Create(new ApiVersionsResponse
+    {
+        return KafkaConnectionCapabilities.Create(new ApiVersionsResponse
         {
             ErrorCode = ErrorCode.None,
             ApiKeys = [],
             FinalizedFeaturesEpoch = epoch,
             FinalizedFeatures = features
         });
+    }
 
     private static IKafkaConnection CreateConnection(KafkaConnectionCapabilities capabilities)
-        => new CapabilityConnection(capabilities);
+    {
+        return new CapabilityConnection(capabilities);
+    }
 
     private static ApiVersionsResponse CreateResponse(params ApiVersion[] versions)
-        => new()
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             ApiKeys = versions
         };
+    }
 
     private sealed class CapabilityConnection(KafkaConnectionCapabilities capabilities) :
         IKafkaConnection,
@@ -523,7 +531,10 @@ public class KafkaConnectionCapabilitiesTests
             get; private set;
         }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -552,30 +563,45 @@ public class KafkaConnectionCapabilitiesTests
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class GenerationConnection(
@@ -602,7 +628,10 @@ public class KafkaConnectionCapabilitiesTests
             get; private set;
         } = -1;
 
-        public void Disconnect() => Volatile.Write(ref _connected, 0);
+        public void Disconnect()
+        {
+            Volatile.Write(ref _connected, 0);
+        }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
         {
@@ -632,29 +661,44 @@ public class KafkaConnectionCapabilitiesTests
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

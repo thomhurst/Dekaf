@@ -37,6 +37,8 @@ public class TransactionalSchedulerBenchmarks
     }
 
     [Benchmark]
-    public bool AwaitedTransactionalDecision() =>
-        BrokerSender.ShouldMicroLinger(_awaitedBatch, 1, isTransactional: true);
+    public bool AwaitedTransactionalDecision()
+    {
+        return BrokerSender.ShouldMicroLinger(_awaitedBatch, 1, isTransactional: true);
+    }
 }

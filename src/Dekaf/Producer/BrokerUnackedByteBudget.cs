@@ -121,6 +121,7 @@ internal sealed class BrokerUnackedByteBudget
             _ = ArmColdStartWave(coldStartBudget);
             _awaitingInitialAcknowledgement = true;
         }
+
         Publish(GetPublishedBudget(_controller.WindowBytes), _controller.Generation);
 
         if (enableDiagnostics)
@@ -274,6 +275,7 @@ internal sealed class BrokerUnackedByteBudget
             {
                 return 0;
             }
+
             observed = prior;
         }
 
@@ -293,6 +295,7 @@ internal sealed class BrokerUnackedByteBudget
         {
             nowTicks = Stopwatch.GetTimestamp();
         }
+
         _ = Interlocked.CompareExchange(ref _admissionBlockedSinceTimestamp, nowTicks, 0);
     }
 
@@ -398,6 +401,7 @@ internal sealed class BrokerUnackedByteBudget
         {
             decision = ArmColdStartWave(coldStartBudget);
         }
+
         Publish(GetPublishedBudget(decision.WindowBytes), decision.Generation);
     }
 
@@ -545,6 +549,7 @@ internal sealed class BrokerUnackedByteBudget
         {
             nowTicks = Stopwatch.GetTimestamp();
         }
+
         if (IsOverBudget())
         {
             Volatile.Write(ref _admissionBlockedSinceTimestamp, nowTicks);
@@ -644,6 +649,7 @@ internal sealed class BrokerUnackedByteBudget
             {
                 _ = _probeEvents.Dequeue();
             }
+
             _probeEvents.Enqueue(probeEvent);
         }
     }
@@ -696,6 +702,7 @@ internal sealed class BrokerUnackedByteBudget
         {
             copy[i] = Volatile.Read(ref source[i]);
         }
+
         return copy;
     }
 

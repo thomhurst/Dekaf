@@ -32,6 +32,7 @@ public sealed partial class AdminClient : IClusterDiscoveryAdminClient
             {
                 minimumVersion = 2;
             }
+
             var version = _metadataManager.GetNegotiatedApiVersion(
                 connection, ApiKey.DescribeCluster, minimumVersion, DescribeClusterRequest.HighestSupportedVersion);
             var response = await connection.SendAsync<DescribeClusterRequest, DescribeClusterResponse>(
@@ -44,6 +45,7 @@ public sealed partial class AdminClient : IClusterDiscoveryAdminClient
             {
                 throw KafkaException.FromErrorCode(response.ErrorCode, response.ErrorMessage ?? "DescribeCluster failed.");
             }
+
             if (response.EndpointType != endpointType)
             {
                 throw KafkaException.FromErrorCode(ErrorCode.MismatchedEndpointType,

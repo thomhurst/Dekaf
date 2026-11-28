@@ -149,5 +149,8 @@ public class ShareBatchHeaderRoutingBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 }

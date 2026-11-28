@@ -273,6 +273,7 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDisposable
         {
             EnsurePendingWakes(waiterCount);
         }
+
         SignalMemoryAvailable();
     }
 }

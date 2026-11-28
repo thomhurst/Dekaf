@@ -260,12 +260,14 @@ public static class DekafBuilderShareConsumerHostingExtensions
             {
                 throw new InvalidOperationException("The hosted service constructor must accept and forward DeadLetterOptions to base(...).");
             }
+
             object[] arguments = options is null ? [consumer] : [consumer, options];
             var service = ActivatorUtilities.CreateInstance<TService>(provider, arguments);
             if (!ReferenceEquals(service.ConfiguredDeadLetterOptions, options))
             {
                 throw new InvalidOperationException("The hosted service must forward the matching DeadLetterOptions to base(...).");
             }
+
             return service;
         });
         return builder;

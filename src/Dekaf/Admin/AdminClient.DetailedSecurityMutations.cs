@@ -45,6 +45,7 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
                         ? AdminMutationResult.FromResponse(response.Results[index].ErrorCode, response.Results[index].ErrorMessage)
                         : AdminMutationResult.Unconfirmed(AdminMutationOutcome.Unknown, "The ACL response count did not match the request."));
                 }
+
                 return mapped;
             }, cancellationToken).ConfigureAwait(false);
         return BuildAclOutcomes(items, results);
@@ -75,8 +76,10 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
             {
                 throw new ArgumentException("ACL creation requires concrete resource, pattern, operation and permission types.", nameof(aclBindings));
             }
+
             items.Add(new(items.Count, binding));
         }
+
         return items;
     }
 
@@ -139,10 +142,12 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
             {
                 throw new ArgumentException("Unsupported SCRAM mechanism.", nameof(alterations));
             }
+
             if (!identities.Add((alteration.User, mechanism)))
             {
                 throw new ArgumentException("A user/mechanism may only be altered once per request.", nameof(alterations));
             }
+
             UserScramCredentialAlteration snapshot = alteration;
             if (alteration is UserScramCredentialUpsertion upsert)
             {
@@ -157,12 +162,15 @@ public sealed partial class AdminClient : IDetailedSecurityMutationAdminClient
                     Salt = upsert.Salt?.ToArray()
                 };
             }
+
             if (!groups.TryGetValue(alteration.User, out var group))
             {
                 groups.Add(alteration.User, group = new(alteration.User, []));
             }
+
             group.Alterations.Add(snapshot);
         }
+
         return groups.Values.ToList();
     }
 }

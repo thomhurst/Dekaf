@@ -33,10 +33,12 @@ internal sealed class ConsumerFetchBufferStateSource(
         {
             tags.Add(DekafDiagnostics.MessagingClientId, clientId);
         }
+
         if (groupId is not null)
         {
             tags.Add(DekafDiagnostics.MessagingConsumerGroupName, groupId);
         }
+
         return tags;
     }
 }

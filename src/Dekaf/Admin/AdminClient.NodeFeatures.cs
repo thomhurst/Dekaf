@@ -16,6 +16,7 @@ public sealed partial class AdminClient
         {
             ArgumentOutOfRangeException.ThrowIfNegative(requestedNodeId, nameof(options));
         }
+
         var timeoutMs = options.TimeoutMs ?? _options.RequestTimeoutMs;
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMs, nameof(options));
         cancellationToken.ThrowIfCancellationRequested();

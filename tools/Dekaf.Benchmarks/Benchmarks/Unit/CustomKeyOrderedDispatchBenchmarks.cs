@@ -45,11 +45,20 @@ public class CustomKeyOrderedDispatchBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<int> DispatchLifetime() => _dispatch.DispatchLifetime();
+    public ValueTask<int> DispatchLifetime()
+    {
+        return _dispatch.DispatchLifetime();
+    }
 
     private sealed class Int32Comparer : IEqualityComparer<int>
     {
-        public bool Equals(int x, int y) => x == y;
-        public int GetHashCode(int value) => value;
+        public bool Equals(int x, int y)
+        {
+            return x == y;
+        }
+        public int GetHashCode(int value)
+        {
+            return value;
+        }
     }
 }

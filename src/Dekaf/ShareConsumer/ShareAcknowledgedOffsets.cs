@@ -37,6 +37,7 @@ public readonly struct ShareAcknowledgedOffsets
                 hasGaps = true;
                 count -= CountGaps(types.AsSpan(firstGap));
             }
+
             length = checked(length + count);
         }
 
@@ -73,6 +74,7 @@ public readonly struct ShareAcknowledgedOffsets
             {
                 return GetRangeOffset(_batches!, index);
             }
+
             if (_hasGaps)
             {
                 return GetSparseOffset(_batches!, index);
@@ -116,6 +118,7 @@ public readonly struct ShareAcknowledgedOffsets
                 {
                     return batch.FirstOffset + offset + index;
                 }
+
                 index -= acknowledged;
                 offset += prefixLength;
             }
@@ -126,6 +129,7 @@ public readonly struct ShareAcknowledgedOffsets
                 {
                     continue;
                 }
+
                 if (index-- == 0)
                 {
                     return batch.FirstOffset + offset;
@@ -149,13 +153,16 @@ public readonly struct ShareAcknowledgedOffsets
                 {
                     continue;
                 }
+
                 if (index < batch.OffsetCount)
                 {
                     return batch.FirstOffset + index;
                 }
+
                 index -= batch.OffsetCount;
                 continue;
             }
+
             var offset = 0;
             // Keep short logical suffixes scalar so counting setup stays amortized over a prefix.
             while (index >= 16 && offset < types.Length)
@@ -168,6 +175,7 @@ public readonly struct ShareAcknowledgedOffsets
                 {
                     return batch.FirstOffset + offset + index;
                 }
+
                 index -= acknowledged;
                 offset += prefixLength;
             }
@@ -178,6 +186,7 @@ public readonly struct ShareAcknowledgedOffsets
                 {
                     continue;
                 }
+
                 if (index-- == 0)
                 {
                     return batch.FirstOffset + offset;
@@ -198,6 +207,7 @@ public readonly struct ShareAcknowledgedOffsets
         {
             count += types[index] == (byte)AcknowledgeType.Gap ? 1 : 0;
         }
+
         return count;
 #endif
     }
@@ -233,8 +243,10 @@ public readonly struct ShareAcknowledgedOffsets
                         destination[index++] = batch.FirstOffset + offsetIndex;
                     }
                 }
+
                 continue;
             }
+
             for (var offsetIndex = 0; offsetIndex < types.Length; offsetIndex++)
             {
                 if (!_hasGaps || types[offsetIndex] != (byte)AcknowledgeType.Gap)
@@ -299,6 +311,7 @@ public readonly struct ShareAcknowledgedOffsets
                     {
                         continue;
                     }
+
                     Current = _firstOffset + _offsetIndex;
                     return true;
                 }

@@ -64,13 +64,22 @@ public class ConsumerRecordFilterBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public int PassAll() => Run(_passAll);
+    public int PassAll()
+    {
+        return Run(_passAll);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public int RejectAll() => Run(_rejectAll);
+    public int RejectAll()
+    {
+        return Run(_rejectAll);
+    }
 
     [Benchmark(OperationsPerInvoke = MessageCount)]
-    public int Mixed() => Run(_mixed);
+    public int Mixed()
+    {
+        return Run(_mixed);
+    }
 
     private int Run(IConsumerRecordFilter filter)
     {
@@ -110,18 +119,26 @@ public class ConsumerRecordFilterBenchmarks
 
     private sealed class PassAllFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => true;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return true;
+        }
     }
 
     private sealed class RejectAllFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => false;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return false;
+        }
     }
 
     private sealed class MixedFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) =>
-            (context.Offset & 1) == 0;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return (context.Offset & 1) == 0;
+        }
     }
 
     private sealed class SingleRecordBatchList : IReadOnlyList<RecordBatch>
@@ -146,8 +163,10 @@ public class ConsumerRecordFilterBenchmarks
             yield return Batch;
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
-            GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class P99Column : IColumn
@@ -163,14 +182,24 @@ public class ConsumerRecordFilterBenchmarks
         public int PriorityInCategory => 0;
         public bool AlwaysShow => true;
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase) =>
-            GetValue(summary, benchmarkCase, summary.Style);
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return GetValue(summary, benchmarkCase, summary.Style);
+        }
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
-            summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style)
+        {
+            return summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
                 .ToString("N3", style.CultureInfo) ?? "NA";
+        }
 
-        public bool IsAvailable(Summary summary) => true;
-        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => false;
+        public bool IsAvailable(Summary summary)
+        {
+            return true;
+        }
+        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return false;
+        }
     }
 }

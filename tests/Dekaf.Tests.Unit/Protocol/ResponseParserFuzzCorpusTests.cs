@@ -202,7 +202,9 @@ public class ResponseParserFuzzCorpusTests
         }
     }
 
-    private static T GetStaticProperty<T>(Type type, string propertyName) =>
-        (T)(type.GetProperty(propertyName)?.GetValue(null)
+    private static T GetStaticProperty<T>(Type type, string propertyName)
+    {
+        return (T)(type.GetProperty(propertyName)?.GetValue(null)
             ?? throw new InvalidOperationException($"{type.FullName} has no static {propertyName} property."));
+    }
 }

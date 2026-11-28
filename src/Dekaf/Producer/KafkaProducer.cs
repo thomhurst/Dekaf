@@ -390,6 +390,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             rentedWorkspace = true;
             workspace = _asyncSerializationHeadersPool!.Rent();
         }
+
         workspace.BeginRecordHeaderStaging(headers);
         checkpoint = default;
         return workspace;
@@ -413,6 +414,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 headers!.ResetSerializationWorkspace();
                 Volatile.Write(ref cache.AsyncSerializationHeaders, headers);
             }
+
             return;
         }
 
@@ -706,6 +708,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 interceptors[i] = (IProducerInterceptor<TKey, TValue>)options.Interceptors[i];
             }
+
             _interceptors = interceptors;
         }
 
@@ -779,6 +782,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             _telemetryMetricCollector.ConnectionCreationTotalProvider = _connectionPool.GetConnectionCreationTotal;
         }
+
         _telemetryMetricCollector.RegisterMetricsForSubscription(options.ApplicationMetrics);
         _telemetryMetricCollector.ResourceAttributesProvider = CaptureTelemetryResourceAttributes;
 
@@ -826,6 +830,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _accumulator.OnTransactionalBatchFailed = OnTransactionalBatchFailed;
             }
+
             _uniformStickyPartitioner?.SetPartitionQueueByteProvider(_accumulator.GetPartitionQueueBytes);
             _uniformStickyPartitioner?.SetRackLocalPartitionsProvider(
                 _metadataManager.Metadata.GetPartitionsForRack);
@@ -845,6 +850,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 inflightPool.PreWarm(Math.Min(options.MaxInFlightRequestsPerConnection * PoolSizing.InflightEntriesPerBatch, inflightPool.MaxPoolSize));
             }
+
             _inflightTracker = new PartitionInflightTracker(inflightPool);
 
             _senderCts = new CancellationTokenSource();
@@ -1005,6 +1011,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 continuationMode = ProduceContinuationMode.Async;
             }
+
             return ProduceAsyncWithRetry(message, continuationMode, transactionalGeneration, cancellationToken);
         }
 
@@ -1130,6 +1137,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             continuationMode = ProduceContinuationMode.Async;
         }
+
         var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         // Fast path: Try synchronous produce if metadata is initialized and cached.
@@ -1150,14 +1158,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 return AwaitWithActivity(completion!, activity, message.Topic, cancellationToken);
             }
+
             if (metricsEnabled)
             {
                 return AwaitWithMetrics(completion!, message.Topic, cancellationToken);
             }
+
             if (cancellationToken.CanBeCanceled)
             {
                 return AwaitWithCancellation(completion!, cancellationToken);
             }
+
             return completion!.Task;
         }
 
@@ -1434,6 +1445,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             continuationMode = ProduceContinuationMode.Async;
         }
+
         var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         if (TryProduceSyncForAsync(
@@ -1456,10 +1468,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 return AwaitWithMetrics(completion!, topic, cancellationToken);
             }
+
             if (cancellationToken.CanBeCanceled)
             {
                 return AwaitWithCancellation(completion!, cancellationToken);
             }
+
             return completion!.Task;
         }
 
@@ -1812,6 +1826,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             continuationMode = ProduceContinuationMode.Async;
         }
+
         var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         // Retry fast path - metadata should already be initialized via InitializeAsync()
@@ -1863,6 +1878,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             completion.SetRunContinuationsAsynchronously(false);
         }
+
         return completion;
     }
 
@@ -1987,6 +2003,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     {
                         throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
                     }
+
                     activity?.Dispose();
                     return default;
                 }
@@ -2001,6 +2018,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     Diagnostics.DekafDiagnostics.RecordException(activity, ex);
                 }
+
                 headers?.RemoveDeferredTraceContext(activity);
                 activity?.Dispose();
                 throw;
@@ -2161,6 +2179,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     {
                         throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
                     }
+
                     return default;
                 }
 
@@ -2372,6 +2391,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     {
                         _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
                     }
+
                     keySpan = keyWriter.WrittenSpan;
                     keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
                 }
@@ -2400,6 +2420,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
                 }
+
                 valueSpan = valueWriter.WrittenSpan;
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
@@ -2470,6 +2491,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 completion.TrySetException(ex);
             }
+
             throw;
         }
     }
@@ -2503,6 +2525,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 LogInterceptorOnSendFailed(ex, interceptor.GetType().Name);
             }
         }
+
         return message;
     }
 
@@ -2572,10 +2595,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
             }
+
             if (_options.ClientId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId);
             }
+
             if (message.Key is string stringKey)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, stringKey);
@@ -2584,6 +2609,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, message.Key.ToString());
             }
+
             if (message.Value is null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
@@ -2596,6 +2622,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 headers?.Remove(Diagnostics.TraceContextPropagator.TraceparentHeader);
                 headers?.Remove(Diagnostics.TraceContextPropagator.TracestateHeader);
             }
+
             headers = Diagnostics.TraceContextPropagator.InjectTraceContext(headers, activity);
         }
 
@@ -2732,6 +2759,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     LogBatchCleanupStepFailed(cbEx);
                 }
+
                 return false;
             }
         }
@@ -2778,6 +2806,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     LogBatchCleanupStepFailed(cbEx);
                 }
+
                 return default;
             }
 
@@ -2847,6 +2876,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     {
                         throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
                     }
+
                     return default;
                 }
 
@@ -2865,6 +2895,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     LogBatchCleanupStepFailed(cbEx);
                 }
+
                 return default;
             }
         }
@@ -4416,6 +4447,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 list = [];
                 topicPartitions[tp.Topic] = list;
             }
+
             list.Add(tp.Partition);
         }
 
@@ -5186,6 +5218,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         {
                             break;
                         }
+
                         AdvanceCoordinatorLookupCursor();
                         await Task.Delay(retryDelayMs, retryCancellationToken).ConfigureAwait(false);
                         attempt++;
@@ -5201,6 +5234,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         {
                             break;
                         }
+
                         AdvanceCoordinatorLookupCursor();
                         await Task.Delay(retryDelayMs, retryCancellationToken).ConfigureAwait(false);
                         attempt++;
@@ -5352,6 +5386,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         {
                             break;
                         }
+
                         await RefreshTopicMetadataForRetryAsync(topicOffsets.Keys, retryCancellationToken)
                             .ConfigureAwait(false);
                         await Task.Delay(retryDelayMs, retryCancellationToken).ConfigureAwait(false);
@@ -5375,11 +5410,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         {
                             break;
                         }
+
                         if (commitRequiresMetadataRefresh)
                         {
                             await RefreshTopicMetadataForRetryAsync(topicOffsets.Keys, retryCancellationToken)
                                 .ConfigureAwait(false);
                         }
+
                         await Task.Delay(retryDelayMs, retryCancellationToken).ConfigureAwait(false);
                         attempt++;
                         continue;
@@ -5397,6 +5434,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     {
                         AdvanceCoordinatorLookupCursor();
                     }
+
                     if (!await TryPrepareTransportRetryAsync(
                             ex,
                             $"SendOffsetsToTransaction for group '{consumerGroupId}'",
@@ -5553,6 +5591,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 await FindTransactionCoordinatorAsync(retryBudget, cancellationToken).ConfigureAwait(false);
             }
+
             throw;
         }
     }
@@ -5851,6 +5890,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             LogBatchCleanupStepFailed(cleanupEx);
         }
+
         try
         {
             if (sendCompletionClaimed)
@@ -5866,6 +5906,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             LogBatchCleanupStepFailed(failEx);
         }
+
         try
         {
             _accumulator.ReleaseBatchMemory(batch);
@@ -6024,6 +6065,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 return;
             }
+
             topicPartition = batch.TopicPartition;
         }
         finally
@@ -6094,6 +6136,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     _partitionsInTransaction.Add(batches[i].TopicPartition);
                 }
+
                 return TransactionPartitionEnrollmentResult.Enrolled;
             }
 
@@ -6202,6 +6245,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         _transactionPartitionsBeingEnrolled.Remove(partition);
                         _partitionEnrollmentErrors[partition] = exception;
                     }
+
                     waiters = [.. _partitionEnrollmentWaiters];
                     _partitionEnrollmentWaiters.Clear();
                 }
@@ -6210,6 +6254,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     LogTransactionPartitionEnrollmentAbandoned(exception, _options.TransactionalId);
                 }
+
                 NotifyPartitionEnrollmentWaiters(waiters, null);
                 continue;
             }
@@ -7016,6 +7061,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
             }
+
             throw;
         }
         catch (Exception ex)
@@ -7344,6 +7390,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
                 }
+
                 valueSpan = valueWriter.WrittenSpan;
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
@@ -7442,6 +7489,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
             }
+
             keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
             keyLength = keyWriter.WrittenCount;
         }
@@ -7467,6 +7515,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
             }
+
             valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             valueLength = valueWriter.WrittenCount;
         }
@@ -7520,6 +7569,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
             }
+
             throw;
         }
         catch (Exception ex) when (ex is not ObjectDisposedException)
@@ -7609,6 +7659,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             timeoutCts.CancelAfter(_options.MaxBlockMs);
         }
+
         var initializationToken = timeoutCts.Token;
         Exception? lastFailure = null;
         KafkaException? noBrokers = null;
@@ -7957,6 +8008,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             continuationMode = ProduceContinuationMode.Async;
         }
+
         var runContinuationsAsynchronously = continuationMode == ProduceContinuationMode.Async;
 
         var completion = RentCompletion(runContinuationsAsynchronously);
@@ -8008,14 +8060,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             return AwaitWithActivity(completion, activity, topic, cancellationToken);
         }
+
         if (metricsEnabled)
         {
             return AwaitWithMetrics(completion, topic, cancellationToken);
         }
+
         if (cancellationToken.CanBeCanceled)
         {
             return AwaitWithCancellation(completion, cancellationToken);
         }
+
         return completion.Task;
     }
 
@@ -8174,6 +8229,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
             }
+
             throw;
         }
         catch (Exception ex)
@@ -8182,6 +8238,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 Diagnostics.DekafDiagnostics.RecordException(activity, ex);
             }
+
             if (deliveryHandler is not null)
             {
                 // Pre-append failure: deliver to the callback (parity with ProduceAsyncWithCallbackSlow).
@@ -8289,6 +8346,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _keySerializer.Serialize(key, ref writer, context);
             }
+
             keyLength = writer.WrittenCount;
             keyBuffer = writer.WrittenBuffer;
             writer.UpdateBufferRef(ref retainedBuffer);

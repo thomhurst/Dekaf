@@ -173,6 +173,7 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
                     {
                         return;
                     }
+
                     break;
                 default:
                     _afterSignalObservedWaiterForTesting?.Invoke();

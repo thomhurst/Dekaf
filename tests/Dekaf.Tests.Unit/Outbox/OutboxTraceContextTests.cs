@@ -312,17 +312,20 @@ public sealed class OutboxTraceContextTests
     private delegate Activity? StartPublishActivityDelegate(
         ProducerMessage<byte[]?, byte[]?> message, out Headers? headers);
 
-    private static OutboxMessage Row(Headers headers) => new()
+    private static OutboxMessage Row(Headers headers)
     {
-        Id = 1,
-        MessageId = Guid.NewGuid(),
-        Bucket = 0,
-        Topic = "topic",
-        Key = [1],
-        Value = [2],
-        Headers = OutboxHeaderCodec.Encode(headers),
-        CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
-    };
+        return new()
+        {
+            Id = 1,
+            MessageId = Guid.NewGuid(),
+            Bucket = 0,
+            Topic = "topic",
+            Key = [1],
+            Value = [2],
+            Headers = OutboxHeaderCodec.Encode(headers),
+            CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
+        };
+    }
 
     // Completion callbacks can stop spans on background threads. Keep only this row's
     // relay span in a thread-safe collection.

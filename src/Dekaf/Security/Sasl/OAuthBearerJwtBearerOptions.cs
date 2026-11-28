@@ -128,22 +128,27 @@ public sealed class OAuthBearerJwtBearerOptions
         {
             throw new InvalidOperationException("JWT-bearer OAuth token endpoint is required");
         }
+
         if (string.IsNullOrWhiteSpace(ClientId))
         {
             throw new InvalidOperationException("JWT-bearer OAuth client ID is required");
         }
+
         if (string.IsNullOrWhiteSpace(Audience))
         {
             throw new InvalidOperationException("JWT-bearer OAuth audience is required");
         }
+
         if (PrivateKey is null)
         {
             throw new InvalidOperationException("JWT-bearer OAuth private key is required");
         }
+
         if (AssertionLifetime <= TimeSpan.Zero)
         {
             throw new InvalidOperationException("JWT-bearer assertion lifetime must be positive");
         }
+
         if (TokenRefreshBufferSeconds < 0)
         {
             throw new InvalidOperationException("JWT-bearer token refresh buffer must be non-negative");

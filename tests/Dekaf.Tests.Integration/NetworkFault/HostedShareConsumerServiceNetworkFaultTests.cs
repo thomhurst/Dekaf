@@ -153,11 +153,17 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
 
         private readonly ConcurrentDictionary<string, TaskCompletionSource> _values = new(StringComparer.Ordinal);
 
-        public Task WaitForAsync(string value) => GetSignal(value).Task;
+        public Task WaitForAsync(string value)
+        {
+            return GetSignal(value).Task;
+        }
 
-        private TaskCompletionSource GetSignal(string value) => _values.GetOrAdd(
-            value,
-            static _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        private TaskCompletionSource GetSignal(string value)
+        {
+            return _values.GetOrAdd(
+                value,
+                static _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
 
         /// <summary>A record with this value blocks its handler until <see cref="ReleaseHold"/>.</summary>
         public string? HoldValue

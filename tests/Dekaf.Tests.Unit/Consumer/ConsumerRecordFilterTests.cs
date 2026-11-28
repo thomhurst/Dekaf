@@ -618,29 +618,36 @@ public sealed class ConsumerRecordFilterTests
     }
 
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
-        KafkaConsumer<string, string> consumer) =>
-        (ConcurrentDictionary<TopicPartition, long>)(typeof(KafkaConsumer<string, string>)
+        KafkaConsumer<string, string> consumer)
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)(typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found."))
         .GetValue(consumer)!;
+    }
 
-    private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer) =>
-        (Queue<PendingFetchData>)(typeof(KafkaConsumer<string, string>)
+    private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
+    {
+        return (Queue<PendingFetchData>)(typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found."))
         .GetValue(consumer)!;
+    }
 
-    private static Record CreateRecord(int offset, string? key, string value, params Header[] headers) => new()
+    private static Record CreateRecord(int offset, string? key, string value, params Header[] headers)
     {
-        OffsetDelta = offset,
-        TimestampDelta = offset * 10,
-        Key = key is null ? ReadOnlyMemory<byte>.Empty : Encoding.UTF8.GetBytes(key),
-        Value = Encoding.UTF8.GetBytes(value),
-        IsKeyNull = key is null,
-        IsValueNull = false,
-        Headers = headers.Length == 0 ? null : headers,
-        HeaderCount = headers.Length
-    };
+        return new()
+        {
+            OffsetDelta = offset,
+            TimestampDelta = offset * 10,
+            Key = key is null ? ReadOnlyMemory<byte>.Empty : Encoding.UTF8.GetBytes(key),
+            Value = Encoding.UTF8.GetBytes(value),
+            IsKeyNull = key is null,
+            IsValueNull = false,
+            Headers = headers.Length == 0 ? null : headers,
+            HeaderCount = headers.Length
+        };
+    }
 
     private sealed class HeaderValueFilter(string headerName, byte[] acceptedValue) : IConsumerRecordFilter
     {
@@ -712,7 +719,10 @@ public sealed class ConsumerRecordFilterTests
 
     private sealed class ThrowingFilter(Exception exception) : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => throw exception;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            throw exception;
+        }
     }
 
     private sealed class CancellingFilter(
@@ -765,7 +775,9 @@ public sealed class ConsumerRecordFilterTests
 
     private sealed class PrefixDeserializer(string prefix) : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return $"{prefix}:{Encoding.UTF8.GetString(data.Span)}";
+        }
     }
 }

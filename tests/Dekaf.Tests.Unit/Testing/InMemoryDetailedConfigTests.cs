@@ -64,8 +64,10 @@ public sealed class InMemoryDetailedConfigTests
         await Assert.That(timedOut[resource].Exception).IsTypeOf<KafkaTimeoutException>();
     }
 
-    private static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> Invoke(IAdminClient admin, bool incremental, params ConfigResource[] resources) =>
-        incremental
+    private static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> Invoke(IAdminClient admin, bool incremental, params ConfigResource[] resources)
+    {
+        return incremental
             ? admin.IncrementalAlterConfigsDetailedAsync(resources.ToDictionary(static resource => resource, static _ => (IReadOnlyList<ConfigAlter>)[]))
             : admin.AlterConfigsDetailedAsync(resources.ToDictionary(static resource => resource, static _ => (IReadOnlyList<ConfigEntry>)[]));
+    }
 }

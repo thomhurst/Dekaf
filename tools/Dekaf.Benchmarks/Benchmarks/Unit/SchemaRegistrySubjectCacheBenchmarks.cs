@@ -22,10 +22,16 @@ public class SchemaRegistrySubjectCacheBenchmarks
     }
 
     [Benchmark]
-    public Task<int> CachedRegistration() => _client.RegisterSchemaAsync("events", _schema);
+    public Task<int> CachedRegistration()
+    {
+        return _client.RegisterSchemaAsync("events", _schema);
+    }
 
     [Benchmark]
-    public Task<int> CachedGetOrRegister() => _client.GetOrRegisterSchemaAsync("events", _schema);
+    public Task<int> CachedGetOrRegister()
+    {
+        return _client.GetOrRegisterSchemaAsync("events", _schema);
+    }
 
     [Benchmark]
     public Schema CachedSubjectIdentity()
@@ -50,10 +56,12 @@ public class SchemaRegistrySubjectCacheBenchmarks
 
     private sealed class StaticSchemaHandler : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""{"schema":"{}","schemaType":"JSON"}""", Encoding.UTF8, "application/json")
             });
+        }
     }
 }

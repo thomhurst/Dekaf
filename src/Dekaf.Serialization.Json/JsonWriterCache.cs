@@ -80,6 +80,7 @@ internal sealed class JsonWriterCache
         {
             _writers?.Remove(_lastOptions);
         }
+
         _lastOptions = null;
         _lastWriter = null;
     }

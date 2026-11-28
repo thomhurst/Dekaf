@@ -78,6 +78,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
                         {
                             ThrowNullValue(field.Kind);
                         }
+
                         encoder.WriteString(fieldValue);
                         break;
                     }
@@ -88,6 +89,7 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
                         {
                             ThrowNullValue(field.Kind);
                         }
+
                         encoder.WriteBytes(fieldValue);
                         break;
                     }

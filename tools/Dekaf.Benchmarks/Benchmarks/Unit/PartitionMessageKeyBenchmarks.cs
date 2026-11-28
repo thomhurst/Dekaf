@@ -19,25 +19,46 @@ public class PartitionMessageKeyBenchmarks
     private readonly byte[]? _nullBytes = null;
 
     [Benchmark]
-    public int ByteArray() => CompareAndHash(_bytes, _equalBytes, _nonNullWire);
+    public int ByteArray()
+    {
+        return CompareAndHash(_bytes, _equalBytes, _nonNullWire);
+    }
 
     [Benchmark]
-    public int ReadOnlyMemory() => CompareAndHash<ReadOnlyMemory<byte>>(_bytes, _equalBytes, _nonNullWire);
+    public int ReadOnlyMemory()
+    {
+        return CompareAndHash<ReadOnlyMemory<byte>>(_bytes, _equalBytes, _nonNullWire);
+    }
 
     [Benchmark]
-    public int Memory() => CompareAndHash<Memory<byte>>(_bytes, _equalBytes, _nonNullWire);
+    public int Memory()
+    {
+        return CompareAndHash<Memory<byte>>(_bytes, _equalBytes, _nonNullWire);
+    }
 
     [Benchmark]
-    public int ArraySegment() => CompareAndHash(new ArraySegment<byte>(_bytes), new ArraySegment<byte>(_equalBytes), _nonNullWire);
+    public int ArraySegment()
+    {
+        return CompareAndHash(new ArraySegment<byte>(_bytes), new ArraySegment<byte>(_equalBytes), _nonNullWire);
+    }
 
     [Benchmark]
-    public int String() => CompareAndHash(_text, _equalText, _nonNullWire);
+    public int String()
+    {
+        return CompareAndHash(_text, _equalText, _nonNullWire);
+    }
 
     [Benchmark]
-    public int Int32() => CompareAndHash(_number, _number, _nonNullWire);
+    public int Int32()
+    {
+        return CompareAndHash(_number, _number, _nonNullWire);
+    }
 
     [Benchmark]
-    public int NullableInt32() => CompareAndHash(_nullableNumber, _nullableNumber, _nonNullWire);
+    public int NullableInt32()
+    {
+        return CompareAndHash(_nullableNumber, _nullableNumber, _nonNullWire);
+    }
 
     [Benchmark]
     public int CustomString()

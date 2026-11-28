@@ -161,6 +161,7 @@ internal readonly struct BatchIterationGuard
                 {
                     Volatile.Write(ref _epoch.BatchExhaustionProbePending, 1);
                 }
+
                 return false;
             }
 
@@ -202,6 +203,7 @@ internal readonly struct BatchIterationGuard
                 {
                     Volatile.Write(ref _epoch.BatchExhaustionProbePending, 1);
                 }
+
                 return false;
             }
 
@@ -243,6 +245,7 @@ internal readonly struct BatchIterationGuard
                 {
                     observedVersion = currentVersion;
                 }
+
                 return status;
             }
         }
@@ -567,6 +570,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                 {
                     pending.BufferCurrentForRedelivery();
                 }
+
                 return false;
             }
 
@@ -661,6 +665,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                         {
                             pending.BufferCurrentForRedelivery();
                         }
+
                         return false;
                     }
 
@@ -740,6 +745,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                     {
                         return false;
                     }
+
                     var original = Current;
                     Current = onConsume(original).WithBrokerIdentityFrom(in original);
                     if (!CompleteRecord(pending, offset, messageBytes, proveProcessed: false))
@@ -775,6 +781,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             {
                 pending.MarkYieldedProcessed();
             }
+
             _batch._storeOffsetOnDelivery?.Invoke(
                 pending.TopicPartition,
                 offset + 1,
@@ -796,6 +803,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                 {
                     pending.BufferCurrentForRedelivery();
                 }
+
                 return false;
             }
 

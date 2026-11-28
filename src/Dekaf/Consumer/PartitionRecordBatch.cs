@@ -28,6 +28,7 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
         {
             Array.Resize(ref _records, (int)Math.Min((long)_records.Length * 2, capacity));
         }
+
         _records[Count++] = record;
     }
 
@@ -66,6 +67,7 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
             {
                 _index++;
             }
+
             return _index < count;
         }
 

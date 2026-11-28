@@ -47,8 +47,14 @@ public class ShareConsumerMissingLeaderBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<bool> RecoverLeader() => _poll.PollWithMissingLeader(MetadataDelayMs);
+    public ValueTask<bool> RecoverLeader()
+    {
+        return _poll.PollWithMissingLeader(MetadataDelayMs);
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

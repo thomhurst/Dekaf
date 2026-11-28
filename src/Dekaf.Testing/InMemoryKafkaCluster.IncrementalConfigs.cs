@@ -46,6 +46,7 @@ public sealed partial class InMemoryKafkaCluster
                     topic.Configs[change.Name] = change.Value!;
                 }
             }
+
             return ErrorCode.None;
         }
     }

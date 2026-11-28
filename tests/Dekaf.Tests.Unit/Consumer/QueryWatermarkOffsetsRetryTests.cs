@@ -106,7 +106,8 @@ public sealed class QueryWatermarkOffsetsRetryTests
     }
 
     private static MetadataResponse CreateMetadataResponse()
-        => new()
+    {
+        return new()
         {
             ClusterId = "test-cluster",
             ControllerId = 1,
@@ -135,9 +136,11 @@ public sealed class QueryWatermarkOffsetsRetryTests
                 }
             ]
         };
+    }
 
     private static ListOffsetsResponse CreateListOffsetsResponse(ErrorCode errorCode, long offset)
-        => new()
+    {
+        return new()
         {
             Topics =
             [
@@ -156,4 +159,5 @@ public sealed class QueryWatermarkOffsetsRetryTests
                 }
             ]
         };
+    }
 }

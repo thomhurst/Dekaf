@@ -921,8 +921,9 @@ public sealed class InMemoryRebalanceListenerTests
         InMemoryKafkaCluster cluster,
         string memberId,
         IRebalanceListener listener,
-        OffsetCommitMode mode = OffsetCommitMode.Auto) =>
-        new(cluster, new InMemoryConsumerOptions
+        OffsetCommitMode mode = OffsetCommitMode.Auto)
+    {
+        return new(cluster, new InMemoryConsumerOptions
         {
             GroupId = "group",
             MemberId = memberId,
@@ -930,6 +931,7 @@ public sealed class InMemoryRebalanceListenerTests
             OffsetCommitMode = mode,
             RebalanceListener = listener
         });
+    }
 
     private static async Task ProduceAsync(InMemoryKafkaCluster cluster, int count, int partition = 0)
     {
@@ -946,13 +948,18 @@ public sealed class InMemoryRebalanceListenerTests
         }
     }
 
-    private static string Format(IEnumerable<TopicPartition> partitions) =>
-        string.Join(',', partitions
+    private static string Format(IEnumerable<TopicPartition> partitions)
+    {
+        return string.Join(',', partitions
             .OrderBy(static partition => partition.Topic, StringComparer.Ordinal)
             .ThenBy(static partition => partition.Partition)
             .Select(Format));
+    }
 
-    private static string Format(TopicPartition partition) => $"{partition.Topic}-{partition.Partition}";
+    private static string Format(TopicPartition partition)
+    {
+        return $"{partition.Topic}-{partition.Partition}";
+    }
 
     private sealed class RecordingListener : IRebalanceListener
     {

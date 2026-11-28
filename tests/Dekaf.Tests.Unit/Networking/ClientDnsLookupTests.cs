@@ -216,11 +216,15 @@ public sealed class ClientDnsLookupTests
 
     private sealed class ThrowingDnsLookup : IDnsLookup
     {
-        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken) =>
-            ValueTask.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromException<IPAddress[]>(new SocketException((int)SocketError.HostNotFound));
+        }
 
-        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken) =>
-            ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromException<IPHostEntry>(new SocketException((int)SocketError.HostNotFound));
+        }
     }
 
     private sealed class BlockingDnsLookup : IDnsLookup

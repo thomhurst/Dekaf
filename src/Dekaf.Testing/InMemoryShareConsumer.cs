@@ -182,6 +182,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Unknown acknowledgement mode.");
         }
+
         _cluster = cluster ?? throw new ArgumentNullException(nameof(cluster));
         _asyncKeyDeserializer = asyncKeyDeserializer;
         _asyncValueDeserializer = asyncValueDeserializer;
@@ -204,6 +205,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             ShareDeadLetterQueueConfiguration.ValidateTopicName(deadLetterQueueTopic, nameof(options));
         }
+
         InMemoryKafkaCluster.ValidateShareOffsetReset(options);
         _options = options;
         _memberId = _options.MemberId ?? Guid.NewGuid().ToString("N");
@@ -341,6 +343,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                 {
                     yield break;
                 }
+
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_gate)
                 {
@@ -348,12 +351,14 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                     {
                         continue;
                     }
+
                     if (!IsCurrentRecord(pending))
                     {
                         _pending.Remove(record);
                         continue;
                     }
                 }
+
                 recordCount++;
                 yield return record;
             }
@@ -378,6 +383,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             {
                 throw new InvalidOperationException("Record was not returned by the current poll.");
             }
+
             if (!IsCurrentRecord(pending))
             {
                 // Preserve the existing stale-acknowledgement no-op while discarding the delivery.
@@ -455,6 +461,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
                     {
                         continue;
                     }
+
                     _commitSnapshot[recordCount] = pair;
                     _commitRecords[recordCount++] = pair.Value;
                 }
@@ -1161,10 +1168,12 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         {
             Array.Resize(ref _commitRecords, count);
         }
+
         if (_completedRecords.Length < count)
         {
             Array.Resize(ref _completedRecords, count);
         }
+
         if (_options.DeadLetterQueueTopic is not null && _deadLetterEligible.Length < count)
         {
             Array.Resize(ref _deadLetterEligible, count);

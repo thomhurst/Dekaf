@@ -455,28 +455,37 @@ public sealed class InMemoryConsumerBatchTests
     }
 
     private static InMemoryConsumer<string, string> CreateConsumer(
-        InMemoryKafkaCluster cluster, OffsetCommitMode mode) => new(cluster, new InMemoryConsumerOptions
+        InMemoryKafkaCluster cluster, OffsetCommitMode mode)
+    {
+        return new(cluster, new InMemoryConsumerOptions
         {
             GroupId = "group",
             AutoOffsetReset = AutoOffsetReset.Earliest,
             OffsetCommitMode = mode
         });
+    }
 
     private static ValueTask<RecordMetadata> ProduceAsync(
-        InMemoryProducer<string, string> producer, int partition, string value) =>
-        producer.ProduceAsync(new ProducerMessage<string, string>
+        InMemoryProducer<string, string> producer, int partition, string value)
+    {
+        return producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "topic",
             Partition = partition,
             Key = "key",
             Value = value
         });
+    }
 
-    private static List<string> Values(ConsumeBatch<string, string> batch) =>
-        Project(batch, static record => record.Value);
+    private static List<string> Values(ConsumeBatch<string, string> batch)
+    {
+        return Project(batch, static record => record.Value);
+    }
 
-    private static List<long> Offsets(ConsumeBatch<string, string> batch) =>
-        Project(batch, static record => record.Offset);
+    private static List<long> Offsets(ConsumeBatch<string, string> batch)
+    {
+        return Project(batch, static record => record.Offset);
+    }
 
     private static List<T> Project<T>(
         ConsumeBatch<string, string> batch, Func<ConsumeResult<string, string>, T> select)

@@ -126,8 +126,9 @@ public sealed class AvroPocoSchemaRegistryTests
     private static Task<Dekaf.SchemaRegistry.AssociationResponse> SetPocoAssociationAsync(
         Dekaf.SchemaRegistry.ISchemaRegistryClient registry,
         string topic,
-        string subject) =>
-        registry.CreateAssociationAsync(new Dekaf.SchemaRegistry.AssociationCreateOrUpdateRequest
+        string subject)
+    {
+        return registry.CreateAssociationAsync(new Dekaf.SchemaRegistry.AssociationCreateOrUpdateRequest
         {
             ResourceName = topic,
             ResourceNamespace = Dekaf.SchemaRegistry.AssociatedNameStrategy.NamespaceWildcard,
@@ -143,6 +144,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 }
             ]
         });
+    }
 
     [Test]
     public async Task GeneratedCodec_RoundTripsSupportedShapes()
@@ -3823,11 +3825,17 @@ public sealed class AvroPocoSchemaRegistryTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> source,
-            SchemaRegistryRuleHandlerContext context) => source;
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return source;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> source,
-            SchemaRegistryRuleHandlerContext context) => source;
+            SchemaRegistryRuleHandlerContext context)
+        {
+            return source;
+        }
     }
 
     private static Dekaf.SchemaRegistry.ISchemaRegistryClient CreateNonCachingRegistry(
@@ -3920,11 +3928,17 @@ public sealed class AvroPocoSchemaRegistryTests
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class CapturingPayloadCapacityRuleExecutor : ISchemaRegistryRuleExecutor
@@ -3946,7 +3960,10 @@ public sealed class AvroPocoSchemaRegistryTests
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class FixedAsyncSubjectNameStrategy(string subject) : IAsyncSubjectNameStrategy
@@ -4000,7 +4017,10 @@ public sealed class AvroPocoSchemaRegistryTests
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class FixedPayloadMigrationHandler(ReadOnlyMemory<byte> payload) : ISchemaRegistryRuleHandler
@@ -4068,8 +4088,10 @@ public sealed class AvroPocoSchemaRegistryTests
             return _buffer.AsMemory(WrittenCount, GetLength(sizeHint));
         }
 
-        public Span<byte> GetSpan(int sizeHint = 0) =>
-            _buffer.AsSpan(WrittenCount, GetLength(sizeHint));
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return _buffer.AsSpan(WrittenCount, GetLength(sizeHint));
+        }
 
         internal void Clear()
         {
@@ -4256,8 +4278,14 @@ internal readonly struct PocoUnionResolutionCodec : IAvroPocoCodec<object>
         }))
     };
 
-    public static void Write(ref AvroValueWriter writer, object value) => throw new NotSupportedException();
-    public static object Read(ref AvroValueReader reader, AvroPocoReaderPlan plan) => throw new NotSupportedException();
+    public static void Write(ref AvroValueWriter writer, object value)
+    {
+        throw new NotSupportedException();
+    }
+    public static object Read(ref AvroValueReader reader, AvroPocoReaderPlan plan)
+    {
+        throw new NotSupportedException();
+    }
 }
 
 [AvroRecord(Name = "PocoContact", Namespace = "Dekaf.Tests")]
@@ -4862,7 +4890,10 @@ internal readonly struct CountingPocoPayloadCodec : IAvroPocoCodec<CountingPocoP
 
     internal static int WriteCount => t_writeCount;
 
-    internal static void ResetWriteCount() => t_writeCount = 0;
+    internal static void ResetWriteCount()
+    {
+        t_writeCount = 0;
+    }
 
     public static void Write(ref AvroValueWriter writer, CountingPocoPayload value)
     {
@@ -4870,8 +4901,10 @@ internal readonly struct CountingPocoPayloadCodec : IAvroPocoCodec<CountingPocoP
         writer.WriteString(value.Value);
     }
 
-    public static CountingPocoPayload Read(ref AvroValueReader reader, AvroPocoReaderPlan plan) =>
+    public static CountingPocoPayload Read(ref AvroValueReader reader, AvroPocoReaderPlan plan)
+    {
         throw new NotSupportedException();
+    }
 }
 
 [AvroRecord(Name = "PocoLogicalBaseUnion", Namespace = "Dekaf.Tests")]
@@ -4924,8 +4957,10 @@ internal readonly struct PocoLogicalUnionCodec : IAvroPocoCodec<PocoLogicalUnion
 
     public static ReadOnlyMemory<AvroPocoField> Fields => s_fields;
 
-    public static void Write(ref AvroValueWriter writer, PocoLogicalUnionValue value) =>
+    public static void Write(ref AvroValueWriter writer, PocoLogicalUnionValue value)
+    {
         throw new NotSupportedException();
+    }
 
     public static PocoLogicalUnionValue Read(ref AvroValueReader reader, AvroPocoReaderPlan plan)
     {

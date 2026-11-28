@@ -114,6 +114,7 @@ public sealed partial class InMemoryAdminClient
             {
                 await ApplyAdminFaultAsync(operationToken, groupId: groupId).ConfigureAwait(false);
             }
+
             foreach (var partition in partitionList)
             {
                 await ApplyAdminFaultAsync(
@@ -173,6 +174,7 @@ public sealed partial class InMemoryAdminClient
             {
                 await ApplyAdminFaultAsync(operationToken).ConfigureAwait(false);
             }
+
             foreach (var groupId in groupIdList)
             {
                 await ApplyAdminFaultAsync(operationToken, groupId: groupId).ConfigureAwait(false);

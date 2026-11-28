@@ -178,6 +178,7 @@ public static class ConsumerExtensions
             {
                 yield return buffered;
             }
+
             yield break;
         }
 

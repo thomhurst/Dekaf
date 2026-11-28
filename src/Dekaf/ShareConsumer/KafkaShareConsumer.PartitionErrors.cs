@@ -45,6 +45,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     {
                         errors.Remove(new TopicPartition(recoveredTopic.Name, partition.PartitionIndex));
                     }
+
                     continue;
                 }
 
@@ -190,6 +191,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 return new NodeEndpoint { NodeId = nodeId, Host = endpoint.Host, Port = endpoint.Port, Rack = endpoint.Rack };
             }
         }
+
         return null;
     }
 
@@ -203,6 +205,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 return new NodeEndpoint { NodeId = nodeId, Host = endpoint.Host, Port = endpoint.Port, Rack = endpoint.Rack };
             }
         }
+
         return null;
     }
 
@@ -273,6 +276,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return null;
         }
+
         if (!ReferenceEquals(_partitionFetchErrorsAssignment, assignment))
         {
             _partitionFetchErrorsAssignment = assignment;
@@ -284,6 +288,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     (revoked ??= []).Add(topicPartition);
                 }
             }
+
             if (revoked is not null)
             {
                 foreach (var topicPartition in revoked)
@@ -292,6 +297,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
         }
+
         return errors.Count == 0 ? null : errors;
     }
 
@@ -314,10 +320,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 continue;
             }
+
             if (!errors.TryGetValue(topicPartition, out var error) || error.RetryAtTimestamp <= now)
             {
                 return 0;
             }
+
             earliest = Math.Min(earliest, error.RetryAtTimestamp);
         }
 
@@ -325,6 +333,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return 0;
         }
+
         return (int)Math.Max(1, (earliest - now + Stopwatch.Frequency / 1000 - 1) * 1000 / Stopwatch.Frequency);
     }
 
@@ -364,6 +373,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 _topicInfo = metadataManager.Metadata.GetTopic(topicId);
                 _resolved = true;
             }
+
             return _topicInfo;
         }
     }

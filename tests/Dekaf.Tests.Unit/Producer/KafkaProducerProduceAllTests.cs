@@ -168,26 +168,54 @@ public class KafkaProducerProduceAllTests
             }
         }
 
-        public IEnumerator<TopicProducerMessage<string, string>> GetEnumerator() =>
+        public IEnumerator<TopicProducerMessage<string, string>> GetEnumerator()
+        {
             throw new NotSupportedException();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
 
-        public int IndexOf(TopicProducerMessage<string, string> item) => throw new NotSupportedException();
-
-        public void Insert(int index, TopicProducerMessage<string, string> item) => throw new NotSupportedException();
-
-        public void RemoveAt(int index) => throw new NotSupportedException();
-
-        public void Add(TopicProducerMessage<string, string> item) => throw new NotSupportedException();
-
-        public void Clear() => throw new NotSupportedException();
-
-        public bool Contains(TopicProducerMessage<string, string> item) => throw new NotSupportedException();
-
-        public void CopyTo(TopicProducerMessage<string, string>[] array, int arrayIndex) =>
+        public int IndexOf(TopicProducerMessage<string, string> item)
+        {
             throw new NotSupportedException();
+        }
 
-        public bool Remove(TopicProducerMessage<string, string> item) => throw new NotSupportedException();
+        public void Insert(int index, TopicProducerMessage<string, string> item)
+        {
+            throw new NotSupportedException();
+        }
+
+        public void RemoveAt(int index)
+        {
+            throw new NotSupportedException();
+        }
+
+        public void Add(TopicProducerMessage<string, string> item)
+        {
+            throw new NotSupportedException();
+        }
+
+        public void Clear()
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool Contains(TopicProducerMessage<string, string> item)
+        {
+            throw new NotSupportedException();
+        }
+
+        public void CopyTo(TopicProducerMessage<string, string>[] array, int arrayIndex)
+        {
+            throw new NotSupportedException();
+        }
+
+        public bool Remove(TopicProducerMessage<string, string> item)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

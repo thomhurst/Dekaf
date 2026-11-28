@@ -48,6 +48,7 @@ internal sealed class ShareRecordBatchOwner
         {
             Generation = Generation == MaximumGeneration ? 0 : Generation + 1;
         }
+
         Release();
     }
 
@@ -72,6 +73,7 @@ internal sealed class ShareRecordBatchOwner
             storage.Release();
             throw;
         }
+
         next._references = 1;
         next._batchStorage = storage;
         Release();
@@ -91,6 +93,7 @@ internal sealed class ShareRecordBatchOwner
         {
             throw new InvalidOperationException("Cannot renew a record after its borrowed payload lifetime has ended.");
         }
+
         _references++;
     }
 
@@ -100,6 +103,7 @@ internal sealed class ShareRecordBatchOwner
         {
             return;
         }
+
         var storage = _batchStorage;
         _batchStorage = null;
         if (storage is not null)
@@ -113,6 +117,7 @@ internal sealed class ShareRecordBatchOwner
                 ((ShareRecordBatchOwner)storage).Release();
             }
         }
+
         var payload = _payload;
         var payloadPool = _payloadPool;
         _payload = null;
@@ -143,6 +148,7 @@ internal sealed class ShareRecordBatchOwner
         {
             CompleteBatch();
         }
+
         Release();
     }
 
@@ -179,6 +185,7 @@ internal sealed class ShareRecordBatchOwner
                 owner = _available[index]!;
                 _available[index] = null;
             }
+
             owner.Generation++;
             owner._references = 2;
             owner._batchStorage = batch;
@@ -195,6 +202,7 @@ internal sealed class ShareRecordBatchOwner
                 // A miss means every slot is empty; no retained references need copying.
                 _available = new ShareRecordBatchOwner?[_available.Length <= int.MaxValue / 2 ? _available.Length * 2 : int.MaxValue];
             }
+
             var owner = new ShareRecordBatchOwner(partition, this);
             _ownerCount++;
             _misses++;

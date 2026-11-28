@@ -205,23 +205,36 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
             _readiness = 0;
         }
 
-        public bool TryRetainExternalOwner(int generation) =>
-            generation == Volatile.Read(ref _generation)
+        public bool TryRetainExternalOwner(int generation)
+        {
+            return generation == Volatile.Read(ref _generation)
             && Interlocked.CompareExchange(ref _readiness, Retained, 0) == 0;
+        }
 
-        public bool TryReleaseExternalOwner(int generation) =>
-            generation == Volatile.Read(ref _generation)
+        public bool TryReleaseExternalOwner(int generation)
+        {
+            return generation == Volatile.Read(ref _generation)
             && Interlocked.CompareExchange(ref _readiness, Released, Retained) == Retained;
+        }
 
-        public ProduceResponse GetResult(short token) => throw new NotSupportedException();
+        public ProduceResponse GetResult(short token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Pending;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Pending;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) => throw new NotSupportedException();
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Abandon(short token)
         {

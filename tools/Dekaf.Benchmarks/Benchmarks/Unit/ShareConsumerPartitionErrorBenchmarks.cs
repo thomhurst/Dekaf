@@ -38,11 +38,20 @@ public class ShareConsumerPartitionErrorBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> PollCompatibilityBatch() => _poll.PollCompatibilityBatch();
+    public ValueTask<long> PollCompatibilityBatch()
+    {
+        return _poll.PollCompatibilityBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> PollBorrowedBatch() => _poll.PollBorrowedBatch();
+    public ValueTask<long> PollBorrowedBatch()
+    {
+        return _poll.PollBorrowedBatch();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _poll.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _poll.Cleanup();
+    }
 }

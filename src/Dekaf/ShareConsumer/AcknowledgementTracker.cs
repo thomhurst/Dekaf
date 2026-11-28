@@ -49,11 +49,13 @@ internal sealed class AcknowledgementTracker
         {
             return;
         }
+
         foreach (var list in batches!.Values)
         {
             list.Clear();
             pool.Spare.Add(list);
         }
+
         batches.Clear();
         pool.InUse = false;
     }
@@ -129,6 +131,7 @@ internal sealed class AcknowledgementTracker
                 return true;
             }
         }
+
         return false;
     }
 
@@ -176,6 +179,7 @@ internal sealed class AcknowledgementTracker
                 partitionAcks.Next = _freePartitions;
                 _freePartitions = partitionAcks;
             }
+
             return result;
         }
         finally
@@ -220,6 +224,7 @@ internal sealed class AcknowledgementTracker
                 pool = _pollBatchPool ??= new(count);
                 pool.InUse = true;
             }
+
             var result = pool?.Batches ?? new Dictionary<TopicPartition, List<AcknowledgementBatchData>>(count);
             foreach (var (tp, partitionAcks) in pending)
             {
@@ -230,6 +235,7 @@ internal sealed class AcknowledgementTracker
                     scratch = pool.Spare[last];
                     pool.Spare.RemoveAt(last);
                 }
+
                 var batches = partitionAcks.BuildBatches(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept, scratch);
                 if (batches.Count > 0)
                 {
@@ -240,6 +246,7 @@ internal sealed class AcknowledgementTracker
                 partitionAcks.Next = _freePartitions;
                 _freePartitions = partitionAcks;
             }
+
             return result;
         }
         catch
@@ -248,6 +255,7 @@ internal sealed class AcknowledgementTracker
             {
                 ReturnPollBatches(_pollBatchPool?.Batches);
             }
+
             throw;
         }
         finally
@@ -366,6 +374,7 @@ internal sealed class AcknowledgementTracker
         {
             return new PartitionAcknowledgements();
         }
+
         _freePartitions = partition.Next;
         partition.Next = null;
         return partition;
@@ -443,18 +452,22 @@ internal sealed class AcknowledgementTracker
                 {
                     continue;
                 }
+
                 if (gap.FirstOffset > lastOffset)
                 {
                     break;
                 }
+
                 if (gap.FirstOffset > next)
                 {
                     TrackRange(next, gap.FirstOffset - 1, type);
                 }
+
                 if (gap.LastOffset >= lastOffset)
                 {
                     return;
                 }
+
                 next = gap.LastOffset + 1;
             }
 
@@ -482,6 +495,7 @@ internal sealed class AcknowledgementTracker
                 {
                     gaps.Add(incoming);
                 }
+
                 return;
             }
 
@@ -492,6 +506,7 @@ internal sealed class AcknowledgementTracker
             {
                 index++;
             }
+
             while (index < gaps.Count && TouchesOrOverlaps(gaps[index], incoming))
             {
                 incoming = Merge(gaps[index], incoming);
@@ -513,6 +528,7 @@ internal sealed class AcknowledgementTracker
                     {
                         return;
                     }
+
                     index++;
                     continue;
                 }
@@ -522,6 +538,7 @@ internal sealed class AcknowledgementTracker
                 {
                     _ranges.Insert(index++, current with { LastOffset = removed.FirstOffset - 1 });
                 }
+
                 if (current.LastOffset > removed.LastOffset)
                 {
                     _ranges.Insert(index++, current with { FirstOffset = removed.LastOffset + 1 });
@@ -709,6 +726,7 @@ internal sealed class AcknowledgementTracker
             {
                 return new(range.FirstOffset, range.LastOffset, AcknowledgementBatchData.ReleaseTypes);
             }
+
             var acknowledgeTypes = new byte[length];
             Array.Fill(acknowledgeTypes, (byte)(range.AcknowledgeType == ImplicitDelivery
                 ? implicitDisposition
@@ -755,6 +773,7 @@ internal sealed class AcknowledgementTracker
                     {
                         batches.Add(new AcknowledgementBatchData(runStart, previousOffset, runTypes.ToArray()));
                     }
+
                     runStart = offset;
                     runTypes = [(byte)type];
                 }

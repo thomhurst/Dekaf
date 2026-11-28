@@ -224,25 +224,32 @@ public sealed class EventHubsEmulatorContainer : IAsyncInitializer, IAsyncDispos
         return firstError;
     }
 
-    private static string Tail(string value, int maxChars) =>
-        value.Length <= maxChars ? value : value[^maxChars..];
+    private static string Tail(string value, int maxChars)
+    {
+        return value.Length <= maxChars ? value : value[^maxChars..];
+    }
 
-    private static byte[] CreateEndpointsConfig(int kafkaPort) => Encoding.UTF8.GetBytes(
-        $$"""
-        <?xml version="1.0" encoding="utf-8"?>
-        <endpoints>
-          <input name="AmqpIn" csdefEndpoint="AmqpIn" pattern="amqp://localhost:5672" type="Internal" />
-          <input name="KafkaIn" csdefEndpoint="KafkaIn" pattern="amqp://localhost:{{kafkaPort}}" type="Internal" />
-          <input name="SharedAmqpEndpointTcp1" csdefEndpoint="SharedAmqpEndpointTcp1" pattern="amqp://localhost:23340" type="Internal" />
-        </endpoints>
-        """);
+    private static byte[] CreateEndpointsConfig(int kafkaPort)
+    {
+        return Encoding.UTF8.GetBytes(
+            $$"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <endpoints>
+              <input name="AmqpIn" csdefEndpoint="AmqpIn" pattern="amqp://localhost:5672" type="Internal" />
+              <input name="KafkaIn" csdefEndpoint="KafkaIn" pattern="amqp://localhost:{{kafkaPort}}" type="Internal" />
+              <input name="SharedAmqpEndpointTcp1" csdefEndpoint="SharedAmqpEndpointTcp1" pattern="amqp://localhost:23340" type="Internal" />
+            </endpoints>
+            """);
+    }
 
     // The emulator derives the Kafka broker metadata port from this Endpoint. Its documented
     // password omits a port and therefore hardcodes advertised metadata to localhost:9092.
     // Advertise the mapped host port while keeping the listener inside the container on 9092.
-    private static string CreateSaslPassword(int hostPort) =>
-        $"Endpoint=sb://localhost:{hostPort};SharedAccessKeyName=RootManageSharedAccessKey;" +
-        "SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+    private static string CreateSaslPassword(int hostPort)
+    {
+        return $"Endpoint=sb://localhost:{hostPort};SharedAccessKeyName=RootManageSharedAccessKey;" +
+            "SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+    }
 
     private static int GetFreeTcpPort()
     {

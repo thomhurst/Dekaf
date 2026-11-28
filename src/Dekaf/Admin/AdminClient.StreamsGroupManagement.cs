@@ -188,11 +188,13 @@ public sealed partial class AdminClient
                         retryFailure ??= exception;
                         continue;
                     }
+
                     if (!groupsByCoordinator.TryGetValue(coordinatorId, out var coordinatorGroups))
                     {
                         coordinatorGroups = [];
                         groupsByCoordinator[coordinatorId] = coordinatorGroups;
                     }
+
                     coordinatorGroups.Add(groupId);
                 }
 
@@ -271,6 +273,7 @@ public sealed partial class AdminClient
                                 retryErrors[groupId] = errorCode;
                             }
                         }
+
                         retryFailure ??= exception;
                     }
                 }
@@ -412,12 +415,14 @@ public sealed partial class AdminClient
                 {
                     mappingRetryResults[groupId] = retryResult;
                 }
+
                 OverlayRetriableGroupError(
                     groupId,
                     response.ErrorCode,
                     retryResults,
                     mappingRetryResults);
             }
+
             retryFailure ??= failure;
             return retryFailure;
         }
@@ -451,12 +456,14 @@ public sealed partial class AdminClient
                 {
                     mappingRetryResults[group.GroupId] = retryResult;
                 }
+
                 OverlayRetriableGroupError(
                     group.GroupId,
                     group.ErrorCode,
                     retryResults,
                     mappingRetryResults);
             }
+
             retryFailure ??= failure;
         }
 
@@ -550,6 +557,7 @@ public sealed partial class AdminClient
                 };
             }
         }
+
         var responseSnapshot = topicMap?.CaptureResponseSnapshot();
         Exception? retryFailure = mappingFailure;
         Protocol.ErrorCode? responseMismatchError = null;
@@ -573,6 +581,7 @@ public sealed partial class AdminClient
                 {
                     retryFailure ??= exception;
                 }
+
                 continue;
             }
 
@@ -669,6 +678,7 @@ public sealed partial class AdminClient
                 {
                     return CompletePartitionResults(requestedPartitions, results, errorCode);
                 }
+
                 using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
                 var connection = connectionLease.Connection;
                 var apiVersion = _metadataManager.GetNegotiatedApiVersion(
@@ -701,6 +711,7 @@ public sealed partial class AdminClient
                     {
                         throw mappingFailure;
                     }
+
                     return OrderPartitionResults(requestedPartitions, results);
                 }
 
@@ -724,6 +735,7 @@ public sealed partial class AdminClient
                         pending.Add(partition);
                     }
                 }
+
                 var responseSnapshot = topicMap?.CaptureResponseSnapshot();
                 Exception? retryFailure = mappingFailure;
                 Protocol.ErrorCode? responseMismatchError = null;
@@ -745,6 +757,7 @@ public sealed partial class AdminClient
                         responseMismatchError ??= exception.ErrorCode ?? Protocol.ErrorCode.UnknownTopicId;
                         continue;
                     }
+
                     foreach (var partition in topic.Partitions)
                     {
                         var topicPartition = new TopicPartition(topicName, partition.PartitionIndex);
@@ -778,6 +791,7 @@ public sealed partial class AdminClient
                             topicPartition,
                             responseMismatchError ?? Protocol.ErrorCode.UnknownServerError);
                     }
+
                     throw retryFailure;
                 }
 
@@ -831,6 +845,7 @@ public sealed partial class AdminClient
                 {
                     return CompletePartitionResults(partitions, results, errorCode);
                 }
+
                 using var connectionLease = await _connectionPool.LeaseConnectionAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
                 var connection = connectionLease.Connection;
                 var apiVersion = _metadataManager.GetNegotiatedApiVersion(
@@ -860,11 +875,13 @@ public sealed partial class AdminClient
                     {
                         ambiguousPartitions.UnionWith(pending);
                     }
+
                     var errorCode = GetRetryErrorCode(exception);
                     foreach (var topicPartition in pending)
                     {
                         retryErrors[topicPartition] = errorCode;
                     }
+
                     throw;
                 }
 
@@ -921,6 +938,7 @@ public sealed partial class AdminClient
                                 {
                                     ambiguousPartitions.Add(topicPartition);
                                 }
+
                                 retryErrors[topicPartition] = partition.ErrorCode;
                                 retryFailure ??= new Errors.GroupException(
                                     partition.ErrorCode,
@@ -942,6 +960,7 @@ public sealed partial class AdminClient
                         {
                             retryErrors[topicPartition] = Protocol.ErrorCode.UnknownServerError;
                         }
+
                         throw retryFailure;
                     }
 
@@ -1017,6 +1036,7 @@ public sealed partial class AdminClient
                         coordinatorGroups = [];
                         groupsByCoordinator[coordinatorId] = coordinatorGroups;
                     }
+
                     coordinatorGroups.Add(groupId);
                 }
 
@@ -1093,11 +1113,13 @@ public sealed partial class AdminClient
                         {
                             ambiguousGroups.UnionWith(coordinatorGroups);
                         }
+
                         var errorCode = GetRetryErrorCode(exception);
                         foreach (var groupId in coordinatorGroups)
                         {
                             retryErrors[groupId] = DeleteGroupResult(groupId, errorCode);
                         }
+
                         retryFailure ??= exception;
                     }
                 }
@@ -1160,6 +1182,7 @@ public sealed partial class AdminClient
                 {
                     mappingErrors[partition] = errorCode;
                 }
+
                 continue;
             }
 
@@ -1206,6 +1229,7 @@ public sealed partial class AdminClient
                 {
                     mappingErrors[new TopicPartition(offset.Topic, offset.Partition)] = errorCode;
                 }
+
                 continue;
             }
 
@@ -1261,6 +1285,7 @@ public sealed partial class AdminClient
                 throw new ArgumentException($"Partition '{partition.Topic}-{partition.Partition}' is duplicated.", paramName);
             }
         }
+
         return result;
     }
 
@@ -1284,6 +1309,7 @@ public sealed partial class AdminClient
         {
             ordered[groupId] = results[groupId];
         }
+
         return ordered;
     }
 
@@ -1348,6 +1374,7 @@ public sealed partial class AdminClient
         {
             ordered[groupId] = results[groupId];
         }
+
         return ordered;
     }
 
@@ -1361,6 +1388,7 @@ public sealed partial class AdminClient
                 groupId,
                 DeleteGroupResult(groupId, Protocol.ErrorCode.UnknownServerError));
         }
+
         return OrderDeleteGroupResults(groupIds, results);
     }
 
@@ -1406,6 +1434,7 @@ public sealed partial class AdminClient
         {
             ordered[partition] = results[partition];
         }
+
         return ordered;
     }
 

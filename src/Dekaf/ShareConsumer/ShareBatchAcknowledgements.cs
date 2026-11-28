@@ -59,15 +59,18 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         {
             throw new InvalidOperationException("The batch is already tracked.");
         }
+
         if (storage.Count == 0)
         {
             return;
         }
+
         if (!_partitions.TryGetValue(storage.TopicPartition, out var partition))
         {
             partition = PartitionIndex.Rent(this);
             _partitions.Add(storage.TopicPartition, partition);
         }
+
         storage.Retain();
         storage.PartitionIndex = partition;
         storage.TrackerIndex = _storages.Count;
@@ -75,6 +78,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         {
             AddPendingStorage();
         }
+
         _storages.Add(storage);
         partition.Add(storage);
     }
@@ -91,6 +95,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             partition = PartitionIndex.Rent(this);
             _partitions.Add(topicPartition, partition);
         }
+
         partition.AddGap(firstOffset, lastOffset);
     }
 
@@ -106,6 +111,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 result.Add(partition, batches);
             }
         }
+
         return result;
     }
 
@@ -132,12 +138,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         {
             return;
         }
+
         foreach (var (partition, batches) in acknowledgements)
         {
             if (!_partitions.TryGetValue(partition, out var index))
             {
                 continue;
             }
+
             foreach (var batch in batches)
             {
                 index.Complete(batch, successful, dropRenewals);
@@ -178,6 +186,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 break;
             }
+
             int[]? indices = null;
             var count = 0;
             for (var index = storage.ReplayStart; index < storage.Count && count < maxRecords; index++)
@@ -189,6 +198,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     {
                         storage.ReplayStart = index + 1;
                     }
+
                     continue;
                 }
                 // Keep the first eligible record until its disposition changes. An
@@ -196,13 +206,16 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 indices ??= ArrayPool<int>.Shared.Rent(Math.Min(storage.Count, maxRecords));
                 indices[count++] = index;
             }
+
             if (indices is null)
             {
                 continue;
             }
+
             (batches ??= []).Add(new ShareConsumeBatch<TKey, TValue>(storage, indices, count));
             maxRecords -= count;
         }
+
         return batches;
     }
 
@@ -218,6 +231,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             RemovePendingStorage();
             storage.PartitionIndex!.RemovePending(storage.PendingCount);
         }
+
         storage.PartitionIndex = null;
         storage.Release();
     }
@@ -228,6 +242,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         {
             return;
         }
+
         _disposed = true;
         Clear();
     }
@@ -241,12 +256,15 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 continue;
             }
+
             (removed ??= []).Add(topicPartition);
         }
+
         if (removed is null)
         {
             return;
         }
+
         for (var storageIndex = _storages.Count - 1; storageIndex >= 0; storageIndex--)
         {
             var storage = _storages[storageIndex];
@@ -254,13 +272,16 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 continue;
             }
+
             for (var index = 0; index < storage.Count; index++)
             {
                 storage.Supersede(index);
             }
+
             storage.TrackedCount = 0;
             ReleaseCompletedStorage(storage);
         }
+
         foreach (var topicPartition in removed)
         {
             _partitions[topicPartition].Dispose();
@@ -276,15 +297,18 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 storage.Supersede(index);
             }
+
             storage.TrackedCount = 0;
             storage.PartitionIndex = null;
             storage.Release();
         }
+
         _storages.Clear();
         foreach (var partition in _partitions.Values)
         {
             partition.Dispose();
         }
+
         _partitions.Clear();
     }
 
@@ -336,6 +360,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 MergeGap(gaps, firstOffset, lastOffset);
                 return;
             }
+
             gaps.Add(new AcknowledgementBatchData(firstOffset, lastOffset, AcknowledgementBatchData.GapTypes));
         }
 
@@ -349,6 +374,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 start--;
             }
+
             var end = start;
             while (end < gaps.Count && gaps[end].FirstOffset <= lastOffset + 1)
             {
@@ -356,11 +382,13 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 lastOffset = Math.Max(lastOffset, gaps[end].LastOffset);
                 end++;
             }
+
             if (end == start + 1)
             {
                 gaps[start] = new AcknowledgementBatchData(firstOffset, lastOffset, AcknowledgementBatchData.GapTypes);
                 return;
             }
+
             gaps.RemoveRange(start, end - start);
             gaps.Insert(start, new AcknowledgementBatchData(firstOffset, lastOffset, AcknowledgementBatchData.GapTypes));
         }
@@ -371,6 +399,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return batches;
             }
+
             Owner._gapPartitionCount--;
             if (batches is null)
             {
@@ -383,10 +412,12 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 batches.AddRange(gaps);
                 gaps.Clear();
             }
+
             if (batches.Count > 1)
             {
                 batches.Sort(static (left, right) => left.FirstOffset.CompareTo(right.FirstOffset));
             }
+
             return batches;
         }
 
@@ -404,6 +435,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return;
             }
+
             _firstPending = long.MaxValue;
             _lastPending = long.MinValue;
         }
@@ -416,6 +448,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 Compact();
             }
+
             var required = checked(_count + storage.Count);
             if (_records.Length < required)
             {
@@ -425,6 +458,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     ArrayPool<IndexedRecord>.Shared.Return(_records, clearArray: true);
                 }
+
                 _records = larger;
             }
 
@@ -438,6 +472,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     _records[_count++] = new IndexedRecord(
                         storage.BaseOffset + storage.Entries[index].Raw.OffsetDelta, storage, index);
                 }
+
                 storage.TrackedCount = storage.Count;
                 _liveCount += storage.Count;
                 RegisterPending(storage);
@@ -457,6 +492,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     existing--;
                     continue;
                 }
+
                 if (previous.Offset == offset)
                 {
                     if (previous.Storage is { } previousStorage)
@@ -469,16 +505,20 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                             Owner.ReleaseCompletedStorage(previousStorage);
                         }
                     }
+
                     existing--;
                 }
+
                 _records[destination--] = new IndexedRecord(offset, storage, incoming--);
             }
+
             while (incoming >= 0)
             {
                 _records[destination--] = new IndexedRecord(
                     storage.BaseOffset + storage.Entries[incoming].Raw.OffsetDelta, storage, incoming);
                 incoming--;
             }
+
             while (existing >= 0)
             {
                 _records[destination--] = _records[existing--];
@@ -499,6 +539,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return;
             }
+
             for (var index = 0; index < storage.Count; index++)
             {
                 if (storage.Entries[index].PendingAcknowledgement != 0)
@@ -514,6 +555,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return TakeGaps(null);
             }
+
             List<AcknowledgementBatchData>? batches = null;
             var index = LowerBound(_firstPending);
             var lastOffset = _lastPending;
@@ -523,10 +565,12 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     index++;
                 }
+
                 if (index == _count || _records[index].Offset > lastOffset)
                 {
                     break;
                 }
+
                 var first = index;
                 // A zero type is GAP on the wire, which archives the record. End the run at
                 // the first entry without a pending disposition instead of spanning it.
@@ -537,6 +581,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     index++;
                 }
+
                 var lastPending = index;
                 var types = new byte[lastPending - first + 1];
                 for (var item = first; item <= lastPending; item++)
@@ -546,14 +591,17 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     {
                         type = (byte)(releaseImplicit ? AcknowledgeType.Release : AcknowledgeType.Accept);
                     }
+
                     types[item - first] = type;
                     var record = _records[item];
                     record.Storage!.Submit(record.Index, type, types);
                 }
+
                 (batches ??= []).Add(new AcknowledgementBatchData(
                     _records[first].Offset, _records[lastPending].Offset, types));
                 index++;
             }
+
             return TakeGaps(batches);
         }
 
@@ -565,8 +613,10 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     AddGap(batch.FirstOffset, batch.LastOffset);
                 }
+
                 return;
             }
+
             var index = LowerBound(batch.FirstOffset);
             while (index < _count && _records[index].Offset <= batch.LastOffset)
             {
@@ -576,11 +626,13 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     continue;
                 }
+
                 var typeIndex = record.Offset - batch.FirstOffset;
                 if ((ulong)typeIndex >= (ulong)batch.OffsetCount)
                 {
                     continue;
                 }
+
                 var type = batch.GetAcknowledgeType((int)typeIndex);
                 if (type != 0)
                 {
@@ -588,6 +640,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     PruneRecord(position);
                 }
             }
+
             AdvanceStart();
         }
 
@@ -607,6 +660,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     high = middle;
                 }
             }
+
             return low;
         }
 
@@ -623,6 +677,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 PruneOnlyStorage(storage);
                 return;
             }
+
             var first = LowerBound(storage.BaseOffset + storage.Entries[0].Raw.OffsetDelta);
             var lastOffset = storage.BaseOffset + storage.Entries[storage.Count - 1].Raw.OffsetDelta;
             // Any other open lease contains only renewal entries, which retain their
@@ -634,6 +689,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     PruneRecord(index, originalLeaseClosed: true);
                 }
             }
+
             AdvanceStart();
         }
 
@@ -649,14 +705,17 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                 {
                     continue;
                 }
+
                 ref readonly var entry = ref storage.Entries[record.Index];
                 if (entry.Settled || entry.Superseded || (entry.PendingAcknowledgement == 0
                     && entry.SubmittedAcknowledgement == 0 && !entry.Renewed))
                 {
                     continue;
                 }
+
                 _records[retained++] = record;
             }
+
             _records.AsSpan(retained, _count - retained).Clear();
             _start = 0;
             _count = _liveCount = storage.TrackedCount = retained;
@@ -673,6 +732,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return;
             }
+
             ref readonly var entry = ref storage.Entries[record.Index];
             if (!entry.Settled && !entry.Superseded &&
                 ((!originalLeaseClosed && storage.OpenLeases != 0) || entry.PendingAcknowledgement != 0
@@ -680,6 +740,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return;
             }
+
             _records[index] = new IndexedRecord(record.Offset, null, 0);
             _liveCount--;
             storage.TrackedCount--;
@@ -695,6 +756,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 _start++;
             }
+
             if (_start == _count)
             {
                 _start = _count = 0;
@@ -707,6 +769,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 PruneRecord(index);
             }
+
             Compact();
         }
 
@@ -720,6 +783,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
                     _records[retained++] = _records[index];
                 }
             }
+
             _records.AsSpan(retained, _count - retained).Clear();
             _start = 0;
             _count = retained;
@@ -731,10 +795,12 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 return;
             }
+
             if (_records.Length != 0)
             {
                 ArrayPool<IndexedRecord>.Shared.Return(_records, clearArray: true);
             }
+
             _records = [];
             _count = 0;
             _start = 0;
@@ -746,6 +812,7 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
             {
                 Owner._gapPartitionCount--;
             }
+
             _gaps = null;
             Owner = null!;
             s_pool.Return(this);

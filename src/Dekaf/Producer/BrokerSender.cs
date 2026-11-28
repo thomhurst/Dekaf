@@ -412,6 +412,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 ArrayPool<Guid>.Shared.Return(TopicIds);
             }
+
             ArrayPool<ReadyBatch>.Shared.Return(Batches, clearArray: true);
             return true;
         }
@@ -598,6 +599,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 queue = new List<BatchReference>(4);
                 _partitions[tp] = queue;
             }
+
             return queue;
         }
 
@@ -714,6 +716,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     break;
                 }
+
                 insertIdx++;
             }
 
@@ -757,6 +760,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         destination.Add(queue[i]);
                     }
+
                     queue.Clear();
                 }
 
@@ -813,6 +817,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 kvp.Value.Clear();
             }
+
             _count = 0;
             _earliestCreatedTicks = long.MaxValue;
             _mayContainUnreadyBatch = false;
@@ -1321,6 +1326,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 _eventChannel.Writer.TryWrite(SendLoopEvent.ResponseReady());
             }
+
             _anyResponseCompleted.Signal();
         };
         _senderRetryReadyCallback = _anyResponseCompleted.Signal;
@@ -1591,6 +1597,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     LogBatchCleanupStepFailed(cleanupEx, _brokerId);
                 }
+
                 return;
             }
         }
@@ -1914,6 +1921,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 connectionBuckets[i].Batches = new ReadyBatch[maxCoalesce];
                                 connectionBuckets[i].Generations = new int[maxCoalesce];
                             }
+
                             bucketTimeoutCts[i] ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         }
                     }
@@ -1930,6 +1938,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     _partitionsWithRequeuedRetry.Clear();
                 }
+
                 coalescedCount = 0;
                 coalescedRequestBudgetUsed = 0;
 
@@ -2007,6 +2016,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     _transactionEnrollmentPendingPartitions,
                                     evt.EnrollmentError);
                             }
+
                             _transactionEnrollmentPendingPartitions.Clear();
                             transactionEnrollmentReady = true;
                             break;
@@ -2101,6 +2111,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     _transactionEnrollmentPendingPartitions,
                                     evt.EnrollmentError);
                             }
+
                             _transactionEnrollmentPendingPartitions.Clear();
                             transactionEnrollmentReady = true;
                             break;
@@ -2273,6 +2284,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     await _delayForThrottle(delayMs, cancellationToken).ConfigureAwait(false);
                                 }
                             }
+
                             continue;
                         }
                     }
@@ -2346,6 +2358,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             coalescedBatches[si].AppendDiag('S');
                         }
+
                         if (_connectionCount == 1)
                         {
                             // === Single-connection fast path (no grouping overhead) ===
@@ -2366,6 +2379,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     LogStaleBatchInSendSkipped(_instanceId, _brokerId);
                                 }
                             }
+
                             Array.Clear(coalescedBatches, 0, coalescedCount);
                             Array.Clear(coalescedGenerations, 0, coalescedCount);
                             coalescedCount = 0;
@@ -2411,6 +2425,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                             await currentSend.ConfigureAwait(false);
                                         }
                                         catch { }
+
                                         throw;
                                     }
                                 }
@@ -2425,12 +2440,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     sendTimeoutCts.Dispose();
                                     sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                                 }
+
                                 sendTimeoutCts.CancelAfter(SendCoalescedTimeoutMs);
 
                                 await SendCoalescedAsync(batchesToSend, countToSend,
                                         scratches[0], 0, carryOver, sendTimeoutCts.Token)
                                     .ConfigureAwait(false);
                             }
+
                             sentThisIteration = true;
                         }
                         else
@@ -2455,6 +2472,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 bucket.Generations[bucket.Count] = coalescedGenerations[i];
                                 bucket.Count++;
                             }
+
                             Array.Clear(coalescedBatches, 0, coalescedCount);
                             Array.Clear(coalescedGenerations, 0, coalescedCount);
                             coalescedCount = 0;
@@ -2480,6 +2498,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 {
                                     continue;
                                 }
+
                                 connectionBuckets[c].Dispatch = false;
 
                                 ResetBucketTimeout(ref bucketTimeoutCts[c], cancellationToken);
@@ -2493,6 +2512,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             {
                                 sentThisIteration = true;
                             }
+
                             remainingBuckets -= completedSends;
 
                             // Do not wait here for a saturated connection. Requeue its batches
@@ -2512,6 +2532,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     MoveCoalescedToCarryOver(
                                         bucket.Batches, bucket.Generations, ref bucket.Count, carryOver);
                                 }
+
                                 _onBlockedBucketRequeued?.Invoke();
                             }
                         }
@@ -2746,10 +2767,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     singleConnectionFireAndForgetTimeoutCts[c].Dispose();
                 }
+
                 for (var c = 0; c < bucketTimeoutCts.Length; c++)
                 {
                     bucketTimeoutCts[c]?.Dispose();
                 }
+
                 _eventChannel.Writer.TryComplete();
 
                 // Shutdown (close/disposal) permanently fails surviving batches — the producer
@@ -2808,6 +2831,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             recoveredBatches, recoveredBatchSet);
                     }
                 }
+
                 Array.Clear(coalescedBatches, 0, coalescedCount);
                 Array.Clear(coalescedGenerations, 0, coalescedCount);
 
@@ -2863,6 +2887,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     _accumulator.UnmutePartition(tp);
                 }
+
                 _mutedPartitions.Clear();
                 Interlocked.Exchange(ref _mutedPartitionCount, 0);
                 Interlocked.Exchange(ref _mutedPartitionHighWatermark, 0);
@@ -2939,6 +2964,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     batch.RetryNotBefore = olderRetryNotBefore;
                 }
+
                 RequeueBatch(carryOver, batchRef, fromCarryOver);
                 return;
             }
@@ -2975,6 +3001,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         batch.IsRetry = false;
                     }
+
                     if (!_isIdempotent && _muteOnSend)
                     {
                         (_partitionsRerouting ??= []).Add(batch.TopicPartition);
@@ -2994,6 +3021,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         UnmutePartition(batch.TopicPartition);
                     }
+
                     _rerouteBatch(batch, batchRef.Generation);
                     return;
                 }
@@ -3416,6 +3444,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     LogStaleBatchInSendSkipped(_instanceId, _brokerId);
                 }
+
                 continue;
             }
 
@@ -3584,6 +3613,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 LogSequenceRestarted(_brokerId, topicPartition.Topic, topicPartition.Partition, stampState!.ProducerId, stampState.Epoch);
             }
+
             return true;
         }
 
@@ -4031,6 +4061,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     carryOver.AddAfterRetries(batchReference);
                 }
+
                 continue;
             }
 
@@ -4246,6 +4277,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         firstSkipped = i;
                     }
+
                     continue;
                 }
 
@@ -4304,6 +4336,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     {
                                         LogBatchCleanupStepFailed(cleanupEx, _brokerId);
                                     }
+
                                     LogBatchCleanupStepFailed(batchEx, _brokerId);
                                 }
                             }
@@ -4352,6 +4385,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 {
                                     anyPartitionSucceeded = true;
                                 }
+
                                 responseLookup ??= new Dictionary<ProduceResponseKey, ProduceResponsePartitionData>();
                                 var responseKey = pending.ApiVersion >= ProduceRequest.TopicIdVersion
                                     ? ProduceResponseKey.FromId(topicResp.TopicId, topicResp.PartitionResponses[p].Index)
@@ -4414,6 +4448,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         LogBatchCleanupStepFailed(clearEx, _brokerId);
                     }
+
                     if (responseToReturn is not null)
                     {
                         try
@@ -4656,6 +4691,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         UnmutePartition(batch.TopicPartition);
                     }
+
                     try
                     {
                         CompleteInflightEntry(batch);
@@ -4676,6 +4712,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         LogBatchCleanupStepFailed(failEx, _brokerId);
                     }
+
                     try
                     {
                         _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
@@ -4685,6 +4722,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         LogBatchCleanupStepFailed(ackEx, _brokerId);
                     }
+
                     CleanupBatch(batch);
                     batches[j] = null!;
                     continue;
@@ -4703,6 +4741,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     UnmutePartition(batch.TopicPartition);
                 }
+
                 LogBatchCompleted(_brokerId, expectedTopic, expectedPartition, partitionResponse.BaseOffset);
                 var timestamp = partitionResponse.LogAppendTimeMs > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(partitionResponse.LogAppendTimeMs)
@@ -4730,6 +4769,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     LogBatchCleanupStepFailed(ackEx, _brokerId);
                 }
+
                 CleanupBatch(batch);
                 batches[j] = null!;
             }
@@ -4744,6 +4784,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     LogBatchCleanupStepFailed(cleanupEx, _brokerId);
                 }
+
                 batches[j] = null!;
             }
         }
@@ -4823,6 +4864,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     continue;
                 }
+
                 try
                 {
                     // Only the connection a timed-out request was written to: the slot may
@@ -4840,6 +4882,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             continue;
                         }
+
                         var batch = pending.Batches[j];
 
                         batch.AppendDiag('T'); // Timed-out request
@@ -5549,6 +5592,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     topicIds = ArrayPool<Guid>.Shared.Rent(count);
                 }
+
                 var request = scratch.Build(batches, generations, topicIds, count, (short)apiVersion,
                     _metadataManager, StandardTelemetryMetrics, requestStartTime);
                 request.TelemetryMetricCollector = TelemetryMetricCollector;
@@ -5707,6 +5751,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     pendingResponse.TryAbandonArrayOwnership();
                     throw;
                 }
+
                 pendingResponseAdded = true; // Array ownership transferred to PendingResponse
                 Interlocked.Increment(ref _totalPendingResponseCount);
                 Interlocked.Add(ref _totalPendingResponseBytes, encodedBytes);
@@ -5954,6 +5999,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     ArrayPool<Guid>.Shared.Return(topicIds);
                 }
+
                 ArrayPool<int>.Shared.Return(generations);
             }
         }
@@ -6067,6 +6113,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             MutePartition(batch.TopicPartition);
         }
+
         var delayMs = ApplyRetryBackoff(batch);
         LogRetriableErrorWithBackoff(ErrorCode.NetworkException, batch.TopicPartition.Topic,
             batch.TopicPartition.Partition, delayMs);
@@ -6346,11 +6393,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 _topicData[i].TopicId = Guid.Empty;
                 _topicData[i].ClearPartitionDataScratch();
             }
+
             for (var i = 0; i < _lastPartitionCount; i++)
             {
                 _partitionData[i].Records = [];
                 _recordBatches[i][0] = default!;
             }
+
             _lastTopicCount = 0;
             _lastPartitionCount = 0;
         }
@@ -6419,6 +6468,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             cts.Dispose();
             cts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
         }
+
         cts.CancelAfter(SendCoalescedTimeoutMs);
     }
 
@@ -6450,6 +6500,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 LogStaleBatchInSendSkipped(_instanceId, _brokerId);
             }
         }
+
         bucket.Clear();
 
         if (countToSend == 0)
@@ -6567,6 +6618,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _rankedPartitions.Add(topicPartition);
             _rankedPartitionSet.Add(topicPartition);
         }
+
         _rankedPartitions.Sort(static (left, right) =>
         {
             var topicComparison = string.CompareOrdinal(left.Topic, right.Topic);
@@ -6631,6 +6683,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             _partitionOrdinals.Add(_rankedPartitions[ordinal], ordinal);
         }
+
         _nextStablePartitionOrdinal = _rankedPartitions.Count;
 
         lock (_migrationRemovalBuffer)
@@ -6680,6 +6733,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
             }
         }
+
         return false;
     }
 
@@ -7016,6 +7070,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             Interlocked.Decrement(ref _mutedPartitionCount);
             _accumulator.UnmutePartition(tp);
         }
+
         _eventChannel.Writer.TryWrite(SendLoopEvent.Unmute());
     }
 
@@ -7179,6 +7234,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         earliestCreatedTicks = createdTicks;
                     }
+
                     continue;
                 }
 
@@ -7427,6 +7483,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 return;
             }
+
             _rerouteBatch!(batch, expectedGeneration);
         }
         catch (Exception cleanupEx)
@@ -7439,6 +7496,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 LogBatchCleanupStepFailed(failEx, _brokerId);
             }
+
             LogBatchCleanupStepFailed(cleanupEx, _brokerId);
         }
     }
@@ -7519,6 +7577,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(cleanupEx, _brokerId);
         }
+
         var deliveredException = ex;
         try
         {
@@ -7532,6 +7591,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(failEx, _brokerId);
         }
+
         try
         {
             _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
@@ -8029,6 +8089,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _lastUnackedBlockObserved = unackedBlockEvents;
             _lastUnackedBlockObservedMs = now;
         }
+
         var partitionLimitedScalePressure = IsPartitionLimitedScalePressure(
             _adaptiveScalingEnabled,
             _connectionCount,
@@ -8060,6 +8121,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             EndPartitionLimitedDiagnosticState(now);
         }
+
         var scalePressureDelta = ComputeScalePressureDelta(
             bufferPressureDelta + usefulUnackedBlockDelta, sendLoopPressureDelta);
         var hasScalePressure = scalePressureDelta >= ScalePressureDeltaThreshold;

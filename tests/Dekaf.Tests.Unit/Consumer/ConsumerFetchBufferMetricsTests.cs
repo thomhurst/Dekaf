@@ -81,19 +81,24 @@ public sealed class ConsumerFetchBufferMetricsTests
         return listener;
     }
 
-    private static KafkaConsumer<string, string> CreateConsumer(string clientId) => new(
-        new ConsumerOptions
-        {
-            BootstrapServers = ["localhost:9092"],
-            ClientId = clientId,
-            FetchMaxBytes = 50,
-            FetchBufferMemoryBytes = 100
-        },
-        Serializers.String,
-        Serializers.String);
+    private static KafkaConsumer<string, string> CreateConsumer(string clientId)
+    {
+        return new(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                ClientId = clientId,
+                FetchMaxBytes = 50,
+                FetchBufferMemoryBytes = 100
+            },
+            Serializers.String,
+            Serializers.String);
+    }
 
-    private static FetchBufferMemoryPool GetPool(KafkaConsumer<string, string> consumer) =>
-        (FetchBufferMemoryPool)(typeof(KafkaConsumer<string, string>)
+    private static FetchBufferMemoryPool GetPool(KafkaConsumer<string, string> consumer)
+    {
+        return (FetchBufferMemoryPool)(typeof(KafkaConsumer<string, string>)
             .GetField("_fetchBufferMemoryPool", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!);
+    }
 }

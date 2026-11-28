@@ -103,13 +103,15 @@ public class RecordAccumulatorDequeCacheTests
     }
 
     private static RecordAccumulator CreateAccumulator()
-        => new(new ProducerOptions
+    {
+        return new(new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],
             BufferMemory = ulong.MaxValue,
             BatchSize = 1_048_576,
             LingerMs = 0
         });
+    }
 
     private static Thread StartLookupThread(
         RecordAccumulator accumulator,
@@ -136,7 +138,9 @@ public class RecordAccumulatorDequeCacheTests
     }
 
     private static object GetOrCreateDeque(RecordAccumulator accumulator, string topic, int partition)
-        => GetOrCreateDequeMethod.Invoke(accumulator, [topic, partition])!;
+    {
+        return GetOrCreateDequeMethod.Invoke(accumulator, [topic, partition])!;
+    }
 
     private static void JoinThread(Thread thread, CancellationToken cancellationToken)
     {
@@ -147,10 +151,14 @@ public class RecordAccumulatorDequeCacheTests
     }
 
     private static int GetPartition(object deque)
-        => (int)deque.GetType().GetField("Partition")!.GetValue(deque)!;
+    {
+        return (int)deque.GetType().GetField("Partition")!.GetValue(deque)!;
+    }
 
     private static string GetTopic(object deque)
-        => (string)deque.GetType().GetField("Topic")!.GetValue(deque)!;
+    {
+        return (string)deque.GetType().GetField("Topic")!.GetValue(deque)!;
+    }
 
     private static bool IsCachedForCurrentThread(object deque)
     {

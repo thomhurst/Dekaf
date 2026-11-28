@@ -48,6 +48,7 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
         {
             return;
         }
+
         var message = (state as ErrorMessageWithMemory)?.Message;
         if (ReferenceEquals(Interlocked.CompareExchange(ref _errorMessageOrMemoryOwner, message, state), state))
         {

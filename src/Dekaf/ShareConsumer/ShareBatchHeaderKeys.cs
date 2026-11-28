@@ -41,8 +41,10 @@ internal sealed class ShareBatchHeaderKeys
             {
                 return HeaderProtocol.InternUncachedKey(bytes, hash);
             }
+
             hash = XxHash64.HashToUInt64(bytes.Span);
         }
+
         return _names.TryGetValue(new HashedName(bytes, hash), out name)
             ? name
             : HeaderProtocol.InternUncachedKey(bytes, hash);

@@ -28,20 +28,42 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         _createConnection = connection => new FaultingConnection(this, connection);
     }
 
-    public async ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default) =>
-        _connections.GetValue(await _inner.GetConnectionAsync(brokerId, cancellationToken).ConfigureAwait(false), _createConnection);
-    public async ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default) =>
-        _connections.GetValue(await _inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken).ConfigureAwait(false), _createConnection);
-    public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default) =>
-        _inner.GetConnectionAsync(host, port, cancellationToken);
-    public void RegisterBroker(int brokerId, string host, int port) => _inner.RegisterBroker(brokerId, host, port);
-    public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-        _inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
-    public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default) =>
-        _inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
-    public ValueTask RemoveConnectionAsync(int brokerId) => _inner.RemoveConnectionAsync(brokerId);
-    public ValueTask CloseAllAsync() => _inner.CloseAllAsync();
-    public ValueTask DisposeAsync() => _inner.DisposeAsync();
+    public async ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
+    {
+        return _connections.GetValue(await _inner.GetConnectionAsync(brokerId, cancellationToken).ConfigureAwait(false), _createConnection);
+    }
+    public async ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
+    {
+        return _connections.GetValue(await _inner.GetConnectionByIndexAsync(brokerId, index, cancellationToken).ConfigureAwait(false), _createConnection);
+    }
+    public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
+    {
+        return _inner.GetConnectionAsync(host, port, cancellationToken);
+    }
+    public void RegisterBroker(int brokerId, string host, int port)
+    {
+        _inner.RegisterBroker(brokerId, host, port);
+    }
+    public ValueTask<int> ScaleConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+    {
+        return _inner.ScaleConnectionGroupAsync(brokerId, newCount, cancellationToken);
+    }
+    public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int brokerId, int newCount, CancellationToken cancellationToken = default)
+    {
+        return _inner.ShrinkConnectionGroupAsync(brokerId, newCount, cancellationToken);
+    }
+    public ValueTask RemoveConnectionAsync(int brokerId)
+    {
+        return _inner.RemoveConnectionAsync(brokerId);
+    }
+    public ValueTask CloseAllAsync()
+    {
+        return _inner.CloseAllAsync();
+    }
+    public ValueTask DisposeAsync()
+    {
+        return _inner.DisposeAsync();
+    }
 
     private async ValueTask<TResponse> SendAsync<TRequest, TResponse>(
         IKafkaConnection connection, TRequest request, short apiVersion, CancellationToken cancellationToken)
@@ -173,21 +195,37 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         public int Port => inner.Port;
         public bool IsConnected => inner.IsConnected;
         public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            owner.SendAsync<TRequest, TResponse>(inner, request, apiVersion, cancellationToken);
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return owner.SendAsync<TRequest, TResponse>(inner, request, apiVersion, cancellationToken);
+        }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            owner.SendPipelinedAsync<TRequest, TResponse>(inner, request, apiVersion, callerTimeout: false, cancellationToken);
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return owner.SendPipelinedAsync<TRequest, TResponse>(inner, request, apiVersion, callerTimeout: false, cancellationToken);
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
-            owner.SendPipelinedAsync<TRequest, TResponse>(inner, request, apiVersion, callerTimeout: true, cancellationToken);
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => inner.ConnectAsync(cancellationToken);
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            return owner.SendPipelinedAsync<TRequest, TResponse>(inner, request, apiVersion, callerTimeout: true, cancellationToken);
+        }
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
     }
 }

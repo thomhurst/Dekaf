@@ -346,6 +346,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 "Consumer-aware rebalance listeners require a KafkaConsumer-owned coordinator.",
                 nameof(options));
         }
+
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ConsumerCoordinator>.Instance;
         _getCoordinationConnectionIndex = getConnectionCount is not null
             ? () => GetCoordinationConnectionIndex(getConnectionCount())
@@ -988,6 +989,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 flowControl = ExecutionContext.SuppressFlow();
             }
+
             try
             {
                 Volatile.Write(ref _leaveInProgress, 1);
@@ -996,6 +998,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     ownerReady.TrySetResult();
                 }
+
                 Volatile.Write(ref _leaveOwnerReady, ownerReady);
                 Volatile.Write(ref _pendingLeave, Task.Run(() => LeaveGroupForUnsubscribeAsync(ownerReady.Task)));
             }
@@ -1284,6 +1287,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     UpdateSubscription(topics, subscribedTopicRegex, subscriptionGeneration);
                 }
+
                 return;
             }
 
@@ -1479,6 +1483,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     AfterSubscriptionTopicsUpdatedForTest?.Invoke();
                 }
+
                 return;
             }
         }
@@ -1501,6 +1506,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 .ConfigureAwait(false);
             brokers = _metadataManager.Metadata.GetBrokers();
         }
+
         if (brokers.Count == 0)
         {
             throw new Errors.GroupException(ErrorCode.CoordinatorNotAvailable,
@@ -1948,6 +1954,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         {
             context.Deactivate();
         }
+
         Interlocked.Increment(ref _assignedCallbacksRunning);
         return context;
     }
@@ -2076,6 +2083,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 callback.SubscriptionGeneration = CurrentPublicationSubscriptionGeneration();
             }
+
             if (!reserved)
             {
                 Interlocked.Increment(ref _pendingRebalanceCallbackCount);
@@ -2292,6 +2300,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         partitions = [];
                         _commitTopicGroups[offset.Topic] = partitions;
                     }
+
                     partitions.Add(new OffsetCommitRequestPartition
                     {
                         PartitionIndex = offset.Partition,
@@ -2322,6 +2331,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     commitMemberEpoch = ownershipEpoch;
                 }
+
                 var request = new OffsetCommitRequest
                 {
                     GroupId = _options.GroupId!,
@@ -2549,6 +2559,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                     indexes = [];
                                     _fetchTopicGroups[partition.Topic] = indexes;
                                 }
+
                                 indexes.Add(partition.Partition);
                             }
 
@@ -2641,6 +2652,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                             {
                                                 continue;
                                             }
+
                                             throw CreatePartitionFetchException(topic.Name, partition);
                                         }
 
@@ -2697,6 +2709,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                                 {
                                                     continue;
                                                 }
+
                                                 throw CreatePartitionFetchException(topicName, partition);
                                             }
 
@@ -2780,6 +2793,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         {
                             _coordinatorId = -1;
                         }
+
                         throw;
                     }
                     catch (GroupException ex) when (retryOnFailure && ex.ErrorCode == ErrorCode.UnstableOffsetCommit)
@@ -3423,6 +3437,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         requestSubscriptionGeneration = _deferredHeartbeatAssignmentSubscriptionGeneration;
                         rebalanceStarted = _deferredHeartbeatAssignmentStarted;
                     }
+
                     if (canPublish)
                     {
                         _deferredHeartbeatAssignment = null;
@@ -3432,6 +3447,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     {
                         response = WithAssignment(response, assignment);
                     }
+
                     result = ProcessConsumerGroupHeartbeatResponse(
                         response,
                         isInitial,
@@ -3646,6 +3662,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 partitions = [];
                 byTopic[tp.Topic] = partitions;
             }
+
             partitions.Add(tp.Partition);
         }
 
@@ -3796,6 +3813,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     LogUnknownTopicIdInAssignment(tp.TopicId);
                 }
+
                 unknownTopics++;
                 continue;
             }
@@ -3865,6 +3883,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 Volatile.Write(ref _unresolvedAssignmentSubscriptionGeneration, requestSubscriptionGeneration);
             }
+
             _unresolvedAssignment = unknownTopics > 0 ? assignment : null;
 
             // The heartbeat loop can acknowledge ownership before the poll loop initializes
@@ -3897,10 +3916,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     EnqueueRevokedPartitions(revoked, revocationGeneration, revocationSequence);
                 }
+
                 if (revocationCommitCompletion is not null)
                 {
                     _pendingRevocationCommit = revocationCommitCompletion.Task;
                 }
+
                 if (assignmentCallbacksCompletion is not null)
                 {
                     _pendingAssignmentCallbacks = assignmentCallbacksCompletion.Task;
@@ -3915,6 +3936,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 _unresolvedRefresher.Reset();
             }
+
             _unresolvedRefresher.Request();
         }
 
@@ -4272,6 +4294,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     {
                         Volatile.Write(ref _membershipFenced, 0);
                     }
+
                     if (Volatile.Read(ref _foregroundPollActivityCount) != 0)
                     {
                         RefreshPollDeadline();
@@ -4516,6 +4539,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 {
                     LogHeartbeatStillFailing(ex, transientFailureCount + 1);
                 }
+
                 Volatile.Write(ref _lastHeartbeatFailure, ex.Message);
 
                 if (ex is BrokerVersionException or AuthorizationException or AuthenticationException)
@@ -4934,6 +4958,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 PruneRevocationSequence(queued.Key, queued.Value);
             }
+
             _enqueuedRevocationSequences.Clear();
         }
     }
@@ -5372,6 +5397,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         {
             return;
         }
+
         LogCoordinatorDisposing();
 
         // An unsubscribe's leave still running is cut short; it never throws.

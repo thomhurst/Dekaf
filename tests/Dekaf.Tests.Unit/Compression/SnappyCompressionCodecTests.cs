@@ -342,9 +342,11 @@ public class SnappyCompressionCodecTests
     }
 
     private static ReadOnlySequence<byte> CreateMultiSegmentSequence(byte[] payload, int splitAt = -1)
-        => payload.Length < 2
+    {
+        return payload.Length < 2
             ? new ReadOnlySequence<byte>(payload)
             : SequenceTestHelpers.CreateMultiSegmentSequence(payload, splitAt < 0 ? payload.Length / 2 : splitAt);
+    }
 
     private static int CountXerialBlocks(ReadOnlySpan<byte> compressed)
     {
@@ -364,11 +366,20 @@ public class SnappyCompressionCodecTests
 
     private sealed class InvalidOperationBufferWriter(InvalidOperationException exception) : IBufferWriter<byte>
     {
-        public void Advance(int count) => throw exception;
+        public void Advance(int count)
+        {
+            throw exception;
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) => throw exception;
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            throw exception;
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => throw exception;
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            throw exception;
+        }
     }
 }
 

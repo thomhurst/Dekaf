@@ -314,8 +314,10 @@ public sealed class StreamsStateTests
             get;
         } = [];
 
-        public void Visit(ReadOnlyMemory<byte> key, long windowStart, ReadOnlyMemory<byte> value) =>
+        public void Visit(ReadOnlyMemory<byte> key, long windowStart, ReadOnlyMemory<byte> value)
+        {
             Visited.Add((key.Span[0], windowStart, value.Span[0]));
+        }
     }
 
     private sealed class RecordingCollector : IRecordCollector
@@ -333,8 +335,10 @@ public sealed class StreamsStateTests
             ReadOnlySpan<byte> value,
             bool valueIsNull,
             long timestamp,
-            Headers? headers) =>
+            Headers? headers)
+        {
             Sent.Add((topic, value.ToArray()));
+        }
     }
 
     private sealed class TemporaryDirectory : IDisposable

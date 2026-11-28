@@ -1790,9 +1790,15 @@ public sealed partial class KafkaConnectionTests
             }
         }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -2007,7 +2013,9 @@ public sealed partial class KafkaConnectionTests
         }
 
         public override Task FlushAsync(CancellationToken cancellationToken)
-            => Task.CompletedTask;
+        {
+            return Task.CompletedTask;
+        }
 
         public override int Read(byte[] buffer, int offset, int count)
         {
@@ -2022,10 +2030,14 @@ public sealed partial class KafkaConnectionTests
         }
 
         public override long Seek(long offset, SeekOrigin origin)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void SetLength(long value)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void Write(byte[] buffer, int offset, int count)
         {
@@ -2055,7 +2067,10 @@ public sealed partial class KafkaConnectionTests
         public int DisposeCount => Volatile.Read(ref _disposeCount);
         public Task Disposed => _disposed.Task;
 
-        public void CompletePendingWrite() => _pendingWrite.TrySetResult();
+        public void CompletePendingWrite()
+        {
+            _pendingWrite.TrySetResult();
+        }
 
         public override bool CanRead => false;
         public override bool CanSeek => false;
@@ -2079,28 +2094,40 @@ public sealed partial class KafkaConnectionTests
         }
 
         public override int Read(byte[] buffer, int offset, int count)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override long Seek(long offset, SeekOrigin origin)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void SetLength(long value)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void Write(byte[] buffer, int offset, int count)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override Task WriteAsync(
             byte[] buffer,
             int offset,
             int count,
             CancellationToken cancellationToken)
-            => _pendingWrite.Task;
+        {
+            return _pendingWrite.Task;
+        }
 
         // Deliberately ignores cancellationToken: models an in-flight socket send stalled
         // on a full TCP window, which the connection must never cancel mid-frame.
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-            => new(_pendingWrite.Task);
+        {
+            return new(_pendingWrite.Task);
+        }
 
         protected override void Dispose(bool disposing)
         {
@@ -2187,19 +2214,29 @@ public sealed partial class KafkaConnectionTests
         }
 
         public override int Read(byte[] buffer, int offset, int count)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override long Seek(long offset, SeekOrigin origin)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void SetLength(long value)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public override void Write(byte[] buffer, int offset, int count)
-            => throw new IOException("write failed");
+        {
+            throw new IOException("write failed");
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-            => ValueTask.FromException(new IOException("write failed"));
+        {
+            return ValueTask.FromException(new IOException("write failed"));
+        }
 
         protected override void Dispose(bool disposing)
         {

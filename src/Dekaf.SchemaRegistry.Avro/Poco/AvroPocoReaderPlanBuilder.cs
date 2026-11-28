@@ -19,11 +19,13 @@ internal static class AvroPocoReaderPlanBuilder
         {
             throw new InvalidOperationException("POCO Avro writer schema must be a record.");
         }
+
         if (!string.Equals(writerSchema.Fullname, TCodec.FullName, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"Writer record '{writerSchema.Fullname}' is incompatible with generated POCO record '{TCodec.FullName}'.");
         }
+
         return BuildRecord(writerSchema, TCodec.Fields.Span);
     }
 
@@ -51,6 +53,7 @@ internal static class AvroPocoReaderPlanBuilder
                 throw new InvalidOperationException(
                     $"More than one writer field resolves to generated POCO field '{readerField.Name}'.");
             }
+
             var writerNode = BuildNode(writerField.Schema, readerField.Type);
             operations[writerIndex] = new AvroPocoReadOperation(readerIndex, writerNode);
             matched[readerIndex] = true;
@@ -118,10 +121,12 @@ internal static class AvroPocoReaderPlanBuilder
                     requiresWriterUnionDispatch = true;
                     continue;
                 }
+
                 branches[index] = BuildNode(writerBranch, readerBranches[readerBranchIndex]);
                 branches[index].ReaderUnionBranchIndex = readerBranchIndex;
                 requiresWriterUnionDispatch |= branches[index].RequiresWriterUnionDispatch;
             }
+
             return new AvroPocoReadNode(AvroPocoTypeKind.Union)
             {
                 Branches = branches,
@@ -209,10 +214,12 @@ internal static class AvroPocoReaderPlanBuilder
 
             return BuildNode(writer.Child!, reader);
         }
+
         if (logicalKind == AvroPocoTypeKind.Decimal && !DecimalMatches(writer, reader))
         {
             throw Incompatible(writer, reader);
         }
+
         return new AvroPocoReadNode(logicalKind)
         {
             FixedSize = GetFixedSize(writer.Child!)
@@ -302,6 +309,7 @@ internal static class AvroPocoReaderPlanBuilder
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -312,10 +320,12 @@ internal static class AvroPocoReaderPlanBuilder
             {
                 return IsCompatible(writer.Child!, reader);
             }
+
             if (reader.Kind != logicalKind)
             {
                 return !IsLogicalKind(reader.Kind) && IsCompatible(writer.Child!, reader);
             }
+
             return logicalKind != AvroPocoTypeKind.Decimal || DecimalMatches(writer, reader);
         }
 
@@ -458,6 +468,7 @@ internal static class AvroPocoReaderPlanBuilder
         {
             nodes[index] = BuildSkipNode(fields[index].Schema, records);
         }
+
         return nodes;
     }
 
@@ -471,6 +482,7 @@ internal static class AvroPocoReaderPlanBuilder
         {
             nodes[index] = BuildSkipNode(branches[index], records);
         }
+
         return nodes;
     }
 
@@ -482,6 +494,7 @@ internal static class AvroPocoReaderPlanBuilder
         {
             map[writerIndex] = readerSymbols.IndexOf(symbols[writerIndex]);
         }
+
         return map;
     }
 

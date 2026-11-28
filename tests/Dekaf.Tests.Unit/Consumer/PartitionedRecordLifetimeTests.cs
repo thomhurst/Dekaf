@@ -597,14 +597,19 @@ public sealed class PartitionedRecordLifetimeTests
         return pending;
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class BorrowingReplacementInterceptor : IConsumerInterceptor<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>
     {
         public ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> OnConsume(
             ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> result)
-            => new(result.Topic, result.Partition, result.Offset, result.Key, result.Value, result.Headers,
+        {
+            return new(result.Topic, result.Partition, result.Offset, result.Key, result.Value, result.Headers,
                 result.Timestamp.ToUnixTimeMilliseconds(), result.TimestampType, result.LeaderEpoch);
+        }
 
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
@@ -624,8 +629,14 @@ public sealed class PartitionedRecordLifetimeTests
             }
             return equal;
         }
-        public override bool Equals(object? obj) => obj is BorrowedKey other && Equals(other);
-        public override int GetHashCode() => Bytes.IsEmpty ? 0 : Bytes.Span[0];
+        public override bool Equals(object? obj)
+        {
+            return obj is BorrowedKey other && Equals(other);
+        }
+        public override int GetHashCode()
+        {
+            return Bytes.IsEmpty ? 0 : Bytes.Span[0];
+        }
         public static bool operator ==(BorrowedKey left, BorrowedKey right)
         {
             return left.Equals(right);
@@ -638,14 +649,19 @@ public sealed class PartitionedRecordLifetimeTests
 
     private sealed class BorrowedKeyDeserializer(TaskCompletionSource sameKeyFound) : IDeserializer<BorrowedKey>
     {
-        public BorrowedKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => new(data, sameKeyFound);
+        public BorrowedKey Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return new(data, sameKeyFound);
+        }
     }
 
     private sealed class RebalanceConsumer(Func<CancellationToken, IAsyncEnumerable<ConsumeBatch<string, string>>> fetch)
         : PartitionedConsumerRuntimeTests.TestConsumer
     {
         public override IAsyncEnumerable<ConsumeBatch<string, string>> ConsumeBatchAsync(CancellationToken cancellationToken = default)
-            => fetch(cancellationToken);
+        {
+            return fetch(cancellationToken);
+        }
     }
 
     private sealed class ReusedMemory : IPooledMemory

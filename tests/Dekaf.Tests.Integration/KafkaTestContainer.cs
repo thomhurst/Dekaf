@@ -80,13 +80,19 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// Hook to customize the <see cref="KafkaBuilder"/> before the container is built.
     /// Subclasses can override to add environment variables (e.g., SASL configuration).
     /// </summary>
-    protected virtual KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => builder;
+    protected virtual KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return builder;
+    }
 
     /// <summary>
     /// Hook called after the container is started and ready for TCP connections.
     /// Subclasses can override for post-startup setup (e.g., creating SCRAM credentials).
     /// </summary>
-    protected virtual ValueTask OnAfterInitializeAsync() => default;
+    protected virtual ValueTask OnAfterInitializeAsync()
+    {
+        return default;
+    }
 
     /// <summary>
     /// Creates an admin client configured for this container.
@@ -290,7 +296,10 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
     /// Hook for subclasses to apply transport security (e.g. TLS) to admin clients the base class
     /// builds. The default applies none.
     /// </summary>
-    protected virtual AdminClientBuilder ApplyTransportSecurity(AdminClientBuilder builder) => builder;
+    protected virtual AdminClientBuilder ApplyTransportSecurity(AdminClientBuilder builder)
+    {
+        return builder;
+    }
 
     /// <summary>
     /// Builds an admin client authenticated with the given SCRAM mechanism, used to verify SCRAM

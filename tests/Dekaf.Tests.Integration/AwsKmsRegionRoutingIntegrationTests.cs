@@ -46,28 +46,37 @@ public sealed class AwsKmsRegionRoutingIntegrationTests
 
     private sealed class LoopbackHttpClientFactory(int port) : HttpClientFactory
     {
-        public override HttpClient CreateHttpClient(IClientConfig clientConfig) => new(new SocketsHttpHandler
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig)
         {
-            UseProxy = false,
-            // Preserve the SDK's URL and signing; route the socket to the test server.
-            ConnectCallback = async (_, cancellationToken) =>
+            return new(new SocketsHttpHandler
             {
-                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-                try
+                UseProxy = false,
+                // Preserve the SDK's URL and signing; route the socket to the test server.
+                ConnectCallback = async (_, cancellationToken) =>
                 {
-                    await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, port), cancellationToken);
-                    return new NetworkStream(socket, ownsSocket: true);
+                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                    try
+                    {
+                        await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, port), cancellationToken);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
                 }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            }
-        });
+            });
+        }
 
-        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig) => false;
-        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig) => true;
+        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig)
+        {
+            return false;
+        }
+        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig)
+        {
+            return true;
+        }
     }
 
     private sealed class LoopbackKmsEndpoint : IAsyncDisposable

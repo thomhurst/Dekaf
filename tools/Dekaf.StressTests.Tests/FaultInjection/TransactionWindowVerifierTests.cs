@@ -196,9 +196,13 @@ public class TransactionWindowVerifierTests
         await Assert.That(exitCode).IsEqualTo(1);
     }
 
-    private static TransactionOutcome Outcome(long transactionId, TransactionOutcomeKind kind) =>
-        new(transactionId, kind);
+    private static TransactionOutcome Outcome(long transactionId, TransactionOutcomeKind kind)
+    {
+        return new(transactionId, kind);
+    }
 
-    private static VisibleTransactionRecord[] Records(long transactionId, params int[] indexes) =>
-        [.. indexes.Select(index => new VisibleTransactionRecord(transactionId, index))];
+    private static VisibleTransactionRecord[] Records(long transactionId, params int[] indexes)
+    {
+        return [.. indexes.Select(index => new VisibleTransactionRecord(transactionId, index))];
+    }
 }

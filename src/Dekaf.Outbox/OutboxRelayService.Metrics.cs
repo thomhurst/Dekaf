@@ -23,6 +23,7 @@ public sealed partial class OutboxRelayService
         {
             return;
         }
+
         lock (_metricsLeaseLock)
         {
             if (OwnsBucket(0))
@@ -55,6 +56,7 @@ public sealed partial class OutboxRelayService
         {
             return;
         }
+
         lock (_metricsLeaseLock)
         {
             Volatile.Write(ref _metricsLease, null);
@@ -80,6 +82,7 @@ public sealed partial class OutboxRelayService
                 // metrics store cannot run on the publication thread.
                 sampling = Task.Run(() => CollectPendingMetricsAsync(metricsStore, samplingCancellation.Token), CancellationToken.None);
             }
+
             await RunRelayAsync(stoppingToken).ConfigureAwait(false);
         }
         finally
@@ -208,10 +211,12 @@ public sealed partial class OutboxRelayService
             {
                 _observedPublishFinished = _timeProvider.GetTimestamp();
             }
+
             if (measurePublish)
             {
                 RecordPublishResult(result, cancellationToken);
             }
+
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -224,6 +229,7 @@ public sealed partial class OutboxRelayService
             {
                 OutboxMetrics.Record(OutboxMetrics.Failures, _metrics, 1);
             }
+
             throw;
         }
         finally

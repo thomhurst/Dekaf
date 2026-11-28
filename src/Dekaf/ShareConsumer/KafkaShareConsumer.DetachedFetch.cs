@@ -21,6 +21,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             context = new KafkaRequestWriteContext(default);
             contexts.Add(brokerId, context);
         }
+
         return context;
     }
 
@@ -43,6 +44,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             fetchContext.MarkWriteStarted();
         }
+
         return SendHostedRequestAsync<ShareFetchRequest, ShareFetchResponse>(
             connection, request, version, requestContext, cancellationToken);
     }
@@ -74,10 +76,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 throw;
             }
         }
+
         if (resumed)
         {
             ForgetDetachedCancellation(results);
         }
+
         return results;
     }
 
@@ -117,11 +121,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         var results = await Task.WhenAll(detached.Tasks).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!ReferenceEquals(_detachedFetch, detached) || detached.Results is not null)
         {
             return;
         }
+
         ForgetDetachedCancellation(results);
         detached.Results = results;
         ReturnPollPartitionGroups();
@@ -144,6 +150,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         try
         {
             await SettleDetachedFetchAsync(cancellationToken).ConfigureAwait(false);
@@ -152,6 +159,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             LogFlushAcksFailed(ex);
         }
+
         AbandonDetachedFetch();
     }
 
@@ -165,6 +173,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         if (detached.Results is null)
         {
             // In-flight requests still read the routing scratch and acknowledgement lists.
@@ -180,6 +189,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 TaskScheduler.Default);
             return;
         }
+
         new ShareFetchResponseScope(detached.Tasks).Dispose();
     }
 

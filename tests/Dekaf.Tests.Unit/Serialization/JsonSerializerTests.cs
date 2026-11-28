@@ -12,8 +12,10 @@ public class JsonSerializerTests
 {
     private static SerializationContext CreateContext(
         string topic = "test",
-        SerializationComponent component = SerializationComponent.Value) =>
-        new() { Topic = topic, Component = component };
+        SerializationComponent component = SerializationComponent.Value)
+    {
+        return new() { Topic = topic, Component = component };
+    }
 
     #region Basic Roundtrip Tests
 
@@ -577,7 +579,10 @@ public class JsonSerializerTests
     {
         private readonly byte[] _buffer = new byte[capacity];
 
-        public void Advance(int count) => throw new InvalidOperationException("destination failed");
+        public void Advance(int count)
+        {
+            throw new InvalidOperationException("destination failed");
+        }
 
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
@@ -589,7 +594,10 @@ public class JsonSerializerTests
             return _buffer;
         }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return GetMemory(sizeHint).Span;
+        }
     }
 
     private sealed class ThrowingPayloadConverter : JsonConverter<ThrowingPayload>
@@ -597,8 +605,10 @@ public class JsonSerializerTests
         public override ThrowingPayload Read(
             ref Utf8JsonReader reader,
             Type typeToConvert,
-            JsonSerializerOptions options) =>
+            JsonSerializerOptions options)
+        {
             throw new NotSupportedException();
+        }
 
         public override void Write(Utf8JsonWriter writer, ThrowingPayload value, JsonSerializerOptions options)
         {

@@ -26,11 +26,13 @@ public class MessageFailureContextBenchmarks
     private readonly Exception _processingException = new InvalidOperationException("Processing failed");
 
     [Benchmark]
-    public MessageFailureContext<string, string> Create() =>
-        new(
+    public MessageFailureContext<string, string> Create()
+    {
+        return new(
             _result,
             _processingException,
             attemptNumber: 1,
             failureCount: 1,
             MessageFailureStage.Processing);
+    }
 }

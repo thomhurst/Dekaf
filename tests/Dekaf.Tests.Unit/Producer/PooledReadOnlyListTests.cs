@@ -201,9 +201,15 @@ public class PooledReadOnlyListTests
 
         public bool IsReadOnly => true;
 
-        public IEnumerator<int> GetEnumerator() => _items.GetEnumerator();
+        public IEnumerator<int> GetEnumerator()
+        {
+            return _items.GetEnumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
 
         public void CopyTo(int[] array, int arrayIndex)
         {
@@ -214,20 +220,38 @@ public class PooledReadOnlyListTests
             }
         }
 
-        public bool Contains(int item) => _items.Contains(item);
+        public bool Contains(int item)
+        {
+            return _items.Contains(item);
+        }
 
-        public void Add(int item) => throw new NotSupportedException();
+        public void Add(int item)
+        {
+            throw new NotSupportedException();
+        }
 
-        public void Clear() => throw new NotSupportedException();
+        public void Clear()
+        {
+            throw new NotSupportedException();
+        }
 
-        public bool Remove(int item) => throw new NotSupportedException();
+        public bool Remove(int item)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class DisposeThrowingEnumerable : IEnumerable<int>
     {
-        public IEnumerator<int> GetEnumerator() => new Enumerator();
+        public IEnumerator<int> GetEnumerator()
+        {
+            return new Enumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
 
         private sealed class Enumerator : IEnumerator<int>
         {
@@ -237,19 +261,34 @@ public class PooledReadOnlyListTests
 
             object System.Collections.IEnumerator.Current => Current;
 
-            public bool MoveNext() => ++_current < 2;
+            public bool MoveNext()
+            {
+                return ++_current < 2;
+            }
 
-            public void Reset() => throw new NotSupportedException();
+            public void Reset()
+            {
+                throw new NotSupportedException();
+            }
 
-            public void Dispose() => throw new InvalidOperationException("dispose failed");
+            public void Dispose()
+            {
+                throw new InvalidOperationException("dispose failed");
+            }
         }
     }
 
     private sealed class EnumerationAndDisposeThrowingEnumerable : IEnumerable<int>
     {
-        public IEnumerator<int> GetEnumerator() => new Enumerator();
+        public IEnumerator<int> GetEnumerator()
+        {
+            return new Enumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
 
         private sealed class Enumerator : IEnumerator<int>
         {
@@ -269,9 +308,15 @@ public class PooledReadOnlyListTests
                 throw new ArgumentException("enumeration failed");
             }
 
-            public void Reset() => throw new NotSupportedException();
+            public void Reset()
+            {
+                throw new NotSupportedException();
+            }
 
-            public void Dispose() => throw new InvalidOperationException("dispose failed");
+            public void Dispose()
+            {
+                throw new InvalidOperationException("dispose failed");
+            }
         }
     }
 }

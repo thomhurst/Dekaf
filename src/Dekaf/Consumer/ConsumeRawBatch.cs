@@ -278,6 +278,7 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
                 {
                     pending.BufferCurrentForRedelivery();
                 }
+
                 return false;
             }
 

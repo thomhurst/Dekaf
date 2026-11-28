@@ -56,6 +56,8 @@ internal sealed class CleanupFailureCollector
         }
     }
 
-    private void AddFailure(string operation, Exception exception) =>
+    private void AddFailure(string operation, Exception exception)
+    {
         _failures.Add(new InvalidOperationException($"{operation} failed.", exception));
+    }
 }

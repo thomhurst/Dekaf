@@ -79,6 +79,7 @@ internal sealed class IncrementalBatchBuffer
             {
                 capacity = checked(capacity + segment.Buffer.Length);
             }
+
             return capacity;
         }
     }

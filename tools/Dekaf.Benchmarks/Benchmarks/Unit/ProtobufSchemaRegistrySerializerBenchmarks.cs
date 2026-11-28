@@ -128,7 +128,10 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
     }
 
     [Benchmark]
-    public ValueTask PrepareCached() => _serializer.PrepareAsync(_value, _context);
+    public ValueTask PrepareCached()
+    {
+        return _serializer.PrepareAsync(_value, _context);
+    }
 
     private static ValidationEnvelope CreateValidatedValue()
     {
@@ -163,28 +166,38 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => Task.FromResult(new RegisteredSchema
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new RegisteredSchema
             {
                 Id = 1,
                 Subject = subject,
                 Version = 1,
                 Schema = LatestSchema
             });
+        }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
             Schema schema,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(new RegisteredSchema
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new RegisteredSchema
             {
                 Id = 1,
                 Guid = "89791762-2336-4186-9674-299b90a802e2",
@@ -192,29 +205,44 @@ public class ProtobufSchemaRegistrySerializerBenchmarks
                 Version = 1,
                 Schema = schema
             });
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

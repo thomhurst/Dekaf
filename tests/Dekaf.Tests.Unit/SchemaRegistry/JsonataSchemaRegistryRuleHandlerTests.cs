@@ -305,8 +305,9 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
 
     private static SchemaRegistryRuleContext CreateContext(
         Schema schema,
-        SchemaRegistryPayloadFormat payloadFormat = SchemaRegistryPayloadFormat.Json) =>
-        new()
+        SchemaRegistryPayloadFormat payloadFormat = SchemaRegistryPayloadFormat.Json)
+    {
+        return new()
         {
             Topic = "orders",
             Component = SerializationComponent.Value,
@@ -315,6 +316,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
             Schema = schema,
             PayloadFormat = payloadFormat
         };
+    }
 
     private sealed class MigrationRegistryClient(Schema writer, Schema reader) : ISchemaRegistryClient
     {
@@ -333,48 +335,74 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
             Schema = reader
         };
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(id == 1 ? _writer.Schema : _reader.Schema);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(id == 1 ? _writer.Schema : _reader.Schema);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => Task.FromResult(_reader);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_reader);
+        }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
             Schema schema,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(_writer);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(_writer);
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

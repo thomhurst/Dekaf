@@ -81,25 +81,31 @@ public sealed class ConsumerDiagnosticSnapshotTests
         await Assert.That(snapshot.ConnectionReapEvents[0].IdleDurationMs).IsEqualTo(540_010);
     }
 
-    private static TField GetField<TField>(KafkaConsumer<string, string> consumer, string name) =>
-        (TField)(typeof(KafkaConsumer<string, string>)
+    private static TField GetField<TField>(KafkaConsumer<string, string> consumer, string name)
+    {
+        return (TField)(typeof(KafkaConsumer<string, string>)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
             ?.GetValue(consumer)
             ?? throw new InvalidOperationException($"Could not read {name}."));
+    }
 
-    private static void SetField<TField>(KafkaConsumer<string, string> consumer, string name, TField value) =>
+    private static void SetField<TField>(KafkaConsumer<string, string> consumer, string name, TField value)
+    {
         (typeof(KafkaConsumer<string, string>)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"Could not find {name}."))
         .SetValue(consumer, value);
+    }
 
     private static void EnqueuePendingFetch(
         KafkaConsumer<string, string> consumer,
-        PendingFetchData pending) =>
+        PendingFetchData pending)
+    {
         (typeof(KafkaConsumer<string, string>)
             .GetMethod("EnqueuePendingFetch", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Could not find EnqueuePendingFetch."))
         .Invoke(consumer, [pending]);
+    }
 
     private static void RecordConnectionReap(
         KafkaConsumer<string, string> consumer,

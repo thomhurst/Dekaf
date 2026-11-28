@@ -112,22 +112,27 @@ public sealed class OAuthBearerClientAssertionOptions
         {
             throw new InvalidOperationException("OAuth client-assertion token endpoint is required");
         }
+
         if (string.IsNullOrWhiteSpace(ClientId))
         {
             throw new InvalidOperationException("OAuth client-assertion client ID is required");
         }
+
         if (string.IsNullOrWhiteSpace(Audience))
         {
             throw new InvalidOperationException("OAuth client-assertion audience is required");
         }
+
         if (PrivateKey is null)
         {
             throw new InvalidOperationException("OAuth client-assertion private key is required");
         }
+
         if (AssertionLifetime <= TimeSpan.Zero)
         {
             throw new InvalidOperationException("OAuth client-assertion lifetime must be positive");
         }
+
         if (TokenRefreshBufferSeconds < 0)
         {
             throw new InvalidOperationException("OAuth client-assertion token refresh buffer must be non-negative");

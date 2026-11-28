@@ -307,7 +307,9 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
         }
         protected override ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
             ShareMessageFailureContext<string, string> context, CancellationToken cancellationToken)
-            => new(MessageFailureDisposition.Retry);
+        {
+            return new(MessageFailureDisposition.Retry);
+        }
     }
 
     private sealed class RenewedWorker(IKafkaShareConsumer<string, string> consumer, string topic, Task renewed)
@@ -340,7 +342,9 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
     {
         protected override IEnumerable<string> Topics => [topic];
         protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
-            => ValueTask.FromException(new ProcessingException());
+        {
+            return ValueTask.FromException(new ProcessingException());
+        }
     }
 
     private sealed class ProcessingException : Exception;

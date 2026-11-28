@@ -21,6 +21,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
             ArgumentNullException.ThrowIfNull(spec);
             requests.Add(groupId, ValidateDistinctPartitions(spec.TopicPartitions, nameof(groupSpecs)));
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         var opts = options ?? new ListShareGroupOffsetsOptions();
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
@@ -28,6 +29,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         {
             return new(new Dictionary<string, ShareGroupOffsetsResult>(StringComparer.Ordinal));
         }
+
         ThrowIfShareOffsetQueryDeadlineExpired(opts.TimeoutMs);
         return ExecuteWithTimeoutAsync(token => ListShareGroupOffsetsCoreAsync(requests, token),
             opts.TimeoutMs, nameof(ListShareGroupOffsetsAsync), cancellationToken);
@@ -45,6 +47,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 results.Add(groupId, ShareGroupOffsetsError(groupId, ErrorCode.None));
                 continue;
             }
+
             IReadOnlyList<DescribeShareGroupOffsetsRequestTopic>? topics = null;
             if (partitions is not null)
             {
@@ -55,17 +58,22 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     {
                         byTopic.Add(partition.Topic, indexes = []);
                     }
+
                     indexes.Add(partition.Partition);
                 }
+
                 var topicList = new List<DescribeShareGroupOffsetsRequestTopic>(byTopic.Count);
                 foreach (var (topic, indexes) in byTopic)
                 {
                     topicList.Add(new() { TopicName = topic, Partitions = indexes });
                 }
+
                 topics = topicList;
             }
+
             requestGroups.Add(groupId, new() { GroupId = groupId, Topics = topics });
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (requestGroups.Count == 0)
         {
@@ -86,6 +94,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                     {
                         continue;
                     }
+
                     try
                     {
                         var coordinator = await FindGroupCoordinatorAsync(groupId, attemptToken).ConfigureAwait(false);
@@ -93,6 +102,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                         {
                             byCoordinator.Add(coordinator, groups = []);
                         }
+
                         groups.Add(request);
                     }
                     catch (Exception exception) when (IsShareOffsetQueryFailure(exception, attemptToken))
@@ -100,6 +110,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                         CaptureFailure(groupId, exception);
                     }
                 }
+
                 foreach (var (coordinator, groups) in byCoordinator)
                 {
                     try
@@ -119,6 +130,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                                 responseGroups[group.GroupId] = null;
                             }
                         }
+
                         foreach (var request in groups)
                         {
                             if (!responseGroups.TryGetValue(request.GroupId, out var found) || found is null)
@@ -127,6 +139,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                                     "The broker returned missing or duplicate group outcomes.");
                                 continue;
                             }
+
                             if (found.ErrorCode.IsRetriable())
                             {
                                 failures[request.GroupId] = ShareGroupOffsetsError(request.GroupId, found.ErrorCode, found.ErrorMessage);
@@ -149,6 +162,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                         }
                     }
                 }
+
                 if (retryFailure is not null)
                 {
                     throw retryFailure;
@@ -185,12 +199,14 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 }
             }
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         var ordered = new Dictionary<string, ShareGroupOffsetsResult>(requests.Count, StringComparer.Ordinal);
         foreach (var groupId in requests.Keys)
         {
             ordered.Add(groupId, results[groupId]);
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         return ordered;
     }
@@ -226,6 +242,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         {
             return ShareGroupOffsetsError(group.GroupId, group.ErrorCode, group.ErrorMessage);
         }
+
         var offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>();
         var requested = selected is null ? null : new HashSet<TopicPartition>(selected);
         foreach (var topic in group.Topics)
@@ -237,6 +254,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 {
                     continue;
                 }
+
                 var duplicate = offsets.ContainsKey(key);
                 offsets[key] = new ShareGroupOffsetDescription
                 {
@@ -249,6 +267,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 };
             }
         }
+
         if (selected is not null)
         {
             foreach (var key in selected)
@@ -266,6 +285,7 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
                 }
             }
         }
+
         return new() { GroupId = group.GroupId, ErrorCode = group.ErrorCode, ErrorMessage = group.ErrorMessage, Offsets = offsets };
     }
 }

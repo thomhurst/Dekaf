@@ -4,13 +4,16 @@ namespace Dekaf.Tests.Unit.Producer;
 
 public class ProduceAllCompletionTests
 {
-    private static RecordMetadata Metadata(int offset) => new()
+    private static RecordMetadata Metadata(int offset)
     {
-        Topic = "test-topic",
-        Partition = 0,
-        Offset = offset,
-        Timestamp = DateTimeOffset.UnixEpoch
-    };
+        return new()
+        {
+            Topic = "test-topic",
+            Partition = 0,
+            Offset = offset,
+            Timestamp = DateTimeOffset.UnixEpoch
+        };
+    }
 
     [Test]
     public async Task AllSynchronousCompletions_ReturnsResultsInOrder()

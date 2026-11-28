@@ -85,16 +85,22 @@ public sealed class OutboxRelationalLeaseTests
         }
     }
 
-    private static OutboxLeaseRequest Request(string relayId) => new()
+    private static OutboxLeaseRequest Request(string relayId)
     {
-        RelayId = relayId,
-        BucketCount = BucketCount,
-        LeaseDuration = TimeSpan.FromMinutes(10)
-    };
+        return new()
+        {
+            RelayId = relayId,
+            BucketCount = BucketCount,
+            LeaseDuration = TimeSpan.FromMinutes(10)
+        };
+    }
 
     public sealed class Context(DbContextOptions<Context> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 
     /// <summary>
@@ -123,7 +129,10 @@ public sealed class OutboxRelationalLeaseTests
             Volatile.Write(ref _match, match);
         }
 
-        public void Open() => Volatile.Read(ref _open).TrySetResult();
+        public void Open()
+        {
+            Volatile.Read(ref _open).TrySetResult();
+        }
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result,

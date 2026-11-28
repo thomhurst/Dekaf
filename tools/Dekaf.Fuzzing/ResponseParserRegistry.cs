@@ -63,8 +63,10 @@ internal static class ResponseParserRegistry
     public static bool TryGet(
         ApiKey apiKey,
         short version,
-        out ResponseParserRegistration registration) =>
-        RegistrationsBySelection.TryGetValue((apiKey, version), out registration!);
+        out ResponseParserRegistration registration)
+    {
+        return RegistrationsBySelection.TryGetValue((apiKey, version), out registration!);
+    }
 
     private static ResponseParserRegistration CreateRegistration(Type responseType)
     {
@@ -80,9 +82,11 @@ internal static class ResponseParserRegistry
             parser);
     }
 
-    private static T GetStaticProperty<T>(Type type, string propertyName) =>
-        (T)(type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+    private static T GetStaticProperty<T>(Type type, string propertyName)
+    {
+        return (T)(type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? throw new InvalidOperationException($"{type.FullName} has no static {propertyName} property."));
+    }
 
     private sealed class ResponseParser<TResponse> : IResponseParser
         where TResponse : IKafkaResponse

@@ -1458,8 +1458,10 @@ public sealed partial class ConsumeOneFastPathTests
 
     private sealed class InvalidDataThrowingDeserializer : IDeserializer<string>
     {
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidDataException("user deserializer failed");
+        }
     }
 
     private sealed class InvalidDataThrowingAsyncDeserializer : IAsyncDeserializer<string>
@@ -1468,7 +1470,9 @@ public sealed partial class ConsumeOneFastPathTests
             ReadOnlyMemory<byte> data,
             SerializationContext context,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromException<string>(new InvalidDataException("async user deserializer failed"));
+        {
+            return ValueTask.FromException<string>(new InvalidDataException("async user deserializer failed"));
+        }
     }
 
     private sealed class CancellationThrowingAsyncDeserializer : IAsyncDeserializer<string>
@@ -1477,7 +1481,9 @@ public sealed partial class ConsumeOneFastPathTests
             ReadOnlyMemory<byte> data,
             SerializationContext context,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromException<string>(new OperationCanceledException(cancellationToken));
+        {
+            return ValueTask.FromException<string>(new OperationCanceledException(cancellationToken));
+        }
     }
 
     private sealed class HeaderMutatingStringDeserializer(bool addMarker) :
@@ -1537,7 +1543,10 @@ public sealed partial class ConsumeOneFastPathTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 
     private sealed class CompletedAsyncStringDeserializer : IAsyncDeserializer<string>
@@ -1545,8 +1554,10 @@ public sealed partial class ConsumeOneFastPathTests
         public ValueTask<string> DeserializeAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(Encoding.UTF8.GetString(data.Span));
+        }
     }
 
     private sealed class HeaderValueCapturingStringDeserializer :
@@ -1655,7 +1666,10 @@ public sealed partial class ConsumeOneFastPathTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public void ReleasePreparation() => _release.TrySetResult();
+        public void ReleasePreparation()
+        {
+            _release.TrySetResult();
+        }
     }
 
     private sealed class PreparationNotRequiredStringDeserializer
@@ -1669,8 +1683,10 @@ public sealed partial class ConsumeOneFastPathTests
             get; private set;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            Encoding.UTF8.GetString(data.Span);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Encoding.UTF8.GetString(data.Span);
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -1735,8 +1751,10 @@ public sealed partial class ConsumeOneFastPathTests
             get; private set;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("Prepared deserializer must use TryDeserialize.");
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -1779,8 +1797,10 @@ public sealed partial class ConsumeOneFastPathTests
             get; private set;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("Prepared deserializer must use TryDeserialize.");
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -1817,7 +1837,9 @@ public sealed partial class ConsumeOneFastPathTests
             ReadOnlyMemory<byte> data,
             SerializationContext context,
             CancellationToken cancellationToken = default)
-            => callback(data, context, cancellationToken);
+        {
+            return callback(data, context, cancellationToken);
+        }
     }
 
     private sealed class TrackingPooledMemory(Action onDispose) : IPooledMemory
@@ -2057,11 +2079,13 @@ public sealed partial class ConsumeOneFastPathTests
     }
 
     private static Record CreateRecord(int offsetDelta, string key, string value, Header[]? headers = null)
-        => CreateRecord(
+    {
+        return CreateRecord(
             offsetDelta,
             Encoding.UTF8.GetBytes(key),
             Encoding.UTF8.GetBytes(value),
             headers);
+    }
 
     private static Record CreateRecord(
         int offsetDelta,
@@ -2115,7 +2139,10 @@ public sealed partial class ConsumeOneFastPathTests
             }
         }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class CapturingLoggerFactory : ILoggerFactory
@@ -2136,8 +2163,10 @@ public sealed partial class ConsumeOneFastPathTests
         {
         }
 
-        public CapturingLogger GetLogger() =>
-            _logger ?? throw new InvalidOperationException("CreateLogger was never called.");
+        public CapturingLogger GetLogger()
+        {
+            return _logger ?? throw new InvalidOperationException("CreateLogger was never called.");
+        }
     }
 
     private sealed class CapturingLogger : ILogger
@@ -2147,9 +2176,15 @@ public sealed partial class ConsumeOneFastPathTests
             get;
         } = [];
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,

@@ -155,10 +155,14 @@ public sealed class MalformedRecordTailConsumeTests
 
     private static ConcurrentDictionary<TopicPartition, long> GetDictionary(
         KafkaConsumer<string, string> consumer,
-        string name) =>
-        (ConcurrentDictionary<TopicPartition, long>)GetField(name).GetValue(consumer)!;
+        string name)
+    {
+        return (ConcurrentDictionary<TopicPartition, long>)GetField(name).GetValue(consumer)!;
+    }
 
-    private static FieldInfo GetField(string name) =>
-        typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+    private static FieldInfo GetField(string name)
+    {
+        return typeof(KafkaConsumer<string, string>).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException($"{name} field not found");
+    }
 }

@@ -277,7 +277,10 @@ internal sealed class LeakGateCounters
     public int FailedBatches => Volatile.Read(ref FailedBatchCount);
     public bool StopRequested => Volatile.Read(ref _stopRequested) != 0;
 
-    public void RequestStop() => Volatile.Write(ref _stopRequested, 1);
+    public void RequestStop()
+    {
+        Volatile.Write(ref _stopRequested, 1);
+    }
 }
 
 /// <summary>Per-appender outcome from <see cref="LeakGateHarness.RunAppenderAsync"/>.</summary>

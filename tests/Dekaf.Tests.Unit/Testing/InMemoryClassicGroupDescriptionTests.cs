@@ -70,9 +70,14 @@ public sealed class InMemoryClassicGroupDescriptionTests
                 throw new ArgumentOutOfRangeException(nameof(index));
             }
         }
-        public IEnumerator<ClassicGroupMemberDescription> GetEnumerator() =>
-            ((IEnumerable<ClassicGroupMemberDescription>)Array.Empty<ClassicGroupMemberDescription>()).GetEnumerator();
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public IEnumerator<ClassicGroupMemberDescription> GetEnumerator()
+        {
+            return ((IEnumerable<ClassicGroupMemberDescription>)Array.Empty<ClassicGroupMemberDescription>()).GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     [Test]

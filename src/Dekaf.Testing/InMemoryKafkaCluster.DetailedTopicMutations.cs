@@ -13,6 +13,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return ErrorCode.TopicAlreadyExists;
             }
+
             var partitions = topic.NumPartitions == -1 ? _options.DefaultPartitionCount : topic.NumPartitions;
             if (topic.Assignments is { Count: > 0 } assignments)
             {
@@ -20,6 +21,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     return ErrorCode.InvalidRequest;
                 }
+
                 partitions = assignments.Count;
                 foreach (var assignment in assignments)
                 {
@@ -40,6 +42,7 @@ public sealed partial class InMemoryKafkaCluster
                 var configs = topic.Configs?.ToDictionary(static config => config.Name, static config => config.Value!);
                 EnsureTopic(topic.Name, partitions, configs);
             }
+
             return ErrorCode.None;
         }
     }
@@ -57,6 +60,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return ErrorCode.NoReassignmentInProgress;
             }
+
             return replicas.Length == 1 && replicas[0] == 0 ? ErrorCode.None : ErrorCode.InvalidReplicaAssignment;
         }
     }

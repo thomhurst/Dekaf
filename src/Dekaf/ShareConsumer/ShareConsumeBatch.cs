@@ -56,6 +56,7 @@ public readonly struct ShareBatchHeaders
             {
                 return false;
             }
+
             var reader = new KafkaProtocolReader(_bytes[_position..]);
             var key = reader.ReadContiguousMemorySlice(reader.ReadVarInt());
             var valueLength = reader.ReadVarInt();
@@ -187,6 +188,7 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
         {
             throw new ArgumentException("The record does not belong to this batch.", nameof(record));
         }
+
         _storage.Acknowledge(record.Index, type);
     }
 
@@ -197,11 +199,13 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
         {
             return;
         }
+
         _nextIndex |= int.MinValue;
         if (_replayIndices is not null)
         {
             ArrayPool<int>.Shared.Return(_replayIndices);
         }
+
         _storage.CloseLease(isReplay: _replayIndices is not null);
     }
 
@@ -227,6 +231,7 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
             {
                 return false;
             }
+
             var position = batch._nextIndex++;
             var index = batch._replayIndices is null ? position : batch._replayIndices[position];
             batch._storage.Deliver(index);
@@ -234,6 +239,7 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
             {
                 batch._storage.Tracker?.RecordReplay();
             }
+
             Current = new ShareBatchRecord<TKey, TValue>(batch, index);
             return true;
         }
@@ -333,6 +339,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         {
             PartitionIndex?.PruneClosedLease(this);
         }
+
         Release();
     }
 
@@ -353,6 +360,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         {
             return;
         }
+
         ArrayPool<ShareBatchEntry<TKey, TValue>>.Shared.Return(Entries, clearArray: true);
         _source.DisposeAndReturnUnownedConsumerBatch();
     }
@@ -384,6 +392,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         {
             return;
         }
+
         entry.Delivered = true;
         if (_modeAndReplayStart >= 0 && entry.PendingAcknowledgement == 0)
         {
@@ -398,24 +407,29 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         {
             throw new ArgumentOutOfRangeException(nameof(type));
         }
+
         if (type == AcknowledgeType.Renew && _modeAndReplayStart >= 0)
         {
             throw new InvalidOperationException("Renew acknowledgements require explicit acknowledgement mode.");
         }
+
         ref var entry = ref Entries[index];
         Tracker?.ThrowIfDisposed();
         if (entry.Settled || entry.Superseded)
         {
             throw new InvalidOperationException("The record acquisition is no longer active.");
         }
+
         if (!entry.Delivered)
         {
             throw new InvalidOperationException("The record has not been delivered.");
         }
+
         if (entry.PendingAcknowledgement == 0)
         {
             AddPending(index);
         }
+
         entry.PendingAcknowledgement = (byte)type;
         entry.Renewed = false;
         if (type == AcknowledgeType.Renew)
@@ -447,6 +461,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
             {
                 continue;
             }
+
             AddPending(index);
             entry.PendingAcknowledgement = (byte)AcknowledgeType.Release;
             entry.Renewed = false;
@@ -461,12 +476,14 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         {
             return;
         }
+
         entry.SubmittedAcknowledgement = 0;
         entry.SubmittedAcknowledgements = null;
         if (entry.PendingAcknowledgement != 0)
         {
             return;
         }
+
         if (!successful)
         {
             // The record keeps its acquisition until the lock expires; the caller can still
@@ -476,10 +493,12 @@ internal sealed class ShareBatchStorage<TKey, TValue>
                 entry.Renewed = false;
                 return;
             }
+
             entry.PendingAcknowledgement = type;
             AddPending(index);
             return;
         }
+
         entry.Renewed = type == (byte)AcknowledgeType.Renew;
         entry.Settled = !entry.Renewed;
         if (entry.Renewed && index < ReplayStart)
@@ -498,6 +517,7 @@ internal sealed class ShareBatchStorage<TKey, TValue>
             entry.PendingAcknowledgement = 0;
             RemovePending();
         }
+
         entry.SubmittedAcknowledgement = 0;
         entry.SubmittedAcknowledgements = null;
     }

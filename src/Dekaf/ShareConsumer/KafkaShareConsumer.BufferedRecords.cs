@@ -43,12 +43,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return null;
         }
+
         if (partitionCount < _peakGroupedPartitions / 4)
         {
             _pollPartitionGroups = null;
             _sparePartitionGroups.Clear();
             _peakGroupedPartitions = partitionCount;
         }
+
         _peakGroupedPartitions = Math.Max(_peakGroupedPartitions, partitionCount);
         _pollPartitionGroupsInUse = true;
         return _pollPartitionGroups ??= new();
@@ -60,11 +62,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         foreach (var list in _pollPartitionGroups!.Values)
         {
             list.Clear();
             _sparePartitionGroups.Add(list);
         }
+
         _pollPartitionGroups.Clear();
         _pollPartitionGroupsInUse = false;
     }
@@ -86,6 +90,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return false;
         }
+
         _bufferedAssignment = assignment;
         // Assignment changes are infrequent. Release undisclosed ranges before the
         // next fetch, whose inline acknowledgements only cover assigned partitions.
@@ -113,11 +118,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 ReleaseBufferedOwners(partition);
             }
         }
+
         _bufferedPartitions.RemoveRange(retainedCount, _bufferedPartitions.Count - retainedCount);
         if (retainedCount == 0)
         {
             _bufferedBatchOwners?.Clear();
         }
+
         _bufferedPartitionIndex = 0;
         _bufferedRecordIndex = retainedCount == 0 ? 0 : _bufferedPartitions[0].FirstRecord;
         return released;
@@ -172,6 +179,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     ShareMetrics?.EndPollWait();
                 }
+
                 if (!ReferenceEquals(pendingFetches, _pendingFetches))
                 {
                     // Close or a subscription change can run during a preparation await.
@@ -179,6 +187,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     ReleaseUndisclosedBatchOwners(firstOwner);
                     return false;
                 }
+
                 if (parsed.Count != 0)
                 {
                     _pendingPartitionLastParsedOffset = parsed[parsed.Count - 1].Offset;
@@ -190,10 +199,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     AdvancePendingPartition();
                 }
+
                 if (parsed.Count != 0)
                 {
                     return true;
                 }
+
                 continue;
             }
             else if (partition.AcquiredRecords.Count != 0)
@@ -207,6 +218,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             AdvancePendingPartition();
         }
+
         return false;
     }
 
@@ -308,6 +320,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 hasRetainedKey = pendingPreparation.HasRetainedKey;
                 retainedKey = pendingPreparation.RetainedKey;
             }
+
             completed = true;
         }
         catch
@@ -320,6 +333,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             CompleteBufferedParsing(ref parserState, in checkpoint, pendingFetches, completed);
         }
+
         return parsed;
     }
 
@@ -336,6 +350,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             owner.Retain();
             _polledBatchOwners.Add(owner);
         }
+
         return parserState;
     }
 
@@ -370,6 +385,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 parserState = default;
             }
         }
+
         parserState.DisposeCurrentBatch();
     }
 
@@ -382,6 +398,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 _rawRecords.Remove(new TopicPartitionOffset(record.Topic, record.Partition, record.Offset));
             }
         }
+
         ReleaseUndisclosedBatchOwners(firstOwner);
     }
 
@@ -412,15 +429,18 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     {
                         return;
                     }
+
                     _pendingTopicIndex++;
                     _pendingPartitionIndex = 0;
                 }
             }
+
             response?.Dispose();
             _pendingBrokerIndex++;
             _pendingTopicIndex = 0;
             _pendingPartitionIndex = 0;
         }
+
         _pendingFetches = null;
         _pendingBrokerIndex = 0;
     }
@@ -431,6 +451,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         for (var index = _bufferedPartitionIndex; index < _bufferedPartitions.Count && remaining > 0; index++)
         {
             var partition = _bufferedPartitions[index];
@@ -479,6 +500,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     owner = pinnedOwner;
                 }
+
                 if (owner is not null && !ReferenceEquals(owner, pinnedOwner))
                 {
                     // One reference per delivered batch in this round, not per record.
@@ -487,11 +509,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     _polledBatchOwners.Add(owner);
                     pinnedOwner = owner;
                 }
+
                 if (owner is not null)
                 {
                     result.AttachBatchOwner(owner);
                 }
             }
+
             _acquisitionStartedTimestamp = partition.ReceivedTimestamp;
             _bufferedRecordIndex = recordIndex + 1;
             _bufferedRecordCount--;
@@ -499,6 +523,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 FinishBufferedPartition(partition);
             }
+
             return true;
         }
 
@@ -516,6 +541,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             partition.Records.Clear();
             _spareBufferedRecords = partition.Records;
         }
+
         _bufferedPartitions![_bufferedPartitionIndex++] = default;
         _bufferedRecordIndex = 0;
         if (_bufferedPartitionIndex == _bufferedPartitions.Count)
@@ -534,6 +560,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 ReleasePendingFetchAcquisitions();
             }
+
             if (_recordBatchScopes != 0)
             {
                 if (_deferredFetchDisposal is null)
@@ -552,8 +579,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     task.GetAwaiter().GetResult().Response?.Dispose();
                 }
             }
+
             _pendingFetches = null;
         }
+
         ResetPendingParser();
         _pendingBrokerIndex = 0;
         _pendingTopicIndex = 0;
@@ -563,6 +592,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         for (var index = _bufferedPartitionIndex; index < _bufferedPartitions.Count; index++)
         {
             var partition = _bufferedPartitions[index];
@@ -572,8 +602,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     ? Math.Max(_bufferedRecordIndex, partition.FirstRecord) : partition.FirstRecord;
                 ReleaseBufferedAcquisitions(partition, firstRecord);
             }
+
             ReleaseBufferedOwners(partition);
         }
+
         _bufferedPartitions.Clear();
         _bufferedBatchOwners?.Clear();
         _bufferedPartitionIndex = 0;
@@ -587,10 +619,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return;
         }
+
         foreach (var task in _deferredFetchDisposal)
         {
             task.GetAwaiter().GetResult().Response?.Dispose();
         }
+
         _deferredFetchDisposal = null;
     }
 
@@ -604,6 +638,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             {
                 continue;
             }
+
             var firstTopic = brokerIndex == _pendingBrokerIndex ? _pendingTopicIndex : 0;
             for (var topicIndex = firstTopic; topicIndex < response.Responses.Count; topicIndex++)
             {
@@ -613,6 +648,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 {
                     continue;
                 }
+
                 var firstPartition = brokerIndex == _pendingBrokerIndex && topicIndex == _pendingTopicIndex
                     ? _pendingPartitionIndex : 0;
                 for (var partitionIndex = firstPartition; partitionIndex < topic.Partitions.Count; partitionIndex++)
@@ -622,11 +658,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     {
                         continue;
                     }
+
                     var tp = new TopicPartition(topicInfo.Name, partition.PartitionIndex);
                     if (retainedAssignment is not null && retainedAssignment.Contains(tp))
                     {
                         continue;
                     }
+
                     for (var rangeIndex = 0; rangeIndex < partition.AcquiredRecords.Count; rangeIndex++)
                     {
                         var range = partition.AcquiredRecords[rangeIndex];
@@ -640,14 +678,17 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                             {
                                 continue;
                             }
+
                             firstOffset = Math.Max(firstOffset, _pendingPartitionLastParsedOffset + 1);
                         }
+
                         _ackTracker.ReleaseUndeliveredRecords(tp, firstOffset, range.LastOffset);
                         released = true;
                     }
                 }
             }
         }
+
         return released;
     }
 

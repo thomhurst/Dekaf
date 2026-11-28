@@ -391,8 +391,9 @@ public sealed class InMemoryBoundedConsumerTests
 
     private static InMemoryConsumer<string, string> CreateGroupConsumer(
         InMemoryKafkaCluster cluster,
-        string memberId) =>
-        new(
+        string memberId)
+    {
+        return new(
             cluster,
             new InMemoryConsumerOptions
             {
@@ -400,6 +401,7 @@ public sealed class InMemoryBoundedConsumerTests
                 MemberId = memberId,
                 AutoOffsetReset = AutoOffsetReset.Earliest
             });
+    }
 
     private static async Task<List<ConsumeResult<string, string>>> CollectAsync(
         IAsyncEnumerable<ConsumeResult<string, string>> records)
@@ -450,8 +452,14 @@ public sealed class InMemoryBoundedConsumerTests
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public Task WaitUntilEnteredAsync() => _entered.Task;
+        public Task WaitUntilEnteredAsync()
+        {
+            return _entered.Task;
+        }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 }

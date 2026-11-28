@@ -132,13 +132,15 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         await Assert.That(exception!.Message).Contains("too short");
     }
 
-    private static SerializationContext CreateContext(bool isKey = false, bool isNull = false) =>
-        new()
+    private static SerializationContext CreateContext(bool isKey = false, bool isNull = false)
+    {
+        return new()
         {
             Topic = "tombstone-topic",
             Component = isKey ? SerializationComponent.Key : SerializationComponent.Value,
             IsNull = isNull
         };
+    }
 
     private static async Task AssertNoRegistryAccess(MockSchemaRegistryClient registry)
     {

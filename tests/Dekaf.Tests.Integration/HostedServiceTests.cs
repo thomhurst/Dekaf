@@ -1113,7 +1113,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             get;
         } = [];
 
-        public int RegisterService() => Interlocked.Increment(ref _nextServiceId);
+        public int RegisterService()
+        {
+            return Interlocked.Increment(ref _nextServiceId);
+        }
     }
 
     private readonly record struct ScaleOutProcessedMessage(int ServiceId, string Value, int Partition);
@@ -1157,7 +1160,10 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public bool TryClaim() => Interlocked.Exchange(ref _claimed, 1) == 0;
+        public bool TryClaim()
+        {
+            return Interlocked.Exchange(ref _claimed, 1) == 0;
+        }
     }
 
     private sealed class FailureDispositionHolder(
@@ -1332,7 +1338,9 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
         }
 
         protected override void OnProcessed(ConsumeResult<string, string> result)
-            => _consumer.StoreOffset(result);
+        {
+            _consumer.StoreOffset(result);
+        }
     }
 
     private sealed class FailOnMarkerConsumerService : KafkaConsumerService<string, string>

@@ -328,12 +328,27 @@ public sealed class AdminClientDelegationTokenTests
             get;
         }
 
-        public void EnqueueCreate(CreateDelegationTokenResponse response) => _createResponses.Enqueue(response);
-        public void EnqueueRenew(RenewDelegationTokenResponse response) => _renewResponses.Enqueue(response);
-        public void EnqueueExpire(ExpireDelegationTokenResponse response) => _expireResponses.Enqueue(response);
-        public void EnqueueDescribe(DescribeDelegationTokenResponse response) => _describeResponses.Enqueue(response);
+        public void EnqueueCreate(CreateDelegationTokenResponse response)
+        {
+            _createResponses.Enqueue(response);
+        }
+        public void EnqueueRenew(RenewDelegationTokenResponse response)
+        {
+            _renewResponses.Enqueue(response);
+        }
+        public void EnqueueExpire(ExpireDelegationTokenResponse response)
+        {
+            _expireResponses.Enqueue(response);
+        }
+        public void EnqueueDescribe(DescribeDelegationTokenResponse response)
+        {
+            _describeResponses.Enqueue(response);
+        }
 
-        public T SingleRequest<T>() => _requests.OfType<T>().Single();
+        public T SingleRequest<T>()
+        {
+            return _requests.OfType<T>().Single();
+        }
 
         public async ValueTask DisposeAsync()
         {

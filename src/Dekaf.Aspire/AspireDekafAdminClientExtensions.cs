@@ -82,6 +82,7 @@ public static class AspireDekafAdminClientExtensions
             {
                 admin.WithBootstrapServers(settings.ConnectionString);
             }
+
             configureBuilder?.Invoke(services, admin);
         }
 

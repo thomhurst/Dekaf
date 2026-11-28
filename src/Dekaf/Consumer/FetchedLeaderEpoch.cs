@@ -70,6 +70,7 @@ internal sealed class FetchedLeaderEpoch
         {
             leaderEpoch = recordedEpoch;
         }
+
         return true;
     }
 }

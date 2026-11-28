@@ -206,16 +206,19 @@ public sealed class ShareFetchRequestPartition
             {
                 return;
             }
+
             if (value.Count == 1)
             {
                 _acknowledgementBatches = CreateAcknowledgementBatch(value[0]);
                 return;
             }
+
             var batches = new ShareFetchAcknowledgementBatch[value.Count];
             for (var index = 0; index < batches.Length; index++)
             {
                 batches[index] = CreateAcknowledgementBatch(value[index]);
             }
+
             _acknowledgementBatches = batches;
         }
     }
@@ -260,6 +263,7 @@ public sealed class ShareFetchRequestPartition
             {
                 _acknowledgementBatches = new[] { batch };
             }
+
             return (IReadOnlyList<ShareFetchAcknowledgementBatch>?)_acknowledgementBatches;
         }
         init

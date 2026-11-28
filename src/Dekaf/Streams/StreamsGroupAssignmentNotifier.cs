@@ -57,6 +57,7 @@ internal sealed partial class StreamsGroupAssignmentNotifier
         {
             _notifications.Writer.TryWrite(new Notification(NotificationKind.Revoked, revoked));
         }
+
         if (assigned is not null)
         {
             _notifications.Writer.TryWrite(new Notification(NotificationKind.Assigned, assigned));

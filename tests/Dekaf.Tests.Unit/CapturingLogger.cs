@@ -15,9 +15,15 @@ internal sealed class CapturingLogger : ILogger
         get;
     } = new();
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+    {
+        return null;
+    }
 
-    public bool IsEnabled(LogLevel logLevel) => true;
+    public bool IsEnabled(LogLevel logLevel)
+    {
+        return true;
+    }
 
     public void Log<TState>(
         LogLevel logLevel,
@@ -25,5 +31,7 @@ internal sealed class CapturingLogger : ILogger
         TState state,
         Exception? exception,
         Func<TState, Exception?, string> formatter)
-        => Messages.Enqueue((logLevel, formatter(state, exception)));
+    {
+        Messages.Enqueue((logLevel, formatter(state, exception)));
+    }
 }

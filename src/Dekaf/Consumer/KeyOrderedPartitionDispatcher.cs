@@ -68,6 +68,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             _records[index].Next = index + 1;
         }
+
         _records[_records.Length - 1].Next = -1;
         _maxWorkers = Math.Min(maxConcurrentHandlers, maxBufferedRecords);
         // A batch size is an upper bound. Divide reusable storage across workers so
@@ -88,10 +89,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                     ? PartitionMessageKeyComparer<TKey>.Default
                     : new CustomPartitionMessageKeyComparer<TKey>(keyComparer);
             }
+
             _hasBinaryKeyComparer = comparer is BinaryPartitionMessageKeyComparer<TKey>;
             _lanes = new Dictionary<PartitionMessageKey<TKey>, KeyLane>(initialCapacity, comparer);
             _freeLanes = new Stack<KeyLane>(initialCapacity);
         }
+
         _readyLanes = new Queue<KeyLane>(initialCapacity);
         _freeWorkers = new Stack<Worker>(Math.Min(_maxWorkers, initialCapacity));
         _automaticCompletion = automaticCompletion;
@@ -110,6 +113,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             _progress = _context.EnableAutomaticCompletion();
         }
+
         _budget = _context.DeferBufferRelease();
         _slots = _context.HandlerSlots;
         // A seek can mark the lane while this loop waits for a handler slot with no pending read.
@@ -136,6 +140,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                             DrainCompletions();
                             _failure?.Throw();
                         }
+
                         _processingToken.ThrowIfCancellationRequested();
                         DispatchReadyLanes();
                         _failure?.Throw();
@@ -223,8 +228,10 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                     undispatched++;
                     _records[index].Record.ReleaseStorage();
                 }
+
                 _records[index] = default;
             }
+
             _budget?.Release(undispatched);
             if (_slotWaiter is not null && _slotWaiter.Cancel())
             {
@@ -236,12 +243,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 Unsafe.As<BinaryPartitionMessageKeyComparer<TKey>>(StandardLanes.Comparer).ReleaseCollisionState();
             }
+
             if (_failure is not null)
             {
                 // Failed removal or rebuilding can displace lanes. Their retained
                 // keys remain owned until every in-flight worker has finished.
                 ReleaseFailureLaneKeys();
             }
+
             Volatile.Write(ref _laneCount, 0);
             // Every worker has finished: hand over completions above the frontier too.
             _progress?.SetCompletedRecordTotal(_completedRecordTotal);
@@ -268,10 +277,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 record.ReleaseStorage();
                 throw;
             }
+
             for (var slot = previousLength; slot < _records.Length; slot++)
             {
                 _records[slot].Next = slot + 1;
             }
+
             _records[_records.Length - 1].Next = -1;
             _freeRecord = previousLength;
         }
@@ -299,6 +310,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             _head = index;
         }
+
         _tail = index;
         if (!record.IsPartitionEof)
         {
@@ -323,6 +335,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 StandardLanes.TryGetValue(sampledKey, out lane);
             }
+
             if (lane is null && key.HasValue)
             {
                 key = key.WithBinaryHashCode(binaryKeyComparer.ComputeHashCode(key, out sampledHash));
@@ -338,6 +351,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 binaryKeyComparer!.AddSampledLane();
             }
+
             lane.StorageOrNext = record.RetainStorage();
             try
             {
@@ -348,6 +362,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 lane.ReleaseKey();
                 throw;
             }
+
             Volatile.Write(ref _laneCount, StorageCount);
         }
 #else
@@ -367,6 +382,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 {
                     binaryKeyComparer!.AddSampledLane();
                 }
+
                 lane.StorageOrNext = record.RetainStorage();
                 Volatile.Write(ref _laneCount, StorageCount);
             }
@@ -381,12 +397,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             _records[lane.Tail].Next = index;
         }
+
         lane.Tail = index;
         if (!lane.Scheduled)
         {
             lane.Scheduled = true;
             _readyLanes.Enqueue(lane);
         }
+
         if (binaryKeyComparer is { NeedsFullHashing: true })
         {
             StrengthenBinaryHashing(binaryKeyComparer, lane);
@@ -410,6 +428,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                     StrengthenLane(lane, comparer);
                 }
             }
+
             if (triggeringLane.SampledHash)
             {
                 StrengthenLane(triggeringLane, comparer);
@@ -441,6 +460,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 ReturnLane(removed);
             }
+
             throw new InvalidOperationException("A partition key changed its hash code or equality while being processed.");
         }
 #endif
@@ -459,6 +479,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 throw new InvalidOperationException(
                     "A partition key changed its hash code or equality while being processed.", error);
             }
+
             throw;
         }
     }
@@ -504,6 +525,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 ReleaseWorker(worker, succeeded: false);
                 continue;
             }
+
             if (completed)
             {
                 CompleteWorker(worker);
@@ -527,6 +549,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             _failure ??= ExceptionDispatchInfo.Capture(exception);
         }
+
         try
         {
             ReleaseWorker(worker, succeeded);
@@ -554,6 +577,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 continue;
             }
+
             if (!record.IsPartitionEof)
             {
                 _progress?.MarkProcessed(record.Offset);
@@ -572,6 +596,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 _head = pending.NextPending;
                 frontierChanged = true;
             }
+
             if (pending.NextPending >= 0)
             {
                 _records[pending.NextPending].PreviousPending = pending.PreviousPending;
@@ -585,6 +610,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             _freeRecord = slot;
             _used--;
         }
+
         worker.Batch.Clear();
         worker.Awaiter = default;
         _activeWorkers--;
@@ -621,6 +647,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                         ReturnLane(removed);
                     }
                 }
+
                 throw new InvalidOperationException("A partition key changed its hash code or equality while being processed.");
             }
 #endif
@@ -628,6 +655,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 Unsafe.As<BinaryPartitionMessageKeyComparer<TKey>>(StandardLanes.Comparer).RemoveSampledLane();
             }
+
             lane.ReleaseKey();
             lane.Scheduled = false;
             lane.Tail = -1;
@@ -681,6 +709,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             _inputAwaiter = default;
             return;
         }
+
         Volatile.Write(ref _inputReady, 0);
         _inputPending = true;
         _inputAwaiter.UnsafeOnCompleted(_inputReadyCallback);
@@ -698,6 +727,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             return;
         }
+
         _inputPending = false;
         try
         {
@@ -845,6 +875,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 Array.Resize(ref Indices, (int)Math.Min((long)Indices.Length * 2, _dispatcher._batchSize));
             }
+
             Indices[Batch.Count] = index;
             Batch.Add(record);
         }

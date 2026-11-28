@@ -56,12 +56,21 @@ public class StreamsTopologyBenchmarks
     }
 
     [Benchmark]
-    public void WhereSelectToTopic() => _stateless.Process("numbers", in _records[Next()]);
+    public void WhereSelectToTopic()
+    {
+        _stateless.Process("numbers", in _records[Next()]);
+    }
 
     [Benchmark]
-    public void GroupByKeyCount() => _count.Process("numbers", in _records[Next()]);
+    public void GroupByKeyCount()
+    {
+        _count.Process("numbers", in _records[Next()]);
+    }
 
-    private int Next() => _next = (_next + 1) % RecordCount;
+    private int Next()
+    {
+        return _next = (_next + 1) % RecordCount;
+    }
 
     private sealed class DiscardingCollector : IRecordCollector
     {

@@ -54,6 +54,7 @@ internal sealed class AvroAggregateEqualityComparerFactory
                 existing.AddCompatible(comparer);
             }
         }
+
         _comparers.Add(comparer);
         return comparer;
     }
@@ -144,8 +145,10 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             leftSchema = AvroValueRulePlan.Unwrap(leftUnion[(int)branch]);
         }
+
         if (rightSchema is global::Avro.UnionSchema rightUnion)
         {
             var branch = right.ReadLong();
@@ -153,23 +156,28 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             rightSchema = AvroValueRulePlan.Unwrap(rightUnion[(int)branch]);
         }
+
         if (IsNumber(leftSchema.Tag) && IsNumber(rightSchema.Tag))
         {
             return ValidationCelBinaryNode.NumbersAreEqual(
                 ReadNumber(leftSchema.Tag, ref left),
                 ReadNumber(rightSchema.Tag, ref right));
         }
+
         if (IsBytes(leftSchema.Tag) && IsBytes(rightSchema.Tag))
         {
             return ReadBytes(leftSchema, ref left).Span.SequenceEqual(
                 ReadBytes(rightSchema, ref right).Span);
         }
+
         if (IsString(leftSchema.Tag) && IsString(rightSchema.Tag))
         {
             return StringValuesAreEqual(leftSchema, rightSchema, ref left, ref right);
         }
+
         if (leftSchema.Tag != rightSchema.Tag &&
             !(leftSchema.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error &&
               rightSchema.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error))
@@ -223,8 +231,10 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             leftSchema = AvroValueRulePlan.Unwrap(leftUnion[(int)branch]);
         }
+
         if (rightSchema is global::Avro.UnionSchema rightUnion)
         {
             var branch = right.ReadLong();
@@ -232,6 +242,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             rightSchema = AvroValueRulePlan.Unwrap(rightUnion[(int)branch]);
         }
 
@@ -239,17 +250,20 @@ internal sealed class AvroAggregateEqualityComparer(
         {
             return AreEqual(leftSchema, rightSchema, ref left, ref right);
         }
+
         if (leftSchema.Tag != rightSchema.Tag &&
             !(leftSchema.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error &&
               rightSchema.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error))
         {
             return false;
         }
+
         if (remainingDepth == 0)
         {
             throw InvalidPayload(
                 $"aggregate recursion exceeds {MaximumComparisonDepth} levels");
         }
+
         remainingDepth--;
 
         return leftSchema.Tag switch
@@ -296,6 +310,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return false;
             }
         }
+
         return true;
     }
 
@@ -325,6 +340,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 {
                     return false;
                 }
+
                 var payload = rightFields[rightField.Pos];
                 var rightFieldReader = new AvroValidationReader(
                     right.Source.Slice(payload.Start, payload.Length));
@@ -338,6 +354,7 @@ internal sealed class AvroAggregateEqualityComparer(
                     return false;
                 }
             }
+
             return true;
         }
         finally
@@ -379,6 +396,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return false;
             }
         }
+
         return true;
     }
 
@@ -409,6 +427,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 {
                     return false;
                 }
+
                 var payload = rightFields[rightField.Pos];
                 var rightFieldReader = new AvroValidationReader(
                     right.Source.Slice(payload.Start, payload.Length));
@@ -423,6 +442,7 @@ internal sealed class AvroAggregateEqualityComparer(
                     return false;
                 }
             }
+
             return true;
         }
         finally
@@ -488,6 +508,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             if (rightSchema is global::Avro.EnumSchema rightEnumeration)
             {
                 var rightSymbol = right.ReadLong();
@@ -497,6 +518,7 @@ internal sealed class AvroAggregateEqualityComparer(
                         rightEnumeration.Symbols[(int)rightSymbol],
                         StringComparison.Ordinal);
             }
+
             return Utf8Equals(
                 leftEnumeration.Symbols[(int)leftSymbol],
                 right.ReadLengthPrefixed().Span);
@@ -507,6 +529,7 @@ internal sealed class AvroAggregateEqualityComparer(
         {
             return leftValue.Span.SequenceEqual(right.ReadLengthPrefixed().Span);
         }
+
         var symbol = right.ReadLong();
         return (ulong)symbol < (ulong)enumeration.Symbols.Count &&
             Utf8Equals(enumeration.Symbols[(int)symbol], leftValue.Span);
@@ -547,6 +570,7 @@ internal sealed class AvroAggregateEqualityComparer(
         {
             return true;
         }
+
         if (!visited.Add(schema))
         {
             return false;
@@ -573,6 +597,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return true;
             }
         }
+
         return false;
     }
 
@@ -587,6 +612,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return true;
             }
         }
+
         return false;
     }
 
@@ -613,6 +639,7 @@ internal sealed class AvroAggregateEqualityComparer(
         {
             return true;
         }
+
         if (!visited.Add(schema))
         {
             return false;
@@ -643,6 +670,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return true;
             }
         }
+
         return false;
     }
 
@@ -658,6 +686,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 return true;
             }
         }
+
         return false;
     }
 
@@ -675,18 +704,22 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 leftRemaining = left.ReadCollectionCount();
             }
+
             if (rightRemaining == 0)
             {
                 rightRemaining = right.ReadCollectionCount();
             }
+
             if (leftRemaining == 0 || rightRemaining == 0)
             {
                 return leftRemaining == rightRemaining;
             }
+
             if (!AreEqual(leftItemSchema, rightItemSchema, ref left, ref right))
             {
                 return false;
             }
+
             leftRemaining--;
             rightRemaining--;
         }
@@ -707,14 +740,17 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 leftRemaining = left.ReadCollectionCount();
             }
+
             if (rightRemaining == 0)
             {
                 rightRemaining = right.ReadCollectionCount();
             }
+
             if (leftRemaining == 0 || rightRemaining == 0)
             {
                 return leftRemaining == rightRemaining;
             }
+
             if (!AreEqualGuarded(
                     leftItemSchema,
                     rightItemSchema,
@@ -724,6 +760,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return false;
             }
+
             leftRemaining--;
             rightRemaining--;
         }
@@ -772,6 +809,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 ArrayPool<MapEntry>.Shared.Return(rentedEntries);
             }
+
             if (rentedBuckets is not null)
             {
                 ArrayPool<int>.Shared.Return(rentedBuckets);
@@ -829,6 +867,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 ArrayPool<MapEntry>.Shared.Return(rentedEntries);
             }
+
             if (rentedBuckets is not null)
             {
                 ArrayPool<int>.Shared.Return(rentedBuckets);
@@ -849,6 +888,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 throw InvalidPayload($"invalid union index {branch}");
             }
+
             SkipGuarded(union[(int)branch], ref reader, remainingDepth);
             return;
         }
@@ -860,6 +900,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 throw InvalidPayload(
                     $"aggregate recursion exceeds {MaximumComparisonDepth} levels");
             }
+
             remainingDepth--;
         }
 
@@ -880,6 +921,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 {
                     throw InvalidPayload($"invalid enum index {symbolIndex}");
                 }
+
                 return;
             case AvroSchema.Type.Float:
                 _ = reader.Read(sizeof(float));
@@ -901,6 +943,7 @@ internal sealed class AvroAggregateEqualityComparer(
                 {
                     SkipGuarded(record.Fields[index].Schema, ref reader, remainingDepth);
                 }
+
                 return;
             case AvroSchema.Type.Array:
                 SkipCollectionGuarded(
@@ -934,12 +977,14 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 if (isMap)
                 {
                     _ = reader.ReadLengthPrefixed();
                 }
+
                 SkipGuarded(valueSchema, ref reader, remainingDepth);
             }
         }
@@ -959,12 +1004,14 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return checked((int)total);
             }
+
             total = checked(total + count);
             if (total > MaximumMapEntryCount)
             {
                 throw InvalidPayload(
                     $"map entry count exceeds the supported limit of {MaximumMapEntryCount}");
             }
+
             for (long index = 0; index < count; index++)
             {
                 _ = reader.ReadLengthPrefixed();
@@ -984,12 +1031,14 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return checked((int)total);
             }
+
             total = checked(total + count);
             if (total > MaximumMapEntryCount)
             {
                 throw InvalidPayload(
                     $"map entry count exceeds the supported limit of {MaximumMapEntryCount}");
             }
+
             for (long index = 0; index < count; index++)
             {
                 _ = reader.ReadLengthPrefixed();
@@ -1012,6 +1061,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var key = reader.ReadLengthPrefixed();
@@ -1046,6 +1096,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var key = reader.ReadLengthPrefixed();
@@ -1082,6 +1133,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return matched == entryCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var key = reader.ReadLengthPrefixed();
@@ -1112,8 +1164,10 @@ internal sealed class AvroAggregateEqualityComparer(
                             break;
                         }
                     }
+
                     entryIndex = entry.Next;
                 }
+
                 if (entryIndex < 0)
                 {
                     return false;
@@ -1140,6 +1194,7 @@ internal sealed class AvroAggregateEqualityComparer(
             {
                 return matched == entryCount;
             }
+
             for (long index = 0; index < count; index++)
             {
                 var key = reader.ReadLengthPrefixed();
@@ -1171,8 +1226,10 @@ internal sealed class AvroAggregateEqualityComparer(
                             break;
                         }
                     }
+
                     entryIndex = entry.Next;
                 }
+
                 if (entryIndex < 0)
                 {
                     return false;
@@ -1188,6 +1245,7 @@ internal sealed class AvroAggregateEqualityComparer(
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
+
         return hash;
     }
 
@@ -1243,6 +1301,7 @@ internal static class AvroValueSchemaComparer
         {
             return true;
         }
+
         var pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
@@ -1261,6 +1320,7 @@ internal static class AvroValueSchemaComparer
         {
             return true;
         }
+
         var pairs = t_pairs ??= new HashSet<AvroSchemaPair>(AvroSchemaPairReferenceComparer.Instance);
         pairs.Clear();
         try
@@ -1284,11 +1344,13 @@ internal static class AvroValueSchemaComparer
         {
             return true;
         }
+
         if (left.Tag is AvroSchema.Type.Int or AvroSchema.Type.Long &&
             right.Tag is AvroSchema.Type.Int or AvroSchema.Type.Long)
         {
             return true;
         }
+
         if (left.Tag != right.Tag &&
             !(left.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error &&
               right.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error))
@@ -1345,6 +1407,7 @@ internal static class AvroValueSchemaComparer
         {
             return false;
         }
+
         for (var index = 0; index < left.Fields.Count; index++)
         {
             if (!string.Equals(
@@ -1356,6 +1419,7 @@ internal static class AvroValueSchemaComparer
                 return false;
             }
         }
+
         return true;
     }
 
@@ -1368,6 +1432,7 @@ internal static class AvroValueSchemaComparer
         {
             return false;
         }
+
         for (var index = 0; index < left.Count; index++)
         {
             if (!HaveSameEncoding(left[index], right[index], pairs))
@@ -1375,6 +1440,7 @@ internal static class AvroValueSchemaComparer
                 return false;
             }
         }
+
         return true;
     }
 
@@ -1389,20 +1455,24 @@ internal static class AvroValueSchemaComparer
         {
             return true;
         }
+
         if (left is global::Avro.UnionSchema leftUnion)
         {
             return AnyBranchIsCompatible(leftUnion, right, pairs);
         }
+
         if (right is global::Avro.UnionSchema rightUnion)
         {
             return AnyBranchIsCompatible(rightUnion, left, pairs);
         }
+
         if (IsNumber(left.Tag) && IsNumber(right.Tag) ||
             IsBytes(left.Tag) && IsBytes(right.Tag) ||
             IsString(left.Tag) && IsString(right.Tag))
         {
             return true;
         }
+
         if (left.Tag != right.Tag &&
             !(left.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error &&
               right.Tag is AvroSchema.Type.Record or AvroSchema.Type.Error))
@@ -1455,6 +1525,7 @@ internal static class AvroValueSchemaComparer
                 return true;
             }
         }
+
         return false;
     }
 
@@ -1483,6 +1554,7 @@ internal static class AvroValueSchemaComparer
         {
             return false;
         }
+
         for (var index = 0; index < left.Fields.Count; index++)
         {
             var leftField = left.Fields[index];
@@ -1492,6 +1564,7 @@ internal static class AvroValueSchemaComparer
                 return false;
             }
         }
+
         return true;
     }
 
@@ -1503,6 +1576,7 @@ internal static class AvroValueSchemaComparer
         {
             return false;
         }
+
         for (var index = 0; index < left.Symbols.Count; index++)
         {
             if (!string.Equals(left.Symbols[index], right.Symbols[index], StringComparison.Ordinal))
@@ -1510,6 +1584,7 @@ internal static class AvroValueSchemaComparer
                 return false;
             }
         }
+
         return true;
     }
 }

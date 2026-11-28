@@ -14,9 +14,11 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
     [Arguments(PartitionedProcessingOrder.Key, false)]
     [Arguments(PartitionedProcessingOrder.Key, true)]
     public Task SuspendedHandler_RemainsValidAcrossFetchTurnover(PartitionedProcessingOrder ordering, bool raw)
-        => raw
+    {
+        return raw
             ? VerifyTurnoverAsync(ordering, Serializers.RawBytes, static value => Encoding.UTF8.GetString(value.Span))
             : VerifyTurnoverAsync(ordering, Serializers.String, static value => value);
+    }
 
     private async Task VerifyTurnoverAsync<T>(PartitionedProcessingOrder ordering,
         IDeserializer<T> deserializer, Func<T, string> decode)
@@ -119,5 +121,8 @@ public sealed class PartitionedRecordLifetimeIntegrationTests(KafkaTestContainer
         }
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

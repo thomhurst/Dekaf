@@ -29,10 +29,12 @@ public sealed class ShareConsumeResult<TKey, TValue>
             {
                 return null;
             }
+
             if (unchecked((uint)~_partitionOrGeneration) != owner.Generation)
             {
                 throw new InvalidOperationException("Cannot renew a record after its borrowed payload lifetime has ended.");
             }
+
             return owner;
         }
     }
@@ -56,6 +58,7 @@ public sealed class ShareConsumeResult<TKey, TValue>
         {
             return null;
         }
+
         var generation = owner.Generation;
         if (generation == 0)
         {

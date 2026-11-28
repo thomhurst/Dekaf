@@ -1666,54 +1666,75 @@ public sealed class AdminClientStreamsGroupManagementTests
         await Assert.That(Act).Throws<NotSupportedException>();
     }
 
-    private static OffsetFetchResponsePartition Offset(int partition, long offset, ErrorCode errorCode) => new()
+    private static OffsetFetchResponsePartition Offset(int partition, long offset, ErrorCode errorCode)
     {
-        PartitionIndex = partition,
-        CommittedOffset = offset,
-        ErrorCode = errorCode
-    };
+        return new()
+        {
+            PartitionIndex = partition,
+            CommittedOffset = offset,
+            ErrorCode = errorCode
+        };
+    }
 
-    private static OffsetFetchResponse ListResponse(params OffsetFetchResponsePartition[] partitions) => new()
+    private static OffsetFetchResponse ListResponse(params OffsetFetchResponsePartition[] partitions)
     {
-        Groups =
-        [
-            new OffsetFetchResponseGroup
-            {
-                GroupId = FirstGroup,
-                ErrorCode = ErrorCode.None,
-                Topics = [new OffsetFetchResponseTopic { TopicId = TopicId, Partitions = partitions }]
-            }
-        ]
-    };
+        return new()
+        {
+            Groups =
+            [
+                new OffsetFetchResponseGroup
+                {
+                    GroupId = FirstGroup,
+                    ErrorCode = ErrorCode.None,
+                    Topics = [new OffsetFetchResponseTopic { TopicId = TopicId, Partitions = partitions }]
+                }
+            ]
+        };
+    }
 
-    private static OffsetCommitResponsePartition Commit(int partition, ErrorCode errorCode) => new()
+    private static OffsetCommitResponsePartition Commit(int partition, ErrorCode errorCode)
     {
-        PartitionIndex = partition,
-        ErrorCode = errorCode
-    };
+        return new()
+        {
+            PartitionIndex = partition,
+            ErrorCode = errorCode
+        };
+    }
 
-    private static OffsetCommitResponse CommitResponse(params OffsetCommitResponsePartition[] partitions) => new()
+    private static OffsetCommitResponse CommitResponse(params OffsetCommitResponsePartition[] partitions)
     {
-        Topics = [new OffsetCommitResponseTopic { TopicId = TopicId, Partitions = partitions }]
-    };
+        return new()
+        {
+            Topics = [new OffsetCommitResponseTopic { TopicId = TopicId, Partitions = partitions }]
+        };
+    }
 
-    private static OffsetDeleteResponsePartition Deleted(int partition, ErrorCode errorCode) => new()
+    private static OffsetDeleteResponsePartition Deleted(int partition, ErrorCode errorCode)
     {
-        PartitionIndex = partition,
-        ErrorCode = errorCode
-    };
+        return new()
+        {
+            PartitionIndex = partition,
+            ErrorCode = errorCode
+        };
+    }
 
-    private static OffsetDeleteResponse DeleteOffsetsResponse(params OffsetDeleteResponsePartition[] partitions) => new()
+    private static OffsetDeleteResponse DeleteOffsetsResponse(params OffsetDeleteResponsePartition[] partitions)
     {
-        ErrorCode = ErrorCode.None,
-        Topics = [new OffsetDeleteResponseTopic { Name = Topic, Partitions = partitions }]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Topics = [new OffsetDeleteResponseTopic { Name = Topic, Partitions = partitions }]
+        };
+    }
 
-    private static DeleteGroupsResponseResult DeletedGroup(string groupId, ErrorCode errorCode) => new()
+    private static DeleteGroupsResponseResult DeletedGroup(string groupId, ErrorCode errorCode)
     {
-        GroupId = groupId,
-        ErrorCode = errorCode
-    };
+        return new()
+        {
+            GroupId = groupId,
+            ErrorCode = errorCode
+        };
+    }
 
     private static async ValueTask<OffsetFetchResponse> WaitForCancellationAsync(CancellationToken cancellationToken)
     {
@@ -1781,7 +1802,9 @@ public sealed class AdminClientStreamsGroupManagementTests
     private static FindCoordinatorResponse CoordinatorResponse(
         string groupId,
         ErrorCode errorCode,
-        int nodeId = 1) => new()
+        int nodeId = 1)
+    {
+        return new()
         {
             Coordinators =
             [
@@ -1795,6 +1818,7 @@ public sealed class AdminClientStreamsGroupManagementTests
                 }
             ]
         };
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(
         short offsetFetchMaxVersion = 10)
@@ -1857,35 +1881,38 @@ public sealed class AdminClientStreamsGroupManagementTests
             ownsResources: ownsResources), connection, pool);
     }
 
-    internal static MetadataResponse MetadataResponseFor(params (string Name, Guid Id)[] topics) => new()
+    internal static MetadataResponse MetadataResponseFor(params (string Name, Guid Id)[] topics)
     {
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = topics.Select(static topic => new TopicMetadata
+        return new()
         {
-            Name = topic.Name,
-            TopicId = topic.Id,
-            ErrorCode = ErrorCode.None,
-            Partitions =
-            [
-                new PartitionMetadata
-                {
-                    PartitionIndex = 0,
-                    LeaderId = 1,
-                    ErrorCode = ErrorCode.None,
-                    ReplicaNodes = [1],
-                    IsrNodes = [1]
-                },
-                new PartitionMetadata
-                {
-                    PartitionIndex = 1,
-                    LeaderId = 1,
-                    ErrorCode = ErrorCode.None,
-                    ReplicaNodes = [1],
-                    IsrNodes = [1]
-                }
-            ]
-        }).ToArray()
-    };
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = topics.Select(static topic => new TopicMetadata
+            {
+                Name = topic.Name,
+                TopicId = topic.Id,
+                ErrorCode = ErrorCode.None,
+                Partitions =
+                [
+                    new PartitionMetadata
+                    {
+                        PartitionIndex = 0,
+                        LeaderId = 1,
+                        ErrorCode = ErrorCode.None,
+                        ReplicaNodes = [1],
+                        IsrNodes = [1]
+                    },
+                    new PartitionMetadata
+                    {
+                        PartitionIndex = 1,
+                        LeaderId = 1,
+                        ErrorCode = ErrorCode.None,
+                        ReplicaNodes = [1],
+                        IsrNodes = [1]
+                    }
+                ]
+            }).ToArray()
+        };
+    }
 }

@@ -2482,6 +2482,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return null;
             }
+
             var item = _items[_head]!;
             _items[_head] = null;
             _head = (_head + 1) % _items.Length;
@@ -2534,6 +2535,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -2577,6 +2579,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _items[(_head + i) % _items.Length] = _items[(_head + i - 1) % _items.Length];
             }
+
             _items[(_head + insertAt) % _items.Length] = batch;
             _count++;
             Interlocked.Increment(ref Owner._dispatchQueuedBatchCount);
@@ -2588,11 +2591,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return;
             }
+
             var newItems = new ReadyBatch?[_items.Length * 2];
             for (var i = 0; i < _count; i++)
             {
                 newItems[i] = _items[(_head + i) % _items.Length];
             }
+
             _items = newItems;
             _head = 0;
         }
@@ -2604,11 +2609,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return;
             }
+
             var newItems = new ReadyBatch?[newCapacity];
             for (var i = 0; i < _count; i++)
             {
                 newItems[i] = _items[(_head + i) % _items.Length];
             }
+
             _items = newItems;
             _head = 0;
         }
@@ -2641,6 +2648,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             list.Clear();
             _partitionListPool.Push(list);
         }
+
         _readyPartitionsPerNode.Clear();
         _readyPartitionDedup.Clear();
 
@@ -2736,6 +2744,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     : new List<TopicPartition>();
                 _readyPartitionsPerNode[leader.NodeId] = nodePartitions;
             }
+
             if (_readyPartitionDedup.Add(tp))
             {
                 nodePartitions.Add(tp);
@@ -2891,6 +2900,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     _readyPartitions.Enqueue(migratedPartitions[j]);
                 }
             }
+
             SignalWakeup();
             return;
         }
@@ -2993,6 +3003,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         FailOversizedBatch(batch, batchRequestSize, maxRequestSize);
                     }
+
                     continue;
                 }
 
@@ -3004,6 +3015,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     batch.AppendDiag('D');
                 }
+
                 size += batchRequestSize;
                 ready.Add(batch);
             }
@@ -3182,6 +3194,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     child.RecordBatch.BaseSequence = AdvanceSequence(sourceBaseSequence, childStartIndex);
                 }
+
                 child.PreserveDeliveryTimeline(source);
                 child.MarkAsSplitBatch(childMaxRecordSize, isRetry: !reenqueue);
                 if (_options.CompressionType == CompressionType.None)
@@ -3194,6 +3207,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         ? CreatePreSerializationTask(child)
                         : CreateSenderRetryPreSerializationTask(child, senderWakeup!));
                 }
+
                 splitBatches.Add(child);
             }
         }
@@ -3226,6 +3240,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             splitBytes += child.DataSize;
         }
+
         Interlocked.Add(ref _bufferedBytes, splitBytes);
 
         var pd = GetOrCreateDeque(splitBatches[0].TopicPartition);
@@ -3251,6 +3266,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         pd.AddFirst(child);
                     }
+
                     ProducerDebugCounters.RecordBatchQueuedToReady();
                 }
             }
@@ -3279,6 +3295,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             SignalWakeup();
         }
+
         return splitBatches;
     }
 
@@ -3336,6 +3353,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 UnmutePartition(topicPartition);
             }
+
             return false;
         }
         finally
@@ -3422,6 +3440,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return;
             }
+
             var (self, partition) = ((RecordAccumulator, TopicPartition))state!;
             self._readyPartitions.Enqueue(partition);
             self.SignalWakeup();
@@ -3495,6 +3514,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     LogPendingAppendDrainSpinning(drainPassCount, _pendingAppends.Count, Volatile.Read(ref _bufferedBytes));
                     drainSpinTripwire *= 10;
                 }
+
                 var drainRequestVersion = Volatile.Read(ref _pendingAppendDrainRequestVersion);
 
                 // Bail if accumulator is being disposed — DisposeAsync will drain the queue.
@@ -3570,6 +3590,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             {
                                 memoryExhausted = true;
                             }
+
                             continue;
                         }
 
@@ -3591,6 +3612,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         oversized.Entry.Operation.TryFail(oversized.Exception, oversized.Entry.Generation);
                     }
+
                     oversizedAppends.Clear();
                 }
 
@@ -3678,6 +3700,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             {
                                 (_arenaWaitRequeue ??= []).Add(new QueuedPendingAppend(op, drainable.Generation));
                             }
+
                             continue;
                         }
 
@@ -3691,6 +3714,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         op.CompleteException(ex);
                     }
                 }
+
                 _drainablePendingAppends.Clear();
                 if (arenaChargesFilledBuffer && !arenaWaitRequired)
                 {
@@ -3831,6 +3855,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _pendingAppends.Enqueue(entry);
             }
+
             foreach (var entry in _pendingAppendScan)
             {
                 _pendingAppends.Enqueue(entry);
@@ -3989,6 +4014,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LiveArenaBudget.Shared.SetLimitFromAvailableMemory(availableMemoryBytes);
         }
+
         var arenaPoolSize = ComputePoolSize(options, availableMemoryBytes);
         var batchPoolSize = ComputeBatchPoolSize(options, options.BufferMemory, availableMemoryBytes);
         // Full-arena producers register with the process-wide arena pool last, once nothing
@@ -4037,6 +4063,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             _appendWorkerChannels[i] = Channel.CreateUnbounded<AppendWorkItem>(
                 new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         }
+
         _appendWorkerQueuedSequences = new long[_appendWorkerCount * AppendWorkerSequenceStride];
         _appendWorkerProcessedSequences = new long[_appendWorkerCount * AppendWorkerSequenceStride];
 
@@ -4236,6 +4263,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             retainedBytes = Math.Min(retainedBytes, availableMemoryBytes / RetainedMemoryDivisor);
         }
+
         return retainedBytes;
     }
 
@@ -4358,6 +4386,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     LogBatchCleanupStepFailed(cleanupEx);
                 }
+
                 try
                 {
                     OnBatchExitsPipeline(batch);
@@ -4377,6 +4406,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             CompleteClaimedReadyBatchReturn(batch);
         }
+
         return returnClaimed;
     }
 
@@ -4460,6 +4490,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return; // Let TryWrite fail with ObjectDisposedException
             }
+
             throw new InvalidOperationException("EnqueueAppend called before StartAppendWorkers");
         }
 
@@ -4484,6 +4515,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default).Unwrap();
         }
+
         _appendWorkerTasks = tasks;
     }
 
@@ -4582,6 +4614,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     CleanupWorkItemResources(in workItem);
                 }
+
                 PooledCompletionSource.TrySetCanceled(workItem.Completion, workItem.CancellationToken);
             }
             catch (Exception ex)
@@ -4608,6 +4641,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             Interlocked.Decrement(ref pd.SlowPathAppendCount);
         }
+
         MarkAppendWorkItemProcessed(workerIndex);
     }
 
@@ -4720,6 +4754,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 key = CopySpanToPooledMemory(keyData);
             }
+
             if (value.IsNull && !valueIsNull)
             {
                 value = CopySpanToPooledMemory(valueData);
@@ -4751,6 +4786,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             ChargeLiveArena(batch);
         }
+
         return batch;
     }
 
@@ -4772,6 +4808,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 AfterRentBatchForTest?.Invoke();
             }
+
             return batch;
         }
         catch (OutOfMemoryException)
@@ -4950,6 +4987,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             Interlocked.Add(ref _bufferedBytes, fill);
         }
+
         Interlocked.Add(ref _arenaDebtBytes, recordSize + fill);
 
         // ReleaseLiveArena decrements the live count before it reads the debt. If the last live
@@ -4984,6 +5022,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             _arenaDebtReleasedDuringDrainScan = true;
         }
+
         DrainPendingAppends();
         SignalBufferSpaceAvailable();
         return false;
@@ -5196,6 +5235,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return true;
             }
+
             current = original;
         }
 
@@ -5385,6 +5425,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReleaseAdmissionReservation(admissionReservation);
                 ownsReservation = false;
             }
+
             if (ownsRecordResources)
             {
                 key.Return();
@@ -5448,6 +5489,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                 ClearRotationUnlessPublishPendingUnderLock(pd, batchToFail);
                             ownsRotation = false;
                         }
+
                         disposed = true;
                     }
                     else if ((pd.RotationInProgress && !ownsRotation) || pd.AppendInProgress)
@@ -5479,6 +5521,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                 {
                                     TrackPendingAwaitedProduceBatch();
                                 }
+
                                 if (ShouldSealAppendedBatch(pd, currentBatch, completionSource))
                                 {
                                     batchToComplete = DetachCurrentBatchForSealUnderLock(pd, currentBatch);
@@ -5488,6 +5531,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                 {
                                     QueueLingerPartition(pd, topicPartition, signalLingerLoop: false);
                                 }
+
                                 batchToReturn = rentedBatch;
                                 rentedBatch = null;
                                 appendSucceeded = true;
@@ -5559,6 +5603,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                 {
                                     TrackPendingAwaitedProduceBatch();
                                 }
+
                                 if (ShouldSealAppendedBatch(pd, newBatch, completionSource))
                                 {
                                     batchToComplete = DetachCurrentBatchForSealUnderLock(pd, newBatch);
@@ -5571,6 +5616,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                         ClearRotationUnlessPublishPendingUnderLock(pd, batchToPublish);
                                     ownsRotation = false;
                                 }
+
                                 appendSucceeded = true;
                             }
                             else
@@ -6046,6 +6092,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     ReleaseMemory(recordSize);
                     ReleaseAdmissionReservation(admissionReservation);
                 }
+
                 throw;
             }
         }
@@ -6069,6 +6116,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReleaseAdmissionReservation(admissionReservation);
                 ownsReservation = false;
             }
+
             if (ownsHeaderResources)
             {
                 ReturnPooledHeaders(headers, headerCount);
@@ -6138,6 +6186,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                 ClearRotationUnlessPublishPendingUnderLock(pd, batchToFail);
                             ownsRotation = false;
                         }
+
                         disposed = true;
                     }
                     else if ((pd.RotationInProgress && !ownsRotation) || pd.AppendInProgress)
@@ -6368,6 +6417,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         {
                             DrainPendingAppends();
                         }
+
                         return AppendCoreOutcome.Appended;
                     }
                     catch
@@ -6970,6 +7020,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             pd.RotationInProgress = true;
             Interlocked.Increment(ref _rotatingPartitionCount);
         }
+
         Interlocked.Decrement(ref _unsealedBatchCount);
         return currentBatch;
     }
@@ -7000,6 +7051,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     _onBatchComplete?.Invoke(readyBatch.TopicPartition.Topic, currentBatch.PartitionCount);
                 }
+
                 if (preSerialize)
                 {
                     if (_options.CompressionType == CompressionType.None)
@@ -7028,10 +7080,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 LogBatchCleanupStepFailed(returnEx);
             }
+
             if (releaseMemoryOnFailure)
             {
                 ReleaseDetachedBatchBytes(ref bytesToRelease);
             }
+
             throw;
         }
     }
@@ -7760,10 +7814,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _readyBatchPool.RatchetMaxPoolSize(readyBatchPoolSize);
             }
+
             if (_options.BufferMemoryAllocationStrategy != BufferMemoryAllocationStrategy.Full)
             {
                 IncrementalBatchBuffer.RatchetPoolSize(readyBatchPoolSize, _options.BatchSize);
             }
+
             var poolSize = ComputePoolSize(_options, bufferMemory, availableMemoryBytes);
 
             if (_options.BufferMemoryAllocationStrategy != BufferMemoryAllocationStrategy.Full)
@@ -8239,6 +8295,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 return true;
             }
         }
+
         return false;
     }
 
@@ -8303,6 +8360,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     {
                         anySealed = true;
                     }
+
                     AfterFlushPartitionVisitedForTest?.Invoke(kvp.Key);
                 }
             }
@@ -8445,6 +8503,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                             QueueLingerPartition(pd, topicPartition, signalLingerLoop: false);
                         }
                     }
+
                     break;
                 }
             }
@@ -8526,6 +8585,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             batch.EnableDeliveryDiagnostics();
             batch.AppendDiag('E');
         }
+
         batch.DeliveryAccountingArmed = 1;
         Interlocked.Increment(ref _undeliveredBatchCount);
         // Links the batch and counts it in _inFlightBatchCount in one critical section.
@@ -8579,6 +8639,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 unackedBudget.RecordPipelineBatchExited();
             }
+
             var reservedBytes = batch.UnackedReservedBytes;
             batch.UnackedReservedBytes = 0;
             batch.AdmissionGeneration = 0;
@@ -8599,6 +8660,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             batch.AppendDiag('X');
         }
+
         var count = Interlocked.Decrement(ref _inFlightBatchCount);
         Debug.Assert(count >= 0, $"In-flight batch count went negative ({count}) — mismatched Enter/Exit calls");
 
@@ -8654,6 +8716,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             batch.AdmissionGeneration = budget.CurrentGeneration;
         }
+
         batch.UnackedReservedBytes = batch.DataSize;
     }
 
@@ -8733,6 +8796,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 Volatile.Write(ref batch.UnackedBudgetPipelineTracked, 1);
             }
+
             oldBudget?.Release(reservedBytes);
         }
         finally
@@ -8842,6 +8906,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 queuedBudget.RecordAdmissionBlock();
                 RequestAdmissionFlush(partitionDeque, topic, partition, queuedBudget);
             }
+
             return false;
         }
 
@@ -8950,6 +9015,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 reservedBudget.Release(leaseBytes);
             }
+
             Volatile.Write(ref partitionDeque.AdmissionInProgress, 0);
             try
             {
@@ -8964,6 +9030,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // drain opportunity if the immediate recovery scan also failed.
                 SignalWakeup();
             }
+
             throw;
         }
     }
@@ -9453,11 +9520,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             Interlocked.Exchange(ref widthCounts[width], 0);
         }
+
         foreach (var counters in _brokerProduceRequestCounters!.Values)
         {
             Interlocked.Exchange(ref counters.RequestCount, 0);
             Interlocked.Exchange(ref counters.RequestBytes, 0);
         }
+
         foreach (var budget in _brokerUnackedBudgets.Values)
         {
             budget.ResetDiagnostics();
@@ -9944,6 +10013,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReleaseMemory(bytesToRelease);
                 }
+
                 if (readyBatch is not null)
                 {
                     // This detached open batch never entered the in-flight list, so normal
@@ -10077,6 +10147,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(cleanupEx);
         }
+
         try
         {
             batch.Fail(exception);
@@ -10085,6 +10156,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(failEx);
         }
+
         try
         {
             ReleaseBatchMemory(batch);
@@ -10093,6 +10165,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(memEx);
         }
+
         if (removeFromPipeline)
         {
             try
@@ -10104,6 +10177,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 LogBatchCleanupStepFailed(exitEx);
             }
         }
+
         if (returnToPool)
         {
             try
@@ -10135,6 +10209,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             LogBatchCleanupStepFailed(failEx);
         }
+
         try
         {
             ReleaseBatchMemory(batch);
@@ -10403,6 +10478,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 return;
             }
+
             current = observed;
         }
     }
@@ -10587,6 +10663,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             Interlocked.Exchange(ref _flushCheckpointWakeSequence, long.MaxValue);
         }
+
         Interlocked.Exchange(ref _flushTcs, null)?.TrySetResult(true);
     }
 
@@ -10878,6 +10955,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                                         ReleaseUntrackedBudget(readyBatch);
                                         ReleaseBatchMemory(readyBatch);
                                     }
+
                                     if (bytesToRelease > 0)
                                     {
                                         ReleaseMemory(bytesToRelease);
@@ -11159,6 +11237,7 @@ internal sealed class PartitionBatchPool
         {
             Interlocked.Decrement(ref _retainedCount);
         }
+
         return batch;
     }
 
@@ -11203,6 +11282,7 @@ internal sealed class PartitionBatchPool
             {
                 Interlocked.Decrement(ref _retainedCount);
             }
+
             item.ReleaseForDiscard();
             throw;
         }
@@ -11404,6 +11484,7 @@ internal sealed class PartitionBatch
         {
             CreateAppendBuffer(options, rentFullArenaFromPool: false);
         }
+
         _recordCount = 0;
 
         // Rent arrays from pool - eliminates List allocations.
@@ -11478,6 +11559,7 @@ internal sealed class PartitionBatch
         {
             CreateAppendBuffer(_options);
         }
+
         EnsureNormalArenaCapacity();
         _createdStopwatchTimestamp = Stopwatch.GetTimestamp();
         _recordCount = 0;
@@ -11538,6 +11620,7 @@ internal sealed class PartitionBatch
         {
             IncrementalBatchBuffer.ReturnToPool(_incrementalBuffer);
         }
+
         _incrementalBuffer = null;
 
         // Fire-only batches keep their array after Complete; awaited batches handed theirs to
@@ -11835,6 +11918,7 @@ internal sealed class PartitionBatch
         {
             BatchArena.ReturnToPool(previous);
         }
+
         SyncArenaCharge();
     }
 
@@ -12104,6 +12188,7 @@ internal sealed class PartitionBatch
                 recordIndex + 1,
                 ProducerContainerPools.CompletionSources);
         }
+
         if (hasCallback || _callbacks is not null)
         {
             if (_callbacks is null)
@@ -12113,6 +12198,7 @@ internal sealed class PartitionBatch
                 // appended before this batch's first callback never wrote their slots.
                 Array.Clear(_callbacks, 0, Math.Min(recordIndex, _callbacks.Length));
             }
+
             if (recordIndex >= _callbacks.Length)
             {
                 GrowArray(
@@ -12253,6 +12339,7 @@ internal sealed class PartitionBatch
         {
             _callbacks[recordIndex] = callback;
         }
+
         if (callback is not null)
         {
             TrackDeliveryIndex(
@@ -12429,6 +12516,7 @@ internal sealed class PartitionBatch
         {
             Array.Clear(newArray, copiedCount, requiredCapacity - copiedCount);
         }
+
         pool.Return(array, clearArray: false);
         array = newArray;
     }
@@ -12633,6 +12721,7 @@ internal sealed class PartitionBatch
             {
                 _completionSources = null;
             }
+
             _completionSourceIndexes = null;
             _arena = null;
             _incrementalBuffer = null;
@@ -12697,6 +12786,7 @@ internal sealed class PartitionBatch
                     ProducerCallbackContext.Invoke(callback, default, exception);
                 }
                 catch { }
+
                 _callbacks[recordIndex] = null;
             }
         }
@@ -12724,6 +12814,7 @@ internal sealed class PartitionBatch
         {
             Array.Clear(_completionSources, 0, Math.Min(_recordCount, _completionSources.Length));
         }
+
         if (_callbacks is not null)
         {
             Array.Clear(_callbacks, 0, Math.Min(_recordCount, _callbacks.Length));
@@ -12766,6 +12857,7 @@ internal sealed class PartitionBatch
         {
             ProducerContainerPools.CompletionSources.Return(_completionSources, clearArray: false);
         }
+
         if (_completionSourceIndexes is not null)
         {
             ProducerContainerPools.DeliveryIndexes.Return(_completionSourceIndexes, clearArray: false);
@@ -12788,6 +12880,7 @@ internal sealed class PartitionBatch
             ProducerContainerPools.Callbacks.Return(_callbacks, clearArray: true);
             _callbacks = null;
         }
+
         if (_callbackIndexes is not null)
         {
             ProducerContainerPools.DeliveryIndexes.Return(_callbackIndexes, clearArray: false);
@@ -13380,18 +13473,22 @@ internal sealed class ReadyBatch
         {
             return "recycled";
         }
+
         if (isSendCompleted)
         {
             return "completed-send";
         }
+
         if (isMemoryReleased)
         {
             return "awaiting-response";
         }
+
         if (inFlightLinked)
         {
             return isPreSerialized ? "in-flight" : "appended";
         }
+
         return isPreSerialized ? "serialized" : "appended";
     }
 
@@ -14020,6 +14117,7 @@ internal sealed class ReadyBatch
         {
             orphanedBudget.RecordPipelineBatchExited();
         }
+
         orphanedBudget?.Release(UnackedReservedBytes);
         UnackedReservedBytes = 0;
         AdmissionGeneration = 0;
@@ -14137,6 +14235,7 @@ internal sealed class ReadyBatch
                             // Swallow callback exceptions - don't crash sender loop
                             // User callbacks are responsible for their own error handling
                         }
+
                         _callbacks[recordIndex] = null; // Clear for pool reuse
                     }
                 }
@@ -14339,6 +14438,7 @@ internal sealed class ReadyBatch
                         {
                             // Swallow callback exceptions - don't crash during failure handling
                         }
+
                         _callbacks[recordIndex] = null; // Clear for pool reuse
                     }
                 }
@@ -14420,6 +14520,7 @@ internal sealed class ReadyBatch
             {
                 Interlocked.Decrement(ref _doneTaskObserverCount);
             }
+
             throw;
         }
         finally
@@ -14604,6 +14705,7 @@ internal sealed class ReadyBatch
                     ProducerContainerPools.CompletionSources.Return(completionSourcesArray, clearArray: false);
                 }
             }
+
             if (completionSourceIndexes is not null)
             {
                 ProducerContainerPools.DeliveryIndexes.Return(completionSourceIndexes, clearArray: false);
@@ -14626,6 +14728,7 @@ internal sealed class ReadyBatch
             {
                 ProducerContainerPools.Callbacks.Return(callbacks, clearArray: true);
             }
+
             if (callbackIndexes is not null)
             {
                 ProducerContainerPools.DeliveryIndexes.Return(callbackIndexes, clearArray: false);

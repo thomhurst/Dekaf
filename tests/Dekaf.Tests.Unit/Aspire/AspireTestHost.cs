@@ -21,23 +21,38 @@ internal static class AspireTestHost
         return builder;
     }
 
-    internal static IReadOnlyList<string> HealthCheckNames(IServiceProvider services) =>
-        services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Select(r => r.Name).ToArray();
+    internal static IReadOnlyList<string> HealthCheckNames(IServiceProvider services)
+    {
+        return services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Select(r => r.Name).ToArray();
+    }
 
-    internal static HealthCheckRegistration HealthCheck(IServiceProvider services, string name) =>
-        services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Single(r => r.Name == name);
+    internal static HealthCheckRegistration HealthCheck(IServiceProvider services, string name)
+    {
+        return services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Single(r => r.Name == name);
+    }
 
-    internal static ProducerOptions Options<TKey, TValue>(IKafkaProducer<TKey, TValue> producer) =>
-        (ProducerOptions)OptionsField(producer);
+    internal static ProducerOptions Options<TKey, TValue>(IKafkaProducer<TKey, TValue> producer)
+    {
+        return (ProducerOptions)OptionsField(producer);
+    }
 
-    internal static ConsumerOptions Options<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer) =>
-        (ConsumerOptions)OptionsField(consumer);
+    internal static ConsumerOptions Options<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
+    {
+        return (ConsumerOptions)OptionsField(consumer);
+    }
 
-    internal static ShareConsumerOptions Options<TKey, TValue>(IKafkaShareConsumer<TKey, TValue> consumer) =>
-        (ShareConsumerOptions)OptionsField(consumer);
+    internal static ShareConsumerOptions Options<TKey, TValue>(IKafkaShareConsumer<TKey, TValue> consumer)
+    {
+        return (ShareConsumerOptions)OptionsField(consumer);
+    }
 
-    internal static AdminClientOptions Options(IAdminClient admin) => (AdminClientOptions)OptionsField(admin);
+    internal static AdminClientOptions Options(IAdminClient admin)
+    {
+        return (AdminClientOptions)OptionsField(admin);
+    }
 
-    private static object OptionsField(object client) =>
-        client.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!;
+    private static object OptionsField(object client)
+    {
+        return client.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!;
+    }
 }

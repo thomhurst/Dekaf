@@ -256,8 +256,10 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
         private int? _endTxnCorrelationId;
         private string? _endTxnEndpoint;
 
-        public Task<string> WaitForEndTxnAsync(CancellationToken cancellationToken) =>
-            _endTxnSeen.Task.WaitAsync(cancellationToken);
+        public Task<string> WaitForEndTxnAsync(CancellationToken cancellationToken)
+        {
+            return _endTxnSeen.Task.WaitAsync(cancellationToken);
+        }
 
         public void Observe(CapturedLogEntry entry)
         {

@@ -481,14 +481,17 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await Assert.That(completed.CompletedRecordCount).IsEqualTo(2L);
     }
 
-    private static PartitionedProcessingOptions IgnoreRestartOptions(RecordingCommitObserver observer) => new()
+    private static PartitionedProcessingOptions IgnoreRestartOptions(RecordingCommitObserver observer)
     {
-        ErrorPolicy = PartitionWorkerErrorPolicy.Ignore,
-        IgnoreRestartBackoff = TimeSpan.FromMilliseconds(1),
-        IgnoreRestartBackoffMax = TimeSpan.FromMilliseconds(1),
-        CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
-        CommitObserver = observer
-    };
+        return new()
+        {
+            ErrorPolicy = PartitionWorkerErrorPolicy.Ignore,
+            IgnoreRestartBackoff = TimeSpan.FromMilliseconds(1),
+            IgnoreRestartBackoffMax = TimeSpan.FromMilliseconds(1),
+            CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
+            CommitObserver = observer
+        };
+    }
 
     // Compacted offsets: three records spanning offsets 0 to 9.
     private static readonly long[] GappedOffsets = [0, 4, 9];
@@ -715,7 +718,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
-            => Completed.TrySetResult();
+        {
+            Completed.TrySetResult();
+        }
     }
 
     private sealed class ThrowingCommitObserver : IOffsetCommitObserver
@@ -723,7 +728,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         public int CompletedCalls;
 
         public object? OnCommitStarting(OffsetCommitObservation observation)
-            => throw new InvalidOperationException("start");
+        {
+            throw new InvalidOperationException("start");
+        }
 
         public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
         {

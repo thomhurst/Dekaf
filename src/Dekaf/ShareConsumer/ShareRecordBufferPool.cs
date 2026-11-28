@@ -30,6 +30,7 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
                 return array;
             }
         }
+
         return Shared.Rent(minimumLength);
     }
 
@@ -40,15 +41,18 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
         {
             return;
         }
+
         if (_disposed || array.Length > maximumRetainedBytes - _retainedBytes || array.Length > 1 << 30)
         {
             Shared.Return(array, clearArray);
             return;
         }
+
         if (clearArray)
         {
             Array.Clear(array, 0, array.Length);
         }
+
         var bucket = BitOperations.Log2((uint)array.Length);
         (_buckets[bucket] ??= new Stack<byte[]>()).Push(array);
         _retainedBytes += array.Length;
@@ -60,6 +64,7 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
         {
             return;
         }
+
         _disposed = true;
         foreach (var arrays in _buckets)
         {
@@ -67,11 +72,13 @@ internal sealed class ShareRecordBufferPool(int maximumRetainedBytes) : ArrayPoo
             {
                 continue;
             }
+
             while (arrays.Count != 0)
             {
                 Shared.Return(arrays.Pop());
             }
         }
+
         Array.Clear(_buckets, 0, _buckets.Length);
         _retainedBytes = 0;
     }

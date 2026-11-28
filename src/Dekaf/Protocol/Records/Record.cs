@@ -259,6 +259,7 @@ public readonly record struct Record
                 routedHeaderTailOffset = headerCount;
                 headers.AsSpan(routedHeaderTailOffset, routedHeaderTailCount).Clear();
             }
+
             try
             {
                 for (var i = 0; i < headerCount; i++)
@@ -285,6 +286,7 @@ public readonly record struct Record
                                 {
                                     bucket = (bucket + 1) & mask;
                                 }
+
                                 headers[routedHeaderTailOffset + bucket] = header;
                                 break;
                         }
@@ -479,6 +481,7 @@ public readonly record struct Record
         {
             KafkaProtocolReader.ThrowInsufficientData();
         }
+
         if (headerCount < 0 || headerCount > MaxReasonableHeaderCount)
         {
             throw new MalformedProtocolDataException($"Invalid record header count {headerCount}");

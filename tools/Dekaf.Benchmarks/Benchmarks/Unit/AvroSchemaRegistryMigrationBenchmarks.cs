@@ -89,19 +89,34 @@ public class AvroSchemaRegistryMigrationBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public MigrationSpecificBenchmarkRecord Baseline() => _baseline.Deserialize(_wire, Context);
+    public MigrationSpecificBenchmarkRecord Baseline()
+    {
+        return _baseline.Deserialize(_wire, Context);
+    }
 
     [Benchmark]
-    public MigrationSpecificBenchmarkRecord UseLatestVersion() => _latest.Deserialize(_wire, Context);
+    public MigrationSpecificBenchmarkRecord UseLatestVersion()
+    {
+        return _latest.Deserialize(_wire, Context);
+    }
 
     [Benchmark]
-    public GenericRecord Generic() => _generic.Deserialize(_wire, Context);
+    public GenericRecord Generic()
+    {
+        return _generic.Deserialize(_wire, Context);
+    }
 
     [Benchmark]
-    public GenericRecord HeaderGeneric() => _headerGeneric.Deserialize(_payload, _headerContext);
+    public GenericRecord HeaderGeneric()
+    {
+        return _headerGeneric.Deserialize(_payload, _headerContext);
+    }
 
     [Benchmark]
-    public MigrationSpecificBenchmarkRecord HeaderSpecific() => _headerSpecific.Deserialize(_payload, _headerContext);
+    public MigrationSpecificBenchmarkRecord HeaderSpecific()
+    {
+        return _headerSpecific.Deserialize(_payload, _headerContext);
+    }
 
     private static byte[] CreateWirePayload()
     {
@@ -146,18 +161,25 @@ public class AvroSchemaRegistryMigrationBenchmarks
         public Task<RegistrySchema> GetSchemaByGuidAsync(
             string guid,
             string? format = null,
-            CancellationToken cancellationToken = default) => Task.FromResult(WriterSchema);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(WriterSchema);
+        }
 
         public Task<RegistrySchema> GetSchemaAsync(
             int id,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(id == 1 ? WriterSchema : ReaderSchema);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(id == 1 ? WriterSchema : ReaderSchema);
+        }
 
         public Task<RegistrySchema> GetSchemaAsync(
             int id,
             string subject,
-            CancellationToken cancellationToken = default) =>
-            GetSchemaAsync(id, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return GetSchemaAsync(id, cancellationToken);
+        }
 
         public bool TryGetCachedSchema(int id, out RegistrySchema schema)
         {
@@ -165,54 +187,83 @@ public class AvroSchemaRegistryMigrationBenchmarks
             return true;
         }
 
-        public bool TryGetCachedSchema(int id, string subject, out RegistrySchema schema) =>
-            TryGetCachedSchema(id, out schema);
+        public bool TryGetCachedSchema(int id, string subject, out RegistrySchema schema)
+        {
+            return TryGetCachedSchema(id, out schema);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => Task.FromResult(Reader);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Reader);
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version,
             bool ignoreDeletedSchemas,
-            CancellationToken cancellationToken = default) => Task.FromResult(Reader);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Reader);
+        }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
             RegistrySchema schema,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(Writer);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Writer);
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
             RegistrySchema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             RegistrySchema schema,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             RegistrySchema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {
@@ -235,12 +286,15 @@ public sealed class MigrationSpecificBenchmarkRecord : ISpecificRecord
     }
     public AvroSchema Schema => _SCHEMA;
 
-    public object Get(int fieldPos) => fieldPos switch
+    public object Get(int fieldPos)
     {
-        0 => Name,
-        1 => Age,
-        _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
-    };
+        return fieldPos switch
+        {
+            0 => Name,
+            1 => Age,
+            _ => throw new ArgumentOutOfRangeException(nameof(fieldPos))
+        };
+    }
 
     public void Put(int fieldPos, object fieldValue)
     {

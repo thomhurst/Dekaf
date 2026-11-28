@@ -31,10 +31,12 @@ public sealed partial class InMemoryKafkaCluster
                 pending = new InMemoryPendingGroupOffsets();
                 pendingOffsets.Add(groupId, pending);
             }
+
             if (metadata is not null)
             {
                 pending.MetadataSnapshots.Add(metadata);
             }
+
             pending.Offsets.AddRange(offsets);
             if (offsets.Length != 0)
             {
@@ -84,14 +86,17 @@ public sealed partial class InMemoryKafkaCluster
             {
                 continue;
             }
+
             if (selectedPartitions is null)
             {
                 if (pending.Offsets.Count != 0)
                 {
                     return true;
                 }
+
                 continue;
             }
+
             for (var i = 0; i < pending.Offsets.Count; i++)
             {
                 var offset = pending.Offsets[i];
@@ -105,6 +110,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
             }
         }
+
         return false;
     }
 }

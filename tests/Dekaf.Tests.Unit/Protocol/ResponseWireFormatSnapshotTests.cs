@@ -232,9 +232,12 @@ public class ResponseWireFormatSnapshotTests
             Converters = { new JsonStringEnumConverter() }
         };
 
-        public static string Normalize(IKafkaResponse response) => JsonSerializer.Serialize(
-            NormalizeValue(response, new HashSet<object>(ReferenceEqualityComparer.Instance)),
-            SerializerOptions);
+        public static string Normalize(IKafkaResponse response)
+        {
+            return JsonSerializer.Serialize(
+                NormalizeValue(response, new HashSet<object>(ReferenceEqualityComparer.Instance)),
+                SerializerOptions);
+        }
 
         private static object? NormalizeValue(object? value, HashSet<object> ancestors)
         {

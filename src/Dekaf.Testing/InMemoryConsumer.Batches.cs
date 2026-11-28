@@ -317,6 +317,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         {
             StoreOffsetUnderLock(selection.Partition, nextOffset);
         }
+
         return true;
     }
 

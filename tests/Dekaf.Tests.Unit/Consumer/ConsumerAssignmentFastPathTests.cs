@@ -919,7 +919,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private sealed class SingleLoggerFactory(Microsoft.Extensions.Logging.ILogger logger)
         : Microsoft.Extensions.Logging.ILoggerFactory
     {
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => logger;
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName)
+        {
+            return logger;
+        }
 
         public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
         {
@@ -964,10 +967,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static ValueTask InvokeCommitRevokedOffsetsAsync(
         KafkaConsumer<string, string> consumer,
         IReadOnlyList<TopicPartition> partitions,
-        CancellationToken cancellationToken) =>
-        (ValueTask)typeof(KafkaConsumer<string, string>)
+        CancellationToken cancellationToken)
+    {
+        return (ValueTask)typeof(KafkaConsumer<string, string>)
             .GetMethod("CommitRevokedOffsetsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, [partitions, cancellationToken])!;
+    }
 
     private static ConcurrentDictionary<TopicPartition, TopicPartitionOffset> GetDepartingOffsets(
         KafkaConsumer<string, string> consumer,
@@ -981,20 +986,26 @@ public sealed partial class ConsumerAssignmentFastPathTests
             .GetValue(state)!;
     }
 
-    private static T GetCoordinatorField<T>(ConsumerCoordinator coordinator, string name) =>
-        (T)typeof(ConsumerCoordinator)
+    private static T GetCoordinatorField<T>(ConsumerCoordinator coordinator, string name)
+    {
+        return (T)typeof(ConsumerCoordinator)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(coordinator)!;
+    }
 
-    private static void SetCoordinatorField<T>(ConsumerCoordinator coordinator, string name, T value) =>
+    private static void SetCoordinatorField<T>(ConsumerCoordinator coordinator, string name, T value)
+    {
         typeof(ConsumerCoordinator)
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(coordinator, value);
+    }
 
-    private static long GetCoordinatorRevocationSequence(ConsumerCoordinator coordinator) =>
-        (long)typeof(ConsumerCoordinator)
+    private static long GetCoordinatorRevocationSequence(ConsumerCoordinator coordinator)
+    {
+        return (long)typeof(ConsumerCoordinator)
             .GetField("_revocationSequence", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
+    }
 
     [Test]
     public async Task EnsureAssignmentAsync_ChangedCoordinatorAssignment_RequiresAssignmentLock()
@@ -3553,32 +3564,35 @@ public sealed partial class ConsumerAssignmentFastPathTests
         field.SetValue(metadataManager, MetadataRequest.HighestSupportedVersion);
     }
 
-    private static MetadataResponse CreateMetadataResponse(Guid topicId, int partitionCount) => new()
+    private static MetadataResponse CreateMetadataResponse(Guid topicId, int partitionCount)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = "test-topic",
-                TopicId = topicId,
-                ErrorCode = ErrorCode.None,
-                Partitions = Enumerable.Range(0, partitionCount)
-                    .Select(static partition => new PartitionMetadata
-                    {
-                        PartitionIndex = partition,
-                        LeaderId = 0,
-                        ErrorCode = ErrorCode.None,
-                        ReplicaNodes = [0],
-                        IsrNodes = [0]
-                    })
-                    .ToArray()
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    Name = "test-topic",
+                    TopicId = topicId,
+                    ErrorCode = ErrorCode.None,
+                    Partitions = Enumerable.Range(0, partitionCount)
+                        .Select(static partition => new PartitionMetadata
+                        {
+                            PartitionIndex = partition,
+                            LeaderId = 0,
+                            ErrorCode = ErrorCode.None,
+                            ReplicaNodes = [0],
+                            IsrNodes = [0]
+                        })
+                        .ToArray()
+                }
+            ]
+        };
+    }
 
     private static void SetupConnectionPool(IConnectionPool connectionPool, IKafkaConnection connection)
     {
@@ -3687,7 +3701,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static ConsumerGroupHeartbeatResponse CreateHeartbeatResponse(
         ConsumerGroupHeartbeatAssignment assignment,
-        int memberEpoch) => new()
+        int memberEpoch)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             MemberId = "member-1",
@@ -3695,6 +3711,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             HeartbeatIntervalMs = 60000,
             Assignment = assignment
         };
+    }
 
     private static async ValueTask<ConsumerGroupHeartbeatResponse> WaitForRejoinCancellationAsync(
         TaskCompletionSource rejoinStarted,
@@ -3873,38 +3890,43 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
     }
 
-    private static OffsetFetchResponse CreateSuccessfulOffsetFetchResponse() => new()
+    private static OffsetFetchResponse CreateSuccessfulOffsetFetchResponse()
     {
-        ErrorCode = ErrorCode.None,
-        Topics =
-        [
-            new OffsetFetchResponseTopic
-            {
-                Name = "test-topic",
-                Partitions =
-                [
-                    new OffsetFetchResponsePartition
-                    {
-                        PartitionIndex = 0,
-                        CommittedOffset = 10,
-                        CommittedLeaderEpoch = 4,
-                        Metadata = "checkpoint-a",
-                        ErrorCode = ErrorCode.None
-                    },
-                    new OffsetFetchResponsePartition
-                    {
-                        PartitionIndex = 1,
-                        CommittedOffset = 20,
-                        CommittedLeaderEpoch = 5,
-                        ErrorCode = ErrorCode.None
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            Topics =
+            [
+                new OffsetFetchResponseTopic
+                {
+                    Name = "test-topic",
+                    Partitions =
+                    [
+                        new OffsetFetchResponsePartition
+                        {
+                            PartitionIndex = 0,
+                            CommittedOffset = 10,
+                            CommittedLeaderEpoch = 4,
+                            Metadata = "checkpoint-a",
+                            ErrorCode = ErrorCode.None
+                        },
+                        new OffsetFetchResponsePartition
+                        {
+                            PartitionIndex = 1,
+                            CommittedOffset = 20,
+                            CommittedLeaderEpoch = 5,
+                            ErrorCode = ErrorCode.None
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static OffsetFetchResponse CreateOffsetFetchResponse(
-        params (int Partition, long Offset)[] partitions) => new()
+        params (int Partition, long Offset)[] partitions)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             Topics =
@@ -3922,36 +3944,42 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 }
             ]
         };
+    }
 
-    private static MetadataResponse CreateOffsetResetMetadata(params int[] leaders) => new()
+    private static MetadataResponse CreateOffsetResetMetadata(params int[] leaders)
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 },
-            new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9093 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = "test-topic",
-                TopicId = TestTopicId,
-                ErrorCode = ErrorCode.None,
-                Partitions = leaders.Select(static (leader, partition) => new PartitionMetadata
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 },
+                new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9093 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
                 {
-                    PartitionIndex = partition,
-                    LeaderId = leader,
+                    Name = "test-topic",
+                    TopicId = TestTopicId,
                     ErrorCode = ErrorCode.None,
-                    ReplicaNodes = [leader],
-                    IsrNodes = [leader]
-                }).ToArray()
-            }
-        ]
-    };
+                    Partitions = leaders.Select(static (leader, partition) => new PartitionMetadata
+                    {
+                        PartitionIndex = partition,
+                        LeaderId = leader,
+                        ErrorCode = ErrorCode.None,
+                        ReplicaNodes = [leader],
+                        IsrNodes = [leader]
+                    }).ToArray()
+                }
+            ]
+        };
+    }
 
     private static ListOffsetsResponse CreateOffsetResetResponse(
         ListOffsetsRequest request,
-        Func<ListOffsetsRequestPartition, (long Offset, ErrorCode Error)> resolve) => new()
+        Func<ListOffsetsRequestPartition, (long Offset, ErrorCode Error)> resolve)
+    {
+        return new()
         {
             Topics = request.Topics.Select(topic => new ListOffsetsResponseTopic
             {
@@ -3968,26 +3996,30 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 }).ToArray()
             }).ToArray()
         };
+    }
 
-    private static ListOffsetsResponse CreateListOffsetsResponse(int partition, long offset) => new()
+    private static ListOffsetsResponse CreateListOffsetsResponse(int partition, long offset)
     {
-        Topics =
-        [
-            new ListOffsetsResponseTopic
-            {
-                Name = "test-topic",
-                Partitions =
-                [
-                    new ListOffsetsResponsePartition
-                    {
-                        PartitionIndex = partition,
-                        ErrorCode = ErrorCode.None,
-                        Offset = offset
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Topics =
+            [
+                new ListOffsetsResponseTopic
+                {
+                    Name = "test-topic",
+                    Partitions =
+                    [
+                        new ListOffsetsResponsePartition
+                        {
+                            PartitionIndex = partition,
+                            ErrorCode = ErrorCode.None,
+                            Offset = offset
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static ConsumerGroupHeartbeatAssignment CreateAssignment(params int[] partitions)
     {
@@ -4007,7 +4039,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static ConsumerGroupHeartbeatAssignment CreateAssignmentWithNewPartitions(
         int[] partitions,
-        int[] newPartitions) => new()
+        int[] newPartitions)
+    {
+        return new()
         {
             AssignedTopicPartitions =
             [
@@ -4020,6 +4054,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             ],
             PendingTopicPartitions = []
         };
+    }
 
     private static SemaphoreSlim GetAssignmentLock(KafkaConsumer<string, string> consumer)
     {
@@ -4420,7 +4455,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             get; private set;
         }
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)

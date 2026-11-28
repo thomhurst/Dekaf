@@ -123,15 +123,22 @@ public class AssociatedNameStrategyBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public string TopicName() => SubjectNameResolver.GetTopicSubjectName(_topic, isKey: false);
+    public string TopicName()
+    {
+        return SubjectNameResolver.GetTopicSubjectName(_topic, isKey: false);
+    }
 
     [Benchmark]
-    public ValueTask<string> AssociatedNameCached() =>
-        _strategy.GetSubjectNameAsync(_topic, _recordType, isKey: false);
+    public ValueTask<string> AssociatedNameCached()
+    {
+        return _strategy.GetSubjectNameAsync(_topic, _recordType, isKey: false);
+    }
 
     [Benchmark]
-    public ValueTask<ResolvedSchemaContext> SerializerAssociatedNameCached() =>
-        _serializer.PrepareAsync(_topic, 42);
+    public ValueTask<ResolvedSchemaContext> SerializerAssociatedNameCached()
+    {
+        return _serializer.PrepareAsync(_topic, 42);
+    }
 
     [Benchmark]
     public void JsonSerializerAssociatedNameCached()
@@ -171,17 +178,21 @@ public class AssociatedNameStrategyBenchmarks
     }
 
     [Benchmark]
-    public string DeserializerAssociatedNameCached() =>
-        _deserializerSubjects.GetSubjectName(
+    public string DeserializerAssociatedNameCached()
+    {
+        return _deserializerSubjects.GetSubjectName(
             schemaId: 1,
             schema: null,
             _topic,
             isKey: false,
             _recordType);
+    }
 
     [Benchmark]
-    public bool JsonGuidDeserializerPrepared() =>
-        _jsonDeserializerPreparer.TryDeserialize(_jsonPayload, _jsonDeserializationContext, out _);
+    public bool JsonGuidDeserializerPrepared()
+    {
+        return _jsonDeserializerPreparer.TryDeserialize(_jsonPayload, _jsonDeserializationContext, out _);
+    }
 
     private sealed class AssociationHandler : HttpMessageHandler
     {

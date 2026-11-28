@@ -16,7 +16,10 @@ internal readonly record struct RoundTripMessage(
     /// Required before retaining a message past the next
     /// <see cref="RoundTripMessageFactory.Create"/> call for the same partition.
     /// </summary>
-    public RoundTripMessage Retain() => this with { Value = Value.ToArray() };
+    public RoundTripMessage Retain()
+    {
+        return this with { Value = Value.ToArray() };
+    }
 }
 
 internal readonly record struct RoundTripMessageMetadata(
@@ -190,8 +193,10 @@ internal static class RoundTripMessageCodec
         string key,
         int partition,
         long sequence,
-        long ordinal) =>
+        long ordinal)
+    {
         EncodeInto(payload, ComputeUtf8Checksum(key), partition, sequence, ordinal);
+    }
 
     /// <summary>
     /// Core encode with a precomputed key checksum, so per-partition callers skip the
@@ -450,8 +455,10 @@ internal sealed class RoundTripCompletionTracker
 
     public bool IsComplete => RemainingPartitions == 0;
 
-    public bool IsTrackedPartition(int partition) =>
-        (uint)partition < (uint)_completed.Length;
+    public bool IsTrackedPartition(int partition)
+    {
+        return (uint)partition < (uint)_completed.Length;
+    }
 
     public bool Record(int partition, long offset)
     {

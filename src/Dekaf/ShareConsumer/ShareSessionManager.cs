@@ -76,6 +76,7 @@ internal sealed class ShareSessionManager
                 brokers.Add(brokerId);
             }
         }
+
         return brokers;
     }
 

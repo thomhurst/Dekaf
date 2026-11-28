@@ -38,10 +38,12 @@ internal static class AvroPocoRuleSupport
         {
             throw CreateNotSupportedException("RuleExecutor");
         }
+
         if (validationRulesExecution != ValidationRulesExecution.Disabled)
         {
             throw CreateNotSupportedException("ValidationRulesExecution");
         }
+
         if (migrations)
         {
             throw CreateNotSupportedException("UseLatestVersion");

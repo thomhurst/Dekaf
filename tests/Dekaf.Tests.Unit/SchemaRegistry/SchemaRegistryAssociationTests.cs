@@ -390,7 +390,9 @@ public sealed class SchemaRegistryAssociationTests
         string resourceNamespace = "lkc-123",
         string resourceId = "lkc-123:orders",
         string resourceType = "topic",
-        IReadOnlyList<AssociationCreateOrUpdateInfo>? associations = null) => new()
+        IReadOnlyList<AssociationCreateOrUpdateInfo>? associations = null)
+    {
+        return new()
         {
             ResourceName = resourceName,
             ResourceNamespace = resourceNamespace,
@@ -406,10 +408,14 @@ public sealed class SchemaRegistryAssociationTests
                 }
             ]
         };
+    }
 
-    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler) => new(
-        new SchemaRegistryConfig { Url = "http://schema-registry.local" },
-        handler);
+    private static SchemaRegistryClient CreateClient(HttpMessageHandler handler)
+    {
+        return new(
+            new SchemaRegistryConfig { Url = "http://schema-registry.local" },
+            handler);
+    }
 
     private sealed class AssociationHandler(HttpStatusCode statusCode, string? responseBody) : HttpMessageHandler
     {

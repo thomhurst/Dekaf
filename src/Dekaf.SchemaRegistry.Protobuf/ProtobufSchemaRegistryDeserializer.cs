@@ -409,6 +409,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             {
                 throw new InvalidOperationException("Message index cannot be negative");
             }
+
             bytesRead += indexBytesRead;
         }
 
@@ -445,6 +446,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             {
                 schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
             }
+
             if (_migrationRunner is null)
             {
                 var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -471,6 +473,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
                                 schema,
                                 _config.ValidationRulesFailFast);
                         }
+
                         protobufData = builtInRuleExecutor.TransformDeserializedDomainPayload(
                             protobufData,
                             ruleContext);
@@ -652,6 +655,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             throw new InvalidOperationException(
                 $"Schema with GUID {key.SchemaGuid:D} resolved to type {registered.Schema.SchemaType}; expected {SchemaType.Protobuf}.");
         }
+
         if (!Guid.TryParse(registered.Guid, out var registeredGuid) || registeredGuid != key.SchemaGuid)
         {
             throw new InvalidDataException(
@@ -749,6 +753,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
             {
                 return (DecodeVarint(rawValue, useDeprecatedFormat), bytesRead);
             }
+
             shift += 7;
 
             if (shift >= 35)
@@ -793,6 +798,7 @@ public sealed class ProtobufSchemaRegistryDeserializer<T>
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 }

@@ -20,6 +20,7 @@ internal sealed partial class OutboxNotificationService : BackgroundService
         {
             throw new OutboxMisconfigurationException("The outbox notification transport requires the built-in notifier.");
         }
+
         _transport = transport;
         _options = options;
         _timeProvider = timeProvider;
@@ -50,6 +51,7 @@ internal sealed partial class OutboxNotificationService : BackgroundService
                 {
                     continue;
                 }
+
                 try
                 {
                     await _transport.PublishAsync(buckets.AsMemory(0, count), stoppingToken).ConfigureAwait(false);
@@ -90,6 +92,7 @@ internal sealed partial class OutboxNotificationService : BackgroundService
                 {
                     LogReceiveFailed(ex);
                 }
+
                 await Task.Delay(_options.ErrorBackoff, _timeProvider, stoppingToken).ConfigureAwait(false);
             }
         }

@@ -52,6 +52,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Avro integer exceeds Int32 range.");
         }
+
         return (int)value;
     }
 
@@ -67,6 +68,7 @@ public ref struct AvroValueReader
             {
                 throw new InvalidDataException("Avro variable-length integer exceeds Int64 range.");
             }
+
             encoded |= (ulong)(current & 0x7F) << shift;
             if ((current & 0x80) == 0)
             {
@@ -86,6 +88,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Avro time-micros value must be from zero through less than 24 hours.");
         }
+
         return microseconds * 10;
     }
 
@@ -175,6 +178,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Invalid Avro UUID value.");
         }
+
         return result;
     }
 
@@ -193,6 +197,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Avro index is out of range.");
         }
+
         return value;
     }
 
@@ -213,6 +218,7 @@ public ref struct AvroValueReader
             {
                 throw new InvalidDataException("Avro collection block byte size cannot be negative.");
             }
+
             result = CheckedLength(-count);
         }
 
@@ -220,6 +226,7 @@ public ref struct AvroValueReader
         {
             ThrowCollectionLimit();
         }
+
         return result;
     }
 
@@ -279,10 +286,12 @@ public ref struct AvroValueReader
         {
             return;
         }
+
         if (bytes > (uint)_remainingCollectionAllocationBytes)
         {
             ThrowCollectionAllocationLimit();
         }
+
         _remainingCollectionAllocationBytes -= (int)bytes;
     }
 
@@ -392,6 +401,7 @@ public ref struct AvroValueReader
         {
             ThrowCollectionAllocationLimit();
         }
+
         _remainingCollectionAllocationBytes -= (int)addedBytes;
     }
 
@@ -451,6 +461,7 @@ public ref struct AvroValueReader
                 {
                     SkipBytes();
                 }
+
                 return;
             case AvroPocoTypeKind.String:
             case AvroPocoTypeKind.Uuid:
@@ -552,6 +563,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException($"Avro value nesting exceeds the supported limit of {MaxSkipDepth}.");
         }
+
         _skipDepth++;
     }
 
@@ -656,6 +668,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Invalid Avro length.");
         }
+
         return CheckedLength(value);
     }
 
@@ -665,6 +678,7 @@ public ref struct AvroValueReader
         {
             throw new InvalidDataException("Avro length exceeds supported range.");
         }
+
         return (int)value;
     }
 

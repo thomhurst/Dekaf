@@ -508,7 +508,9 @@ public class AzureKeyVaultKmsProviderTests
     private static SchemaRegistryKmsKeyReference CreateKeyReference(
         string keyId = KeyUri,
         string type = AzureKeyVaultKmsProvider.DefaultType,
-        bool saveVersion = false) => new()
+        bool saveVersion = false)
+    {
+        return new()
         {
             KmsType = type,
             KmsKeyId = keyId,
@@ -519,6 +521,7 @@ public class AzureKeyVaultKmsProviderTests
                 }
                 : null
         };
+    }
 
     private static async Task<WrapResult> WaitForCancellationAsync(CancellationToken cancellationToken)
     {
@@ -553,8 +556,10 @@ public class AzureKeyVaultKmsProviderTests
 
         internal int CreateCount => Volatile.Read(ref _createCount);
 
-        internal void FailNextCreation(Exception exception) =>
+        internal void FailNextCreation(Exception exception)
+        {
             Interlocked.Exchange(ref _nextCreationException, exception);
+        }
 
         public CryptographyClient CreateClient(Uri keyId)
         {

@@ -46,6 +46,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             return true;
         }
+
         if (x is null || y is null || x.Tag != y.Tag)
         {
             return false;
@@ -86,6 +87,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             return true;
         }
+
         if (x.Tag != y.Tag)
         {
             return false;
@@ -105,6 +107,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             {
                 return true;
             }
+
             pairAdded = true;
         }
 
@@ -232,10 +235,12 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             return true;
         }
+
         if (x is null || x.Count == 0)
         {
             return y is null || y.Count == 0;
         }
+
         if (y is null || y.Count == 0 || x.Count != y.Count)
         {
             return false;
@@ -259,6 +264,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             return true;
         }
+
         if (x is null || y is null || x.Count != y.Count)
         {
             return false;
@@ -281,6 +287,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             return true;
         }
+
         if (x is null || y is null || x.Count != y.Count)
         {
             return false;
@@ -357,6 +364,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             hash = Combine(hash, GetFieldHashCode(schema.Fields[i], state));
         }
+
         return hash;
     }
 
@@ -390,6 +398,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             hash = Combine(hash, GetHashCodeCore(schema.Schemas[i], state));
         }
+
         return hash;
     }
 
@@ -435,6 +444,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             hash = Combine(hash, GetStringHashCode(names[i].Fullname));
         }
+
         return hash;
     }
 
@@ -450,6 +460,7 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         {
             hash = Combine(hash, GetStringHashCode(values[i]));
         }
+
         return hash;
     }
 

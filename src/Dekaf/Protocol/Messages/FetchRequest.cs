@@ -221,10 +221,12 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
         {
             writer.WriteInt32(MaxBytes);
         }
+
         if (version >= 4)
         {
             writer.WriteInt8((sbyte)IsolationLevel);
         }
+
         if (version >= 7)
         {
             writer.WriteInt32(SessionId);
@@ -464,15 +466,18 @@ public sealed class FetchRequestPartition
         {
             writer.WriteInt32(CurrentLeaderEpoch);
         }
+
         writer.WriteInt64(FetchOffset);
         if (version >= 12)
         {
             writer.WriteInt32(LastFetchedEpoch);
         }
+
         if (version >= 5)
         {
             writer.WriteInt64(LogStartOffset);
         }
+
         writer.WriteInt32(PartitionMaxBytes);
 
         if (!FetchRequest.IsFlexibleVersion(version))

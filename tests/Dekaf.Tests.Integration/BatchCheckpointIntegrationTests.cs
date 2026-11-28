@@ -149,13 +149,15 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
         }
     }
 
-    private async ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(string group, CancellationToken token) =>
-        await Kafka.CreateConsumer<string, string>()
+    private async ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(string group, CancellationToken token)
+    {
+        return await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group).WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual).WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithQueuedMinMessages(1).WithMaxPollRecords(1)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync(token);
+    }
 
     private static async Task<TopicPartitionOffset> CaptureAsync(IKafkaConsumer<string, string> consumer,
         bool raw, long end, List<string> values, CancellationToken token)

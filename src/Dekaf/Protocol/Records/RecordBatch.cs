@@ -241,6 +241,7 @@ internal sealed class DetachableBufferWriter : IBufferWriter<byte>, IDisposable
         {
             throw new InvalidOperationException("Advance called with count exceeding available space.");
         }
+
         _written += count;
     }
 
@@ -445,6 +446,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             buffer.Clear();
         }
+
         return buffer;
     }
 
@@ -460,6 +462,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             buffer.Clear();
         }
+
         return buffer;
     }
 
@@ -538,6 +541,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             {
                 throw new ObjectDisposedException(nameof(RecordBatch));
             }
+
             return _records;
         }
         internal set
@@ -621,6 +625,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             throw new ObjectDisposedException(nameof(RecordBatch));
         }
+
         if (!ReferenceEquals(_records, this))
         {
             throw new InvalidOperationException("This batch does not own a lazy record list.");
@@ -643,6 +648,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             throw new InvalidOperationException("The batch records have already been materialized.");
         }
+
         return _rawRecordData;
     }
 
@@ -676,6 +682,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             throw new InvalidOperationException("A parsed-record slab can only be attached to an unparsed lazy batch.");
         }
+
         if ((uint)offset > (uint)records.Length || _recordCount > records.Length - offset)
         {
             throw new ArgumentOutOfRangeException(nameof(offset));
@@ -701,6 +708,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 records[index] = records[index].IndexHeaders(headerRoutingPlan);
             }
         }
+
         if (headerRoutingPlan is not null
             && ReferenceEquals(_records, this)
             && _parsedRecords is { } parsedRecords)
@@ -711,6 +719,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 parsedRecords[recordIndex] = parsedRecords[recordIndex].IndexPooledHeaders(headerRoutingPlan);
             }
         }
+
         if (_records is LazyRecordList lazyRecords)
         {
             lazyRecords.ConfigureHeaderRouting(headerRoutingPlan);
@@ -830,6 +839,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         {
             (_recordDataPool ?? ArrayPool<byte>.Shared).Return(pooledArray, clearArray: false);
         }
+
         _recordDataPool = null;
 
         var parsedRecords = _parsedRecords;
@@ -1619,6 +1629,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 {
                     WriteRecordSpan(parsedRecords.AsSpan(0, lazyRecords.Count), ref writer);
                 }
+
                 return;
             default:
                 WriteRecordList(records, ref writer);
@@ -2145,6 +2156,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
             {
                 throw new ObjectDisposedException(nameof(LazyRecordList));
             }
+
             if (index < 0 || index >= _count)
             {
                 throw new ArgumentOutOfRangeException(nameof(index));
@@ -2403,6 +2415,7 @@ internal static class Crc32C
             {
                 crc = (crc & 1) != 0 ? (crc >> 1) ^ polynomial : crc >> 1;
             }
+
             table[i] = crc;
         }
 

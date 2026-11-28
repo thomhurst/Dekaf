@@ -53,9 +53,11 @@ public class AspireConfigurationSchemaTests
         return Section(document, role).GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray();
     }
 
-    private static JsonElement Section(JsonDocument document, string role) =>
-        document.RootElement.GetProperty("properties").GetProperty("Aspire").GetProperty("properties")
+    private static JsonElement Section(JsonDocument document, string role)
+    {
+        return document.RootElement.GetProperty("properties").GetProperty("Aspire").GetProperty("properties")
             .GetProperty("Dekaf").GetProperty("properties").GetProperty(role);
+    }
 
     private static JsonDocument Load(string package)
     {

@@ -31,6 +31,7 @@ public sealed partial class SchemaRegistryClient
             {
                 state.Generation = unchecked(++_nextSubjectCacheGeneration);
             }
+
             state.Count++;
             _subjectCacheRequests[subject] = state;
             return new SubjectCacheRequest(this, subject, state.Generation);
@@ -79,6 +80,7 @@ public sealed partial class SchemaRegistryClient
                     _idBySchemaCache.TryRemove(entry.Key, out _);
                 }
             }
+
             foreach (var entry in _schemaBySubjectAndIdCache)
             {
                 if (string.Equals(entry.Key.Subject, subject, StringComparison.Ordinal))

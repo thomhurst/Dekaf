@@ -81,8 +81,9 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
         }
     }
 
-    private async Task<IKafkaProducer<string, string>> CreateProducerAsync() =>
-        await Kafka.CreateProducer<string, string>()
+    private async Task<IKafkaProducer<string, string>> CreateProducerAsync()
+    {
+        return await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All)
             .WithBatchSize(16384)
@@ -91,9 +92,12 @@ public sealed class ProducerHealthCheckIntegrationTests(ProducerHealthKafkaConta
             .WithDeliveryTimeout(TimeSpan.FromSeconds(15))
             .WithRequestTimeout(TimeSpan.FromSeconds(5))
             .BuildAsync();
+    }
 
-    private static DekafProducerHealthCheck<string, string> CreateHealthCheck(IKafkaProducer<string, string> producer) =>
-        new(producer, new DekafProducerHealthCheckOptions());
+    private static DekafProducerHealthCheck<string, string> CreateHealthCheck(IKafkaProducer<string, string> producer)
+    {
+        return new(producer, new DekafProducerHealthCheckOptions());
+    }
 
     private static async Task AssertFlushCheckpointAsync(HealthCheckResult result)
     {

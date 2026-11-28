@@ -871,39 +871,42 @@ public sealed class QueryWatermarkOffsetsTests
         };
     }
 
-    private static MetadataResponse CreateMetadataResponse(Guid topicId = default) => new()
+    private static MetadataResponse CreateMetadataResponse(Guid topicId = default)
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 0,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                Name = Topic,
-                TopicId = topicId,
-                ErrorCode = ErrorCode.None,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        PartitionIndex = Partition,
-                        LeaderId = 0,
-                        LeaderEpoch = 3,
-                        ErrorCode = ErrorCode.None,
-                        ReplicaNodes = [0],
-                        IsrNodes = [0]
-                    }
-                ]
-            }
-        ]
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 0,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    Name = Topic,
+                    TopicId = topicId,
+                    ErrorCode = ErrorCode.None,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            PartitionIndex = Partition,
+                            LeaderId = 0,
+                            LeaderEpoch = 3,
+                            ErrorCode = ErrorCode.None,
+                            ReplicaNodes = [0],
+                            IsrNodes = [0]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
@@ -1043,15 +1046,24 @@ public sealed class QueryWatermarkOffsetsTests
             return true;
         }
 
-        public void ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        public void ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
         public void BeginRetirement()
         {
         }
         public void CompleteRetirement()
         {
         }
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -1112,28 +1124,40 @@ public sealed class QueryWatermarkOffsetsTests
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<PipelinedResponse<TResponse>> SendPipelinedWithWriteObservationAfterWriteAsync<TRequest, TResponse>(
             TRequest request,
@@ -1141,6 +1165,9 @@ public sealed class QueryWatermarkOffsetsTests
             Action requestWriteStarted,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
     }
 }

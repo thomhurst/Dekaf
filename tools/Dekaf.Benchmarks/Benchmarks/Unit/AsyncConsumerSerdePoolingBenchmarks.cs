@@ -90,32 +90,52 @@ public class AsyncConsumerSerdePoolingBenchmarks
     }
 
     [IterationSetup(Target = nameof(Completed))]
-    public void CompletedSetup() => Reseed(_completedConsumer);
+    public void CompletedSetup()
+    {
+        Reseed(_completedConsumer);
+    }
 
     [IterationSetup(Target = nameof(Yielding))]
-    public void YieldingSetup() => Reseed(_yieldingConsumer);
+    public void YieldingSetup()
+    {
+        Reseed(_yieldingConsumer);
+    }
 
     [IterationSetup(Target = nameof(CompletedKeySyncHeaderValue))]
-    public void CompletedKeySyncHeaderValueSetup() =>
+    public void CompletedKeySyncHeaderValueSetup()
+    {
         Reseed(_completedKeyHeaderValueConsumer, _headerBatchRecords);
+    }
 
     [IterationSetup(Target = nameof(YieldingKeySyncHeaderValue))]
-    public void YieldingKeySyncHeaderValueSetup() =>
+    public void YieldingKeySyncHeaderValueSetup()
+    {
         Reseed(_yieldingKeyHeaderValueConsumer, _headerBatchRecords);
+    }
 
     [Benchmark(OperationsPerInvoke = PollsPerIteration)]
-    public ValueTask Completed() => ConsumeAllAsync(_completedConsumer);
+    public ValueTask Completed()
+    {
+        return ConsumeAllAsync(_completedConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = PollsPerIteration)]
-    public ValueTask Yielding() => ConsumeAllAsync(_yieldingConsumer);
+    public ValueTask Yielding()
+    {
+        return ConsumeAllAsync(_yieldingConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = PollsPerIteration)]
-    public ValueTask CompletedKeySyncHeaderValue() =>
-        ConsumeAllAsync(_completedKeyHeaderValueConsumer);
+    public ValueTask CompletedKeySyncHeaderValue()
+    {
+        return ConsumeAllAsync(_completedKeyHeaderValueConsumer);
+    }
 
     [Benchmark(OperationsPerInvoke = PollsPerIteration)]
-    public ValueTask YieldingKeySyncHeaderValue() =>
-        ConsumeAllAsync(_yieldingKeyHeaderValueConsumer);
+    public ValueTask YieldingKeySyncHeaderValue()
+    {
+        return ConsumeAllAsync(_yieldingKeyHeaderValueConsumer);
+    }
 
     [GlobalCleanup]
     public void Cleanup()
@@ -184,13 +204,17 @@ public class AsyncConsumerSerdePoolingBenchmarks
     }
 
     private void Reseed(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer)
-        => Reseed(consumer, _batchRecords);
+    {
+        Reseed(consumer, _batchRecords);
+    }
 
     private static void Reseed(
         KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer,
         Record[][] records)
-        => BufferedConsumerHarness.ReseedPendingFetches(
+    {
+        BufferedConsumerHarness.ReseedPendingFetches(
             consumer, Topic, Partition, records, BatchCount, RecordsPerBatch);
+    }
 
     private sealed class CompletedDeserializer : IAsyncDeserializer<ReadOnlyMemory<byte>>
     {
@@ -198,7 +222,9 @@ public class AsyncConsumerSerdePoolingBenchmarks
             ReadOnlyMemory<byte> data,
             SerializationContext context,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromResult(data);
+        {
+            return ValueTask.FromResult(data);
+        }
     }
 
     private sealed class YieldingDeserializer : IAsyncDeserializer<ReadOnlyMemory<byte>>
@@ -223,15 +249,22 @@ public class AsyncConsumerSerdePoolingBenchmarks
 
         public ReadOnlyMemory<byte> Deserialize(
             ReadOnlyMemory<byte> data,
-            SerializationContext context) =>
-            data;
+            SerializationContext context)
+        {
+            return data;
+        }
 
         public ReadOnlyMemory<byte> Deserialize(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            in RecordHeaderRoutingLookup headers) =>
-            headers.TryGetLast(HeaderName, out _) ? data : ReadOnlyMemory<byte>.Empty;
+            in RecordHeaderRoutingLookup headers)
+        {
+            return headers.TryGetLast(HeaderName, out _) ? data : ReadOnlyMemory<byte>.Empty;
+        }
 
-        public void CollectHeaderNames(List<string> names) => names.Add(HeaderName);
+        public void CollectHeaderNames(List<string> names)
+        {
+            names.Add(HeaderName);
+        }
     }
 }

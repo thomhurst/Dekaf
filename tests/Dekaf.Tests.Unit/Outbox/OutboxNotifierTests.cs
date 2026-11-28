@@ -138,7 +138,9 @@ public sealed class OutboxNotifierTests
         }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-            => new NotifyingTimer(this);
+        {
+            return new NotifyingTimer(this);
+        }
 
         private sealed class NotifyingTimer(NotifyingTimeProvider owner) : ITimer
         {
@@ -155,7 +157,10 @@ public sealed class OutboxNotifierTests
             public void Dispose()
             {
             }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 }

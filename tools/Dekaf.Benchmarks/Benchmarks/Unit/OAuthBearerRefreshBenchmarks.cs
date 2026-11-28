@@ -33,8 +33,14 @@ public class OAuthBearerRefreshBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<OAuthBearerToken> CachedToken() => _cached.GetTokenAsync();
+    public ValueTask<OAuthBearerToken> CachedToken()
+    {
+        return _cached.GetTokenAsync();
+    }
 
     [Benchmark]
-    public ValueTask<OAuthBearerToken> SynchronousRefresh() => _refresh.GetTokenAsync();
+    public ValueTask<OAuthBearerToken> SynchronousRefresh()
+    {
+        return _refresh.GetTokenAsync();
+    }
 }

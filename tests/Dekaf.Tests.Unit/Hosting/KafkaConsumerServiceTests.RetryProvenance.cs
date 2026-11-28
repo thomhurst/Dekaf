@@ -183,10 +183,13 @@ public sealed partial class KafkaConsumerServiceTests
         await Assert.That(sent[0].Headers!.GetFirstAsString(RetryTopicHeaders.FailureCountKey)).IsEqualTo("1");
     }
 
-    private static DeadLetterOptions ProvenanceDeadLetterOptions() => new()
+    private static DeadLetterOptions ProvenanceDeadLetterOptions()
     {
-        RetryTopics = new RetryTopicOptions { Delays = ProvenanceDelays }
-    };
+        return new()
+        {
+            RetryTopics = new RetryTopicOptions { Delays = ProvenanceDelays }
+        };
+    }
 
     private static (FailingConsumerService Service, List<ProducerMessage<byte[]?, byte[]?>> Sent) CreateProvenanceService(
         string[]? topics = null)
@@ -204,7 +207,10 @@ public sealed partial class KafkaConsumerServiceTests
         return (service, sent);
     }
 
-    private static Header StringHeader(string key, string value) => new(key, Encoding.UTF8.GetBytes(value));
+    private static Header StringHeader(string key, string value)
+    {
+        return new(key, Encoding.UTF8.GetBytes(value));
+    }
 
     private static void ReplaceHeader(List<Header> headers, string key, string value)
     {

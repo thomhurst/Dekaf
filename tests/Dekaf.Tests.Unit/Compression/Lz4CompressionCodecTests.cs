@@ -307,29 +307,56 @@ public class Lz4CompressionCodecTests
 
     private sealed class InvalidOperationBufferWriter : IBufferWriter<byte>
     {
-        public void Advance(int count) => throw new InvalidOperationException();
+        public void Advance(int count)
+        {
+            throw new InvalidOperationException();
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) => throw new InvalidOperationException();
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            throw new InvalidOperationException();
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => throw new InvalidOperationException();
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            throw new InvalidOperationException();
+        }
     }
 
     private sealed class NotImplementedBufferWriter : IBufferWriter<byte>
     {
-        public void Advance(int count) => throw new NotImplementedException();
+        public void Advance(int count)
+        {
+            throw new NotImplementedException();
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) => throw new NotImplementedException();
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            throw new NotImplementedException();
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => throw new NotImplementedException();
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            throw new NotImplementedException();
+        }
     }
 
     private sealed class ArgumentExceptionBufferWriter : IBufferWriter<byte>
     {
-        public void Advance(int count) => throw new ArgumentException("Destination failed.");
+        public void Advance(int count)
+        {
+            throw new ArgumentException("Destination failed.");
+        }
 
-        public Memory<byte> GetMemory(int sizeHint = 0) => throw new ArgumentException("Destination failed.");
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            throw new ArgumentException("Destination failed.");
+        }
 
-        public Span<byte> GetSpan(int sizeHint = 0) => throw new ArgumentException("Destination failed.");
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            throw new ArgumentException("Destination failed.");
+        }
     }
 
     #endregion

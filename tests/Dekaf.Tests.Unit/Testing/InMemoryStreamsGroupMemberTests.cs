@@ -268,43 +268,48 @@ public sealed class InMemoryStreamsGroupMemberTests
         await Assert.That(reportException.Message).IsEqualTo(message);
     }
 
-    private static InMemoryStreamsGroupMember CreateMember() =>
-        new(new StreamsGroupMemberOptions { GroupId = "streams-group" });
-
-    private static StreamsGroupTopology CreateTopology() => new()
+    private static InMemoryStreamsGroupMember CreateMember()
     {
-        Epoch = 4,
-        Subtopologies =
-        [
-            new StreamsGroupSubtopology
-            {
-                SubtopologyId = "sub-0",
-                SourceTopics = ["input"],
-                SourceTopicRegex = ["input-.*"],
-                StateChangelogTopics =
-                [
-                    new StreamsGroupTopicInfo
-                    {
-                        Name = "store-changelog",
-                        Partitions = 2,
-                        ReplicationFactor = 3,
-                        TopicConfigs = [new StreamsGroupKeyValue { Key = "cleanup.policy", Value = "compact" }]
-                    }
-                ],
-                RepartitionSinkTopics = ["sink"],
-                RepartitionSourceTopics = [],
-                CopartitionGroups =
-                [
-                    new StreamsGroupCopartitionGroup
-                    {
-                        SourceTopics = [0],
-                        SourceTopicRegex = [0],
-                        RepartitionSourceTopics = []
-                    }
-                ]
-            }
-        ]
-    };
+        return new(new StreamsGroupMemberOptions { GroupId = "streams-group" });
+    }
+
+    private static StreamsGroupTopology CreateTopology()
+    {
+        return new()
+        {
+            Epoch = 4,
+            Subtopologies =
+            [
+                new StreamsGroupSubtopology
+                {
+                    SubtopologyId = "sub-0",
+                    SourceTopics = ["input"],
+                    SourceTopicRegex = ["input-.*"],
+                    StateChangelogTopics =
+                    [
+                        new StreamsGroupTopicInfo
+                        {
+                            Name = "store-changelog",
+                            Partitions = 2,
+                            ReplicationFactor = 3,
+                            TopicConfigs = [new StreamsGroupKeyValue { Key = "cleanup.policy", Value = "compact" }]
+                        }
+                    ],
+                    RepartitionSinkTopics = ["sink"],
+                    RepartitionSourceTopics = [],
+                    CopartitionGroups =
+                    [
+                        new StreamsGroupCopartitionGroup
+                        {
+                            SourceTopics = [0],
+                            SourceTopicRegex = [0],
+                            RepartitionSourceTopics = []
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 
     [Test]
     public async Task CommitOffsetsAsync_RecordsOffsetsOnlyWhileJoined()

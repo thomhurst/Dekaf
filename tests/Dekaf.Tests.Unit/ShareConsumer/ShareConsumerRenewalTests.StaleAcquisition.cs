@@ -113,9 +113,11 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static int RenewedRecordStateCount(KafkaShareConsumer<string, string> consumer)
-        => (typeof(KafkaShareConsumer<string, string>)
+    {
+        return (typeof(KafkaShareConsumer<string, string>)
             .GetField("_renewedRecords", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(consumer) as System.Collections.ICollection)?.Count ?? 0;
+    }
 
     [Test]
     public async Task Commit_StaleAcquisition_ReportsWithoutRequeue()

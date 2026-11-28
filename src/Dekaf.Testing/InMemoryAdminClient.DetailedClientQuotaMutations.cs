@@ -22,6 +22,7 @@ public sealed partial class InMemoryAdminClient : IDetailedClientQuotaMutationAd
                         ApplyClientQuotaAlteration(item);
                     }
                 }
+
                 return ErrorCode.None;
             }, options?.TimeoutMs ?? 30000, cancellationToken);
     }

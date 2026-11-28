@@ -41,28 +41,31 @@ public class SaslKafkaContainer : KafkaTestContainer
     /// <summary>
     /// Adds SASL-specific environment variables to the Kafka container builder.
     /// </summary>
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => builder
-        // Override the listener security protocol map:
-        // PLAINTEXT -> SASL_PLAINTEXT for the external listener
-        // BROKER -> PLAINTEXT for inter-broker (keeps startup simple)
-        .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
-        // Enable all three SASL mechanisms on the external (PLAINTEXT-named) listener
-        .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
-        // JAAS configuration for PLAIN on the external listener
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
-        // SCRAM JAAS configs for the listener (broker-side module with no predefined users;
-        // SCRAM users are added dynamically via kafka-configs.sh after startup).
-        // The apache/kafka image maps env names to properties via KafkaDockerWrapper:
-        // '___' -> '-', '__' -> '_', '_' -> '.'. The mechanism segment must become
-        // 'scram-sha-256'/'scram-sha-512', so the hyphens require TRIPLE underscores.
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___256_SASL_JAAS_CONFIG",
-            "org.apache.kafka.common.security.scram.ScramLoginModule required;")
-        .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___512_SASL_JAAS_CONFIG",
-            "org.apache.kafka.common.security.scram.ScramLoginModule required;")
-        .WithEnvironment("KAFKA_DELEGATION_TOKEN_SECRET_KEY", "dekaf-integration-delegation-token-secret")
-        .WithEnvironment("KAFKA_DELEGATION_TOKEN_EXPIRY_TIME_MS", "3600000")
-        .WithEnvironment("KAFKA_DELEGATION_TOKEN_MAX_LIFETIME_MS", "7200000");
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return builder
+            // Override the listener security protocol map:
+            // PLAINTEXT -> SASL_PLAINTEXT for the external listener
+            // BROKER -> PLAINTEXT for inter-broker (keeps startup simple)
+            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
+            // Enable all three SASL mechanisms on the external (PLAINTEXT-named) listener
+            .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SASL_ENABLED_MECHANISMS", "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512")
+            // JAAS configuration for PLAIN on the external listener
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_PLAIN_SASL_JAAS_CONFIG", PlainJaasConfig)
+            // SCRAM JAAS configs for the listener (broker-side module with no predefined users;
+            // SCRAM users are added dynamically via kafka-configs.sh after startup).
+            // The apache/kafka image maps env names to properties via KafkaDockerWrapper:
+            // '___' -> '-', '__' -> '_', '_' -> '.'. The mechanism segment must become
+            // 'scram-sha-256'/'scram-sha-512', so the hyphens require TRIPLE underscores.
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___256_SASL_JAAS_CONFIG",
+                "org.apache.kafka.common.security.scram.ScramLoginModule required;")
+            .WithEnvironment("KAFKA_LISTENER_NAME_PLAINTEXT_SCRAM___SHA___512_SASL_JAAS_CONFIG",
+                "org.apache.kafka.common.security.scram.ScramLoginModule required;")
+            .WithEnvironment("KAFKA_DELEGATION_TOKEN_SECRET_KEY", "dekaf-integration-delegation-token-secret")
+            .WithEnvironment("KAFKA_DELEGATION_TOKEN_EXPIRY_TIME_MS", "3600000")
+            .WithEnvironment("KAFKA_DELEGATION_TOKEN_MAX_LIFETIME_MS", "7200000");
+    }
 
     /// <summary>
     /// Creates an admin client with SASL/PLAIN authentication.

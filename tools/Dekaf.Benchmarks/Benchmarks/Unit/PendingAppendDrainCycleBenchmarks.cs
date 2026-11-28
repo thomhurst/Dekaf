@@ -53,7 +53,10 @@ public class PendingAppendDrainCycleBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public void Cleanup()
+    {
+        _accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public void DrainCycle()

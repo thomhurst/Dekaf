@@ -102,6 +102,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         {
             throw new ArgumentOutOfRangeException(nameof(config), _config.SchemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         _ruleExecutor = _config.RuleExecutor;
         _inlineRuleValidators = AvroValidationConfiguration.Create(
             schemaRegistry,
@@ -175,10 +176,12 @@ public sealed class AvroSchemaRegistryDeserializer<
             {
                 return default;
             }
+
             if (_migrationRunner is not null)
             {
                 return PrepareMigrationAsync(prefixSchemaId, context, cancellationToken);
             }
+
             return _ruleExecutor is not null
                 && _subjectNames is { RequiresPreparation: true } prefixSubjectNames
                 ? prefixSubjectNames.PrepareAsync(
@@ -256,6 +259,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     cancellationToken)
                 .ConfigureAwait(false);
         }
+
         var subject = GetSubjectName(schemaId, unscopedSchema, context);
         var scopedSchema = await _schemaRegistry.GetSchemaAsync(schemaId, subject, cancellationToken)
             .ConfigureAwait(false);
@@ -532,6 +536,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                 subject = GetSubjectName(schemaId, unscopedSchema, context);
                 schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
             }
+
             if (_migrationRunner is null)
             {
                 var ruleContext = SchemaRegistryRuleContext.RentWithTaggedFieldTransformer(
@@ -558,6 +563,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                                 schemaId,
                                 _config.ValidationRulesFailFast);
                         }
+
                         payloadMemory = builtInRuleExecutor.TransformDeserializedDomainPayload(
                             payloadMemory,
                             ruleContext);
@@ -614,9 +620,11 @@ public sealed class AvroSchemaRegistryDeserializer<
                         migration.PayloadSchema,
                         _config.ValidationRulesFailFast);
                 }
+
                 migrationReaderSchema = _inlineRuleValidators?.GetResolvedSchema(migration.ReaderSchema.Schema)
                     ?? GetWriterSchemaCached(migration.ReaderSchema.Id);
             }
+
             var codecState = AvroCodecThreadStateCache.Deserialization ??= new AvroDeserializationThreadState();
             return ReadAvroPayload(payloadMemory, writerSchema, migrationReaderSchema, codecState);
         }
@@ -822,6 +830,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         {
             throw new InvalidDataException("Avro schema identity headers cannot contain trailing data.");
         }
+
         return identity;
     }
 
@@ -926,6 +935,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     key,
                     static pair => new GenericDatumReader<GenericRecord>(pair.WriterSchema, pair.ReaderSchema));
             }
+
             var result = reader.Read(default!, decoder);
             return (T)(object)result;
         }
@@ -956,6 +966,7 @@ public sealed class AvroSchemaRegistryDeserializer<
                     key,
                     static pair => new SpecificDatumReader<T>(pair.WriterSchema, pair.ReaderSchema));
             }
+
             return reader.Read(default!, decoder);
         }
 
@@ -1109,6 +1120,7 @@ public sealed class AvroSchemaRegistryDeserializer<
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 }

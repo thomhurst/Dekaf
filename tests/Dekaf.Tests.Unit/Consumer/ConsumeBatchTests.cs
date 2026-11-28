@@ -104,7 +104,10 @@ public class ConsumeBatchTests
 
     private sealed class OddOffsetFilter : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context) => context.Offset % 2 != 0;
+        public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
+        {
+            return context.Offset % 2 != 0;
+        }
     }
 
     [Test]
@@ -504,8 +507,14 @@ public class ConsumeBatchTests
             }
         }
 
-        public IEnumerator<RecordBatch> GetEnumerator() => ((IEnumerable<RecordBatch>)_batches).GetEnumerator();
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public IEnumerator<RecordBatch> GetEnumerator()
+        {
+            return ((IEnumerable<RecordBatch>)_batches).GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class CallbackDeserializer(Action callback) : IDeserializer<string>

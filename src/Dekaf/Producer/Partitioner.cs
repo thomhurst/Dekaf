@@ -463,6 +463,7 @@ internal sealed class StickyPartitionTracker
         {
             allEqual = false;
         }
+
         if (queueSize > maxQueueSize)
         {
             maxQueueSize = queueSize;
@@ -535,6 +536,7 @@ internal sealed class StickyPartitionTracker
         {
             allEqual = false;
         }
+
         if (queueSize > maxQueueSize)
         {
             maxQueueSize = queueSize;

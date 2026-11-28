@@ -421,7 +421,10 @@ public sealed partial class ConsumerDirtyCommitTests
 
         public Task Started => _started.Task;
 
-        public void Release() => _release.SetResult();
+        public void Release()
+        {
+            _release.SetResult();
+        }
 
         public async ValueTask OnCommitAsync(CancellationToken cancellationToken)
         {
@@ -478,9 +481,13 @@ public sealed partial class ConsumerDirtyCommitTests
     private sealed class ThrowingCommitObserver : IOffsetCommitObserver
     {
         public object? OnCommitStarting(OffsetCommitObservation observation)
-            => throw new InvalidOperationException("observer start failed");
+        {
+            throw new InvalidOperationException("observer start failed");
+        }
 
         public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
-            => throw new InvalidOperationException("observer completion failed");
+        {
+            throw new InvalidOperationException("observer completion failed");
+        }
     }
 }

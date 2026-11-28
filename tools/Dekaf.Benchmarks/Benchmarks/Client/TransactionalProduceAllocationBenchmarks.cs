@@ -102,16 +102,22 @@ public class TransactionalProduceAllocationBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public void ProducerProduceAsync() =>
+    public void ProducerProduceAsync()
+    {
         CompleteCycle(_producer.ProduceAsync(_message));
+    }
 
     [Benchmark]
-    public void TransactionProduceAsync() =>
+    public void TransactionProduceAsync()
+    {
         CompleteCycle(_transaction.ProduceAsync(_message));
+    }
 
     [Benchmark]
-    public void TransactionProduceAsyncComponentwise() =>
+    public void TransactionProduceAsyncComponentwise()
+    {
         CompleteCycle(_transaction.ProduceAsync("benchmark-transaction-allocation", "key", "value"));
+    }
 
     /// <summary>
     /// Same cycle with a live cancellable token so RegisterCancellation runs per
@@ -119,9 +125,11 @@ public class TransactionalProduceAllocationBenchmarks
     /// each cycle, so the steady state must stay allocation-free.
     /// </summary>
     [Benchmark]
-    public void TransactionProduceAsyncComponentwiseCancellable() =>
+    public void TransactionProduceAsyncComponentwiseCancellable()
+    {
         CompleteCycle(_transaction.ProduceAsync(
             "benchmark-transaction-allocation", "key", "value", _cancellation.Token));
+    }
 
     /// <summary>
     /// Completes the serial-awaited one-message-per-batch lifecycle the EOS stress lane
@@ -153,7 +161,8 @@ public class TransactionalProduceAllocationBenchmarks
         Activity.Current = null;
     }
 
-    private static void SeedMetadata(MetadataManager metadataManager) =>
+    private static void SeedMetadata(MetadataManager metadataManager)
+    {
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =
@@ -182,14 +191,19 @@ public class TransactionalProduceAllocationBenchmarks
                 }
             ]
         });
+    }
 
-    private static T GetField<T>(object target, string name) =>
-        (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+    private static T GetField<T>(object target, string name)
+    {
+        return (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(target)!;
+    }
 
-    private static void SetField<T>(object target, string name, T value) =>
+    private static void SetField<T>(object target, string name, T value)
+    {
         target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(target, value);
+    }
 
     private sealed class PreparedStringSerializer :
         ISerializer<string>,
@@ -201,20 +215,27 @@ public class TransactionalProduceAllocationBenchmarks
         public ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            new(new SerializerPreparationAdmission("benchmark", 1, PreparedSchema));
+            CancellationToken cancellationToken = default)
+        {
+            return new(new SerializerPreparationAdmission("benchmark", 1, PreparedSchema));
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
 #if NET10_0_OR_GREATER
             , allows ref struct
 #endif
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
 
         public void SerializePrepared<TWriter>(
             string value,
@@ -225,6 +246,8 @@ public class TransactionalProduceAllocationBenchmarks
 #if NET10_0_OR_GREATER
             , allows ref struct
 #endif
-            => Serializers.String.Serialize(value, ref destination, context);
+        {
+            Serializers.String.Serialize(value, ref destination, context);
+        }
     }
 }

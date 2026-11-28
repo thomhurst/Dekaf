@@ -68,10 +68,12 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             {
                 DisposeCertificates(caCertificates);
             }
+
             if (ownsClientCertificates && clientCertificates is not null)
             {
                 DisposeCertificates(clientCertificates);
             }
+
             throw;
         }
     }
@@ -182,14 +184,17 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
         {
             count++;
         }
+
         if (second is not null)
         {
             count++;
         }
+
         if (third is not null)
         {
             count++;
         }
+
         if (fourth is not null)
         {
             count++;
@@ -554,6 +559,7 @@ internal sealed class SchemaRegistryCertificateMaterial : IDisposable
             {
                 CryptographicOperations.ZeroMemory(pkcs12);
             }
+
             certificate.Dispose();
         }
     }

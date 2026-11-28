@@ -57,6 +57,7 @@ internal sealed class StandardClientTelemetryMetrics
             _connectionPrevious = connections;
             _connectionPreviousTime = now;
         }
+
         _connectionRateRequested = connectionRate;
         if (_producer)
         {
@@ -72,6 +73,7 @@ internal sealed class StandardClientTelemetryMetrics
         {
             _rebalancePreviousTicks = Volatile.Read(ref _rebalanceTicks);
         }
+
         _rebalanceTotalRequested = rebalanceTotal;
 
         var poll = Requested(PollIdleRatio, prefixes);
@@ -79,6 +81,7 @@ internal sealed class StandardClientTelemetryMetrics
         {
             _pollPreviousTicks = ReadWaitTicks(out _pollPreviousTime, out _pollStartingWaitSequence, out _pollHasSample);
         }
+
         Volatile.Write(ref _pollEnabled, poll ? 1 : 0);
     }
 
@@ -152,6 +155,7 @@ internal sealed class StandardClientTelemetryMetrics
             {
                 return;
             }
+
             var ticks = Math.Max(0, drained - created);
             _total += ticks;
             _max = Math.Max(_max, ticks);
@@ -179,6 +183,7 @@ internal sealed class StandardClientTelemetryMetrics
         {
             return;
         }
+
         var elapsed = Math.Max(0, _clock() - started);
         measurement.Record(elapsed);
         Interlocked.Add(ref _rebalanceTicks, elapsed);
@@ -190,6 +195,7 @@ internal sealed class StandardClientTelemetryMetrics
         {
             return;
         }
+
         Interlocked.Increment(ref _waitSequence);
         _waitStarted = _clock();
         Interlocked.Increment(ref _waitSequence);
@@ -201,6 +207,7 @@ internal sealed class StandardClientTelemetryMetrics
         {
             return;
         }
+
         Interlocked.Increment(ref _waitSequence);
         _waitTotal += Math.Max(0, _clock() - _waitStarted);
         _waitStarted = -1;
@@ -216,6 +223,7 @@ internal sealed class StandardClientTelemetryMetrics
             {
                 continue;
             }
+
             var total = Volatile.Read(ref _waitTotal);
             var started = Volatile.Read(ref _waitStarted);
             now = _clock();
@@ -240,6 +248,7 @@ internal sealed class StandardClientTelemetryMetrics
             _connectionPrevious = connections;
             _connectionPreviousTime = now;
         }
+
         if (_producer)
         {
             CollectMeasurement(_queue, QueuePrefix, prefixes, metrics);
@@ -256,6 +265,7 @@ internal sealed class StandardClientTelemetryMetrics
             _rebalancePreviousTicks = total;
             Add(metrics, RebalancePrefix + "total", Milliseconds(ticks), ClientTelemetryMetricUnit.Milliseconds, ClientTelemetryMetricKind.Counter);
         }
+
         if (Requested(AssignedPartitions, prefixes) && AssignedPartitionCountProvider is { } assignment)
         {
             Add(metrics, AssignedPartitions, assignment(), ClientTelemetryMetricUnit.Dimensionless);
@@ -268,11 +278,13 @@ internal sealed class StandardClientTelemetryMetrics
             {
                 return;
             }
+
             _pollHasSample |= version != _pollStartingWaitSequence;
             if (_pollHasSample)
             {
                 Add(metrics, PollIdleRatio, Math.Max(0, Math.Min(1, (idle - _pollPreviousTicks) / (double)(pollTime - _pollPreviousTime))), ClientTelemetryMetricUnit.Dimensionless);
             }
+
             _pollPreviousTicks = idle;
             _pollPreviousTime = pollTime;
         }
@@ -285,15 +297,18 @@ internal sealed class StandardClientTelemetryMetrics
         {
             return;
         }
+
         measurement.ReadSnapshot(out var count, out var total, out var max);
         if (count == 0)
         {
             return;
         }
+
         if (Requested(prefix + "avg", prefixes))
         {
             Add(metrics, prefix + "avg", Milliseconds(total) / count, ClientTelemetryMetricUnit.Milliseconds);
         }
+
         if (Requested(prefix + "max", prefixes))
         {
             Add(metrics, prefix + "max", Milliseconds(max), ClientTelemetryMetricUnit.Milliseconds);
@@ -320,6 +335,7 @@ internal sealed class StandardClientTelemetryMetrics
                 return true;
             }
         }
+
         return false;
     }
 
@@ -348,8 +364,10 @@ internal sealed class StandardClientTelemetryMetrics
                 {
                     break;
                 }
+
                 maximum = previous;
             }
+
             Interlocked.Add(ref _count, count);
         }
 
@@ -368,11 +386,13 @@ internal sealed class StandardClientTelemetryMetrics
                 {
                     continue;
                 }
+
                 _snapshotCount = completed;
                 _snapshotTotal = observedTotal;
                 _snapshotMax = observedMax;
                 break;
             }
+
             count = _snapshotCount;
             total = _snapshotTotal;
             max = _snapshotMax;

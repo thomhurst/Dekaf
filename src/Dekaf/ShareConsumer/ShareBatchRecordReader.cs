@@ -23,6 +23,7 @@ internal static class ShareBatchRecordReader
         {
             throw new InsufficientDataException();
         }
+
         var body = reader.ReadContiguousMemorySlice(length);
         var bodyReader = new KafkaProtocolReader(body);
         try
@@ -49,6 +50,7 @@ internal static class ShareBatchRecordReader
                 {
                     throw new MalformedProtocolDataException("Record header keys cannot be null");
                 }
+
                 bodyReader.Skip(headerKeyLength);
                 var headerValueLength = bodyReader.ReadVarInt();
                 if (headerValueLength >= 0)

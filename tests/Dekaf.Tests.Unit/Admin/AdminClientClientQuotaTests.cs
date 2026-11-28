@@ -363,17 +363,20 @@ public sealed class AdminClientClientQuotaTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidRequest);
     }
 
-    private static AlterClientQuotasResponse CreateAlterSuccessResponse(IReadOnlyList<AlterClientQuotasEntityData> entity) => new()
+    private static AlterClientQuotasResponse CreateAlterSuccessResponse(IReadOnlyList<AlterClientQuotasEntityData> entity)
     {
-        Entries =
-        [
-            new AlterClientQuotasResponseEntry
-            {
-                ErrorCode = ErrorCode.None,
-                Entity = entity
-            }
-        ]
-    };
+        return new()
+        {
+            Entries =
+            [
+                new AlterClientQuotasResponseEntry
+                {
+                    ErrorCode = ErrorCode.None,
+                    Entity = entity
+                }
+            ]
+        };
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection()
     {
@@ -424,19 +427,22 @@ public sealed class AdminClientClientQuotaTests
         return (admin, connection);
     }
 
-    private static MetadataResponse CreateMetadataResponse() => new()
+    private static MetadataResponse CreateMetadataResponse()
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = []
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = []
+        };
+    }
 }

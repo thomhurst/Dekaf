@@ -179,20 +179,24 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public ValueTask PrepareAvroGuidHeaderCached() =>
-        _avroHeaderPreparer.PrepareAsync(
+    public ValueTask PrepareAvroGuidHeaderCached()
+    {
+        return _avroHeaderPreparer.PrepareAsync(
             AvroPayload,
             _avroContext,
             _avroHeaders,
             CancellationToken.None);
+    }
 
     [Benchmark]
-    public ValueTask PrepareProtobufGuidHeaderCached() =>
-        _protobufHeaderPreparer.PrepareAsync(
+    public ValueTask PrepareProtobufGuidHeaderCached()
+    {
+        return _protobufHeaderPreparer.PrepareAsync(
             ProtobufPayload,
             _protobufContext,
             _protobufHeaders,
             CancellationToken.None);
+    }
 
     [Benchmark(Description = "Avro Dual prefix prepared deserialize")]
     public GenericRecord DeserializeAvroDualPrefixRouted()
@@ -236,8 +240,10 @@ public class SchemaRegistryHeaderPreparationBenchmarks
     }
 
     [Benchmark(Description = "Avro GUID inline-validator decision cache")]
-    public object? ResolveAvroGuidInlineValidationDecision() =>
-        _avroValidation.GetInlineValidator(-1, _avroValidationSchema);
+    public object? ResolveAvroGuidInlineValidationDecision()
+    {
+        return _avroValidation.GetInlineValidator(-1, _avroValidationSchema);
+    }
 
     [Benchmark(Description = "Avro POCO GUID header inline-validation cache")]
     public PocoWriterUnionBenchmarkRecord DeserializeAvroPocoGuidHeaderWithInlineValidation()
@@ -280,12 +286,15 @@ public class SchemaRegistryHeaderPreparationBenchmarks
         return value;
     }
 
-    private static SerializationContext CreateContext(Header? identityHeader = null) => new()
+    private static SerializationContext CreateContext(Header? identityHeader = null)
     {
-        Topic = "benchmark-orders",
-        Component = SerializationComponent.Value,
-        Headers = identityHeader is null ? null : new Headers(1).Add(identityHeader.Value)
-    };
+        return new()
+        {
+            Topic = "benchmark-orders",
+            Component = SerializationComponent.Value,
+            Headers = identityHeader is null ? null : new Headers(1).Add(identityHeader.Value)
+        };
+    }
 
     private static RecordHeaderRoutingLookup CreateLookup<T>(IDeserializer<T> deserializer, Header? identityHeader)
     {
@@ -327,7 +336,10 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             ReadOnlyMemory<byte> data,
             SerializationContext context,
             RecordHeaderRoutingLookup headers,
-            CancellationToken cancellationToken) => default;
+            CancellationToken cancellationToken)
+        {
+            return default;
+        }
     }
 
     private sealed class FixedSubjectNameStrategy(string subject) : IAsyncSubjectNameStrategy
@@ -336,7 +348,10 @@ public class SchemaRegistryHeaderPreparationBenchmarks
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) => new(subject);
+            CancellationToken cancellationToken = default)
+        {
+            return new(subject);
+        }
     }
 
     private sealed class PassThroughRuleExecutor : ISchemaRegistryRuleExecutor
@@ -348,11 +363,17 @@ public class SchemaRegistryHeaderPreparationBenchmarks
 
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class BenchmarkSchemaRegistryClient(Schema schema) : ISchemaRegistryClient
@@ -360,22 +381,32 @@ public class SchemaRegistryHeaderPreparationBenchmarks
         public Task<Schema> GetSchemaByGuidAsync(
             string guid,
             string? format = null,
-            CancellationToken cancellationToken = default) => Task.FromResult(schema);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(schema);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(schema);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(schema);
+        }
 
         public Task<Schema> GetSchemaAsync(
             int id,
             string subject,
-            CancellationToken cancellationToken = default) => Task.FromResult(schema);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(schema);
+        }
 
         public Task<RegisteredSchema> LookupSchemaAsync(
             string subject,
             Schema candidate,
             bool ignoreDeletedSchemas = true,
             bool normalize = false,
-            CancellationToken cancellationToken = default) => Task.FromResult(new RegisteredSchema
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new RegisteredSchema
             {
                 Id = 1,
                 Guid = SchemaGuid.ToString("D"),
@@ -383,39 +414,60 @@ public class SchemaRegistryHeaderPreparationBenchmarks
                 Version = 1,
                 Schema = schema
             });
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema candidate,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema candidate,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema candidate,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

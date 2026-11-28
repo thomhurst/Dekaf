@@ -18,6 +18,7 @@ internal static class AvroSchemaReferenceResolver
         {
             return AvroSchema.Parse(schema.SchemaString);
         }
+
         var names = await ResolveAsync(schemaRegistry, schema, cancellationToken).ConfigureAwait(false);
         return AvroSchema.Parse(schema.SchemaString, names);
     }
@@ -83,6 +84,7 @@ internal static class AvroSchemaReferenceResolver
         {
             return;
         }
+
         if (depth >= MaxReferenceDepth)
         {
             throw new InvalidOperationException($"Avro schema reference depth exceeds {MaxReferenceDepth}.");
@@ -96,6 +98,7 @@ internal static class AvroSchemaReferenceResolver
             {
                 continue;
             }
+
             if (!visiting.Add(key))
             {
                 throw new InvalidOperationException("Cyclic Avro schema references are not supported.");
@@ -110,6 +113,7 @@ internal static class AvroSchemaReferenceResolver
             {
                 throw new InvalidOperationException($"Schema {registered.Id} is {registered.Schema.SchemaType}, not Avro.");
             }
+
             await ResolveAsync(
                     schemaRegistry,
                     registered.Schema,

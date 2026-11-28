@@ -24,6 +24,7 @@ public sealed partial class InMemoryAdminClient : IConsumerGroupMemberRemovalAdm
                     await ApplyAdminFaultAsync(token, groupId: groupId).ConfigureAwait(false);
                 }
             }
+
             token.ThrowIfCancellationRequested();
             return _cluster.RemoveConsumerGroupMembers(groupId, members);
         }, options.TimeoutMs, nameof(RemoveMembersFromConsumerGroupAsync), cancellationToken);

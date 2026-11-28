@@ -12,12 +12,14 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return ErrorCode.UnknownMemberId;
             }
+
             var partition = new TopicPartition(offset.Topic, offset.Partition);
             var error = GetTopicPartitionErrorUnderLock(partition);
             if (error != ErrorCode.None)
             {
                 return ConsumerOffsetError(error);
             }
+
             GetOrCreateConsumerGroupOffsetsUnderLock(groupId)[partition] = offset;
             return ErrorCode.None;
         }

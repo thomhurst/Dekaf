@@ -32,13 +32,15 @@ public class MetadataManagerTests
             bootstrapServers: ["localhost:9092"]);
     }
 
-    private static void SetTrustedClusterId(MetadataManager manager, string clusterId) =>
+    private static void SetTrustedClusterId(MetadataManager manager, string clusterId)
+    {
         typeof(MetadataManager).GetMethod(
             "UpdateMetadataClusterId",
             BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null,
             types: [typeof(string)],
             modifiers: null)!.Invoke(manager, [clusterId]);
+    }
 
     [Test]
     [Arguments((short)0, (short)3, (short)2, (short)6, (short)3)]
@@ -1724,8 +1726,10 @@ public class MetadataManagerTests
         return pool;
     }
 
-    private static DnsResolutionException CreateDnsFailure(string host, int port) =>
-        new(host, port, new SocketException((int)SocketError.HostNotFound));
+    private static DnsResolutionException CreateDnsFailure(string host, int port)
+    {
+        return new(host, port, new SocketException((int)SocketError.HostNotFound));
+    }
 
     private static async ValueTask<IKafkaConnection> WaitForDnsCancellationAsync(
         string host,
@@ -1873,9 +1877,15 @@ public class MetadataManagerTests
             return ValueTask.FromResult((TResponse)response);
         }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(
             TRequest request,
@@ -1883,7 +1893,9 @@ public class MetadataManagerTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => ValueTask.FromException(new NotSupportedException());
+        {
+            return ValueTask.FromException(new NotSupportedException());
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1891,7 +1903,9 @@ public class MetadataManagerTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => ValueTask.FromException(new NotSupportedException());
+        {
+            return ValueTask.FromException(new NotSupportedException());
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -1899,7 +1913,9 @@ public class MetadataManagerTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => Task.FromException<TResponse>(new NotSupportedException());
+        {
+            return Task.FromException<TResponse>(new NotSupportedException());
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1907,7 +1923,9 @@ public class MetadataManagerTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => Task.FromException<TResponse>(new NotSupportedException());
+        {
+            return Task.FromException<TResponse>(new NotSupportedException());
+        }
 
         bool IRetirableKafkaConnection.TryAcquireLease()
         {
@@ -1915,7 +1933,10 @@ public class MetadataManagerTests
             return true;
         }
 
-        void IRetirableKafkaConnection.ReleaseLease() => Interlocked.Decrement(ref _leaseCount);
+        void IRetirableKafkaConnection.ReleaseLease()
+        {
+            Interlocked.Decrement(ref _leaseCount);
+        }
         void IRetirableKafkaConnection.BeginRetirement()
         {
         }
@@ -1940,9 +1961,15 @@ public class MetadataManagerTests
             }
         }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -2184,9 +2211,11 @@ public class MetadataManagerTests
     }
 
     private static MetadataClusterIdentity GetClusterIdentity(ConnectionPool pool)
-        => (MetadataClusterIdentity)typeof(ConnectionPool)
+    {
+        return (MetadataClusterIdentity)typeof(ConnectionPool)
             .GetField("_metadataClusterIdentity", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(pool)!;
+    }
 
     // With a hostname bootstrap server, a rebootstrap connects to the addresses it resolves to.
     // The refresh endpoint list holds only broker and bootstrap hosts, so the preference must
@@ -2381,17 +2410,23 @@ public class MetadataManagerTests
             return ValueTask.FromResult<IPAddress[]>([.. addresses[offset..], .. addresses[..offset]]);
         }
 
-        public async ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken) =>
-            new() { HostName = host, AddressList = await GetHostAddressesAsync(host, cancellationToken) };
+        public async ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            return new() { HostName = host, AddressList = await GetHostAddressesAsync(host, cancellationToken) };
+        }
     }
 
     private sealed class FixedDnsLookup(params IPAddress[] addresses) : IDnsLookup
     {
-        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(addresses);
+        public ValueTask<IPAddress[]> GetHostAddressesAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(addresses);
+        }
 
-        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(new IPHostEntry { HostName = host, AddressList = addresses });
+        public ValueTask<IPHostEntry> GetHostEntryAsync(string host, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(new IPHostEntry { HostName = host, AddressList = addresses });
+        }
     }
 
     private sealed class CountingDnsLookup(params IPAddress[] addresses) : IDnsLookup

@@ -22,8 +22,10 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 {
                     throw new InvalidOperationException("Cannot consume records while a buffered batch stream is active.");
                 }
+
                 consumer._bufferedBatchProof?.PreserveForExplicitCommit();
             }
+
             return consumer.SelectConsumeCore<RecordProofMode>(sourceToken).GetAsyncEnumerator(cancellationToken);
         }
 
@@ -43,6 +45,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 throw new InvalidOperationException("Only one buffered batch stream can be active on a consumer.");
             }
+
             proof = _bufferedBatchProof ?? new BufferedBatchProof();
             proof.PreserveForExplicitCommit();
             proof.Active = true;
@@ -93,6 +96,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 return proof.Positions.ContainsKey(pending.TopicPartition)
                     || HasUnprovenCommitPosition(proof, pending.TopicPartition);
             }
+
             return false;
         }
     }
@@ -115,8 +119,10 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 return false;
             }
+
             CaptureBufferedBatchPositionLocked(proof, pending);
         }
+
         return true;
     }
 
@@ -154,8 +160,10 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 {
                     StoreBufferedBatchPositions(proof.CommitPositions, preserveNewerOffsets: true);
                 }
+
                 StoreBufferedBatchPositions(proof.Positions);
             }
+
             proof.Positions.Clear();
             if (includePreviousStreams)
             {
@@ -170,10 +178,12 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         {
             return false;
         }
+
         if (!IsBufferedBatchPositionStored(partition, position))
         {
             return true;
         }
+
         proof.CommitPositions.Remove(partition);
         return false;
     }
@@ -184,6 +194,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         {
             return false;
         }
+
         slot.TryReadDirty(out var storedOwnership, out var storedOffset, out _);
         var ownership = IsGroupManagedSubscription() ? position.Ownership : 0;
         return storedOwnership == ownership && storedOffset >= position.NextOffset;
@@ -204,6 +215,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 continue;
             }
+
             StoreOffsetCore(partition, IsGroupManagedSubscription() ? position.Ownership : 0,
                 position.NextOffset, position.LeaderEpoch);
             if (position.Pending.TryGetFetchGeneration(position.HeaderGeneration, out _))
@@ -236,6 +248,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 CommitPositions[partition] = position;
             }
+
             Positions.Clear();
             Pending = null;
         }

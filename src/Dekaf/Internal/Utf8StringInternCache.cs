@@ -64,6 +64,7 @@ internal sealed class Utf8StringInternCache
             {
                 Volatile.Write(ref _lastEntry, entry);
             }
+
             return entry.Value;
         }
 
@@ -77,6 +78,7 @@ internal sealed class Utf8StringInternCache
         {
             return string.Empty;
         }
+
         if (utf8Bytes.Length > _maxCachedBytes)
         {
             return Decode(utf8Bytes);
@@ -103,6 +105,7 @@ internal sealed class Utf8StringInternCache
             {
                 Volatile.Write(ref _lastEntry, entry);
             }
+
             return entry.Value;
         }
 
@@ -118,6 +121,7 @@ internal sealed class Utf8StringInternCache
             value = string.Empty;
             return true;
         }
+
         if (utf8Bytes.Length <= _maxCachedBytes)
         {
             hash = XxHash64.HashToUInt64(utf8Bytes);
@@ -127,6 +131,7 @@ internal sealed class Utf8StringInternCache
                 return true;
             }
         }
+
         value = null!;
         return false;
     }

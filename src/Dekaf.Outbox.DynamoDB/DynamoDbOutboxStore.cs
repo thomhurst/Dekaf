@@ -468,6 +468,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
                 {
                     return (index, false);
                 }
+
                 if (await ExistsBetweenAsync(bucket, expected, message.Id - 1, cancellationToken).ConfigureAwait(false))
                 {
                     return (index, true);
@@ -558,6 +559,7 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             {
                 oldest[bucket] = createdAt;
             }
+
             counts[bucket] = await CountBucketAsync(bucket, token).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
 

@@ -20,10 +20,12 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
 
     public override string ContainerName => _image.FullName;
 
-    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) =>
-        base.ConfigureBuilder(builder)
+    protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder)
+    {
+        return base.ConfigureBuilder(builder)
             .WithPortBinding(8080, true)
             .WithEnvironment("KAFKA_METRIC_REPORTERS", "dekaf.testing.RecordingTelemetryReporter");
+    }
 
     public override async Task InitializeAsync()
     {
@@ -160,11 +162,16 @@ public sealed class TelemetryReceiverKafkaContainer : KafkaContainerDefault
     // A config write can be acknowledged before the broker applies its subscription.
     // Fresh instance IDs avoid retaining an earlier empty five-minute subscription.
     private static ValueTask<GetTelemetrySubscriptionsResponse> ReadFreshSubscriptionAsync(
-        KafkaConnection connection, CancellationToken cancellationToken) =>
-        connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
+        KafkaConnection connection, CancellationToken cancellationToken)
+    {
+        return connection.SendAsync<GetTelemetrySubscriptionsRequest, GetTelemetrySubscriptionsResponse>(
             new GetTelemetrySubscriptionsRequest { ClientInstanceId = Guid.Empty }, 0, cancellationToken);
+    }
 
-    private static string DecodeText(string value) => Encoding.UTF8.GetString(Convert.FromBase64String(value));
+    private static string DecodeText(string value)
+    {
+        return Encoding.UTF8.GetString(Convert.FromBase64String(value));
+    }
 
     public override async ValueTask DisposeAsync()
     {

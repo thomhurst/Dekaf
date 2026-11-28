@@ -130,12 +130,15 @@ internal sealed class ShareConsumerTelemetryMetrics
                     _previousTimes[index] = now;
                     _previousValues[index] = GetTotal(metric);
                 }
+
                 _requestedRates[index] = requested;
             }
+
             if (!requested)
             {
                 continue;
             }
+
             groups |= index switch
             {
                 < 4 => Groups.Poll,
@@ -146,23 +149,28 @@ internal sealed class ShareConsumerTelemetryMetrics
                 _ => Groups.Fetch
             };
         }
+
         if (Enabled(Groups.Fetch) != ((groups & Groups.Fetch) != 0))
         {
             Interlocked.Increment(ref _fetchEpoch);
         }
+
         if (Enabled(Groups.Acknowledgements) != ((groups & Groups.Acknowledgements) != 0))
         {
             Interlocked.Increment(ref _acknowledgementEpoch);
         }
+
         if (Enabled(Groups.Records) != ((groups & Groups.Records) != 0))
         {
             Interlocked.Increment(ref _recordEpoch);
         }
+
         if (Enabled(Groups.Poll) != ((groups & Groups.Poll) != 0))
         {
             Volatile.Write(ref _lastPoll, -1);
             Interlocked.Exchange(ref _pollIdleTicks, 0);
         }
+
         Volatile.Write(ref _enabled, (int)groups);
     }
 
@@ -177,6 +185,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         var now = _clock();
         var previous = Interlocked.Exchange(ref _lastPoll, now);
         var idle = Interlocked.Exchange(ref _pollIdleTicks, 0);
@@ -184,6 +193,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         var elapsed = Math.Max(0, now - previous);
         _pollInterval.Record(elapsed);
         if (elapsed > 0)
@@ -220,6 +230,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return -1;
         }
+
         var now = _clock();
         Volatile.Write(ref _lastHeartbeat, now);
         Interlocked.Increment(ref _heartbeats);
@@ -266,12 +277,14 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         var sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
         if (resetRecords)
         {
             sample.Reset();
             sample.RecordEpoch = Enabled(Groups.Records) ? Volatile.Read(ref _recordEpoch) : -1;
         }
+
         sample.FetchEpoch = Volatile.Read(ref _fetchEpoch);
         sample.FetchAcknowledgementEpoch = Volatile.Read(ref _acknowledgementEpoch);
         sample.Started = Enabled(Groups.Fetch) ? _clock() : -1;
@@ -284,14 +297,17 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         if (!_fetchSamples.TryGetValue(brokerId, out var sample))
         {
             return;
         }
+
         if (sample.Started >= 0 && Enabled(Groups.Fetch) && sample.FetchEpoch == Volatile.Read(ref _fetchEpoch))
         {
             RecordFetch(sample);
         }
+
         if (sample.FetchAcknowledgementEpoch == Volatile.Read(ref _acknowledgementEpoch))
         {
             AcknowledgementsSent(sample.FetchAcknowledgements);
@@ -305,10 +321,12 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         if (!_fetchSamples.TryGetValue(brokerId, out var sample))
         {
             return;
         }
+
         if (sample.Started >= 0 && Enabled(Groups.Fetch) && sample.FetchEpoch == Volatile.Read(ref _fetchEpoch))
         {
             RecordFetch(sample);
@@ -318,6 +336,7 @@ internal sealed class ShareConsumerTelemetryMetrics
                 _fetchThrottle.Record(throttleMs);
             }
         }
+
         if (sample.FetchAcknowledgementEpoch == Volatile.Read(ref _acknowledgementEpoch))
         {
             AcknowledgementsSent(sample.FetchAcknowledgements);
@@ -345,6 +364,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         var sample = _fetchSamples.GetOrAdd(brokerId, static _ => new FetchSample());
         sample.StandaloneAcknowledgementEpoch = Volatile.Read(ref _acknowledgementEpoch);
         sample.StandaloneAcknowledgements = count;
@@ -357,6 +377,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         AcknowledgementsSent(sample.StandaloneAcknowledgements);
         if (failed)
         {
@@ -376,6 +397,7 @@ internal sealed class ShareConsumerTelemetryMetrics
         {
             return;
         }
+
         sample.Bytes += bytes;
         sample.Records += records;
         Interlocked.Add(ref _bytes, bytes);
@@ -415,6 +437,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             {
                 continue;
             }
+
             var metric = (Metric)index;
             var kind = IsCounter(metric) ? ClientTelemetryMetricKind.Counter : ClientTelemetryMetricKind.Gauge;
             var total = GetTotal(metric);
@@ -444,6 +467,7 @@ internal sealed class ShareConsumerTelemetryMetrics
                 {
                     value *= 3600;
                 }
+
                 _previousTimes[index] = now;
                 _previousValues[index] = total;
             }
@@ -452,6 +476,7 @@ internal sealed class ShareConsumerTelemetryMetrics
                 value = Math.Max(0, total - _previousValues[index]);
                 _previousValues[index] = total;
             }
+
             metrics.Add(new ClientTelemetryMetric(Names[index], kind, value, []));
         }
     }
@@ -502,6 +527,7 @@ internal sealed class ShareConsumerTelemetryMetrics
                 return true;
             }
         }
+
         return false;
     }
 
@@ -515,6 +541,7 @@ internal sealed class ShareConsumerTelemetryMetrics
             {
                 return;
             }
+
             current = previous;
         }
     }
