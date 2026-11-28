@@ -291,6 +291,7 @@ public sealed class KafkaShareConsumerServiceTests
         {
             await RunAsync(service);
         }
+
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(consumer.Acknowledgements.Select(x => x.Type)).IsEquivalentTo([AcknowledgeType.Accept, AcknowledgeType.Accept]);
         await Assert.That(consumer.Events).IsEquivalentTo(["initialize", "subscribe", "commit", "close", "dispose"]);
@@ -634,6 +635,7 @@ public sealed class KafkaShareConsumerServiceTests
         {
             await shutdown.CancelAsync();
         }
+
         await stop.WaitAsync(TimeSpan.FromSeconds(10));
         await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(consumer.RequestCancellationToken.IsCancellationRequested).IsTrue();
@@ -810,6 +812,7 @@ public sealed class KafkaShareConsumerServiceTests
             {
                 return;
             }
+
             calls++;
             await Task.Delay(TimeSpan.FromMilliseconds(500), token);
             throw new InvalidOperationException("failed after the lock lapsed");
@@ -841,6 +844,7 @@ public sealed class KafkaShareConsumerServiceTests
             {
                 return;
             }
+
             calls++;
             // The 30 second local deadline is far away; only the broker's rejection marks the lock lost.
             await consumer.Renewed.Task.WaitAsync(token);
@@ -1051,6 +1055,7 @@ public sealed class KafkaShareConsumerServiceTests
         {
             await consumer.Renewed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         pending.Complete();
         await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(pending.Registrations).IsEqualTo(1);
@@ -1096,6 +1101,7 @@ public sealed class KafkaShareConsumerServiceTests
             {
                 throw new InvalidOperationException("A second ValueTask continuation was registered.");
             }
+
             _source.OnCompleted(continuation, state, token, flags);
             Registered.TrySetResult();
         }
@@ -1249,6 +1255,7 @@ public sealed class KafkaShareConsumerServiceTests
                 {
                     _observer?.Invoke([new ShareAcknowledgementCommitResult(new TopicPartition("orders", 0), default, InlineFailure)]);
                 }
+
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1256,10 +1263,12 @@ public sealed class KafkaShareConsumerServiceTests
                     {
                         throw PollFailure;
                     }
+
                     if (Delivered == records.Length)
                     {
                         yield break;
                     }
+
                     yield return records[Delivered++];
                 }
             }
@@ -1287,11 +1296,13 @@ public sealed class KafkaShareConsumerServiceTests
                 {
                     ReportAcknowledgementFailure(failure);
                 }
+
                 if (ThrowCommitFailure)
                 {
                     return ValueTask.FromException(failure);
                 }
             }
+
             if (CommitFailure is not null)
             {
                 if (CommitFailurePartitions is { } failed)
@@ -1301,14 +1312,18 @@ public sealed class KafkaShareConsumerServiceTests
                     {
                         results.Add(new ShareAcknowledgementCommitResult(new TopicPartition("orders", partition), default, CommitFailure));
                     }
+
                     foreach (var partition in CommitSuccessPartitions)
                     {
                         results.Add(new ShareAcknowledgementCommitResult(new TopicPartition("orders", partition), default, null));
                     }
+
                     _observer?.Invoke(results.ToArray());
                 }
+
                 return ValueTask.FromException(CommitFailure);
             }
+
             return FailCommit ? ValueTask.FromException(new InvalidOperationException("acknowledgement failed")) : ValueTask.CompletedTask;
         }
         public ValueTask CloseAsync(CancellationToken cancellationToken = default)

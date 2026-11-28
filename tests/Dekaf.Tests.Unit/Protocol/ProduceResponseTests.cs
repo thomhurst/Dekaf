@@ -428,6 +428,7 @@ public class ProduceResponseTests
         {
             topicCount += ParseLegacyFetchResponseFromSpan();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(topicCount).IsEqualTo(16);

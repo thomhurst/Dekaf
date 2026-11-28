@@ -42,6 +42,7 @@ public class ShareConsumerTelemetryPollBenchmarks
         {
             return;
         }
+
         foreach (var name in new[] { "_compatibility", "_borrowed" })
         {
             var consumer = typeof(ShareConsumerPollBenchmarks)

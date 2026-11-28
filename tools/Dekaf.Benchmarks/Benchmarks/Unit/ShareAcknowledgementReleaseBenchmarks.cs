@@ -54,12 +54,14 @@ public class ShareAcknowledgementReleaseBenchmarks
         {
             throw new InvalidOperationException("Every partition must be flushed and detached from the tracker.");
         }
+
         foreach (var batches in result.Values)
         {
             if (batches.Count != 1 || batches[0].FirstOffset != 0 || batches[0].LastOffset != RecordCount - 1)
             {
                 throw new InvalidOperationException("The complete released range must remain represented.");
             }
+
             var types = batches[0].AcknowledgeTypes;
             for (var index = 0; index < RecordCount; index++)
             {
@@ -86,6 +88,7 @@ public class ShareAcknowledgementReleaseBenchmarks
                 _tracker.Acknowledge(partition, RecordCount - 1, AcknowledgeType.Reject);
             }
         }
+
         return _tracker.Flush(releaseImplicit: true);
     }
 }

@@ -210,6 +210,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
             {
                 await serverTask;
             }
+
             using var lease = await leaseTask;
             var writtenAtMs = await throttledResponseWritten.Task;
             var acceptedAtMs = await secondConnectionAccepted.Task;

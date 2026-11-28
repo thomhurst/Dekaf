@@ -49,6 +49,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             {
                 bytes[i] ^= key;
             }
+
             destination.Write(bytes);
         }
 
@@ -64,6 +65,7 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             {
                 bytes[i] ^= key;
             }
+
             return Encoding.UTF8.GetString(bytes);
         }
     }

@@ -65,6 +65,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             {
                 otherKeyProcessed.TrySetResult();
             }
+
             if (Interlocked.Increment(ref handled) == count)
             {
                 allProcessed.TrySetResult();
@@ -103,6 +104,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             {
                 await run;
             }
+
             await allProcessed.Task.WaitAsync(deadline.Token);
         }
         finally

@@ -488,6 +488,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     committedIdentities.Add($"{request.MemberId}@{request.GenerationIdOrMemberEpoch}");
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
@@ -508,6 +509,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             script.Requests.Clear();
         }
+
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 5, CreateAssignment(TestTopicId, 0, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
@@ -518,6 +520,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             rejoin = script.Requests[0];
         }
+
         await Assert.That(rejoin.MemberId).IsEqualTo("member-1");
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(5);
         await Assert.That(coordinator.MembershipVersion).IsEqualTo(membershipVersion);
@@ -536,6 +539,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             recorded = [.. calls];
         }
+
         await Assert.That(recorded.Any(static call => call.StartsWith("lost:", StringComparison.Ordinal))).IsFalse();
     }
 
@@ -574,6 +578,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             script.Requests.Clear();
         }
+
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await coordinator.StopHeartbeatAsync();
@@ -584,6 +589,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             rejoin = script.Requests[0];
         }
+
         await Assert.That(rejoin.MemberId).IsEqualTo("member-1");
         await Assert.That(rejoin.MemberEpoch).IsEqualTo(5);
         await Assert.That(coordinator.MembershipVersion).IsNotEqualTo(membershipVersion);
@@ -668,6 +674,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             recorded = [.. calls];
         }
+
         await Assert.That(recorded.Any(static call => call.StartsWith("lost:", StringComparison.Ordinal))).IsFalse();
     }
 
@@ -751,6 +758,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     revocationCommits.Add(string.Join(',', revoked.Select(static tp => $"{tp.Topic}-{tp.Partition}")));
                 }
+
                 return ValueTask.CompletedTask;
             });
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
@@ -768,6 +776,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 QueueLoss(coordinator, new TopicPartition("other-topic", 0));
             }
+
             return Joined("member-1", memberEpoch: 6, CreateAssignment(TestTopicId, 0));
         };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -845,10 +854,12 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     leaveSent = script.Requests.Any(static request => request.MemberEpoch == -1);
                 }
+
                 lock (calls)
                 {
                     calls.Add(leaveSent ? "assigned after leave" : "assigned before leave");
                 }
+
                 return ValueTask.CompletedTask;
             });
         SetupFindCoordinator();
@@ -1509,6 +1520,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 calls.Add($"assigned:{Names(partitions)} owned:{Names(owned)}");
             }
+
             return ValueTask.CompletedTask;
         }
 
@@ -1624,6 +1636,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             lastRequest = script.Requests[^1];
         }
+
         await Assert.That(lastRequest.MemberId).IsEqualTo("member-2");
         await Assert.That(lastRequest.MemberEpoch).IsEqualTo(1);
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
@@ -1848,6 +1861,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     committedEpochs.Add(callInfo.Arg<OffsetCommitRequest>()!.GenerationIdOrMemberEpoch);
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
@@ -2148,6 +2162,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 calls.Add($"{callback}:{Names(partitions)}@[{Names(scopeAssignment)}]");
             }
+
             return ValueTask.CompletedTask;
         }
     }
@@ -2240,6 +2255,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 calls.Add($"{callback}:{Names(partitions)}@[{Names(scopeAssignment)}]");
             }
+
             return ValueTask.CompletedTask;
         }
     }
@@ -2297,6 +2313,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 calls.Add($"{callback}:{Names(partitions)}@[{Names(coordinator!.Assignment)}]");
             }
+
             return ValueTask.CompletedTask;
         }
     }
@@ -2319,6 +2336,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     committedEpochs.Add(callInfo.Arg<OffsetCommitRequest>()!.GenerationIdOrMemberEpoch);
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
 
@@ -2555,6 +2573,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 calls.Add($"{callback}:{string.Join(',', names)}");
             }
+
             return ValueTask.CompletedTask;
         }
     }
@@ -2602,6 +2621,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     {
                         Requests.Add(request);
                     }
+
                     return Respond(Interlocked.Increment(ref _count), request);
                 });
         }

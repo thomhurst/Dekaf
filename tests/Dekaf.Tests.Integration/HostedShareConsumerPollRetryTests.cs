@@ -67,6 +67,7 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
             {
                 throw new InvalidOperationException("Unexpected record.");
             }
+
             Processed.TrySetResult();
             return ValueTask.CompletedTask;
         }
@@ -116,6 +117,7 @@ public class HostedShareConsumerPollRetryTests(KafkaTestContainer kafka) : Kafka
                 throw new KafkaTimeoutException(TimeoutKind.Rebalance, TimeSpan.FromSeconds(45),
                     TimeSpan.FromSeconds(45), "Failed to join share group within timeout");
             }
+
             await foreach (var record in inner.PollAsync(cancellationToken))
             {
                 yield return record;

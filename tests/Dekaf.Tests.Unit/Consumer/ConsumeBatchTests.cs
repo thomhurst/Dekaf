@@ -33,6 +33,7 @@ public class ConsumeBatchTests
             {
                 throw new InvalidOperationException("The fixture must deliver its record.");
             }
+
             return records.Current.IsKeyNull;
         }
     }
@@ -117,6 +118,7 @@ public class ConsumeBatchTests
         {
             pending.EagerParseAll();
         }
+
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
         await Assert.That(batch.MaximumRecordCount).IsEqualTo(1);
         await Assert.That(batch.GetEnumerator().MoveNext()).IsFalse();
@@ -133,6 +135,7 @@ public class ConsumeBatchTests
         {
             pending.EagerParseAll();
         }
+
         var accesses = batches.Accesses;
 
         for (var limit = 1; limit <= 128; limit++)

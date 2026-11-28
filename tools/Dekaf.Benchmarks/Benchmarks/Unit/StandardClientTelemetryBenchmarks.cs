@@ -33,6 +33,7 @@ public class StandardClientTelemetryBenchmarks
             _producer.Subscribe([StandardClientTelemetryMetrics.ProducerPrefix], 0);
             _collector.Subscribe([StandardClientTelemetryMetrics.ConsumerPrefix]);
         }
+
         _created = Stopwatch.GetTimestamp();
         _drained = _created + Stopwatch.Frequency / 1000;
         // Warm the existing per-broker latency entry before measuring the request path.
@@ -57,6 +58,7 @@ public class StandardClientTelemetryBenchmarks
         {
             samples.Record(_created, _drained);
         }
+
         samples.Complete();
     }
 

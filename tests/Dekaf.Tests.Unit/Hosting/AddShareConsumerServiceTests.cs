@@ -46,12 +46,14 @@ public class AddShareConsumerServiceTests
             services.Remove(descriptor);
             services.AddKeyedSingleton<IKafkaShareConsumer<string, string>>(descriptor.ServiceKey, new TestConsumer(Record(0)));
         }
+
         await using var provider = services.BuildServiceProvider();
         var workers = provider.GetServices<IHostedService>().OfType<Worker>().ToArray();
         foreach (var worker in workers)
         {
             await worker.StartAsync(default);
         }
+
         await Task.WhenAll(workers.Select(x => x.ExecuteTask!)).WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(workers.Length).IsEqualTo(2);
         await Assert.That(workers.All(x => x.Processed == 1)).IsTrue();

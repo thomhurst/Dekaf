@@ -51,6 +51,7 @@ public sealed class IdempotentInitializationIntegrationTests(RackAwareKafkaConta
             {
                 pool.RegisterBroker(firstBroker.NodeId, "offline-broker.invalid", firstBroker.Port);
             }
+
             if (previousLeader == firstBroker.NodeId)
             {
                 await kafka.WaitForPartitionLeaderChangeAsync(topic, previousLeader, cancellationToken);

@@ -697,6 +697,7 @@ public class BufferMemoryTests
                 await lingerTask;
             }
             catch (OperationCanceledException) { }
+
             try
             {
                 await drainTask;

@@ -22,14 +22,17 @@ internal static class OutboxIdlePhase
             {
                 break;
             }
+
             await Task.Delay(remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             state.ThrowIfFailed();
             if (state.Reserved != 0 || state.Completed != 0)
             {
                 throw new InvalidOperationException("The idle outbox phase contains message activity.");
             }
+
             samples.Add(new OutboxIdleSample(Stopwatch.GetElapsedTime(started).TotalSeconds, RuntimeObservation.Capture(), readOperations()));
         }
+
         var elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
         var end = RuntimeObservation.Capture();
         var operations = readOperations();
@@ -39,6 +42,7 @@ internal static class OutboxIdlePhase
         {
             throw new InvalidOperationException("The idle phase did not exercise a healthy empty relay.");
         }
+
         return new OutboxIdleSnapshot(duration.TotalSeconds, elapsed, runtimeStart, end, delta, samples);
     }
 }

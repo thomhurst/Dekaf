@@ -44,6 +44,7 @@ public class ShareConsumerRenewalBenchmarks
             {
             });
         }
+
         _consumer.Acknowledge(_record, AcknowledgeType.Renew);
         // Keep the dictionary allocated while cycling one record's renewal state.
         _consumer.Acknowledge(new ShareConsumeResult<string, string>

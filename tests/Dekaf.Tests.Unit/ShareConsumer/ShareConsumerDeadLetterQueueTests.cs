@@ -150,10 +150,12 @@ public sealed class ShareConsumerDeadLetterQueueTests
         {
             values["DeadLetterQueueTopic"] = topic;
         }
+
         if (copyRecord is not null)
         {
             values["DeadLetterQueueCopyRecord"] = copyRecord;
         }
+
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var services = new ServiceCollection();
         services.AddDekaf(builder =>

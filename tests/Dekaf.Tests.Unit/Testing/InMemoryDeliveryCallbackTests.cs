@@ -169,6 +169,7 @@ public sealed class InMemoryDeliveryCallbackTests
             {
                 throw failure;
             }
+
             destination.Write(Encoding.UTF8.GetBytes(value));
         }
     }

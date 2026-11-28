@@ -41,6 +41,7 @@ public class SchemaIdentityFramingBenchmarks
             multiHeaders[index] = noiseHeader;
             noiseHeaders[index] = noiseHeader;
         }
+
         multiHeaders[32] = new Header(
             SchemaIdentityHeaderNames.Value,
             [.. _guidFrame, 0]);
@@ -72,6 +73,7 @@ public class SchemaIdentityFramingBenchmarks
         {
             throw new InvalidOperationException("Message too short to contain Schema Registry wire format");
         }
+
         if (span[0] != SchemaIdentityFraming.SchemaIdMagicByte)
         {
             throw new InvalidOperationException("Unknown Schema Registry magic byte");

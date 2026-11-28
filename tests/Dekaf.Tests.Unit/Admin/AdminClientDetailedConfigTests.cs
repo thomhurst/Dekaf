@@ -82,6 +82,7 @@ public sealed class AdminClientDetailedConfigTests
                 return Success(resources);
             });
         }
+
         var topic = ConfigResource.Topic("orders");
         var cluster = ConfigResource.ClusterBroker();
         var broker = ConfigResource.Broker(2);
@@ -110,6 +111,7 @@ public sealed class AdminClientDetailedConfigTests
                 return Success(resources);
             });
         }
+
         var topic = ConfigResource.Topic("orders");
         var cluster = ConfigResource.ClusterBroker();
         var broker = ConfigResource.Broker(2);
@@ -124,6 +126,7 @@ public sealed class AdminClientDetailedConfigTests
         {
             await admin.AlterConfigsAsync(Replacement(input));
         }
+
         await Assert.That(observed[1]).IsEquivalentTo([topic, cluster]);
         await Assert.That(observed[2]).IsEquivalentTo([broker, logger]);
         await Assert.That(observed[3]).IsEquivalentTo([other]);
@@ -154,6 +157,7 @@ public sealed class AdminClientDetailedConfigTests
                     });
                 });
         }
+
         var topic = ConfigResource.Topic("orders");
         var cluster = ConfigResource.ClusterBroker();
         var broker = ConfigResource.Broker(2);
@@ -193,6 +197,7 @@ public sealed class AdminClientDetailedConfigTests
                     });
                 });
         }
+
         var topic = ConfigResource.Topic("orders");
         var broker = ConfigResource.Broker(2);
         var logger = ConfigResource.BrokerLogger(3);
@@ -238,10 +243,12 @@ public sealed class AdminClientDetailedConfigTests
             {
                 return [(good, ErrorCode.None, null), (retry, error, "rejected")];
             }
+
             if (resources.Length != 1 || !resources[0].Equals(retry))
             {
                 throw new InvalidOperationException("Successful resource replayed.");
             }
+
             return Success(resources);
         });
         var result = await Invoke(admin, incremental, good, retry);
@@ -391,6 +398,7 @@ public sealed class AdminClientDetailedConfigTests
             connections[1].SendAsync<AlterConfigsRequest, AlterConfigsResponse>(Arg.Any<AlterConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => new ValueTask<AlterConfigsResponse>(WaitForCancellation<AlterConfigsResponse>(call.Arg<CancellationToken>())));
         }
+
         var input = Input(first, later);
         var pending = incremental
             ? admin.IncrementalAlterConfigsDetailedAsync(input, new() { TimeoutMs = 1000 })
@@ -514,6 +522,7 @@ public sealed class AdminClientDetailedConfigTests
             connection.IsConnected.Returns(true);
             connections.Add(id, connection);
         }
+
         var pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => ValueTask.FromResult(connections[call.Arg<int>()]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connections[1]));
@@ -534,6 +543,7 @@ public sealed class AdminClientDetailedConfigTests
         {
             connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(metadata));
         }
+
         return (new AdminClient(new AdminClientOptions { BootstrapServers = ["broker-1:9092"], RetryBackoffMs = 1, RetryBackoffMaxMs = 1 }, pool, manager, ownsResources: true), connections);
     }
 }

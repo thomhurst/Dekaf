@@ -69,14 +69,17 @@ public class ShareBatchPendingStateBenchmarks
                 {
                     batch.Acknowledge(record, AcknowledgeType.Renew);
                 }
+
                 last = batch.Storage;
             }
         }
+
         _tracker.ApplySuccessfulAcknowledgements(_tracker.Flush());
         if (Pending)
         {
             last!.Acknowledge(0, AcknowledgeType.Renew);
         }
+
         if (_tracker.RetainedBatchCount != BatchCount || _tracker.HasPending != Pending)
         {
             throw new InvalidOperationException("Retained renewal pending state changed.");
@@ -91,6 +94,7 @@ public class ShareBatchPendingStateBenchmarks
         {
             pendingCount += ReadPending(_tracker) ? 1 : 0;
         }
+
         return pendingCount;
     }
 

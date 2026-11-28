@@ -78,6 +78,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 Shared = true
             }, cancellationToken: cancellationToken);
         }
+
         await registryClient.RegisterSchemaAsync($"{topic}-value", new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -990,6 +991,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             {
                 throw new InvalidOperationException("Server-managed DEKs must omit encrypted key material.");
             }
+
             var dek = new Dek
             {
                 KekName = kekName,
@@ -1039,6 +1041,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                     .DefaultIfEmpty(1)
                     .Max();
             }
+
             return _deks.TryGetValue((kekName, subject, version, algorithm), out var dek) && (deleted || !DekDeleted)
                 ? Task.FromResult(dek)
                 : Task.FromException<Dek>(new SchemaRegistryException(40471, $"DEK version '{version}' for '{subject}' not found"));

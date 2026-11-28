@@ -14,6 +14,7 @@ public sealed class LatencyTrackerTests
         {
             tracker.Record(6000);
         }
+
         tracker.Record(10);
         await tracker.WaitForDeliverySamplesAsync();
 

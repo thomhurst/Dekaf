@@ -106,6 +106,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
                     {
                         continue;
                     }
+
                     lock (acknowledged)
                     {
                         for (var i = 0; i < result.Offsets.Length; i++)
@@ -478,10 +479,12 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
             {
                 return;
             }
+
             if (attempt == 20)
             {
                 throw new TimeoutException($"Group {groupId} did not report {offsetReset}=earliest.");
             }
+
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
         }
     }
@@ -501,6 +504,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
         {
             deliveries[i] = producer.ProduceAsync(topic, "key", $"{label}-{i}", cancellationToken).AsTask();
         }
+
         await Task.WhenAll(deliveries);
     }
 

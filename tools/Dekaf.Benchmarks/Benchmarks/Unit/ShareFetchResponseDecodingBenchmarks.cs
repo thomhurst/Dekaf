@@ -99,6 +99,7 @@ public class ShareFetchResponseDecodingBenchmarks
             _encoded.CopyTo(bytes, 0);
             frame = new PooledResponseBuffer(bytes, _encoded.Length, true, pool: _pool);
         }
+
         var response = _parse(frame, 1, false, null);
         try
         {
@@ -117,11 +118,13 @@ public class ShareFetchResponseDecodingBenchmarks
         {
             throw new InvalidOperationException("ShareFetch response metadata changed.");
         }
+
         var topic = response.Responses[0];
         if (topic.TopicId != TopicId || topic.Partitions.Count != 1)
         {
             throw new InvalidOperationException("ShareFetch topic metadata changed.");
         }
+
         var partition = topic.Partitions[0];
         if (partition.PartitionIndex != 0 || partition.ErrorCode != ErrorCode.None
             || partition.RecordBytes.Length != PayloadBytes || partition.AcquiredRecords.Count != (PayloadBytes == 0 ? 0 : 1)
@@ -131,6 +134,7 @@ public class ShareFetchResponseDecodingBenchmarks
         {
             throw new InvalidOperationException("ShareFetch partition metadata changed.");
         }
+
         return partition.RecordBytes.Length;
     }
 
@@ -163,6 +167,7 @@ public class ShareFetchResponseDecodingBenchmarks
             writer.WriteInt16(1); // delivery count
             writer.WriteUnsignedVarInt(0); // acquired range tags
         }
+
         writer.WriteUnsignedVarInt(0); // partition tags
         writer.WriteUnsignedVarInt(0); // topic tags
         writer.WriteUnsignedVarInt(1); // no node endpoints

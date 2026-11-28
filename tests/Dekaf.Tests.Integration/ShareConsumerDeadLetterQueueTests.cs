@@ -32,6 +32,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
         }
+
         await consumer.CommitAsync(timeout.Token);
 
         await AssertDeadLetterRecordAsync(deadLetterTopic, topic, group, copyRecord, expectedDeliveryCount: 1, timeout.Token);
@@ -54,6 +55,7 @@ public class ShareConsumerDeadLetterQueueTests(KafkaTestContainer kafka) : Kafka
                     [ConfigAlter.Set("share.delivery.count.limit", deliveryLimit.ToString(System.Globalization.CultureInfo.InvariantCulture))]
             }, cancellationToken: timeout.Token);
         }
+
         await ProduceSourceRecordAsync(topic, timeout.Token);
 
         await using var consumer = await BuildConsumerAsync(group, deadLetterTopic, copyRecord, topic, timeout.Token);

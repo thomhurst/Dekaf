@@ -24,6 +24,7 @@ public sealed class SerializationReentrancyTests
             {
                 return;
             }
+
             fail = false;
             throw new InvalidOperationException("nested");
         }));
@@ -41,6 +42,7 @@ public sealed class SerializationReentrancyTests
         {
             error = exception;
         }
+
         var firstOutput = Text(output);
         output.ResetWrittenCount();
         nested.ResetWrittenCount();
@@ -55,6 +57,7 @@ public sealed class SerializationReentrancyTests
         {
             await Assert.That(firstOutput).IsEqualTo("{\"value\":\"outer\"}");
         }
+
         await Assert.That(Text(nested)).IsEqualTo("{\"value\":\"inner\"}");
         await Assert.That(recovered).IsEqualTo("{\"value\":\"recovered\"}");
         await Assert.That(Text(output)).IsEqualTo("{\"value\":\"outer\"}");
@@ -113,6 +116,7 @@ public sealed class SerializationReentrancyTests
             {
                 return;
             }
+
             fail = false;
             throw new InvalidOperationException("nested");
         });
@@ -146,6 +150,7 @@ public sealed class SerializationReentrancyTests
         {
             threw = true;
         }
+
         nested.ResetWrittenCount();
         Serialize();
         await Assert.That(threw).IsTrue();
@@ -211,6 +216,7 @@ public sealed class SerializationReentrancyTests
         {
             threw = true;
         }
+
         fail = false;
         innerOutput.ResetWrittenCount();
         Serialize();
@@ -261,6 +267,7 @@ public sealed class SerializationReentrancyTests
         {
             threw = true;
         }
+
         rule.Throw = false;
         Serialize();
         await Assert.That(threw).IsTrue();
@@ -303,6 +310,7 @@ public sealed class SerializationReentrancyTests
             {
                 callback();
             }
+
             Buffer.Advance(count);
         }
         public Memory<byte> GetMemory(int sizeHint = 0)
@@ -311,6 +319,7 @@ public sealed class SerializationReentrancyTests
             {
                 callback();
             }
+
             return Buffer.GetMemory(sizeHint);
         }
         public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
@@ -329,6 +338,7 @@ public sealed class SerializationReentrancyTests
             {
                 throw new InvalidOperationException("rule");
             }
+
             return payload;
         }
         public ReadOnlyMemory<byte> TransformDeserializedPayload(ReadOnlyMemory<byte> payload, SchemaRegistryRuleContext context) => payload;

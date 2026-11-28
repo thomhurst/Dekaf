@@ -73,6 +73,7 @@ public class AsyncProducerSerdePoolingBenchmarks
         {
             throw new InvalidOperationException("Async serialization header pool capacity mismatch.");
         }
+
         SaturateHeaderPool();
 
         await _producer.StopSenderLoopsForTestingAsync().ConfigureAwait(false);

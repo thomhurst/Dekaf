@@ -34,6 +34,7 @@ public class ShareConsumerOffsetResetTests(KafkaTestContainer kafka) : KafkaInte
         {
             builder.WithAutoOffsetReset(AutoOffsetReset.Earliest);
         }
+
         await using var consumer = await builder.WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
             .SubscribeTo(topic).BuildAsync(timeout.Token);
         await foreach (var record in consumer.PollAsync(timeout.Token))
@@ -42,6 +43,7 @@ public class ShareConsumerOffsetResetTests(KafkaTestContainer kafka) : KafkaInte
             consumer.Acknowledge(record);
             break;
         }
+
         await consumer.CommitAsync(timeout.Token);
         await consumer.CloseAsync(timeout.Token);
         // The borrowed admin client must not dispose the root's shared infrastructure.
@@ -72,6 +74,7 @@ public class ShareConsumerOffsetResetTests(KafkaTestContainer kafka) : KafkaInte
         {
             builder.WithAutoOffsetReset(policy);
         }
+
         await using var consumer = await builder.BuildAsync(timeout.Token);
         var configs = await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token);
         await Assert.That(configs[resource].Single(config => config.Name == "share.auto.offset.reset").Value)

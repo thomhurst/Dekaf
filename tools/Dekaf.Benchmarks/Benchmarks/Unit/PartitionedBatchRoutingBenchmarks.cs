@@ -67,6 +67,7 @@ public class PartitionedBatchRoutingBenchmarks
         {
             _records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }
+
         if (RouteBatch() != (FilterAll ? 0 : RecordCount))
         {
             throw new InvalidOperationException("Routing did not preserve filter decisions.");
@@ -95,6 +96,7 @@ public class PartitionedBatchRoutingBenchmarks
             record.ReleaseStorage();
             delivered++;
         }
+
         _offset += RecordCount;
         return delivered;
     }

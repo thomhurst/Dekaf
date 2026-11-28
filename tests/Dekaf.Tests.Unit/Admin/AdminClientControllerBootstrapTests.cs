@@ -722,6 +722,7 @@ public sealed class AdminClientControllerBootstrapTests
             {
                 _discoveryOutcomes.Enqueue(firstDiscoveryFailure);
             }
+
             _discoveryOutcomes.Enqueue(discoveryResponse ?? CreateDiscoveryResponse(activeControllerId: 2));
             ConfigureDiscovery(BootstrapController);
             ConfigureDiscovery(ActiveController);

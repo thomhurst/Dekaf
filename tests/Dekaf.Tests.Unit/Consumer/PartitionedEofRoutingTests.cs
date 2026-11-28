@@ -82,11 +82,13 @@ public class PartitionedEofRoutingTests
         {
             route(batch, default).GetAwaiter().GetResult();
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -106,11 +108,13 @@ public class PartitionedEofRoutingTests
         {
             route(batch, default).GetAwaiter().GetResult();
         }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);

@@ -59,6 +59,7 @@ public sealed class InMemoryConsumerGroupAdminTests
             await Assert.That(member.MemberEpoch).IsEqualTo(generation);
             await Assert.That(member.Assignment!).IsEquivalentTo(assignment);
         }
+
         await Assert.That(description.Members.SelectMany(static member => member.Assignment!).ToArray())
             .IsEquivalentTo(partitions);
 
@@ -82,6 +83,7 @@ public sealed class InMemoryConsumerGroupAdminTests
         {
             cluster.RegisterConsumerGroupMember("group", "live", [], out _);
         }
+
         cluster.SetClassicGroupDescription(new()
         {
             GroupId = "group",

@@ -128,6 +128,7 @@ public class AccumulatorAdmissionAppendBenchmarks
                     DrainAll();
                 }
             }
+
             DrainAll();
         }
 
@@ -162,6 +163,7 @@ public class AccumulatorAdmissionAppendBenchmarks
         {
             worker.Stop();
         }
+
         if (_barrier is not null)
         {
             // Release workers parked on the start phase so they observe the stop flag.
@@ -170,6 +172,7 @@ public class AccumulatorAdmissionAppendBenchmarks
             {
                 worker.Join();
             }
+
             _barrier.Dispose();
         }
 

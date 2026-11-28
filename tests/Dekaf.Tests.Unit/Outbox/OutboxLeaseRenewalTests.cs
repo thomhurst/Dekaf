@@ -403,6 +403,7 @@ public sealed class OutboxLeaseRenewalTests
                     {
                         time.Advance(SubsequentAcquisitionDuration);
                     }
+
                     return ValueTask.FromResult(Buckets);
                 }
 
@@ -419,6 +420,7 @@ public sealed class OutboxLeaseRenewalTests
                 {
                     return ValueTask.FromResult(false);
                 }
+
                 _expiresAt = time.GetUtcNow() + request.LeaseDuration;
                 time.Advance(RenewalDuration);
                 Renewals.Writer.TryWrite(Interlocked.Increment(ref _renewalCount));

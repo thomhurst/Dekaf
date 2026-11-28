@@ -101,6 +101,7 @@ internal sealed class NestedJsonPayloadConverter : JsonConverter<NestedJsonPaylo
         {
             writer.WriteStartArray();
         }
+
         writer.WriteNumberValue(0);
         for (var i = 0; i < value.Depth; i++)
         {

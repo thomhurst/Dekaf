@@ -54,6 +54,7 @@ internal sealed class RoundTripMessageFactory
             _partitionKeyChecksums[partition] = RoundTripMessageCodec.ComputeUtf8Checksum(_partitionKeys[partition]);
             _payloadBuffers[partition] = new byte[payloadSize];
         }
+
         _nextSequences = new long[partitionCount];
         _expectedPerPartition = new long[partitionCount];
     }

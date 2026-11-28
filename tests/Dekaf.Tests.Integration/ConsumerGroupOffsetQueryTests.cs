@@ -72,6 +72,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
         {
             await transaction.AbortAsync(cancellationToken);
         }
+
         var stable = await pending;
         await Assert.That(stable[group].Offsets[new(topic, 0)].Offset).IsEqualTo(commit ? after : before);
         await Assert.That(stable[group].Offsets[new(topic, 0)].ErrorCode).IsEqualTo(Protocol.ErrorCode.None);
@@ -98,6 +99,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
                     {
                         throw new InvalidOperationException($"Coordinator description omitted group '{group}'.");
                     }
+
                     return;
                 }
                 catch (GroupException exception) when (exception.ErrorCode == Protocol.ErrorCode.GroupIdNotFound)
@@ -110,6 +112,7 @@ public sealed class ConsumerGroupOffsetQueryTests(KafkaTestContainer kafka) : Tr
                 {
                     lastFailure = exception;
                 }
+
                 await Task.Delay(100, readiness.Token);
             }
         }

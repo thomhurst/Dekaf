@@ -172,6 +172,7 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                     await (await build).DisposeAsync();
                 }
             }
+
             DekafMemoryBudget.ResetForTesting();
         }
     }

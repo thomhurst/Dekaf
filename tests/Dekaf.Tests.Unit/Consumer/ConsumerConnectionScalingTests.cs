@@ -20,10 +20,12 @@ public sealed class ConsumerConnectionScalingTests
         {
             builder.WithConnectionsPerBroker(6);
         }
+
         if (!adaptiveConnections)
         {
             builder.WithoutAdaptiveConnections();
         }
+
         if (!setConnectionsFirst)
         {
             builder.WithConnectionsPerBroker(6);
@@ -52,6 +54,7 @@ public sealed class ConsumerConnectionScalingTests
         {
             builder.WithAdaptiveConnections(4);
         }
+
         builder.WithConnectionsPerBroker(6);
         if (!setMaximumFirst)
         {

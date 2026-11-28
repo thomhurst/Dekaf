@@ -367,6 +367,7 @@ public sealed class QueryWatermarkOffsetsTests
                 {
                     oldRequestsStarted.TrySetResult();
                 }
+
                 await releaseOldResponses.Task.ConfigureAwait(false);
                 return CreateListOffsetsResponse(
                     request,
@@ -558,6 +559,7 @@ public sealed class QueryWatermarkOffsetsTests
             {
                 requestsStarted.TrySetResult();
             }
+
             await releaseResponses.Task.ConfigureAwait(false);
             return CreateListOffsetsResponse(request);
         };
@@ -698,6 +700,7 @@ public sealed class QueryWatermarkOffsetsTests
         {
             releaseReset.TrySetResult();
         }
+
         await resetTask.WaitAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(await consumer.QueryCurrentLagAsync(partition)).IsEqualTo(37);
@@ -739,6 +742,7 @@ public sealed class QueryWatermarkOffsetsTests
             {
                 requestsStarted.TrySetResult();
             }
+
             await releaseResponses.Task.ConfigureAwait(false);
             return CreateListOffsetsResponse(request);
         };
@@ -796,6 +800,7 @@ public sealed class QueryWatermarkOffsetsTests
             {
                 requestsStarted.TrySetResult();
             }
+
             await releaseResponses.Task.ConfigureAwait(false);
             return CreateListOffsetsResponse(request);
         };

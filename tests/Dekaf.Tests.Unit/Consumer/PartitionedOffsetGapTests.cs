@@ -20,6 +20,7 @@ public class PartitionedOffsetGapTests
             lane.MarkProcessed(message);
             await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, offset + 1, epoch));
         }
+
         await Assert.That(lane.LastProcessedOffset).IsEqualTo(third);
     }
 
@@ -77,6 +78,7 @@ public class PartitionedOffsetGapTests
         {
             lane.MarkProcessed(Deliver(lane, 10 + index * 2L, index));
         }
+
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, 20_009, 9_999));
         await Assert.That(Ranges(lane).Count).IsEqualTo(0);
     }
@@ -90,6 +92,7 @@ public class PartitionedOffsetGapTests
         {
             lane.MarkProcessed(Deliver(lane, 10 + index * 2L, index));
         }
+
         await Assert.That(lane.GetCommitOffset()).IsNull();
         await Assert.That(Ranges(lane).Count).IsEqualTo(1);
         lane.MarkProcessed(first);
@@ -115,6 +118,7 @@ public class PartitionedOffsetGapTests
                 messages[index] = Deliver(lane, offset, index);
                 order[index] = index;
             }
+
             random.Shuffle(order);
             var prefix = -1;
             foreach (var index in order)
@@ -131,6 +135,7 @@ public class PartitionedOffsetGapTests
                     : new TopicPartitionOffset("gaps", 0, messages[prefix].Offset + 1, prefix);
                 await Assert.That(lane.GetCommitOffset()).IsEqualTo(expected);
             }
+
             await Assert.That(Ranges(lane).Count).IsEqualTo(0);
         }
     }
@@ -164,8 +169,10 @@ public class PartitionedOffsetGapTests
             {
                 await lane.WaitToReadMessageAsync(timeout.Token);
             }
+
             lane.MarkProcessed(message);
         }
+
         await writer.WaitAsync(timeout.Token);
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, 20_009, 9_999));
         await Assert.That(Ranges(lane).Count).IsEqualTo(0);
@@ -219,6 +226,7 @@ public class PartitionedOffsetGapTests
         {
             throw new InvalidOperationException("Test lane did not deliver the expected record.");
         }
+
         return delivered;
     }
 }

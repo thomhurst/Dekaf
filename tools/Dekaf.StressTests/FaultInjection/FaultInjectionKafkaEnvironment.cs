@@ -714,6 +714,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             errors.Add(ex);
         }
+
         foreach (var broker in _brokers)
         {
             try
@@ -734,6 +735,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             errors.Add(ex);
         }
+
         try
         {
             _toxiproxyConnection.Dispose();
@@ -742,6 +744,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             errors.Add(ex);
         }
+
         try
         {
             await _toxiproxyContainer.DisposeAsync().ConfigureAwait(false);
@@ -750,6 +753,7 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             errors.Add(ex);
         }
+
         try
         {
             await _network.DisposeAsync().ConfigureAwait(false);

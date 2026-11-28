@@ -116,6 +116,7 @@ public sealed partial class KafkaConsumerServiceTests
         {
             SetDlqProducer(service, producer);
         }
+
         service.DuringProcessing = () =>
         {
             RevokeBySync(inner, FetchedPartition);

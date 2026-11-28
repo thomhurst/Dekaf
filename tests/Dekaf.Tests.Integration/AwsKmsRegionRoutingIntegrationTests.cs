@@ -106,11 +106,13 @@ public sealed class AwsKmsRegionRoutingIntegrationTests
                         var separator = line.IndexOf(':');
                         headers[line[..separator]] = line[(separator + 1)..].Trim();
                     }
+
                     var body = new char[int.Parse(headers["Content-Length"], System.Globalization.CultureInfo.InvariantCulture)];
                     if (await reader.ReadBlockAsync(body, _stopping.Token) != body.Length)
                     {
                         throw new EndOfStreamException("Incomplete KMS request.");
                     }
+
                     using var document = JsonDocument.Parse(new string(body));
                     var region = document.RootElement.GetProperty("KeyId").GetString()!.Split(':')[3];
                     var routedCorrectly = headers["Host"] == $"kms.{region}.amazonaws.com" &&

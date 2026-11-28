@@ -37,6 +37,7 @@ public class InMemoryDetailedClientQuotaBenchmarks
         {
             throw new InvalidOperationException("In-memory quota fixture did not apply every entity.");
         }
+
         foreach (var concurrentResult in await ContendedAlter())
         {
             if (concurrentResult.Count != EntityCount || concurrentResult.Values.Any(outcome => !outcome.IsSuccess))
@@ -44,6 +45,7 @@ public class InMemoryDetailedClientQuotaBenchmarks
                 throw new InvalidOperationException("Concurrent quota fixture did not apply every entity.");
             }
         }
+
         var stored = await _admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
         if (stored.Count != EntityCount || stored.Values.Any(quota => quota["consumer_byte_rate"] != 4096))
         {
@@ -65,6 +67,7 @@ public class InMemoryDetailedClientQuotaBenchmarks
         {
             throw new TimeoutException("The second quota mutation worker did not reach the start barrier.");
         }
+
         return await _admin.AlterClientQuotasDetailedAsync(_alterations);
     }
 

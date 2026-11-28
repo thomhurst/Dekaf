@@ -34,6 +34,7 @@ public class ShareAcknowledgedOffsetsBenchmarks
         {
             throw new InvalidOperationException("The callback included an unacknowledged offset.");
         }
+
         var copy = new long[offsets.Length];
         offsets.CopyTo(copy);
         var enumerator = offsets.GetEnumerator();
@@ -44,10 +45,12 @@ public class ShareAcknowledgedOffsetsBenchmarks
                 throw new InvalidOperationException("Every access path must preserve batch boundaries.");
             }
         }
+
         if (enumerator.MoveNext() || enumerator.MoveNext())
         {
             throw new InvalidOperationException("An exhausted enumerator must remain exhausted.");
         }
+
         long expectedSum = 0;
         foreach (var batch in _batches)
         {
@@ -59,6 +62,7 @@ public class ShareAcknowledgedOffsetsBenchmarks
                 }
             }
         }
+
         if (CreateAndEnumerate() != expectedSum || CreateAndIndex() != expectedSum)
         {
             throw new InvalidOperationException("Indexed and enumerated offsets must cover the same acknowledged records.");
@@ -76,9 +80,11 @@ public class ShareAcknowledgedOffsetsBenchmarks
             {
                 types[index] = sparse && index % 2 != 0 ? (byte)AcknowledgeType.Gap : (byte)AcknowledgeType.Accept;
             }
+
             var firstOffset = batchIndex * (recordsPerBatch + 10L);
             batches.Add(new AcknowledgementBatchData(firstOffset, firstOffset + recordsPerBatch - 1, types));
         }
+
         return batches;
     }
 
@@ -91,6 +97,7 @@ public class ShareAcknowledgedOffsetsBenchmarks
         {
             sum += offset;
         }
+
         return sum;
     }
 
@@ -103,6 +110,7 @@ public class ShareAcknowledgedOffsetsBenchmarks
         {
             sum += offsets[index];
         }
+
         return sum;
     }
 }

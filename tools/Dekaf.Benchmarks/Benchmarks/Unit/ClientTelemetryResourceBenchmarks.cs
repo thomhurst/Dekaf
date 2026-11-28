@@ -31,6 +31,7 @@ public class ClientTelemetryResourceBenchmarks
                 ClientRack: "rack-1", GroupId: "orders", GroupInstanceId: "worker-1",
                 GroupMemberId: "11111111-1111-1111-1111-111111111111");
         }
+
         _collector.RegisterMetricForSubscription(new("com.example.depth", ApplicationTelemetryMetricKind.Gauge, static () => 42));
         _collector.RecordConnectionCreated();
         _collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(1));

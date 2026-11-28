@@ -1101,18 +1101,22 @@ public sealed class AdminClientTransactionIntrospectionTests
         {
             metadataManager.SetApiVersion(ApiKey.ListTransactions, 0, listTransactionsMaxVersion);
         }
+
         if (includeDescribeTransactionsApi)
         {
             metadataManager.SetApiVersion(ApiKey.DescribeTransactions, 0, describeTransactionsMaxVersion);
         }
+
         if (includeDescribeProducersApi)
         {
             metadataManager.SetApiVersion(ApiKey.DescribeProducers, 0, 0);
         }
+
         if (includeInitProducerIdApi)
         {
             metadataManager.SetApiVersion(ApiKey.InitProducerId, 2, initProducerIdMaxVersion);
         }
+
         if (includeWriteTxnMarkersApi)
         {
             metadataManager.SetApiVersion(ApiKey.WriteTxnMarkers, 1, 2);

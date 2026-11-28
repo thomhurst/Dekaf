@@ -311,6 +311,7 @@ public sealed class RetryHelperTests
                     {
                         operationDeadline.Cancel();
                     }
+
                     return ValueTask.FromException<int>(failure);
                 },
                 metadataManager,
@@ -605,6 +606,7 @@ public sealed class RetryHelperTests
         {
             RunOnce();
         }
+
         return GC.GetAllocatedBytesForCurrentThread() - before;
 
         void RunOnce()
@@ -620,6 +622,7 @@ public sealed class RetryHelperTests
             {
                 throw new InvalidOperationException("The void deadline call did not complete synchronously.");
             }
+
             voidCall.GetAwaiter().GetResult();
 
             var resultCall = RetryHelper.WithRetryAsync(
@@ -633,6 +636,7 @@ public sealed class RetryHelperTests
             {
                 throw new InvalidOperationException("The result deadline call did not complete synchronously.");
             }
+
             _ = resultCall.GetAwaiter().GetResult();
         }
     }

@@ -189,6 +189,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
             {
                 throw new TimeoutException($"Consumed {records.Count} of {count} expected records.");
             }
+
             records.Add(record.Value);
         }
 
@@ -211,6 +212,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
             {
                 return;
             }
+
             await Task.Delay(500, cancellationToken).ConfigureAwait(false);
         }
 
@@ -230,6 +232,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
             {
                 return;
             }
+
             await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }
 

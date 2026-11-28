@@ -34,6 +34,7 @@ public sealed class ProduceRequestTests
             taggedFields = reader.ReadUnsignedVarInt();
             readerEnd = reader.End;
         }
+
         await Assert.That(parsedTopicId).IsEqualTo(topicId);
         await Assert.That(partitionCount).IsEqualTo(1);
         await Assert.That(taggedFields).IsEqualTo(0);
@@ -65,6 +66,7 @@ public sealed class ProduceRequestTests
             taggedFields = reader.ReadUnsignedVarInt();
             readerEnd = reader.End;
         }
+
         await Assert.That(parsedName).IsEqualTo("wire-topic");
         await Assert.That(partitionCount).IsEqualTo(1);
         await Assert.That(taggedFields).IsEqualTo(0);

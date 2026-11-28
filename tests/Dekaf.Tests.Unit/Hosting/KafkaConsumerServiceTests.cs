@@ -1054,6 +1054,7 @@ public sealed partial class KafkaConsumerServiceTests
                             keyDeserializer: null,
                             valueDeserializer: null));
                 }
+
                 return new ValueTask<ConsumeResult<string, string>?>((ConsumeResult<string, string>?)null);
             });
 

@@ -68,10 +68,12 @@ public class PartitionedConsumerWideLimitsBenchmarks
             {
                 throw new InvalidOperationException("The handler limit was reached.");
             }
+
             if (!_lane.TryReadMessage(out var message))
             {
                 throw new InvalidOperationException("Missing record.");
             }
+
             message.ReleaseStorage();
             slot?.Release();
         }

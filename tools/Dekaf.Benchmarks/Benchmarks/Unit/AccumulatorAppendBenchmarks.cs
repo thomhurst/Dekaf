@@ -92,6 +92,7 @@ public class AccumulatorAppendBenchmarks
             await _drainerTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
+
         await _accumulator.DisposeAsync().ConfigureAwait(false);
         await _secondAccumulator.DisposeAsync().ConfigureAwait(false);
         await _rotationAccumulator.DisposeAsync().ConfigureAwait(false);
@@ -222,6 +223,7 @@ public class AccumulatorAppendBenchmarks
                 DrainAll(accumulator);
             }
         }
+
         DrainAll(accumulator);
     }
 

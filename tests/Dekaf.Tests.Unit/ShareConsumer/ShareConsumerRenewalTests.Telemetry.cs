@@ -61,6 +61,7 @@ public sealed partial class ShareConsumerRenewalTests
             await using var poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
         }
+
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
         await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(32d);
     }
@@ -103,6 +104,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw new InvalidOperationException("Second record failed.");
             }
+
             return Serializers.String.Deserialize(data, context);
         }
     }
@@ -117,6 +119,7 @@ public sealed partial class ShareConsumerRenewalTests
                 value = string.Empty;
                 return false;
             }
+
             value = Deserialize(data, context);
             return true;
         }
@@ -176,6 +179,7 @@ public sealed partial class ShareConsumerRenewalTests
             await using var enumerator = fixture.Consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await enumerator.MoveNextAsync()).IsTrue();
         }
+
         await Assert.That(ShareMetricValue(metrics, "fetch.total")).IsEqualTo(1d);
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(3d);
         await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsGreaterThan(0d);
@@ -247,6 +251,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             batch.Write(bytes);
         }
+
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2)
         {
             ShareFetchResponse = new ShareFetchResponse
@@ -281,6 +286,7 @@ public sealed partial class ShareConsumerRenewalTests
             await using var poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
         }
+
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
         await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(16d);
     }
@@ -319,6 +325,7 @@ public sealed partial class ShareConsumerRenewalTests
                 preparer.Release.TrySetResult();
                 await Assert.That(await pending).IsTrue();
             }
+
             await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
             await Assert.That(ShareMetricValue(metrics, "bytes.consumed.total")).IsEqualTo(32d);
         }

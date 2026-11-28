@@ -67,6 +67,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
         {
             await _container.DisposeAsync().ConfigureAwait(false);
         }
+
         _container = null;
     }
 

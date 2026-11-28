@@ -467,6 +467,7 @@ public sealed partial class KafkaConnectionTests
                 {
                     await Task.Yield();
                 }
+
                 response.Abandon();
             }
 
@@ -639,6 +640,7 @@ public sealed partial class KafkaConnectionTests
             {
                 await Task.Yield();
             }
+
             var parsed = response.GetResult();
 
             await Assert.That(parsed.ErrorCode).IsEqualTo(ErrorCode.None);
@@ -694,6 +696,7 @@ public sealed partial class KafkaConnectionTests
             {
                 await Task.Yield();
             }
+
             var parsed = response.GetResult();
 
             await Assert.That(parsed.ErrorCode).IsEqualTo(ErrorCode.None);
@@ -869,6 +872,7 @@ public sealed partial class KafkaConnectionTests
             {
                 await Task.Yield();
             }
+
             var parsed = response.GetResult();
             await Assert.That(parsed.ErrorCode).IsEqualTo(ErrorCode.None);
             await Assert.That(callbackCount).IsEqualTo(1);

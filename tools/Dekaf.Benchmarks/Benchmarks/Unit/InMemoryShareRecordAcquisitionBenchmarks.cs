@@ -69,6 +69,7 @@ public class InMemoryShareRecordAcquisitionBenchmarks
         {
             throw new InvalidOperationException("Benchmark records must remain available for successful acquisition.");
         }
+
         return acquired;
     }
 }

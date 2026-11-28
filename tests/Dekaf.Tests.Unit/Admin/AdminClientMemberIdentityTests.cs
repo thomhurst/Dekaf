@@ -89,6 +89,7 @@ public sealed partial class AdminClientRemoveMembersTests
             await Assert.That(result.Members[1].MemberId).IsEqualTo("dynamic");
             await Assert.That(result.Members[1].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
         }
+
         await connection.Received(1).SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Is<LeaveGroupRequest>(request => request.Members.Count == 2 &&
                 request.Members[0].GroupInstanceId == "instance" && request.Members[0].MemberId == "" &&
@@ -121,6 +122,7 @@ public sealed partial class AdminClientRemoveMembersTests
             await Assert.That(result.Succeeded).IsTrue();
             await Assert.That(result.Members[0].MemberId).IsEqualTo("original");
         }
+
         await connection.Received(1).SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
         await connection.Received(2).SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
@@ -152,6 +154,7 @@ public sealed partial class AdminClientRemoveMembersTests
                 new ConsumerGroupMemberRemovalOptions { RemoveAll = true });
             await Assert.That(result.Members).IsEmpty();
         }
+
         await connection.DidNotReceive().SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
@@ -180,6 +183,7 @@ public sealed partial class AdminClientRemoveMembersTests
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
             await Assert.That(exception.GroupId).IsEqualTo(GroupId);
         }
+
         await connection.DidNotReceive().SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
@@ -220,6 +224,7 @@ public sealed partial class AdminClientRemoveMembersTests
             {
                 await cancellation.CancelAsync();
             }
+
             await Task.Delay(Timeout.Infinite, token);
             throw new InvalidOperationException("Unreachable");
         }
@@ -237,6 +242,7 @@ public sealed partial class AdminClientRemoveMembersTests
                 await Assert.That(action).Throws<KafkaTimeoutException>();
             }
         }
+
         await connection.DidNotReceive().SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
@@ -320,6 +326,7 @@ public sealed partial class AdminClientRemoveMembersTests
                 new ConsumerGroupMemberRemovalOptions { RemoveAll = true })).Throws<GroupException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(expected);
         }
+
         await connection.DidNotReceive().SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }
@@ -362,6 +369,7 @@ public sealed partial class AdminClientRemoveMembersTests
             await Assert.That(result.Succeeded).IsTrue();
             await Assert.That(result.Members[0].MemberId).IsEqualTo("modern-member");
         }
+
         await connection.DidNotReceive().SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
             Arg.Any<DescribeGroupsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
     }

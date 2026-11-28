@@ -57,6 +57,7 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
             ResolveConsumer(first);
             disposedInterceptor = first.GetRequiredService<ProviderInterceptor>();
         }
+
         await Assert.That(disposedInterceptor.Disposed).IsTrue();
 
         await using var second = services.BuildServiceProvider();

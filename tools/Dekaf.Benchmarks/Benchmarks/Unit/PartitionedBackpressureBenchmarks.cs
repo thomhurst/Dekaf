@@ -56,6 +56,7 @@ public class PartitionedBackpressureBenchmarks
         {
             _records[index] = new Record { OffsetDelta = index, Key = new byte[8], Value = new byte[128] };
         }
+
         _batches = new RecordBatch[1];
         if (Capacity < Count)
         {
@@ -91,6 +92,7 @@ public class PartitionedBackpressureBenchmarks
                 {
                     throw new InvalidOperationException("Missing record");
                 }
+
                 record.ReleaseStorage();
             }
         }
@@ -109,6 +111,7 @@ public class PartitionedBackpressureBenchmarks
         {
             throw new InvalidOperationException("Held record offset was not cleared");
         }
+
         _lifetime.Cancel();
         (_runtime.GetType().GetField("_capacitySignal", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_runtime) as IDisposable)?.Dispose();
         _lifetime.Dispose();
@@ -124,6 +127,7 @@ public class PartitionedBackpressureBenchmarks
             {
                 return;
             }
+
             for (var index = 0; index < Count; index++)
             {
                 ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> record;
@@ -133,10 +137,13 @@ public class PartitionedBackpressureBenchmarks
                     {
                         return;
                     }
+
                     Thread.SpinWait(1);
                 }
+
                 record.ReleaseStorage();
             }
+
             _complete.Set();
         }
     }

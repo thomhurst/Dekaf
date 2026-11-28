@@ -48,6 +48,7 @@ public class UnassignmentTests
             consumer.Partitions.Pause(new TopicPartition("topic1", 0));
             consumer.Positions.Seek(new TopicPartitionOffset("topic1", 0, 7));
         }
+
         var paused = consumer.Partitions.Paused;
 
         await Assert.That(() => consumer.Partitions.Unassign()).Throws<InvalidOperationException>();

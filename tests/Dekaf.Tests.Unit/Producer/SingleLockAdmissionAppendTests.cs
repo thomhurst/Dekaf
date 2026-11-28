@@ -67,6 +67,7 @@ public sealed class SingleLockAdmissionAppendTests
         {
             batches.Add(batch);
         }
+
         return batches;
     }
 
@@ -103,6 +104,7 @@ public sealed class SingleLockAdmissionAppendTests
             {
                 await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
             }
+
             await Assert.That(budget.UnackedBytes).IsEqualTo(batchSize);
 
             await SealAllAsync(accumulator);

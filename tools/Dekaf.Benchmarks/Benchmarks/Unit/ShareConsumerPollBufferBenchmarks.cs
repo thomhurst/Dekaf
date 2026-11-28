@@ -87,9 +87,11 @@ public class ShareConsumerPollBufferBenchmarks
             {
                 records.Add(new Record { OffsetDelta = index, IsKeyNull = true, Value = payload });
             }
+
             using var batch = new RecordBatch { BaseOffset = batchIndex * RecordsPerBatch, Records = records };
             batch.Write(bytes);
         }
+
         var partitionResponses = new ShareFetchResponsePartition[PartitionCount];
         var metadataPartitions = new PartitionMetadata[PartitionCount];
         var assignment = new HashSet<TopicPartition>();
@@ -117,6 +119,7 @@ public class ShareConsumerPollBufferBenchmarks
             };
             assignment.Add(new(Topic, partitionIndex));
         }
+
         var response = new ShareFetchResponse
         {
             ErrorCode = ErrorCode.None,
@@ -201,11 +204,13 @@ public class ShareConsumerPollBufferBenchmarks
             {
                 throw new InvalidOperationException("Classic poll did not preserve the acquired record sequence.");
             }
+
             if (++count == _windowSize)
             {
                 break;
             }
         }
+
         if (RenewalBuffering && consumerType.GetField("_renewedRecords", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(_consumer) is not System.Collections.IDictionary { Count: 1 })
         {
@@ -227,6 +232,7 @@ public class ShareConsumerPollBufferBenchmarks
                 break;
             }
         }
+
         return checksum;
     }
 
@@ -288,6 +294,7 @@ public class ShareConsumerPollBufferBenchmarks
                 var writer = new KafkaProtocolWriter(_requestBytes);
                 request.Write(ref writer, version);
             }
+
             return request switch
             {
                 ShareFetchRequest => ValueTask.FromResult((TResponse)(object)response),

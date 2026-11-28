@@ -38,6 +38,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 }, timeout.Token);
             }
         }
+
         await using var consumer = await Kafka.CreateShareConsumer<int, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithValueDeserializer(Serializers.RawBytes)
@@ -55,12 +56,14 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 received.Add(record.Key);
                 batch.Acknowledge(record);
             }
+
             await consumer.CommitAsync(timeout.Token);
             if (received.Count == messageCount)
             {
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(messageCount);
         await consumer.CloseAsync(timeout.Token);
     }
@@ -94,6 +97,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 }
             });
         }
+
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await producer.FlushAsync(timeout.Token);
         var preparer = new MidBatchPreparer();
@@ -119,22 +123,26 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                         await Assert.That(header.Value.Span.SequenceEqual("selected"u8)).IsTrue();
                         matched++;
                     }
+
                     if (header.KeyUtf8.Span.SequenceEqual(unrelatedNameBytes))
                     {
                         await Assert.That(header.Value.Span.SequenceEqual("other"u8)).IsTrue();
                         unrelated++;
                     }
                 }
+
                 await Assert.That(matched).IsEqualTo(1);
                 await Assert.That(unrelated).IsEqualTo(1);
                 batch.Acknowledge(record);
             }
+
             await consumer.CommitAsync(timeout.Token);
             if (received == messageCount)
             {
                 break;
             }
         }
+
         await Assert.That(received).IsEqualTo(messageCount);
         await Assert.That(preparer.Preparations).IsEqualTo(1);
         await consumer.CloseAsync(timeout.Token);
@@ -163,6 +171,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 Headers = Headers.Create("identity", new byte[] { (byte)index })
             });
         }
+
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await producer.FlushAsync(timeout.Token);
 
@@ -191,20 +200,24 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                     {
                         continue;
                     }
+
                     await Assert.That(header.Value.Length).IsEqualTo(1);
                     await Assert.That(header.Value.Span[0]).IsEqualTo((byte)received);
                     identityHeaders++;
                 }
+
                 await Assert.That(identityHeaders).IsEqualTo(1);
                 batch.Acknowledge(record);
                 received++;
             }
+
             await consumer.CommitAsync(timeout.Token);
             if (received == messageCount)
             {
                 break;
             }
         }
+
         await Assert.That(received).IsEqualTo(messageCount);
         await Assert.That(largestBatch).IsEqualTo(messageCount);
         await Assert.That(preparer.Preparations).IsEqualTo(1);
@@ -250,6 +263,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 break;
             }
         }
+
         string?[] expected = ["value-0", "value-1", "value-2"];
         await Assert.That(values).IsEquivalentTo(expected);
         await second.CommitAsync(releaseTimeout.Token);
@@ -346,6 +360,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 Value = values[index]
             });
         }
+
         await producer.FlushAsync();
         await using var consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
@@ -363,12 +378,14 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 await Assert.That(record.Value).IsEqualTo(values[index]);
                 batch.Acknowledge(record);
             }
+
             await consumer.CommitAsync(timeout.Token);
             if (received.Count == messageCount)
             {
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(messageCount);
         await consumer.CloseAsync(timeout.Token);
     }
@@ -396,6 +413,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             tracker = batch.Storage.Tracker;
             break;
         }
+
         await Assert.That(tracker).IsNotNull();
         await Assert.That(tracker!.HasPending).IsFalse();
         await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
@@ -457,9 +475,11 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
             {
                 continue;
             }
+
             foundHeader = true;
             await Assert.That(header.Value.Span.SequenceEqual("retained"u8)).IsTrue();
         }
+
         await Assert.That(foundHeader).IsTrue();
         await Assert.That(replays.Current.DeliveryCount).IsEqualTo(deliveryCount);
         renewed.Acknowledge(replays.Current);
@@ -502,8 +522,10 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                     {
                         batch.Acknowledge(record, type);
                     }
+
                     break;
                 }
+
                 break;
             }
         }
@@ -525,6 +547,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
                 break;
             }
         }
+
         string?[] producedValues = ["value-0", "value-1", "value-2"];
         var expected = terminal ? producedValues.Where(value => value != firstValue) : producedValues;
         await Assert.That(values).IsEquivalentTo(expected);

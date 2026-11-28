@@ -43,11 +43,13 @@ public class ShareBatchAcknowledgementBenchmarks
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }
+
         var buffer = new ArrayBufferWriter<byte>();
         using (var batch = new RecordBatch { Records = records })
         {
             batch.Write(buffer);
         }
+
         _bytes = buffer.WrittenMemory;
         _acquired = [new ShareFetchAcquiredRecords { FirstOffset = 0, LastOffset = RecordCount - 1, DeliveryCount = 1 }];
         _consumer = new KafkaShareConsumer<int, int>(new ShareConsumerOptions
@@ -66,6 +68,7 @@ public class ShareBatchAcknowledgementBenchmarks
         {
             throw new InvalidOperationException("The batch acknowledgement range changed.");
         }
+
         for (var index = 0; index < RecordCount; index++)
         {
             var expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
@@ -144,6 +147,7 @@ public class ShareBatchAcknowledgementBenchmarks
                 batch.Acknowledge(record, Disposition((int)record.Offset));
             }
         }
+
         return batch.DeliveredCount;
     }
 

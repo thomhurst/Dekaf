@@ -538,6 +538,7 @@ public class AvroPocoSchemaRegistryDeserializationBenchmarks
             wireData[position++] = (byte)((encoded & 0x7F) | 0x80);
             encoded >>= 7;
         }
+
         wireData[position++] = (byte)encoded;
         Array.Resize(ref wireData, position);
         return wireData;

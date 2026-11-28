@@ -134,6 +134,7 @@ public class ScramValidationTests
         {
             lastPayload--;
         }
+
         signature[lastPayload] = alphabet[alphabet.IndexOf(signature[lastPayload]) + 1];
         var nonCanonical = new string(signature);
 #if NET11_0_OR_GREATER
@@ -169,6 +170,7 @@ public class ScramValidationTests
         {
             authenticator.GetInitialResponse();
         }
+
         await Assert.That(() => authenticator.EvaluateChallenge([0xff]))
             .Throws<AuthenticationException>().WithMessageContaining("UTF-8");
     }
@@ -327,6 +329,7 @@ public class ScramValidationTests
             {
                 ExpectedClientProof[index] = (byte)(clientKey[index] ^ clientSignature[index]);
             }
+
             Signature = Convert.ToBase64String(Hmac(Hmac(salted, "Server Key"u8.ToArray()), transcript));
         }
     }

@@ -33,6 +33,7 @@ public sealed class InMemoryIncrementalConfigTests
         {
             await Assert.That(configs["max.message.bytes"]).IsEqualTo("4096");
         }
+
         await Assert.That(configs.ContainsKey("absent")).IsFalse();
     }
 
@@ -105,6 +106,7 @@ public sealed class InMemoryIncrementalConfigTests
             var error = await Assert.ThrowsAsync<KafkaException>(() => admin.IncrementalAlterConfigsAsync(changes).AsTask());
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         }
+
         await Assert.That(ReadConfigs(cluster)["retention.ms"]).IsEqualTo("3000");
     }
 
@@ -158,6 +160,7 @@ public sealed class InMemoryIncrementalConfigTests
         {
             barrier.Release();
         }
+
         await Assert.That(ReadConfigs(cluster)["retention.ms"]).IsEqualTo("2000");
         await Assert.That(ReadConfigs(cluster, paused.Name)).IsEmpty();
 

@@ -987,6 +987,7 @@ public class SinglePartitionFastPathTests
         {
             return new DefaultPartitioner();
         }
+
         if (partitionerType == typeof(StickyPartitioner))
         {
             return new StickyPartitioner();

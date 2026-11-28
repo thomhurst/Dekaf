@@ -212,6 +212,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         {
             await assignmentLock.WaitAsync(timeout.Token);
         }
+
         try
         {
             return await HandOffAndReturnCoreAsync(topic, groupId, listener, onReturn, revoked, timeout.Token);
@@ -309,6 +310,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         {
             builder = builder.WithRebalanceListener(listener);
         }
+
         return builder.BuildAsync().AsTask();
     }
 
@@ -395,6 +397,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
             {
                 OnAssigned?.Invoke(consumer, list);
             }
+
             Assigned(this, list);
             return ValueTask.CompletedTask;
         }

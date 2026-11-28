@@ -46,9 +46,11 @@ public class ShareConsumerRenewalReplayBenchmarks
             {
                 records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = new byte[32] };
             }
+
             using var batch = new RecordBatch { BaseOffset = batchIndex * RecordsPerBatch, Records = records };
             batch.Write(bytes);
         }
+
         _consumer = new KafkaShareConsumer<int, ReadOnlyMemory<byte>>(new ShareConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -87,6 +89,7 @@ public class ShareConsumerRenewalReplayBenchmarks
                 }
             }
         }
+
         var tracker = (AcknowledgementTracker)type.GetField("_ackTracker", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(_consumer)!;
         var acknowledgements = tracker.Flush();
@@ -111,6 +114,7 @@ public class ShareConsumerRenewalReplayBenchmarks
         {
             bytes += record.Value.Length;
         }
+
         return bytes;
     }
 

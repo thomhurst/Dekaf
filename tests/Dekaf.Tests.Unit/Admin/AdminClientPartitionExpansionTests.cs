@@ -25,6 +25,7 @@ public sealed class AdminClientPartitionExpansionTests
                 {
                     throw new KafkaException(ErrorCode.RequestTimedOut, "ambiguous timeout");
                 }
+
                 if (calls == 2)
                 {
                     return ValueTask.FromResult(new CreatePartitionsResponse
@@ -36,10 +37,12 @@ public sealed class AdminClientPartitionExpansionTests
                         ]
                     });
                 }
+
                 if (request.Topics.Count != 1 || request.Topics[0].Name != "still-pending")
                 {
                     throw new InvalidOperationException("A metadata-confirmed topic was sent again.");
                 }
+
                 return ValueTask.FromResult(new CreatePartitionsResponse { Results = [new() { Name = "still-pending" }] });
             });
 
@@ -79,10 +82,12 @@ public sealed class AdminClientPartitionExpansionTests
                     var retry = new CreatePartitionsResponseResult { Name = "retry-topic", ErrorCode = ErrorCode.NotController };
                     return ValueTask.FromResult(new CreatePartitionsResponse { Results = successFirst ? [success, retry] : [retry, success] });
                 }
+
                 if (request.Topics.Count != 1 || request.Topics[0].Name != "retry-topic")
                 {
                     throw new InvalidOperationException("A confirmed topic was sent again.");
                 }
+
                 return ValueTask.FromResult(new CreatePartitionsResponse { Results = [new() { Name = "retry-topic" }] });
             });
 
@@ -151,15 +156,18 @@ public sealed class AdminClientPartitionExpansionTests
             {
                 throw new InvalidOperationException("Incorrect topic encoding");
             }
+
             if (reader.ReadUnsignedVarInt() != (explicitAssignments ? 3u : 0u))
             {
                 throw new InvalidOperationException("Incorrect assignment count");
             }
+
             if (explicitAssignments)
             {
                 VerifyReplicaAssignment(ref reader, 3, 1);
                 VerifyReplicaAssignment(ref reader, 1, 3);
             }
+
             if (reader.ReadUnsignedVarInt() != 0 || reader.ReadInt32() != 1234 || !reader.ReadBoolean() || reader.ReadUnsignedVarInt() != 0 || reader.Remaining != 0)
             {
                 throw new InvalidOperationException("Incorrect options encoding");
@@ -188,6 +196,7 @@ public sealed class AdminClientPartitionExpansionTests
                 {
                     throw new KafkaException(ErrorCode.RequestTimedOut, "ambiguous timeout");
                 }
+
                 return ValueTask.FromResult(new CreatePartitionsResponse
                 {
                     Results = [new() { Name = "retry-topic", ErrorCode = ErrorCode.InvalidPartitions }]
@@ -245,11 +254,13 @@ public sealed class AdminClientPartitionExpansionTests
                 {
                     throw new InvalidOperationException("Retry lost original replica assignment");
                 }
+
                 replicas[0] = 99;
                 if (++calls == 1)
                 {
                     throw new KafkaException(ErrorCode.RequestTimedOut, "ambiguous timeout");
                 }
+
                 return ValueTask.FromResult(new CreatePartitionsResponse
                 {
                     Results = [new() { Name = "retry-topic", ErrorCode = ErrorCode.InvalidPartitions }]
@@ -268,6 +279,7 @@ public sealed class AdminClientPartitionExpansionTests
             var error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(expansion));
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidPartitions);
         }
+
         await Assert.That(calls).IsEqualTo(2);
     }
 
@@ -285,6 +297,7 @@ public sealed class AdminClientPartitionExpansionTests
                 {
                     throw new InvalidOperationException("Retry changed validation options");
                 }
+
                 return ValueTask.FromResult(new CreatePartitionsResponse
                 {
                     Results = [new() { Name = "retry-topic", ErrorCode = ++calls == 1 ? ErrorCode.NotController : ErrorCode.None }]

@@ -34,6 +34,7 @@ public class BrokerUnackedByteBudgetBenchmarks
             {
                 throw new InvalidOperationException("Benchmark reservation unexpectedly blocked.");
             }
+
             _budget.Release(1_024);
         }
 

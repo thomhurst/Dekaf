@@ -100,6 +100,7 @@ internal static class LeakGateHarness
             {
                 continue;
             }
+
             if (counters.StopRequested)
             {
                 break;

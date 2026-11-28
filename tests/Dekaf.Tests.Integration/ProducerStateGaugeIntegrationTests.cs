@@ -74,6 +74,7 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
             {
                 samples.Clear();
             }
+
             listener.RecordObservableInstruments();
 
             List<BrokerSample> observed;
@@ -121,12 +122,14 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
         {
             samples.Clear();
         }
+
         listener.RecordObservableInstruments();
         List<BrokerSample> postDispose;
         lock (samples)
         {
             postDispose = samples.Where(sample => sample.ClientId == clientId).ToList();
         }
+
         await Assert.That(postDispose).IsEmpty()
             .Because("a disposed producer must stop reporting gauge measurements");
     }

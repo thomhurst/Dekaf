@@ -430,6 +430,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
         {
             batch.AppendDiag('D');
         }
+
         batch.AppendDiag('X');
 
         var trace = batch.DiagTrace;

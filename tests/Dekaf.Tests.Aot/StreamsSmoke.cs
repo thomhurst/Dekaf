@@ -68,6 +68,7 @@ internal static class StreamsSmoke
             {
                 store.Put([1, 2], [3]);
             }
+
             using var reopened = ZoneTreeStateStoreEngine.Instance.CreateKeyValueStore(context);
             if (!reopened.TryGet([1, 2], out var value) || value.Length != 1 || value.Span[0] != 3)
             {

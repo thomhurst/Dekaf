@@ -37,6 +37,7 @@ public partial class OutboxMetricTests
         {
             await relay.StopAsync(timeout.Token);
         }
+
         await Assert.That(store.QueryCancelled).IsTrue();
         capture.Observe();
         await Assert.That(capture.Gauge("dekaf.outbox.pending.available")).IsNull();

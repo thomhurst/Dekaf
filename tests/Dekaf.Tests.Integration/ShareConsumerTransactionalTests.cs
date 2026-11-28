@@ -117,6 +117,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
                 Value = value
             }, cancellationToken);
         }
+
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -155,6 +156,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : Transac
                         batch.Acknowledge(record);
                     }
                 }
+
                 if (mode == ShareAcknowledgementMode.Explicit)
                 {
                     await consumer.CommitAsync(cancellationToken);

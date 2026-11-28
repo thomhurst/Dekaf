@@ -150,6 +150,7 @@ public class InMemoryConsumeAsyncOwnershipBenchmarks
         {
             throw new InvalidOperationException("Shared waiter did not suspend behind the proof owner.");
         }
+
         if (!_sharedBarrier.Release())
         {
             throw new InvalidOperationException("Shared-waiter barrier was already released.");

@@ -348,6 +348,7 @@ public class OAuthBearerAuthenticationTests(OAuthBearerKafkaContainer oauthKafka
                 {
                     throw new InvalidOperationException("Token endpoint request ended before body");
                 }
+
                 remaining -= read;
             }
 

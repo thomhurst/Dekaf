@@ -72,6 +72,7 @@ internal sealed class LatencyTracker
         {
             _deliveriesDrained.TrySetResult();
         }
+
         return _deliveriesDrained.Task;
     }
 
@@ -231,10 +232,12 @@ internal sealed class LatencyTracker
         {
             p50 = maxUs;
         }
+
         if (!foundP95)
         {
             p95 = maxUs;
         }
+
         if (!foundP99)
         {
             p99 = maxUs;

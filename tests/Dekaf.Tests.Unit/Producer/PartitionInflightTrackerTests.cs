@@ -346,6 +346,7 @@ public sealed class PartitionInflightTrackerTests
         {
             warmRented[i] = pool.Rent();
         }
+
         for (var i = 0; i < capacity; i++)
         {
             pool.Return(warmRented[i]);
@@ -361,6 +362,7 @@ public sealed class PartitionInflightTrackerTests
             {
                 batch[i] = pool.Rent();
             }
+
             for (var i = 0; i < capacity; i++)
             {
                 pool.Return(batch[i]);

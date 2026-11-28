@@ -47,6 +47,7 @@ internal static class ProducerWorkload
                 {
                     await producer.FireAsync(options.Topic, StressTestHelpers.GetKey(index), value).ConfigureAwait(false);
                 }
+
                 throughput.RecordMessage(options.MessageSizeBytes);
                 index++;
                 if (index % 100_000 == 0)
@@ -113,6 +114,7 @@ internal static class ProducerWorkload
                 {
                     ConfluentStressTestHelpers.ProduceWithBackpressure(producer, options.Topic, message, null, token);
                 }
+
                 throughput.RecordMessage(options.MessageSizeBytes);
                 index++;
                 if (index % 100_000 == 0)
@@ -143,6 +145,7 @@ internal static class ProducerWorkload
             // profile-stress-test.sh anchors trace windows to this measured-phase marker.
             Console.WriteLine($"  Running {client} {scenario} stress test for {options.DurationMinutes} minutes...");
         }
+
         latency.Reset();
         using var gc = new GcStats();
         using var ingress = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -171,6 +174,7 @@ internal static class ProducerWorkload
                 // Stop admission at the deadline, then observe the final in-flight send.
                 // Canceling ProduceAsync here could hide a message already appended.
             }
+
             workloadSeconds = throughput.Elapsed.TotalSeconds;
             var drainStarted = Stopwatch.GetTimestamp();
             delivery.CancelAfter(drainTimeout);
@@ -184,6 +188,7 @@ internal static class ProducerWorkload
                 {
                     await FlushRemainingAsync().ConfigureAwait(false);
                 }
+
                 await latency.WaitForDeliverySamplesAsync().WaitAsync(delivery.Token).ConfigureAwait(false);
                 delivery.Token.ThrowIfCancellationRequested();
             }
@@ -201,6 +206,7 @@ internal static class ProducerWorkload
                 {
                     delivery.Cancel();
                 }
+
                 delivery.Token.ThrowIfCancellationRequested();
                 return drain(remaining, delivery.Token);
             }
@@ -216,12 +222,14 @@ internal static class ProducerWorkload
                 _ = producing.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
+
             sampling.Cancel();
             await stopIngress.ConfigureAwait(false);
             await Task.WhenAll(sampler, resources, reporting).ConfigureAwait(false);
             throughput.Stop();
             gc.Capture();
         }
+
         return new ProducerWorkloadResult(workloadSeconds, throughput.GetSnapshot(), gc.ToSnapshot());
     }
 
@@ -239,9 +247,11 @@ internal static class ProducerWorkload
                 {
                     break;
                 }
+
                 var delay = remaining < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : remaining;
                 await Task.Delay(delay, timeProvider, ingress.Token).ConfigureAwait(false);
             }
+
             ingress.Cancel();
         }
         catch (OperationCanceledException) when (ingress.IsCancellationRequested)

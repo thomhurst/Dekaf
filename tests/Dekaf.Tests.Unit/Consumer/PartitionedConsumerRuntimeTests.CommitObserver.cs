@@ -190,6 +190,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 {
                     firstPass.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions
@@ -401,6 +402,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                             context.MarkProcessed(message);
                             throw new InvalidOperationException("ignored failure");
                         }
+
                         continue;
                     }
 
@@ -499,6 +501,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lastSeen.TrySetResult();
         }
+
         return ValueTask.CompletedTask;
     }
 

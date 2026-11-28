@@ -61,6 +61,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(1100), cancellationToken);
             }
+
             var previousSession = connection.SaslSession;
             await connection.PerformReauthenticationAsync().WaitAsync(cancellationToken);
             await Assert.That(connection.IsConnected).IsTrue();
@@ -119,6 +120,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             // response reader still waits for local memory.
             await Assert.That(drained.Task.IsCompleted).IsFalse();
         }
+
         if (expireBudget)
         {
             // The renewal budget expires before a handshake is written. The current session
@@ -126,11 +128,13 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             await renewal.WaitAsync(deadline.Token);
             await Assert.That(connection.SaslSession).IsSameReferenceAs(previousSession);
         }
+
         await Assert.That(connection.IsConnected).IsTrue();
         if (!cancelFetch)
         {
             await Assert.That(fetch.IsCompleted).IsFalse();
         }
+
         memoryPool.Release(64);
         if (!cancelFetch)
         {
@@ -138,6 +142,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             response.PooledMemoryOwner?.Dispose();
             response.ReturnToPool();
         }
+
         if (expireBudget)
         {
             await connection.PerformReauthenticationAsync().WaitAsync(deadline.Token);
@@ -146,6 +151,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         {
             await renewal.WaitAsync(deadline.Token);
         }
+
         await Assert.That(connection.IsConnected).IsTrue();
         await Assert.That(connection.SaslSession).IsNotSameReferenceAs(previousSession);
     }
@@ -200,6 +206,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             {
                 held!.Release(heldCount);
             }
+
             typeof(BrokerThrottleState).GetField("_throttleUntilMs", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(throttle, 0L);
         }
@@ -232,8 +239,10 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
                     {
                         await Task.Delay(Timeout.Infinite, token);
                     }
+
                     throw new InvalidOperationException("Token provider unavailable");
                 }
+
                 return OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal);
             },
             RequestTimeout = TimeSpan.FromSeconds(3),
@@ -279,6 +288,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             await ReadMetadataAsync(connection, cancellationToken);
             await Task.Delay(100, cancellationToken);
         }
+
         await Assert.That(Volatile.Read(ref credentialCalls)).IsGreaterThanOrEqualTo(3);
         await Assert.That(connection.IsConnected).IsTrue();
     }
@@ -336,6 +346,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             {
                 return ValueTask.FromResult(ValidCredentials());
             }
+
             refreshing.TrySetResult();
             return new ValueTask<SaslCredentials>(credentials.Task.WaitAsync(token));
         });
@@ -352,6 +363,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             credentials.TrySetResult(ValidCredentials());
             await renewal.WaitAsync(cancellationToken);
         }
+
         await ReadMetadataAsync(connection, cancellationToken);
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(connection.IsConnected).IsTrue();
@@ -376,6 +388,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
         {
             await Assert.That(exception.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.SaslAuthenticationFailed);
         }
+
         await TestWait.WaitForConditionAsync(() => !connection.IsConnected, TimeSpan.FromSeconds(10),
             description: "broker disconnects rejected SASL session");
         await Assert.That(calls).IsEqualTo(2);
@@ -395,6 +408,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             {
                 return ValueTask.FromResult(ValidCredentials());
             }
+
             refreshing.TrySetResult();
             return new ValueTask<SaslCredentials>(release.Task.WaitAsync(token));
         });
@@ -416,6 +430,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             catch (ObjectDisposedException) { }
             catch (InvalidOperationException) when (!connection.IsConnected) { }
         }
+
         await Assert.That(connection.IsConnected).IsFalse();
         await connection.PerformReauthenticationAsync();
         await Assert.That(calls).IsEqualTo(2);

@@ -59,6 +59,7 @@ public sealed class PartitionedNullKeyTests
                         nonNullWireStarted.TrySetResult();
                         break;
                 }
+
                 context.MarkProcessed(records[0]);
             });
         var running = dispatcher.RunAsync(timeout.Token).AsTask();

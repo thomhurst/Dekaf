@@ -65,6 +65,7 @@ public sealed class ShareConsumerRecordPoolingTests
             var method = typeof(KafkaShareConsumer<string, string>).GetMethod("ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!;
             _ = method.Invoke(consumer, [topic, partition, 3]);
         }
+
         await Assert.That(raw.TryGetRawRecord(new TopicPartitionOffset("topic", 0, 17), out var nullKey, out var nullValue)).IsTrue();
         await Assert.That(nullKey).IsNull();
         await Assert.That(nullValue).IsNull();
@@ -89,6 +90,7 @@ public sealed class ShareConsumerRecordPoolingTests
         {
             original = ParseBorrowedRecords(consumer, "first")[0];
         }
+
         var owner = original.BatchOwner;
         using (consumer.BeginRecordBatchScope())
         {
@@ -149,6 +151,7 @@ public sealed class ShareConsumerRecordPoolingTests
             };
             batch.Write(buffer);
         }
+
         var completeBatchLength = buffer.WrittenCount / 2;
         var partition = new ShareFetchResponsePartition
         {
@@ -184,6 +187,7 @@ public sealed class ShareConsumerRecordPoolingTests
             };
             batch.Write(buffer);
         }
+
         var completeBatchLength = buffer.WrittenCount / 2;
         var bytes = buffer.WrittenMemory[..(completeBatchLength + retainedTailBytes)];
         var tryReadBatch = typeof(KafkaShareConsumer<string, ReadOnlyMemory<byte>>).GetMethod(
@@ -234,9 +238,11 @@ public sealed class ShareConsumerRecordPoolingTests
         {
             _ = ParseBorrowedRecords(consumer, "first");
         }
+
         using (consumer.BeginRecordBatchScope())
         {
         }
+
         var pool = (ShareRecordBufferPool)consumer.GetType()
             .GetField("_recordBuffers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
         await Assert.That(pool.RetainedBytes).IsGreaterThan(0);
@@ -245,6 +251,7 @@ public sealed class ShareConsumerRecordPoolingTests
         {
             _ = ParseBorrowedRecords(consumer, "other");
         }
+
         await consumer.DisposeAsync();
         await Assert.That(pool.RetainedBytes).IsEqualTo(0);
     }
@@ -279,6 +286,7 @@ public sealed class ShareConsumerRecordPoolingTests
                     .SetValue(owner, ShareRecordBatchOwner.MaximumGeneration);
                 record.AttachBatchOwner(owner);
             }
+
             using var poll = consumer.BeginRecordBatchScope();
             await Assert.That(() => record.BatchOwner).Throws<InvalidOperationException>();
             var replay = (List<ShareConsumeResult<string, ReadOnlyMemory<byte>>>)getActive.Invoke(consumer,
@@ -336,6 +344,7 @@ public sealed class ShareConsumerRecordPoolingTests
         {
             record = ParseBorrowedRecords(consumer, "first")[0];
         }
+
         using var nextPoll = consumer.BeginRecordBatchScope();
 
         await Assert.That(() => consumer.Acknowledge(record, AcknowledgeType.Renew))
@@ -428,6 +437,7 @@ public sealed class ShareConsumerRecordPoolingTests
                 {
                     throw new InvalidOperationException("The raw deserializer must not require preparation.");
                 }
+
                 return records;
             }
             finally
@@ -435,6 +445,7 @@ public sealed class ShareConsumerRecordPoolingTests
                 state.DisposeCurrentBatch();
             }
         }
+
         var parse = typeof(KafkaShareConsumer<string, ReadOnlyMemory<byte>>).GetMethod(
             "ParsePartitionRecords", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (List<ShareConsumeResult<string, ReadOnlyMemory<byte>>>)parse.Invoke(consumer,
@@ -563,6 +574,7 @@ public sealed class ShareConsumerRecordPoolingTests
         using (consumer.BeginRecordBatchScope())
         {
         }
+
         await Assert.That(buffers.RetainedBytes).IsGreaterThan(cachedBeforeNextPoll);
     }
 
@@ -713,6 +725,7 @@ public sealed class ShareConsumerRecordPoolingTests
                 _ = method.Invoke(consumer, [topic, partition, 1]);
                 return;
             }
+
             var state = new KafkaShareConsumer<string, string>.DeserializerPreparationParserState();
             try
             {
@@ -981,6 +994,7 @@ public sealed class ShareConsumerRecordPoolingTests
             {
                 context.Headers!.Add("key-visited", Array.Empty<byte>());
             }
+
             return System.Text.Encoding.UTF8.GetString(data.Span);
         }
     }

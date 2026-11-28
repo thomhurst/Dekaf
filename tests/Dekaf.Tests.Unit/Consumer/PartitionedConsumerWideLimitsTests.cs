@@ -46,6 +46,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         {
             await Assert.That(budget.TryReserve()).IsTrue();
         }
+
         await Assert.That(budget.TryReserve()).IsFalse();
         await Assert.That(budget.IsFull).IsTrue();
 
@@ -170,6 +171,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, offset, $"key-{offset}"))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, System.Threading.Timeout.InfiniteTimeSpan);
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -221,6 +223,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, offset, $"key-{offset}"))).IsTrue();
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, System.Threading.Timeout.InfiniteTimeSpan);
 
         // Another partition holds the only slot.
@@ -448,6 +451,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             {
                 limitReached.TrySetResult();
             }
+
             await gate.Task.WaitAsync(token);
             Interlocked.Decrement(ref active);
             if (Interlocked.Add(ref processed, count) == partitionCount * recordsPerPartition)
@@ -577,6 +581,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             {
                 return;
             }
+
             current = observed;
         }
     }

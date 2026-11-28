@@ -438,6 +438,7 @@ public sealed class TransactionTests
             {
                 sent.AddRange(request.Batches);
             }
+
             return ValueTask.FromResult(Task.FromResult(CreateProduceSuccessResponse(request)));
         };
         await using var harness = BuildAbortDrainHarness(leader);
@@ -462,6 +463,7 @@ public sealed class TransactionTests
         {
             sentRecords = sent.Sum(batch => batch.RecordCount);
         }
+
         await Assert.That(sentRecords).IsEqualTo(1);
         await Assert.That(generationAtEndTxn).IsNotEqualTo(admittedGeneration);
         await Assert.That(producer._transactionState).IsEqualTo(TransactionState.Ready);
@@ -897,6 +899,7 @@ public sealed class TransactionTests
             {
                 sent.AddRange(request.Batches);
             }
+
             return ValueTask.FromResult(Task.FromResult(CreateProduceSuccessResponse(request)));
         };
         await using var harness = BuildAbortDrainHarness(leader);
@@ -915,6 +918,7 @@ public sealed class TransactionTests
         {
             await Task.Delay(5, cancellationToken);
         }
+
         await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1);
 
         await transaction.AbortAsync(cancellationToken);
@@ -2895,6 +2899,7 @@ public sealed class TransactionTests
                 await failFirstRequest.Task.WaitAsync(cancellationToken);
                 throw new IOException("Transient connection failure");
             }
+
             if (Interlocked.Exchange(ref failNextEnrollment, 0) == 1)
             {
                 throw new TransactionException("Partition enrollment failed.");
@@ -3503,6 +3508,7 @@ public sealed class TransactionTests
         {
             failures.Enqueue(failure());
         }
+
         return failures;
     }
 

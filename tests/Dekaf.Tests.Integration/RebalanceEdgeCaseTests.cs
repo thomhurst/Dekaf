@@ -157,6 +157,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
             await consumer1Task;
         }
         catch (OperationCanceledException) { }
+
         try
         {
             await consumer1.DisposeAsync();

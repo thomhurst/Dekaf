@@ -59,6 +59,7 @@ public class OutboxTransportNotificationBenchmarks
         {
             committed[index] = index;
         }
+
         committed[^1] = BucketCount - 1;
         _committed = SetType switch
         {

@@ -31,6 +31,7 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
             { Topic = input, Key = "key", Value = "visible" }, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
+
         long abortedOffset;
         await using (var transaction = producer.BeginTransaction())
         {
@@ -75,6 +76,7 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
                     await transaction.ProduceAsync(new ProducerMessage<string, string>
                     { Topic = output, Key = "key", Value = $"processed-{value}" }, cancellationToken);
                 }
+
                 await transaction.SendOffsetsToTransactionAsync([checkpoint], group, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
@@ -89,6 +91,7 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
         {
             await append.ProduceAsync(input, "key", "after-checkpoint", cancellationToken);
         }
+
         await using var resumed = await CreateConsumerAsync(group, cancellationToken);
         resumed.Subscribe(input);
         var next = await resumed.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
@@ -171,12 +174,14 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
                 {
                     values.Add(Encoding.UTF8.GetString(record.Value.Span));
                 }
+
                 if (batch.TryGetNextOffset(out var checkpoint) && checkpoint.Offset == end)
                 {
                     captured = checkpoint;
                     break;
                 }
             }
+
             if (last is not null && last.TryGetNextOffset(out _))
             {
                 throw new InvalidOperationException("Outer disposal must invalidate raw batch checkpoint access.");
@@ -192,17 +197,20 @@ public sealed class BatchCheckpointIntegrationTests(KafkaTestContainer kafka) : 
                 {
                     values.Add(record.Value);
                 }
+
                 if (batch.TryGetNextOffset(out var checkpoint) && checkpoint.Offset == end)
                 {
                     captured = checkpoint;
                     break;
                 }
             }
+
             if (last is not null && last.TryGetNextOffset(out _))
             {
                 throw new InvalidOperationException("Outer disposal must invalidate typed batch checkpoint access.");
             }
         }
+
         return captured ?? throw new InvalidOperationException(
             "The batch stream ended before its checkpoint reached the stable end offset.");
     }

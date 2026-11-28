@@ -178,6 +178,7 @@ public class ZstdCompressionCodecTests
             var last = first.Append(data.AsMemory(2 * 1024 * 1024));
             source = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
         }
+
         var codec = new ZstdCompressionCodec();
         var destination = new BoundedBufferWriter();
 
@@ -201,6 +202,7 @@ public class ZstdCompressionCodecTests
             {
                 throw new InvalidOperationException($"Unbounded output request: {sizeHint}");
             }
+
             var memory = Buffer.GetMemory(sizeHint);
             return memory[..Math.Min(256 * 1024, memory.Length)];
         }

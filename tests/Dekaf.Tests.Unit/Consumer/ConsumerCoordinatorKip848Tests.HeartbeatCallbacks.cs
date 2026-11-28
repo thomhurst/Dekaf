@@ -125,6 +125,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 await stopCancellation.CancelAsync();
             }
+
             await stop.WaitAsync(cancellationToken);
             await heartbeat.WaitAsync(cancellationToken);
 
@@ -193,6 +194,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     synchronousRelease.Wait(cancellationToken);
                     return ValueTask.CompletedTask;
                 }
+
                 return new ValueTask(release.Task);
             });
         // Script each target on the state the requests show, not on request numbers: under load the
@@ -214,6 +216,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                         duringCallback.TrySetResult();
                     }
                 }
+
                 if (release.Task.IsCompleted && request.TopicPartitions is [{ } topic] &&
                     topic.Partitions.Count == 1 && topic.Partitions[0] == (newerTarget ? 1 : 0))
                 {
@@ -268,6 +271,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     await Assert.That(owned.Single().Partitions).IsEquivalentTo([0, 1]);
                 }
             }
+
             release.TrySetResult();
             synchronousRelease.Set();
             await acknowledged.Task.WaitAsync(cancellationToken);
@@ -317,6 +321,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     heartbeatDuringAssignment.TrySetResult();
                 }
+
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,

@@ -420,6 +420,7 @@ public sealed class StreamsGroupMemberTests
                 MemberId = "member-1"
             });
         }
+
         connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
         {
             ErrorCode = ErrorCode.FencedMemberEpoch,
@@ -644,6 +645,7 @@ public sealed class StreamsGroupMemberTests
                 MemberId = "member-1"
             });
         }
+
         connection.EnqueueHeartbeat(Success(epoch: -1));
         await using var fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
@@ -761,6 +763,7 @@ public sealed class StreamsGroupMemberTests
         {
             connection.EnqueueHeartbeat(Success(epoch: 1));
         }
+
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
         connection.EnqueueHeartbeat(new StreamsGroupHeartbeatResponse
         {
@@ -782,6 +785,7 @@ public sealed class StreamsGroupMemberTests
                 new StreamsGroupMemberUpdate { ProcessId = "process-2" },
                 cancellation.Token).AsTask();
         }
+
         await (ambiguousJoin
                 ? connection.FirstHeartbeatStarted.Task
                 : connection.SecondHeartbeatStarted.Task);
@@ -900,6 +904,7 @@ public sealed class StreamsGroupMemberTests
         {
             connection.EnqueueHeartbeat(Success(epoch: 1));
         }
+
         var pendingHeartbeat = new TaskCompletionSource<StreamsGroupHeartbeatResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         connection.EnqueueHeartbeat(pendingHeartbeat.Task);
@@ -1158,6 +1163,7 @@ public sealed class StreamsGroupMemberTests
         {
             _ = await Assert.ThrowsAsync<OperationCanceledException>(() => queued[index]);
         }
+
         await connection.ThirdHeartbeatStarted.Task;
     }
 
@@ -1749,6 +1755,7 @@ public sealed class StreamsGroupMemberTests
                 MemberId = "member-1"
             });
         }
+
         connection.EnqueueHeartbeat(Success(epoch: 2));
         await using var fixture = CreateFixture(connection);
         await fixture.Member.JoinAsync(CreateInitialUpdate());
@@ -1955,6 +1962,7 @@ public sealed class StreamsGroupMemberTests
         {
             _ = await Assert.ThrowsAsync<OperationCanceledException>(() => queued[index]);
         }
+
         var close = fixture.Member.CloseAsync().AsTask();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => activeUpdate);
@@ -2500,6 +2508,7 @@ public sealed class StreamsGroupMemberTests
             {
                 await callback(tasks, cancellationToken);
             }
+
             _completed.Writer.TryWrite(true);
         }
     }
@@ -2739,6 +2748,7 @@ public sealed class StreamsGroupMemberTests
                     GroupMembershipOperation = StreamsGroupMembershipOperation.RemainInGroup
                 });
             }
+
             await Member.DisposeAsync();
             await metadataManager.DisposeAsync();
         }
@@ -2889,6 +2899,7 @@ public sealed class StreamsGroupMemberTests
                     {
                         throw new InvalidOperationException("No scripted topology description response.");
                     }
+
                     var response = await respond(cancellationToken).WaitAsync(cancellationToken);
                     return (TResponse)(IKafkaResponse)response;
                 }
@@ -2925,14 +2936,17 @@ public sealed class StreamsGroupMemberTests
                 {
                     FirstHeartbeatStarted.TrySetResult();
                 }
+
                 if (HeartbeatRequests.Count == 2)
                 {
                     SecondHeartbeatStarted.TrySetResult();
                 }
+
                 if (HeartbeatRequests.Count == 3)
                 {
                     ThirdHeartbeatStarted.TrySetResult();
                 }
+
                 try
                 {
                     var response = await _heartbeatResponses.Dequeue().WaitAsync(cancellationToken);

@@ -35,6 +35,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         {
             builder.WithSaslScramSha256(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword);
         }
+
         await using var admin = builder.Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         if (limit == 4096)

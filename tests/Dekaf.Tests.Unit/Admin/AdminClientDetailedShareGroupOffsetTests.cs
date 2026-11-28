@@ -47,12 +47,14 @@ public class AdminClientDetailedShareGroupOffsetTests
             connection.SendAsync<AlterShareGroupOffsetsRequest, AlterShareGroupOffsetsResponse>(Arg.Any<AlterShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => WaitForCancellation<AlterShareGroupOffsetsResponse>(entered, call.Arg<CancellationToken>()));
         }
+
         var pending = Invoke(admin, delete, new() { TimeoutMs = timeout ? 500 : 30000 }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (!timeout)
         {
             cancellation.Cancel();
         }
+
         var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         foreach (var result in results.Values)
         {
@@ -117,6 +119,7 @@ public class AdminClientDetailedShareGroupOffsetTests
                 {
                     requestOffsets.Add(partition.PartitionIndex, partition.StartOffset);
                 }
+
                 return ValueTask.FromResult(new AlterShareGroupOffsetsResponse
                 {
                     Responses =
@@ -174,6 +177,7 @@ public class AdminClientDetailedShareGroupOffsetTests
             await Assert.That(result.Exception).IsTypeOf<BrokerVersionException>();
             await Assert.That(result.ErrorCode).IsNull();
         }
+
         await connection.DidNotReceive().SendAsync<AlterShareGroupOffsetsRequest, AlterShareGroupOffsetsResponse>(
             Arg.Any<AlterShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
         await connection.DidNotReceive().SendAsync<DeleteShareGroupOffsetsRequest, DeleteShareGroupOffsetsResponse>(
@@ -213,10 +217,12 @@ public class AdminClientDetailedShareGroupOffsetTests
             {
                 return [("good", ErrorCode.None, null), ("bad", rejection, "moved")];
             }
+
             if (!requested.SequenceEqual(["bad"]))
             {
                 throw new InvalidOperationException("Replayed confirmed success.");
             }
+
             return [("bad", ErrorCode.None, null)];
         });
         var results = await Invoke(admin, delete);
@@ -277,6 +283,7 @@ public class AdminClientDetailedShareGroupOffsetTests
         {
             return await admin.DeleteShareGroupOffsetsDetailedAsync("group", ["good", "bad"], options, cancellationToken);
         }
+
         var results = await admin.AlterShareGroupOffsetsDetailedAsync("group",
             [new() { TopicPartition = new("good", 0), StartOffset = 12 }, new() { TopicPartition = new("bad", 0), StartOffset = 24 }], options, cancellationToken);
         return results.ToDictionary(static pair => pair.Key.Topic, static pair => pair.Value);

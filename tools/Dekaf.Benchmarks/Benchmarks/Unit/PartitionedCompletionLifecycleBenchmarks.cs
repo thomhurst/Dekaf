@@ -49,18 +49,22 @@ public class PartitionedCompletionLifecycleBenchmarks
                 {
                     throw new InvalidOperationException("The assignment lost a record.");
                 }
+
                 if (MarkRecords)
                 {
                     lane.MarkProcessed(delivered);
                 }
             }
+
             lane.EndBatch(batch, Records);
         }
+
         var checkpoint = lane.GetCommitOffset();
         if (checkpoint?.Offset != (MarkRecords ? (Batches * Records - 1) * 2L + 1 : (long?)null))
         {
             throw new InvalidOperationException("The assignment reported an incorrect checkpoint.");
         }
+
         lane.EnableAutomaticCompletion();
         return checkpoint;
     }

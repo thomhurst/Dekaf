@@ -119,10 +119,12 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
         {
             return false;
         }
+
         if (ReferenceEquals(this, other))
         {
             return true;
         }
+
         return Id == other.Id && Name == other.Name && Value.Equals(other.Value);
     }
 
@@ -136,10 +138,12 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
         {
             Id = message.Id;
         }
+
         if (!string.IsNullOrEmpty(message.Name))
         {
             Name = message.Name;
         }
+
         if (message.Value != 0)
         {
             Value = message.Value;

@@ -250,6 +250,7 @@ public class TopicProducerMessageMaterializationBenchmarks
         {
             checksum += messages[i].Value.Length;
         }
+
         return checksum;
     }
 

@@ -276,6 +276,7 @@ public class GcpKmsProviderTests
         {
             await Assert.That(results[index]).IsEquivalentTo(new byte[] { (byte)(index + 1) });
         }
+
         await client.Received(32).EncryptAsync(
             Arg.Any<EncryptRequest>(),
             Arg.Any<CancellationToken>());

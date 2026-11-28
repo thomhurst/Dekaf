@@ -93,6 +93,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         {
             throw new InvalidOperationException($"Pod {name} is already running.");
         }
+
         await pod.Relay.StartAsync(CancellationToken.None);
         return pod;
     }
@@ -206,6 +207,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
             {
                 return;
             }
+
             if (TimeProvider.System.GetElapsedTime(started) > timeout)
             {
                 Assert.Fail($"Not drained after {timeout}: buckets {string.Join(',', pending)} still hold messages and "
@@ -234,6 +236,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         {
             ledger = [.. _ledger];
         }
+
         var lastSequence = new Dictionary<string, int>(StringComparer.Ordinal);
         var seen = new HashSet<Guid>();
         foreach (var publication in ledger)
@@ -242,6 +245,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
             {
                 continue;
             }
+
             if (lastSequence.TryGetValue(publication.Key, out var last) && publication.Sequence <= last)
             {
                 Assert.Fail($"Key {publication.Key}: sequence {publication.Sequence} was first published by "
@@ -268,6 +272,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         {
             await pod.KillAsync();
         }
+
         _client.ExceptionEvent -= OnException;
         _storeClient.ExceptionEvent -= OnException;
         _client.Dispose();
@@ -281,6 +286,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
         {
             published = [.. _ledger.Select(publication => publication.MessageId)];
         }
+
         return [.. _enqueued.Select(message => message.MessageId).Where(id => !published.Contains(id))];
     }
 
@@ -385,6 +391,7 @@ internal sealed class OutboxDynamoDbCluster : IAsyncDisposable
             {
                 await frozen.Task;
             }
+
             if (_killed)
             {
                 throw new PodKilledException();

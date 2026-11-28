@@ -47,6 +47,7 @@ public class ProtocolBenchmarks
         {
             writer.WriteInt32(i);
         }
+
         _int32Data = tempBuffer.WrittenSpan.ToArray();
 
         // Pre-create varint data for reading
@@ -56,6 +57,7 @@ public class ProtocolBenchmarks
         {
             writer.WriteVarInt(i);
         }
+
         _varIntData = tempBuffer.WrittenSpan.ToArray();
 
         // Create a sample record batch
@@ -111,6 +113,7 @@ public class ProtocolBenchmarks
         {
             records[i].Write(ref writer);
         }
+
         return buffer.WrittenSpan.ToArray();
     }
 
@@ -243,6 +246,7 @@ public class ProtocolBenchmarks
         {
             sum += reader.ReadInt32();
         }
+
         return sum;
     }
 
@@ -255,6 +259,7 @@ public class ProtocolBenchmarks
         {
             sum += reader.ReadVarInt();
         }
+
         return sum;
     }
 
@@ -349,6 +354,7 @@ public class ProtocolBenchmarks
         {
             sum += Record.Read(ref reader).OffsetDelta;
         }
+
         return sum;
     }
 
@@ -361,6 +367,7 @@ public class ProtocolBenchmarks
         {
             sum += batch.Records[i].OffsetDelta;
         }
+
         batch.DisposeAndReturnUnownedConsumerBatch();
         return sum;
     }

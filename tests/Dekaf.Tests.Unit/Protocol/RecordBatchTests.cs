@@ -53,6 +53,7 @@ public class RecordBatchTests
         {
             await Assert.That(slab[i].Headers).IsNotNull();
         }
+
         await Assert.That(pending.MoveNext()).IsTrue();
         await Assert.That(pending.CurrentRecord.Value.ToArray()).IsEquivalentTo("value-0"u8.ToArray());
         await Assert.That(pending.MoveNext()).IsTrue();
@@ -2150,6 +2151,7 @@ public class RecordBatchTests
         {
             writer.WriteRawBytes(new byte[trailingBytes]);
         }
+
         return buffer.WrittenMemory;
     }
 

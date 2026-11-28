@@ -2961,6 +2961,7 @@ public sealed class JsonSchemaValidationTests
         {
             Transform();
         }
+
         await Assert.That(calls).IsEquivalentTo(["upgrade"]);
     }
 
@@ -3093,6 +3094,7 @@ public sealed class JsonSchemaValidationTests
         {
             json.Append("{\"value\":");
         }
+
         json.Append('1');
         for (var index = 0; index < depth; index++)
         {
@@ -3104,6 +3106,7 @@ public sealed class JsonSchemaValidationTests
         {
             json.Append("{\"tag\":1,\"value\":");
         }
+
         json.Append(rightLeaf);
         json.Append('}', depth);
         json.Append('}');
@@ -3128,24 +3131,30 @@ public sealed class JsonSchemaValidationTests
                 {
                     schema.Append(',');
                 }
+
                 payload.Append(',');
             }
+
             if (declaredProperties)
             {
                 schema.Append("\"p").Append(index)
                     .Append("\":{\"confluent:rules\":[{\"name\":\"p").Append(index)
                     .Append("\",\"expr\":\"this == 1\"}]}");
             }
+
             payload.Append("\"p").Append(index).Append("\":0");
         }
+
         if (declaredProperties)
         {
             schema.Append("}}");
         }
+
         for (var index = 0; index < propertyCount; index++)
         {
             payload.Append(",\"p").Append(index).Append("\":1");
         }
+
         payload.Append('}');
         return (schema.ToString(), Encoding.UTF8.GetBytes(payload.ToString()));
     }
@@ -3159,6 +3168,7 @@ public sealed class JsonSchemaValidationTests
             path.Append(".child");
             payload.Append("{\"child\":");
         }
+
         path.Append(".value");
         payload.Append("{\"value\":1}");
         payload.Append('}', depth);
@@ -3180,9 +3190,11 @@ public sealed class JsonSchemaValidationTests
             {
                 schema.Append(',');
             }
+
             schema.Append(
                 "{\"type\":\"integer\",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]}");
         }
+
         schema.Append("]}}}");
         return (schema.ToString(), """{"value":-1,"value":1}"""u8.ToArray());
     }

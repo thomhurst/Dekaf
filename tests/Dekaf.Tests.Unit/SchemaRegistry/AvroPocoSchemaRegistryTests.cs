@@ -291,6 +291,7 @@ public sealed class AvroPocoSchemaRegistryTests
                     SchemaString = PocoReferencedRoot.AvroCodec.SchemaJson
                 });
         }
+
         var ruleExecutor = new CapturingTaggedFieldRuleExecutor();
         var nonCachingRegistry = CreateNonCachingRegistry(registry);
         await using var deserializer = PocoReferencedRoot.CreateAvroDeserializer(
@@ -312,6 +313,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 {
                     await deserializer.WarmupAsync(schemaId);
                 }
+
                 evictedDuringPreparation = true;
                 return await registry.GetSchemaAsync(
                     rootSchemaId,
@@ -333,6 +335,7 @@ public sealed class AvroPocoSchemaRegistryTests
             {
                 deserializer.WarmupAsync(schemaId).GetAwaiter().GetResult();
             }
+
             nonCachingRegistry.ClearReceivedCalls();
         };
         var actual = deserializer.Deserialize(wire.AsMemory(0, wireLength), context);
@@ -452,6 +455,7 @@ public sealed class AvroPocoSchemaRegistryTests
                     SchemaString = PocoReferencedRoot.AvroCodec.SchemaJson
                 });
         }
+
         var migratedPayload = new byte[64];
         var migratedWriter = new AvroValueWriter(migratedPayload);
         PocoReferencedRoot.AvroCodec.Write(
@@ -490,6 +494,7 @@ public sealed class AvroPocoSchemaRegistryTests
             {
                 deserializer.WarmupAsync(schemaId).GetAwaiter().GetResult();
             }
+
             nonCachingRegistry.ClearReceivedCalls();
         };
         var actual = deserializer.Deserialize(wire.AsMemory(0, wireLength), context);
@@ -1027,6 +1032,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             writer.WriteBlockCount(1);
         }
+
         writer.WriteBlockEnd();
         Array.Resize(ref payload, 5 + writer.WrittenCount);
 
@@ -1207,6 +1213,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             writer.WriteString(value);
         }
+
         writer.WriteBlockEnd();
         Array.Resize(ref payload, 5 + writer.WrittenCount);
 
@@ -1246,6 +1253,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             writer.WriteBytes(value);
         }
+
         writer.WriteBlockEnd();
         Array.Resize(ref payload, 5 + writer.WrittenCount);
 
@@ -1468,6 +1476,7 @@ public sealed class AvroPocoSchemaRegistryTests
             serializer.Serialize(value, ref destination, context);
             destination.Clear();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1645,6 +1654,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             headers.Add(new Header($"application-{index}", ReadOnlyMemory<byte>.Empty));
         }
+
         await Assert.That(() => deserializer.Deserialize(destination.WrittenMemory, context))
             .Throws<InvalidOperationException>()
             .WithMessageContaining("not cached");
@@ -1812,6 +1822,7 @@ public sealed class AvroPocoSchemaRegistryTests
             serializer.Serialize(small, ref destination, context);
             destination.Clear();
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(CountingPocoPayloadCodec.WriteCount).IsEqualTo(200);
@@ -1941,6 +1952,7 @@ public sealed class AvroPocoSchemaRegistryTests
             outerDestination.Clear();
             outerSerializer.Serialize(outerValue, ref outerDestination, outerContext);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -2086,6 +2098,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             _ = deserializer.Deserialize(destination.WrittenMemory, context);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -2145,6 +2158,7 @@ public sealed class AvroPocoSchemaRegistryTests
                 {
                     _ = deserializer.Deserialize(destination.WrittenMemory, context);
                 }
+
                 return GC.GetAllocatedBytesForCurrentThread() - before;
             });
         }
@@ -2217,6 +2231,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             writer.WriteInt64(fieldIndex == invalidFieldIndex ? (long)int.MaxValue + 1 : 0);
         }
+
         Array.Resize(ref payload, 5 + writer.WrittenCount);
 
         await Assert.That(() => reader.Deserialize(payload, context))
@@ -2573,6 +2588,7 @@ public sealed class AvroPocoSchemaRegistryTests
             writer.WriteInt32(0);
             writer.WriteIndex(1);
         }
+
         writer.WriteInt32(0);
         writer.WriteIndex(0);
         var context = new SerializationContext
@@ -2627,6 +2643,7 @@ public sealed class AvroPocoSchemaRegistryTests
                     break;
             }
         }
+
         var payloadLength = writer.WrittenCount;
 
         await Assert.That(() =>
@@ -2733,6 +2750,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             registry.ReleaseBlockedGetSchema();
         }
+
         await warmup;
     }
 
@@ -3248,6 +3266,7 @@ public sealed class AvroPocoSchemaRegistryTests
         {
             writer.WriteIndex(1);
         }
+
         writer.WriteInt64(1234);
         var context = new SerializationContext
         {
@@ -4058,6 +4077,7 @@ public sealed class AvroPocoSchemaRegistryTests
             {
                 throw new ArgumentOutOfRangeException(nameof(count));
             }
+
             WrittenCount += count;
         }
 
@@ -4086,6 +4106,7 @@ public sealed class AvroPocoSchemaRegistryTests
             {
                 throw new ArgumentException("Requested buffer exceeds remaining capacity.", nameof(sizeHint));
             }
+
             return length;
         }
     }

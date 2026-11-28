@@ -2470,6 +2470,7 @@ public sealed class InMemoryConsumerFaultTests
         {
             remaining.Add(record.Key!);
         }
+
         await Assert.That(remaining).IsEquivalentTo(["remaining"]);
     }
 
@@ -2861,6 +2862,7 @@ public sealed class InMemoryConsumerFaultTests
             _ = cluster.FaultPlan.PauseNext(
                 new KafkaFaultScope(KafkaFaultOperation.StoreOffset, Topic, 1, GroupId));
         }
+
         await Assert.That(firstBarrier.Release()).IsTrue();
         Task? closeTask = null;
         cluster.FaultPlan.FaultConsumed += _ => closeTask ??= consumer.CloseAsync().AsTask();

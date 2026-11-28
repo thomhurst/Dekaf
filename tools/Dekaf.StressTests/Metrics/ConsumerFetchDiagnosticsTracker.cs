@@ -40,6 +40,7 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
         {
             return;
         }
+
         if (Interlocked.CompareExchange(ref s_activeMetricListener, 1, 0) != 0)
         {
             throw new InvalidOperationException("Only one consumer diagnostics metric listener can be active at a time.");

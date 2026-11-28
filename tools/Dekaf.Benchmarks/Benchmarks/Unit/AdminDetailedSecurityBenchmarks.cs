@@ -51,6 +51,7 @@ public class AdminDetailedSecurityBenchmarks
         {
             throw new InvalidOperationException("Unexpected result count.");
         }
+
         if (Scenario == "acl-mixed-32")
         {
             var results = await _admin.CreateAclsDetailedAsync(_bindings);

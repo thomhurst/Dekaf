@@ -21,6 +21,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         {
             await ProduceAsync(cluster, DateTimeOffset.UtcNow.AddDays(-1));
         }
+
         await using var consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
@@ -221,6 +222,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         {
             await Assert.That(result).IsNull();
         }
+
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(1L);
     }
 
@@ -278,6 +280,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         {
             consumer.Assign(partition);
         }
+
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
 
         var result = await ReadAsync(consumer, snapshot);
@@ -349,6 +352,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         {
             return await consumer.ConsumeOneAsync(TimeSpan.Zero);
         }
+
         await using var enumerator = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         return await enumerator.MoveNextAsync() ? enumerator.Current : null;
     }

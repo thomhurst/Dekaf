@@ -441,6 +441,7 @@ public sealed class KafkaConnectionPipelinedTests
                     await Assert.ThrowsAsync<KafkaException>(async () =>
                         await ordinaryRequests[i].WaitAsync(cancellationToken));
                 }
+
                 await Assert.That(TryRemovePendingRequest(connection, i + inlineCompletions.Length)).IsTrue();
             }
 
@@ -453,6 +454,7 @@ public sealed class KafkaConnectionPipelinedTests
             {
                 TryRemovePendingRequest(connection, i);
             }
+
             await connection.DisposeAsync();
         }
     }

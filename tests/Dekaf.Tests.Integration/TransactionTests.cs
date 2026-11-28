@@ -138,6 +138,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             {
                 break;
             }
+
             values.Add(record.Value.Value);
         }
 

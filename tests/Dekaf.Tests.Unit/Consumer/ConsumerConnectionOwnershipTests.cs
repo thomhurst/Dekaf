@@ -303,6 +303,7 @@ public sealed class ConsumerConnectionOwnershipTests
             {
                 removedConnection.ReleaseLease();
             }
+
             await consumer.DisposeAsync();
         }
 
@@ -370,6 +371,7 @@ public sealed class ConsumerConnectionOwnershipTests
             {
                 firstConnection.ReleaseLease();
             }
+
             await consumer.DisposeAsync();
         }
     }
@@ -466,6 +468,7 @@ public sealed class ConsumerConnectionOwnershipTests
             {
                 removedConnection.ReleaseLease();
             }
+
             await consumer.DisposeAsync();
         }
 
@@ -611,6 +614,7 @@ public sealed class ConsumerConnectionOwnershipTests
                 {
                     _retirementLeaseObserved.TrySetResult();
                 }
+
                 return leaseCount;
             }
         }

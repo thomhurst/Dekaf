@@ -49,6 +49,7 @@ internal sealed class OutboxWorkloadState
         {
             throw new InvalidOperationException("The previous outbox phase has not fully drained.");
         }
+
         Latency.Reset();
         _throughput = throughput;
     }
@@ -63,6 +64,7 @@ internal sealed class OutboxWorkloadState
         {
             return false;
         }
+
         Volatile.Write(ref _reserved, sequence + 1);
         return true;
     }
@@ -75,6 +77,7 @@ internal sealed class OutboxWorkloadState
         {
             throw new InvalidOperationException("Committed rows exceed reserved message identities.");
         }
+
         Volatile.Write(ref _committed, committed);
     }
 
@@ -94,6 +97,7 @@ internal sealed class OutboxWorkloadState
         {
             throw new InvalidOperationException("The outbox record does not belong to this workload.");
         }
+
         var sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
         var timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
         var elapsed = Stopwatch.GetTimestamp() - timestamp;
@@ -101,10 +105,12 @@ internal sealed class OutboxWorkloadState
         {
             throw new InvalidOperationException("The outbox record has an invalid identity or timestamp.");
         }
+
         if ((uint)partition >= (uint)_readOffsets.Length || offset != _readOffsets[partition])
         {
             throw new InvalidOperationException("The Kafka reader skipped or repeated a partition offset.");
         }
+
         Volatile.Write(ref _readOffsets[partition], offset + 1);
 
         ref var slot = ref _completedSequences[sequence % WindowSize];
@@ -114,10 +120,12 @@ internal sealed class OutboxWorkloadState
             Interlocked.Increment(ref _duplicates);
             return false;
         }
+
         if (previous != sequence - WindowSize)
         {
             throw new InvalidOperationException("An outbox identity skipped an unfinished slot generation.");
         }
+
         Latency.RecordTicks(elapsed);
         _throughput!.RecordMessage(payload.Length);
         Interlocked.Increment(ref _completed);
@@ -130,6 +138,7 @@ internal sealed class OutboxWorkloadState
         {
             throw new ArgumentException("Partition counts do not match.", nameof(endOffsets));
         }
+
         for (var i = 0; i < endOffsets.Length; i++)
         {
             if (Volatile.Read(ref _readOffsets[i]) < endOffsets[i])
@@ -137,6 +146,7 @@ internal sealed class OutboxWorkloadState
                 return false;
             }
         }
+
         return true;
     }
 

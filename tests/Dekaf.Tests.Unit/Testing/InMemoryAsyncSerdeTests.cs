@@ -427,12 +427,14 @@ public sealed class InMemoryAsyncSerdeTests
             {
                 throw new InvalidOperationException("The second consume unexpectedly suspended.");
             }
+
             _ = secondConsume.Result;
         }
         finally
         {
             firstKeyDeserializer.Release();
         }
+
         _ = await firstConsume;
 
         await Assert.That(firstValueDeserializer.HeaderValue).IsEqualTo("first");

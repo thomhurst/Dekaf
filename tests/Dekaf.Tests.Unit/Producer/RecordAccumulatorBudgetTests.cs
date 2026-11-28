@@ -72,11 +72,13 @@ public class RecordAccumulatorBudgetTests
         {
             smallAppend = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, "small", partition: 1);
         }
+
         var oversizedAppend = AppendValue(accumulator, 2048);
         if (!queueSmallRecordFirst)
         {
             smallAppend = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, "small", partition: 1);
         }
+
         await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(2);
 
         accumulator.SetMaxBufferMemory(1024);

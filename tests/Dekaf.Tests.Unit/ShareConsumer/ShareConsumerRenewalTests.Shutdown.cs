@@ -66,6 +66,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             release.TrySetResult();
         }
+
         if (commit)
         {
             await Assert.That(async () => await request.WaitAsync(TimeSpan.FromSeconds(10)))
@@ -75,6 +76,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             await Assert.That(await pendingPoll!.WaitAsync(TimeSpan.FromSeconds(10))).IsFalse();
         }
+
         await Assert.That(callbacks.Count).IsEqualTo(1);
         await Assert.That(callbacks[0].Partition).IsEqualTo(1);
         await Assert.That(callbacks[0].Offsets).IsEquivalentTo(new long[] { 43 });
@@ -159,6 +161,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 await Assert.That(await pendingPoll!.WaitAsync(TimeSpan.FromSeconds(10))).IsFalse();
             }
+
             await Assert.That(callbacks).IsEmpty();
             await Assert.That(connection.SendCount).IsEqualTo(0);
             await Assert.That(ShareMetricValue(metrics, "fetch.total")).IsEqualTo(0d);
@@ -171,6 +174,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             release.TrySetResult();
         }
+
         await fixture.Consumer.CommitAsync(shutdownCancellation.Token);
         await Assert.That(callbacks.Count).IsEqualTo(1);
         await Assert.That(callbacks[0]).IsNull();
@@ -226,6 +230,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await request;
             }
             catch (OperationCanceledException) { }
+
             FlushPendingAcknowledgements(fixture.Consumer);
         }
     }
@@ -288,6 +293,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             await commit.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         await Assert.That(callbacks.Count).IsEqualTo(1);
         await Assert.That(callbacks[0] is OperationCanceledException).IsEqualTo(shutdownDeadlineExpires);
         await Assert.That(HasPendingAcknowledgements(fixture.Consumer)).IsEqualTo(shutdownDeadlineExpires);
@@ -311,6 +317,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return new ShareFetchResponse { ErrorCode = ErrorCode.None, Responses = [], NodeEndpoints = [] };
                 }
+
                 sent.TrySetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 throw new InvalidOperationException("The request must end at the shutdown deadline.");
@@ -380,16 +387,19 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     throw new InvalidOperationException("Unexpected broker session epoch.");
                 }
+
                 if (appliedBeforeStop)
                 {
                     brokerEpoch++;
                 }
+
                 sent.TrySetResult();
                 await completeResponse.Task.WaitAsync(token);
                 if (!appliedBeforeStop)
                 {
                     brokerEpoch++;
                 }
+
                 return CreateFetchResponse(partition: 0, offset: 100);
             }
         };

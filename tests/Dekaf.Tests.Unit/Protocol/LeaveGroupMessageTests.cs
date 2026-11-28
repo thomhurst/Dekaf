@@ -114,6 +114,7 @@ public sealed class LeaveGroupMessageTests
                 {
                     reason = reader.ReadCompactString();
                 }
+
                 reader.SkipTaggedFields();
             }
             else
@@ -121,8 +122,10 @@ public sealed class LeaveGroupMessageTests
                 memberId = reader.ReadString();
                 instanceId = reader.ReadString();
             }
+
             remaining = reader.Remaining;
         }
+
         await Assert.That(memberId).IsEqualTo("dynamic");
         await Assert.That(instanceId).IsNull();
         await Assert.That(reason).IsEqualTo(version >= 5 ? "remove" : null);

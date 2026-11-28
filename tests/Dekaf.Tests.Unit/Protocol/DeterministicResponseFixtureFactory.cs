@@ -84,6 +84,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteInt32(42);
         }
+
         writer.WriteInt32(10_000);
         if (version >= 1)
         {
@@ -218,6 +219,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteInt8(2);
         }
+
         writer.WriteCompactString("cluster-a");
         writer.WriteInt32(2);
         WriteCompactArrayLength(ref writer, 2);
@@ -244,6 +246,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteBoolean(isFenced);
         }
+
         WriteEmptyTaggedFields(ref writer);
     }
 
@@ -371,6 +374,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteInt32(0x3FFF);
         }
+
         return buffer.WrittenSpan.ToArray();
     }
 
@@ -425,6 +429,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteInt32(7);
         }
+
         WriteLegacyInt32Array(ref writer, [1, 2, 3]);
         WriteLegacyInt32Array(ref writer, [1, 2]);
         WriteLegacyInt32Array(ref writer, [3]);
@@ -546,6 +551,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteInt64(5);
         }
+
         if (version < 8)
         {
             return;
@@ -557,6 +563,7 @@ internal static class DeterministicResponseFixtureFactory
             writer.WriteInt32(3);
             writer.WriteString("record rejected");
         }
+
         writer.WriteString(includeRecordError ? "leader moved" : null);
     }
 
@@ -575,6 +582,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteCompactString(topic);
         }
+
         WriteCompactArrayLength(ref writer, 2);
         WriteProducePartition(ref writer, firstPartition, ErrorCode.None, includeRecordError: false);
         WriteProducePartition(
@@ -1007,6 +1015,7 @@ internal static class DeterministicResponseFixtureFactory
         {
             writer.WriteCompactString(errorMessage);
         }
+
         writer.WriteCompactString(groupId);
         writer.WriteCompactString(includeMembers ? "Stable" : "Dead");
         writer.WriteCompactString("consumer");

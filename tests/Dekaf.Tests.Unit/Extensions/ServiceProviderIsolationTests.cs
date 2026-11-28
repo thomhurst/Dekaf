@@ -44,6 +44,7 @@ public sealed class ServiceProviderIsolationTests
             {
                 throw new TimeoutException("Both providers must resolve their interceptor concurrently.");
             }
+
             return new ProviderInterceptor(calls);
         });
         await using var first = services.BuildServiceProvider();
@@ -71,6 +72,7 @@ public sealed class ServiceProviderIsolationTests
         {
             ((IServiceCollection)firstServices).Add(descriptor);
         }
+
         firstServices.AddSingleton<ILoggerFactory, TestLoggerFactory>();
 
         TestLoggerFactory firstLogger;
@@ -163,10 +165,12 @@ public sealed class ServiceProviderIsolationTests
         {
             interceptor.OnSend(new ProducerMessage<string, string> { Topic = "test", Value = "value" });
         }
+
         foreach (var interceptor in consumerInterceptors)
         {
             interceptor.OnConsume(default);
         }
+
         await Assert.That(calls).Count().IsEqualTo(4);
         await Assert.That(calls[0]).IsEqualTo("global");
         await Assert.That(calls[1]).IsEqualTo("instance");

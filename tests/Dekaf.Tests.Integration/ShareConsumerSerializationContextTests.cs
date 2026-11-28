@@ -27,6 +27,7 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
                 [new ConfigResource { Type = ConfigResourceType.Group, Name = outerGroup }] = [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
             }, cancellationToken: timeout.Token);
         }
+
         await using var producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithLinger(TimeSpan.FromMinutes(1)).BuildAsync(timeout.Token);
         await producer.FireAsync(nestedTopic, "nested-key-0", "nested-0");
@@ -60,6 +61,7 @@ public class ShareConsumerSerializationContextTests(KafkaTestContainer kafka) : 
                 unexpectedPendingMove = move.AsTask();
                 throw new InvalidOperationException("The acquired nested record must be available synchronously.");
             }
+
             if (!move.GetAwaiter().GetResult())
             {
                 throw new InvalidOperationException("Missing acquired nested record.");

@@ -105,6 +105,7 @@ public class ReceiveLoopCopyBenchmark
         {
             total += segment.Length;
         }
+
         return total;
     }
 

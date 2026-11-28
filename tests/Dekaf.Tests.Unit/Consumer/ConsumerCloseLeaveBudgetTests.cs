@@ -238,6 +238,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                 {
                     Volatile.Write(ref lockTaken, 1);
                 }
+
                 closeCancellation.Cancel();
             }
         };
@@ -493,6 +494,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                         {
                             return ValueTask.FromCanceled<ConsumerGroupHeartbeatResponse>(call.Arg<CancellationToken>());
                         }
+
                         LeaveEpochs.Enqueue(call.Arg<ConsumerGroupHeartbeatRequest>().MemberEpoch);
                         OnLeaveSent?.Invoke();
                         return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
@@ -625,6 +627,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                 {
                     await connection.DisposeAsync();
                 }
+
                 listener.Stop();
                 throw;
             }
@@ -666,6 +669,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
                 {
                     throw new InvalidOperationException("Expected the ApiVersions handshake");
                 }
+
                 await stream.WriteAsync(
                     BuildApiVersionsResponseFrame(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4))),
                     cancellationToken);
@@ -730,6 +734,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             {
                 return null;
             }
+
             _entered.TrySetResult();
             return _released.Task;
         }
@@ -766,6 +771,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             {
                 await gate.WaitAsync(cancellationToken);
             }
+
             await inner.WriteAsync(buffer, cancellationToken);
         }
 
@@ -793,6 +799,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             {
                 inner.Dispose();
             }
+
             base.Dispose(disposing);
         }
     }

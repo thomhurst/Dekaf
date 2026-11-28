@@ -324,6 +324,7 @@ public sealed class DynamicConfigurationIntegrationTests(RackAwareKafkaContainer
             {
                 return;
             }
+
             await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }
 

@@ -556,6 +556,7 @@ public sealed class LiveArenaBackpressureTests
             {
                 throw new InvalidOperationException("X was not sealed.");
             }
+
             accumulator.ReleaseBatchMemory(x);
             x.CompleteSend(0, DateTimeOffset.UnixEpoch);
             accumulator.OnBatchExitsPipeline(x);
@@ -568,6 +569,7 @@ public sealed class LiveArenaBackpressureTests
             {
                 throw new InvalidOperationException("BufferMemory was not filled.");
             }
+
             queued = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic, 0, PartitionCount);
             if (queued.IsCompleted)
             {

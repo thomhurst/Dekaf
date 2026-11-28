@@ -180,6 +180,7 @@ public sealed partial class ConsumerRackAwarenessTests
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
             await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
         }
+
         await Assert.That(currentLeaderOffset).IsEqualTo(42);
     }
 
@@ -244,6 +245,7 @@ public sealed partial class ConsumerRackAwarenessTests
             await Assert.That(GetFetchPosition(consumer)).IsEqualTo(expected);
             await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(expected);
         }
+
         await Assert.That(leaderRequestedOffset).IsEqualTo(42);
     }
 
@@ -292,6 +294,7 @@ public sealed partial class ConsumerRackAwarenessTests
             response.TrySetResult(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange));
             await fetch.WaitAsync(timeout.Token);
         }
+
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(-1);
         await Assert.That(consumer.GetRawPosition(Partition)).IsEqualTo(-1);
     }
@@ -348,6 +351,7 @@ public sealed partial class ConsumerRackAwarenessTests
             response.TrySetResult(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange));
             await fetch.WaitAsync(timeout.Token);
         }
+
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(42);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(newLeader);
@@ -434,6 +438,7 @@ public sealed partial class ConsumerRackAwarenessTests
             response.TrySetResult(CreateFetchResponse(-1, ErrorCode.OffsetOutOfRange));
             await fetch.WaitAsync(timeout.Token);
         }
+
         if (mutation == 1)
         {
             await Assert.That(consumer.GetPosition(Partition)).IsNull();
@@ -504,6 +509,7 @@ public sealed partial class ConsumerRackAwarenessTests
             });
             await fetch.WaitAsync(timeout.Token);
         }
+
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(seek ? 99 : 42);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(seek ? 99 : 42);
         await Assert.That(await InvokeGroupPartitionsByBrokerAsync(consumer)).ContainsKey(seek ? 1 : 2);
@@ -558,6 +564,7 @@ public sealed partial class ConsumerRackAwarenessTests
             });
             await initialize.WaitAsync(timeout.Token);
         }
+
         await Assert.That(GetFetchPosition(consumer)).IsEqualTo(seek ? 99 : 10);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(seek ? 99 : 10);
     }
@@ -632,6 +639,7 @@ public sealed partial class ConsumerRackAwarenessTests
                     {
                         return;
                     }
+
                     try
                     {
                         leaderChangedBeforeCommit = metadata.TryUpdatePartitionLeader(Topic, 0, 2, 6);

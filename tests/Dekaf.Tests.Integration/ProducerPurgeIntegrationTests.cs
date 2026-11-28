@@ -97,6 +97,7 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
             await Assert.That(record).IsNotNull();
             values.Add(record!.Value.Value);
         }
+
         await Assert.That(values.Count(value => value == "after")).IsEqualTo(1);
         if (options == PurgeOptions.Queue)
         {

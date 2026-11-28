@@ -352,6 +352,7 @@ public sealed class ConsumerLeaderDiscoveryTests
         {
             // Exhaust the stale fetch without delivering any records.
         }
+
         GetPendingFetches(consumer).Enqueue(pending);
 
         InvokeResetToDivergingEpoch(
@@ -612,6 +613,7 @@ public sealed class ConsumerLeaderDiscoveryTests
                 }
             }
         }
+
         var result = await consumeTask.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Assert.That(result).IsNull();

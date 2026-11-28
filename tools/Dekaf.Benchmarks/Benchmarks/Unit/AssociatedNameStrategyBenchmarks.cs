@@ -89,6 +89,7 @@ public class AssociatedNameStrategyBenchmarks
         {
             jsonHeaders.Add(new Header($"noise-{index}", ReadOnlyMemory<byte>.Empty));
         }
+
         _jsonDeserializationContext = new SerializationContext
         {
             Topic = _topic,

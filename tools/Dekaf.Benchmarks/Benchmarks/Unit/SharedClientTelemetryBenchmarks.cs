@@ -54,6 +54,7 @@ public class SharedClientTelemetryBenchmarks
         {
             return _connection.GetTelemetryMetricCollector(_commit);
         }
+
         var state = TelemetryWriteObservationState.Rent(_collector, static () =>
         {
         });

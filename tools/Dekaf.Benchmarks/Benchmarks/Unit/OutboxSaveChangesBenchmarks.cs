@@ -76,6 +76,7 @@ public class OutboxSaveChangesBenchmarks
         {
             _context.Attach(new BusinessRow { Id = index });
         }
+
         _message = new OutboxMessage
         {
             Id = 1,
@@ -125,6 +126,7 @@ public class OutboxSaveChangesBenchmarks
             saved = _context.SaveChanges();
             transaction.Commit();
         }
+
         ConsumeCommittedNotificationAsync().GetAwaiter().GetResult();
         CleanCommittedMessage();
         return saved;
@@ -170,6 +172,7 @@ public class OutboxSaveChangesBenchmarks
             saved = await _context.SaveChangesAsync();
             await transaction.CommitAsync();
         }
+
         await ConsumeCommittedNotificationAsync();
         CleanCommittedMessage();
         return saved;
@@ -201,6 +204,7 @@ public class OutboxSaveChangesBenchmarks
         {
             return;
         }
+
         if (_notificationReader!.TryPeek(out _))
         {
             await wait(Timeout.InfiniteTimeSpan, default);

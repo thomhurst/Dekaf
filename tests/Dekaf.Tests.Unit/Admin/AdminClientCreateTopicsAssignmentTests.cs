@@ -86,6 +86,7 @@ public sealed class AdminClientCreateTopicsAssignmentTests
         {
             await admin.CreateTopicsAsync([topic], options);
         }
+
         return captured ?? throw new InvalidOperationException("CreateTopics request was not sent.");
     }
 

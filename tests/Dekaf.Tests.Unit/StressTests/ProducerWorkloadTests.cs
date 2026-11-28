@@ -57,6 +57,7 @@ public sealed class ProducerWorkloadTests
                     firstFlush.TrySetResult();
                     return ValueTask.CompletedTask;
                 }
+
                 finalFlush.TrySetResult();
                 return new ValueTask(finalDelivery.Task);
             });
@@ -80,6 +81,7 @@ public sealed class ProducerWorkloadTests
                 {
                     finalDelivery.TrySetResult();
                 }
+
                 var result = await run;
                 await Assert.That(flushes).IsEqualTo(2);
                 // The flush timeout and shared drain cancellation can expire in either order.
@@ -89,6 +91,7 @@ public sealed class ProducerWorkloadTests
                 {
                     await Assert.That(result.Throughput.TotalErrors).IsEqualTo(0);
                 }
+
                 await Assert.That(result.WorkloadSeconds).IsLessThan(result.Throughput.ElapsedSeconds);
             }
             finally
@@ -235,6 +238,7 @@ public sealed class ProducerWorkloadTests
                 run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer-async", throughput, new LatencyTracker(),
                     duration, awaitDelivery: true, CancellationToken.None, drainTimeout: TimeSpan.FromMilliseconds(drainTimeoutMs), ingressTimeProvider: time);
             }
+
             var result = await run;
             await Assert.That(result.Throughput.TotalErrors).IsGreaterThan(0);
             await Assert.That(result.Throughput.ErrorSamples.Any(sample => sample.ExceptionType == "DeliveryDrainTimeout")).IsTrue();
@@ -242,10 +246,12 @@ public sealed class ProducerWorkloadTests
             {
                 await Assert.That(flushed).IsFalse();
             }
+
             if (confluent)
             {
                 await Assert.That(result.Throughput.ErrorSamples.Any(sample => sample.ExceptionType == "FlushTimeout")).IsEqualTo(flushed);
             }
+
             var json = JsonSerializer.Serialize(result.Throughput, JsonSerializerOptions.Web);
             using var document = JsonDocument.Parse(json);
             await Assert.That(document.RootElement.GetProperty("runtimeEnd").ValueKind).IsEqualTo(JsonValueKind.Object);
@@ -304,6 +310,7 @@ public sealed class ProducerWorkloadTests
                     run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", new ThroughputTracker(), new LatencyTracker(),
                         TimeSpan.FromMinutes(1), awaitDelivery: true, cancellation.Token);
                 }
+
                 await exited.WaitAsync();
                 await Assert.That(watchdog.WaitForWorkerExit(Timeout.InfiniteTimeSpan)).IsTrue();
                 var artifacts = Directory.GetFiles(Path.Join(directory, ProgressWatchdog.ArtifactsDirectoryName), "*-stacks.txt");
@@ -419,6 +426,7 @@ public sealed class ProducerWorkloadTests
                 run = ProducerWorkload.RunAsync(producer, options, "Dekaf", "producer", throughput, latency,
                     duration, awaitDelivery: false, CancellationToken.None, drainTimeout: NoDrainDeadline, ingressTimeProvider: time);
             }
+
             try
             {
                 await flushStarted.Task;
@@ -594,6 +602,7 @@ public sealed class ProducerWorkloadTests
                 run = ProducerWorkload.RunAsync(producer, options, client, "producer-async-idempotent", new ThroughputTracker(), new LatencyTracker(),
                     TimeSpan.FromMinutes(1), awaitDelivery: true, CancellationToken.None);
             }
+
             await Assert.That(async () => await run)
                 .Throws<InvalidOperationException>();
         }

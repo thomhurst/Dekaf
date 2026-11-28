@@ -24,6 +24,7 @@ public sealed class InMemoryConsumerTimestampTests
         {
             await producer.ProduceAsync(Message(1000 + i));
         }
+
         await producer.InitTransactionsAsync();
         await using var transaction = producer.BeginTransaction();
         for (var i = 0; i < 5; i++)

@@ -21,6 +21,7 @@ internal static class PackedEpochSmoke
             {
                 copies[index] = original.WithIndex(indices[index]);
             }
+
             for (var index = 0; index < indices.Length; index++)
             {
                 var copy = copies[index];
@@ -30,6 +31,7 @@ internal static class PackedEpochSmoke
                     throw new InvalidOperationException("Packed epoch changed across index updates or array copies.");
                 }
             }
+
             var result = new ConsumeResult<string, string>("epoch", 0, 10, "key", "value",
                 null, 0, TimestampType.CreateTime, epoch)
             { ProcessingIndex = PackedProcessingEpoch.IndexCapacity - 1 };

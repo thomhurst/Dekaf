@@ -44,6 +44,7 @@ public sealed partial class KafkaConnectionTests
                     heldCount++;
                 }
             }
+
             var send = ((IKafkaRequestCancellationConnection)connection)
                 .SendWithResponseCancellationAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
@@ -103,6 +104,7 @@ public sealed partial class KafkaConnectionTests
             await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId), cancellationToken);
             await Assert.That((await send).ErrorCode).IsEqualTo(ErrorCode.None);
         }
+
         await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
     }
 }

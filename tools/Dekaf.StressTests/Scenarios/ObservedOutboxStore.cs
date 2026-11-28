@@ -154,6 +154,7 @@ internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWork
             {
                 state.RecordFailure(new InvalidOperationException("The outbox publisher returned an incomplete prefix without an error."));
             }
+
             return result;
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

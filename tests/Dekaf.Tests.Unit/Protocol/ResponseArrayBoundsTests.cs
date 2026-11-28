@@ -120,6 +120,7 @@ public sealed class ResponseArrayBoundsTests
         {
             writer.WriteUnsignedVarInt(1);
         }
+
         WriteHostileCompactArray(ref writer);
 
         await Assert.That(() => ReadPartitionMetadata(buffer))

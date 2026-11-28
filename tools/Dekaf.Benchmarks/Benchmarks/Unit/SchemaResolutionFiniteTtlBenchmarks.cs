@@ -34,11 +34,13 @@ public class SchemaResolutionFiniteTtlBenchmarks<TValue>
             {
                 throw new InvalidOperationException("The completed cache entry was not invalidated.");
             }
+
             var refreshed = Resolve();
             if (!refreshed.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("The fixture must resolve synchronously.");
             }
+
             if (!EqualityComparer<TValue>.Default.Equals(await refreshed, _value) ||
                 _cache.CachedEntryCount != 1)
             {

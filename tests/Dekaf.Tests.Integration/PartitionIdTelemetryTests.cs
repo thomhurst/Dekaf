@@ -31,6 +31,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
                 {
                     return;
                 }
+
                 if (activity.Kind == ActivityKind.Producer)
                 {
                     sendSpans.Add(activity);

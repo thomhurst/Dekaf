@@ -92,6 +92,7 @@ public sealed class InMemoryRebalanceListenerTests
         {
             // The consume call resumes after the callback and observes the closed consumer.
         }
+
         await consumer.DisposeAsync();
 
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", "revoked topic-0,topic-1"], CollectionOrdering.Matching);
@@ -255,6 +256,7 @@ public sealed class InMemoryRebalanceListenerTests
         {
             values.Add(record.Value!);
         }
+
         await consumer.CloseAsync();
         await consumer.DisposeAsync();
 
@@ -343,6 +345,7 @@ public sealed class InMemoryRebalanceListenerTests
             {
                 overlapped = true;
             }
+
             revocationEntered.TrySetResult();
             await releaseRevocation.Task;
             await first.CommitAsync();
@@ -369,6 +372,7 @@ public sealed class InMemoryRebalanceListenerTests
         catch (ObjectDisposedException)
         {
         }
+
         await first.DisposeAsync();
 
         await Assert.That(overlapped).IsFalse();
@@ -674,6 +678,7 @@ public sealed class InMemoryRebalanceListenerTests
         {
             await Assert.That(await second.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
         }
+
         await second.CommitAsync();
         releaseRevocation.SetResult();
         await consume;
@@ -999,6 +1004,7 @@ public sealed class InMemoryRebalanceListenerTests
             {
                 throw new InvalidOperationException("listener failure");
             }
+
             if (OnAssigned is { } onAssigned)
             {
                 await onAssigned();
@@ -1013,6 +1019,7 @@ public sealed class InMemoryRebalanceListenerTests
             {
                 await onRevoked();
             }
+
             Record("revoked", partitions);
             Revoked.TrySetResult();
         }

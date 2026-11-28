@@ -185,6 +185,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     {
                         return;
                     }
+
                     superseded = true;
                     if (transition == CallbackTransition.SupersededByClassificationBeforeAck)
                     {
@@ -204,6 +205,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await consumer.EnsureAssignmentAsync(CancellationToken.None);
         }
+
         if (transition == CallbackTransition.ResumedAfterSync)
         {
             consumer.Resume(Partition1);
@@ -213,6 +215,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await Assert.That(acted).IsTrue();
         }
+
         await Assert.That(consumer.Paused.Contains(Partition1)).IsEqualTo(expectPaused);
         if (expectPosition is not null)
         {
@@ -222,6 +225,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await Assert.That(consumer.Assignment).DoesNotContain(Partition1);
         }
+
         await Assert.That(consumer.PendingRebalanceSeekCountForTest).IsEqualTo(0);
         await Assert.That(consumer.UnacknowledgedAppliedRebalanceSeekCountForTest).IsEqualTo(0);
     }
@@ -356,6 +360,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 consumer.Pause(Partition1);
             }
+
             if (seek)
             {
                 consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
@@ -511,6 +516,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     pause = Task.Run(() => consumer.Pause(Partition1), testTimeout);
                 }
+
                 await pause;
             }
 
@@ -694,6 +700,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             consumer.Unsubscribe();
         }
+
         await coordinator.DeliverQueuedCallbacksForTestAsync();
 
         await Assert.That(staging).IsNotNull();
@@ -730,6 +737,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 return;
             }
+
             revoked = true;
             coordinator.RevokeAndReassignForTest(Partition1);
         };
@@ -796,6 +804,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 return;
             }
+
             superseded = true;
             if (reclassify)
             {
@@ -874,6 +883,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 return;
             }
+
             abandoned = true;
             if (abandon == AbandonAfterPublish.Assign)
             {
@@ -922,6 +932,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("churn-topic", partition));
             }
+
             await consumer.EnsureAssignmentAsync(testTimeout);
         }
 
@@ -944,6 +955,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     return;
                 }
+
                 superseded = true;
                 coordinator.BumpAssignmentVersionForTest();
             };
@@ -980,6 +992,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("manual-topic", (cycle * perSync) + partition));
             }
+
             await Assert.That(coordinator.RevocationSequenceTrackingCountForTest).IsEqualTo(0);
 
             consumer.Subscribe("test-topic");
@@ -1072,6 +1085,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             consumer.Unsubscribe();
         }
+
         if (resubscribeBeforeResponse)
         {
             // The new subscription is synchronized while the previous subscription's heartbeat is
@@ -1132,6 +1146,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 return;
             }
+
             abandoned = true;
             if (abandon == AbandonAfterPublish.Assign)
             {
@@ -1284,6 +1299,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 return;
             }
+
             abandoned = true;
             consumer.Assign(new TopicPartition("test-topic", 0), Partition1);
         };
@@ -1496,6 +1512,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     coordinator.BumpAssignmentVersionForTest();
                 }
+
                 return ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse());
             });
         return () => Math.Max(maxTracked, harness.Consumer.UnacknowledgedAppliedRebalanceSeekCountForTest);

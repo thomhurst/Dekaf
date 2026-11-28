@@ -41,9 +41,11 @@ public class ShareGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegra
                 received = true;
                 break;
             }
+
             await Assert.That(received).IsTrue();
             await consumer.CommitAsync();
         }
+
         await using var admin = KafkaContainer.CreateAdminClient();
         await Assert.That(await admin.ListShareGroupOffsetsAsync(
             new Dictionary<string, ListShareGroupOffsetsSpec>(), new() { TimeoutMs = 0 }, deadline.Token)).IsEmpty();
@@ -63,6 +65,7 @@ public class ShareGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegra
             await Assert.That(result[groupId].Offsets[partition].LeaderEpoch).IsEqualTo(single.Single().LeaderEpoch);
             await Assert.That(result[groupId].Offsets[partition].ErrorCode).IsEqualTo(ErrorCode.None);
         }
+
         await Assert.That(result["empty-selection"].Offsets).IsEmpty();
         var missing = result.Single(pair => pair.Key.StartsWith("missing-", StringComparison.Ordinal)).Value;
         await Assert.That(missing.ErrorCode).IsEqualTo(ErrorCode.None);

@@ -144,19 +144,23 @@ public class ConsumerFollowerOffsetRetryBenchmarks
         {
             throw new InvalidOperationException("SuccessfulFetch must request only the leader and preserve the position.");
         }
+
         if (FollowerError() != _expectedFollowerPosition || _leader.SendCount != 1 || _follower.SendCount != 1)
         {
             throw new InvalidOperationException("FollowerError must match the revision's declared position policy without an inline retry.");
         }
+
         if (FollowerErrorThenLeaderSuccess() != 42 || _leader.SendCount != 2 || _follower.SendCount != 2
             || _leader.LastFetchOffset != 42 || _follower.LastFetchOffset != 42)
         {
             throw new InvalidOperationException("The controlled retry must request the leader at the explicitly restored position.");
         }
+
         if (LeaderError() != -1 || _leader.SendCount != 3 || _follower.SendCount != 2)
         {
             throw new InvalidOperationException("Only the leader error may reset the position to Latest.");
         }
+
         _leader.Error = ErrorCode.None;
         _follower.Error = ErrorCode.None;
     }
@@ -201,6 +205,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             {
                 throw new InvalidOperationException("The fixture supports only fetch requests.");
             }
+
             SendCount++;
             LastFetchOffset = fetch.Topics[0].Partitions[0].FetchOffset;
             return new((TResponse)(object)CreateResponse());
@@ -227,10 +232,12 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             {
                 return new(leader);
             }
+
             if (host == follower.Host && port == follower.Port)
             {
                 return new(follower);
             }
+
             throw new InvalidOperationException("Unexpected broker endpoint.");
         }
         private IKafkaConnection GetConnection(int brokerId) => brokerId switch

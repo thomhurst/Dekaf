@@ -71,6 +71,7 @@ public class ShareConsumerPreparationReplayBenchmarks
             {
                 checksum += records[index].Value.Span[0];
             }
+
             return checksum;
         }
         finally

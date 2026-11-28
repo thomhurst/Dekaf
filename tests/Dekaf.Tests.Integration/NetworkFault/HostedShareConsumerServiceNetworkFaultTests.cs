@@ -110,6 +110,7 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
         {
             await service.ExecuteTask;
         }
+
         await Assert.That(service.ExecuteTask.IsCompleted).IsFalse();
         await second;
 
@@ -184,6 +185,7 @@ public sealed class HostedShareConsumerServiceNetworkFaultTests(ShareFaultKafkaC
             {
                 await ReleaseHold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
+
             if (result.Value is not null)
             {
                 GetSignal(result.Value).TrySetResult();

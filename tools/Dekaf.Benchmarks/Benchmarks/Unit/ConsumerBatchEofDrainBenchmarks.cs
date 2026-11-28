@@ -57,6 +57,7 @@ public class ConsumerBatchEofDrainBenchmarks
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = new byte[16] };
         }
+
         _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -70,11 +71,13 @@ public class ConsumerBatchEofDrainBenchmarks
         {
             _partitions[i] = new TopicPartition(Topic, i);
         }
+
         _consumer.Assign(_partitions);
         foreach (var partition in _partitions)
         {
             BufferedConsumerHarness.GetFetchPositions(_consumer)[partition] = 0;
         }
+
         BufferedConsumerHarness.SetPrivateField(
             _consumer,
             "_lastManualAssignmentEnsureVersion",
@@ -119,6 +122,7 @@ public class ConsumerBatchEofDrainBenchmarks
                 {
                 }
             }
+
             if (++batches == ExpectedBatches)
             {
                 break;
@@ -147,6 +151,7 @@ public class ConsumerBatchEofDrainBenchmarks
                 {
                 }
             }
+
             if (++batches == ExpectedBatches)
             {
                 break;

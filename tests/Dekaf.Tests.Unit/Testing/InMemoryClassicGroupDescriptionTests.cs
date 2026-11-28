@@ -205,6 +205,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
             cancellation.Cancel();
             await Assert.That(async () => await operation).Throws<OperationCanceledException>();
         }
+
         barrier.Release();
     }
 
@@ -260,6 +261,7 @@ public sealed class InMemoryClassicGroupDescriptionTests
         {
             await Assert.That(async () => await operation).Throws<OperationCanceledException>();
         }
+
         await Assert.That(observed).IsEqualTo(1);
     }
 

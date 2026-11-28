@@ -157,6 +157,7 @@ public class CompressionBenchmarks
             {
                 estimator.Update("benchmark", compression, ratio);
             }
+
             var compress = estimatedMethod.CreateDelegate<Action<CompressionType, CompressionCodecRegistry, double>>(batch);
             return () => compress(compression, registry, estimator.Get("benchmark", compression));
         }
@@ -176,6 +177,7 @@ public class CompressionBenchmarks
         {
             random.NextBytes(data.AsSpan(offset, Math.Min(1024, data.Length - offset)));
         }
+
         return data;
     }
 
@@ -190,6 +192,7 @@ public class CompressionBenchmarks
         {
             data[i] = pattern[i % pattern.Length];
         }
+
         return data;
     }
 }

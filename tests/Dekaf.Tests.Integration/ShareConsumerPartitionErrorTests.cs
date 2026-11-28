@@ -92,6 +92,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
         {
             await consumer.DisposeAsync().ConfigureAwait(false);
         }
+
         await Assert.That(CountOldLeaderRequests(closeApi)).IsEqualTo(beforeClose + 1);
 
         int CountOldLeaderRequests(ApiKey expectedApi)
@@ -181,6 +182,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
                     {
                         return;
                     }
+
                     if (elect && description.ReplicaNodes.Count > 0 && description.ReplicaNodes[0] == expectedLeader
                         && description.IsrNodes.Contains(expectedLeader))
                     {
@@ -188,6 +190,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
                             cancellationToken: timeout.Token).ConfigureAwait(false);
                     }
                 }
+
                 await Task.Delay(TimeSpan.FromMilliseconds(200), timeout.Token).ConfigureAwait(false);
             }
         }

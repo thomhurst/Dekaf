@@ -243,6 +243,7 @@ public class HotPathAllocationTests
         {
             checksum += operation();
         }
+
         var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         GC.KeepAlive(operation);

@@ -206,6 +206,7 @@ public sealed class IdempotentInitializationTests
                     Topics = []
                 });
             }
+
             return ValueTask.FromResult(harness.Requests.Count <= 2
                 ? new InitProducerIdResponse { ErrorCode = ErrorCode.CoordinatorLoadInProgress }
                 : Success());

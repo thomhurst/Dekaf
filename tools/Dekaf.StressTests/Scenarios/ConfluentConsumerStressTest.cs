@@ -84,6 +84,7 @@ internal sealed class ConfluentConsumerStressTest : IStressTestScenario
                         throughput.RecordError(ex, "Confluent consume loop");
                     }
                 }
+
                 return Task.CompletedTask;
             }, connectionsPerBroker: 1, cancellationToken: cancellationToken).ConfigureAwait(false);
     }

@@ -43,16 +43,19 @@ public class PartitionedOffsetFragmentationBenchmarks
                 throw new InvalidOperationException("Unable to prepare the completion window.");
             }
         }
+
         _lane.EndBatch(batch, RecordCount);
 
         for (var index = 1; index < _records.Length; index += 2)
         {
             _lane.MarkProcessed(_records[index]);
         }
+
         if (_lane.GetCommitOffset()?.Offset != previousCheckpoint)
         {
             throw new InvalidOperationException("Completion advanced past an unfinished predecessor.");
         }
+
         for (var index = 0; index < _records.Length; index += 2)
         {
             _lane.MarkProcessed(_records[index]);
@@ -63,10 +66,12 @@ public class PartitionedOffsetFragmentationBenchmarks
         {
             throw new InvalidOperationException("The completed window did not advance its checkpoint.");
         }
+
         if (_records[0].ProcessingBatch!.Nodes is not null)
         {
             throw new InvalidOperationException("The completed window retained its reserved nodes.");
         }
+
         return checkpoint;
     }
 }

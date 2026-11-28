@@ -446,6 +446,7 @@ public sealed class ShareGroupHeartbeatMessageTests
             writer.WriteUnsignedVarInt(0);
             return;
         }
+
         writer.WriteCompactString(value);
     }
 

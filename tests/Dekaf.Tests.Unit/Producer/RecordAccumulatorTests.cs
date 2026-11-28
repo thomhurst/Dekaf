@@ -642,6 +642,7 @@ public class RecordAccumulatorTests
         {
             await AppendNullRecordAsync(accumulator);
         }
+
         var queueLock = GetPrivateField<object>(accumulator, "_pendingAppendQueueLock");
         var queueLockHeld = false;
         Task<bool>? disposeTask = null;
@@ -834,10 +835,12 @@ public class RecordAccumulatorTests
             {
                 await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
             }
+
             if (!disposed)
             {
                 await accumulator.DisposeAsync();
             }
+
             await pool.DisposeAsync();
         }
     }
@@ -907,6 +910,7 @@ public class RecordAccumulatorTests
             {
                 await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
             }
+
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
         }
@@ -980,6 +984,7 @@ public class RecordAccumulatorTests
             {
                 await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
             }
+
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
         }
@@ -1091,6 +1096,7 @@ public class RecordAccumulatorTests
             {
                 await second.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
             }
+
             accumulator.ReopenTransactionalAppends();
             await accumulator.DisposeAsync();
         }
@@ -2094,10 +2100,12 @@ public class RecordAccumulatorTests
         {
             ProducerDataPool.BytePool.Return(keyArray, clearArray: false);
         }
+
         if (!valueReturned)
         {
             ProducerDataPool.BytePool.Return(valueArray, clearArray: false);
         }
+
         if (!headersReturned)
         {
             ProducerContainerPools.Headers.Return(headers, clearArray: true);
@@ -2465,6 +2473,7 @@ public class RecordAccumulatorTests
         {
             staleCallbacks[i] = (_, _) => staleCallbackCount++;
         }
+
         ProducerContainerPools.Callbacks.Return(staleCallbacks, clearArray: false);
 
         var options = new ProducerOptions
@@ -2702,6 +2711,7 @@ public class RecordAccumulatorTests
             {
                 accumulator.ReturnReadyBatch(drainedBatch);
             }
+
             await accumulator.DisposeAsync();
             await pool.DisposeAsync();
         }
@@ -3131,6 +3141,7 @@ public class RecordAccumulatorTests
 
                         results.Add(result);
                     }
+
                     return results;
                 });
                 tasks.Add(task);
@@ -3553,6 +3564,7 @@ public class RecordAccumulatorTests
                             successCount++;
                         }
                     }
+
                     return successCount;
                 });
                 tasks.Add(task);

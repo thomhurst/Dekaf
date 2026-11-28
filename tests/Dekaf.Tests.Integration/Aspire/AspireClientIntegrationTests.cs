@@ -114,6 +114,7 @@ public sealed class AspireShareConsumerIntegrationTests(KafkaTestContainer kafka
         {
             builder.AddDekafShareConsumerService<Worker, string, string>("messaging");
         }
+
         builder.AddDekafProducer<string, string>("messaging");
 
         using var host = builder.Build();
@@ -207,6 +208,7 @@ public sealed class AspireSchemaRegistryIntegrationTests(KafkaWithSchemaRegistry
         {
             builder.AddDekafSchemaRegistryClient("registry");
         }
+
         builder.AddDekafProducer<string, Order>("messaging", configureBuilder: (services, producer) =>
             producer.UseJsonSchemaRegistry(Registry(services), OrderSchema));
         builder.AddDekafConsumer<string, Order>("messaging", configureBuilder: (services, consumer) => consumer

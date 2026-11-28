@@ -116,6 +116,7 @@ public class ConsumerGroupTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             await Task.Delay(250);
             assignment1 = consumer1.Assignment;
         }
+
         await Assert.That(assignment1).Count().IsEqualTo(4);
     }
 

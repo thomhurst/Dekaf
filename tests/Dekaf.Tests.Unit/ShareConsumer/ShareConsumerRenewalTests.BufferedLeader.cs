@@ -68,6 +68,7 @@ public sealed partial class ShareConsumerRenewalTests
                 fixture.Consumer.Acknowledge(first.Current);
             }
         }
+
         fixture.MetadataManager.Metadata.Update(BufferedLeaderMetadata(-1));
 
         await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
@@ -105,6 +106,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
+
         fixture.MetadataManager.Metadata.Update(BufferedLeaderMetadata(-1));
         await using var next = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
         var pending = next.MoveNextAsync().AsTask();
@@ -124,6 +126,7 @@ public sealed partial class ShareConsumerRenewalTests
             }
             catch { }
         }
+
         await Assert.That(connection.ShareAcknowledgeRequests).IsEmpty();
         var outcomes = FlushPendingAcknowledgements(fixture.Consumer);
         await Assert.That(outcomes[new("topic", 0)][0].FirstOffset).IsEqualTo(100);

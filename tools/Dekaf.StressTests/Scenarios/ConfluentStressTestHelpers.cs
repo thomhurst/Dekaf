@@ -82,6 +82,7 @@ internal static class ConfluentStressTestHelpers
             var watermarks = consumer.QueryWatermarkOffsets(new ConfluentKafka.TopicPartition(topic, p), timeout);
             endOffsets[p] = watermarks.High.Value;
         }
+
         return endOffsets;
     }
 
@@ -237,6 +238,7 @@ internal static class ConfluentStressTestHelpers
                 Value = warmupValue
             });
         }
+
         FlushWithTimeout(producer, throughput);
 
         return await QueryTotalEndOffsetAfterProducerDrainAsync(

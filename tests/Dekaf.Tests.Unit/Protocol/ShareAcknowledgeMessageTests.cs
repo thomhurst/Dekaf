@@ -581,6 +581,7 @@ public sealed class ShareAcknowledgeMessageTests
             writer.WriteUnsignedVarInt(0);
             return;
         }
+
         writer.WriteCompactString(value);
     }
 

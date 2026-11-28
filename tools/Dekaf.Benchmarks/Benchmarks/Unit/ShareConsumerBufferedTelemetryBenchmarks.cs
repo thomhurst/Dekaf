@@ -54,6 +54,7 @@ public class ShareConsumerBufferedTelemetryBenchmarks
         {
             return;
         }
+
         metrics.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(metrics, [MetricPrefixes]);
         // Begin a response under the subscription before measuring its retained windows.

@@ -48,6 +48,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             {
                 await join;
             }
+
             cancellation.Cancel();
             await Assert.That(async () => await join).Throws<OperationCanceledException>();
             await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);

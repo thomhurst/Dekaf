@@ -64,6 +64,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             {
                 record = await records.MoveNextAsync() ? records.Current : null;
             }
+
             await Assert.That(record).IsNotNull();
             await Assert.That(record!.Value.Value).IsEqualTo("replaced");
             await Assert.That(record.Value.Key.IsEmpty).IsTrue();
@@ -122,6 +123,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             {
                 return await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), timeout.Token);
             }
+
             return await records.MoveNextAsync() ? records.Current : null;
         }
 
@@ -143,6 +145,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             release.TrySetResult();
             emptyKey = await pending;
         }
+
         await Assert.That(emptyKey).IsNotNull();
         await Assert.That(emptyKey!.Value.IsKeyNull).IsFalse();
         await Assert.That(nullKey.Value.Key.IsEmpty).IsTrue();
@@ -174,6 +177,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(identity is < 2 or 13 ? 1020 : 992), identity + 1);
             await producer.ProduceAsync(topic, key, "value");
         }
+
         var allKeysRead = NewSignal();
         await using var consumer = await Kafka.CreateConsumer<TKey, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -214,6 +218,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
                     sentinelStarted.TrySetResult();
                     break;
             }
+
             if (Interlocked.Increment(ref processed) == recordCount)
             {
                 complete.TrySetResult();
@@ -255,6 +260,7 @@ public sealed class PartitionedKeyComparerIntegrationTests(KafkaTestContainer ka
             {
                 complete.TrySetResult();
             }
+
             return key;
         }
     }

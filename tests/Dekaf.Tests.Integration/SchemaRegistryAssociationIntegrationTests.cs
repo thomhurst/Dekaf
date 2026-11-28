@@ -220,6 +220,7 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
             {
                 cleanup[i] = DeleteAssociationAsync(client, associatedTopics[i], CancellationToken.None);
             }
+
             await Task.WhenAll(cleanup);
         }
     }

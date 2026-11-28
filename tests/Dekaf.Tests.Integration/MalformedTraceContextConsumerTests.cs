@@ -103,6 +103,7 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
         {
             await Assert.That(received[index]).IsEqualTo($"record-{index}");
         }
+
         await Assert.That(logs.Entries.Any(entry => entry.Message.StartsWith("Record parsing error", StringComparison.Ordinal))).IsFalse();
         await Assert.That(activities.Count).IsEqualTo(traceparents.Length);
         var linked = activities.SelectMany(static activity => activity.Links).ToArray();

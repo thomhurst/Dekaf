@@ -219,6 +219,7 @@ public sealed class SchemaRegistryCacheTests
                 isKey: false,
                 out _)).IsTrue();
         }
+
         for (var index = SubjectSchemaIdCache.FixedOverflowCapacity;
              index < SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
              index++)
@@ -228,6 +229,7 @@ public sealed class SchemaRegistryCacheTests
                 isKey: false,
                 out _)).IsFalse();
         }
+
         for (var index = SubjectSchemaIdCache.FixedOverflowCapacity + extraEntries;
              index < overflowEntryCount;
              index++)

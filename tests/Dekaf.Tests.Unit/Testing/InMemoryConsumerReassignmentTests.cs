@@ -33,6 +33,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             first.Subscribe("topic");
         }
+
         await Assert.That((await first.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
         await first.CommitAsync();
         // Leave a dirty stored offset behind as well as the old delivery position.
@@ -48,12 +49,14 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             second.Subscribe("topic");
         }
+
         if (observeRevocation)
         {
             await Assert.That(first.Assignment.Contains(moved)).IsFalse();
             await Assert.That(first.GetPosition(moved)).IsNull();
             await Assert.That(first.Paused.Contains(moved)).IsFalse();
         }
+
         await Assert.That((await second.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1);
         await second.CommitAsync();
         if (manualAssignment)
@@ -90,6 +93,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             await Produce(producer, 1, $"record-{i}");
         }
+
         var moved = new TopicPartition("topic", 1);
         await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         if (manualAssignment)
@@ -100,6 +104,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             first.Subscribe("topic");
         }
+
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.StoreOffset(new TopicPartitionOffset("topic", 1, 1));
         first.Pause(moved);
@@ -109,6 +114,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             await Assert.That(first.Assignment.Contains(moved)).IsFalse();
         }
+
         await second.CommitAsync([new("topic", 1, 2)]);
         second.Unsubscribe();
 
@@ -153,6 +159,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             await Produce(producer, 1, $"record-{i}");
         }
+
         var moved = new TopicPartition("topic", 1);
         await using var first = CreateConsumer(cluster, "a", OffsetCommitMode.Manual);
         if (manualAssignment)
@@ -163,6 +170,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             first.Subscribe("topic");
         }
+
         _ = await first.ConsumeOneAsync(TimeSpan.Zero);
         first.Pause(moved);
         await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
@@ -171,6 +179,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             await Assert.That(first.Assignment.Contains(moved)).IsFalse();
         }
+
         await second.CommitAsync([new("topic", 1, 2)]);
         second.Unsubscribe();
 
@@ -238,6 +247,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             first.Subscribe("topic");
         }
+
         var barrier = pendingCommit
             ? cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: "group"))
             : null;
@@ -250,12 +260,14 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             _ = await consume;
         }
+
         await using var second = CreateConsumer(cluster, "b", OffsetCommitMode.Manual);
         second.Subscribe("topic");
         if (observeRevocation)
         {
             await Assert.That(first.Assignment.Contains(moved)).IsFalse();
         }
+
         await second.CommitAsync([new("topic", 1, 1)]);
         second.Unsubscribe();
 
@@ -334,6 +346,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             await consumer.CommitAsync();
         }
+
         cluster.CommitOffsets("group", (IEnumerable<TopicPartitionOffset>)[new("topic", 0, 100)]);
         consumer.StoreOffset(new TopicPartitionOffset("topic", 1, 7));
         await consumer.CommitAsync();
@@ -479,6 +492,7 @@ public sealed class InMemoryConsumerReassignmentTests
         {
             consumer.IncrementalAssign([new TopicPartitionOffset("topic", 1, 0)]);
         }
+
         await Assert.That(consumer.GetPosition(new("topic", 0))).IsEqualTo(1);
         await Assert.That(consumer.Paused.Contains(new("topic", 0))).IsTrue();
         await consumer.CommitAsync();

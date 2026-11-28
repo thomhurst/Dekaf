@@ -165,6 +165,7 @@ public sealed class InMemoryConsumerLagTests
             _ = await transaction.ProduceAsync(Partition.Topic, "key", "aborted");
             await transaction.AbortAsync();
         }
+
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
             new InMemoryConsumerOptions { IsolationLevel = IsolationLevel.ReadCommitted });

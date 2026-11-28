@@ -67,6 +67,7 @@ public class AdminMultiGroupOffsetQueryBenchmarks
             };
             unstableGroups[i] = new() { GroupId = groupId, ErrorCode = ErrorCode.UnstableOffsetCommit, Topics = [] };
         }
+
         _connection = new(metadata, new() { Groups = stableGroups }, new() { Groups = unstableGroups },
             new() { Coordinators = coordinators });
         var pool = new Pool(_connection);
@@ -87,6 +88,7 @@ public class AdminMultiGroupOffsetQueryBenchmarks
         {
             throw new InvalidOperationException("Expected all groups and exactly one unstable retry.");
         }
+
         foreach (var result in results.Values)
         {
             if (result.ErrorCode != ErrorCode.None || result.Offsets[new("orders", 0)].Offset?.Offset != 42)

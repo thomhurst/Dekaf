@@ -35,12 +35,14 @@ public class ConsumerBufferedBatchBenchmarks
         {
             throw new InvalidOperationException("End after a complete batch and off the poll-refresh boundary.");
         }
+
         _records = [new Record[RecordsPerFetch]];
         var payload = new byte[16];
         for (var i = 0; i < RecordsPerFetch; i++)
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = payload };
         }
+
         _consumer = new KafkaConsumer<Ignore, ReadOnlyMemory<byte>>(new ConsumerOptions
         {
             BootstrapServers = ["localhost:9092"],
@@ -73,6 +75,7 @@ public class ConsumerBufferedBatchBenchmarks
                 cancellation.Cancel();
             }
         }
+
         return count;
     }
 
@@ -92,6 +95,7 @@ public class ConsumerBufferedBatchBenchmarks
                 cancellation.Cancel();
             }
         }
+
         return count;
     }
 

@@ -68,6 +68,7 @@ public sealed class MutationProjectLinkTests
                 return directory.FullName;
             }
         }
+
         throw new DirectoryNotFoundException("Cannot find tests/Dekaf.Tests.Unit above the test output directory.");
     }
 }

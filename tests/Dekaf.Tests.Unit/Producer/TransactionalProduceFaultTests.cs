@@ -890,6 +890,7 @@ public sealed class TransactionalProduceFaultTests
             {
                 onSend();
             }
+
             return message;
         }
 
@@ -1540,6 +1541,7 @@ public sealed class TransactionalProduceFaultTests
                 {
                     _epoch++;
                 }
+
                 return new EndTxnResponse
                 {
                     ErrorCode = ErrorCode.None,

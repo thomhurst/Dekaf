@@ -433,6 +433,7 @@ public sealed partial class KafkaConsumerServiceTests
             {
                 assignment.Remove(OwnedPartition);
             }
+
             return default;
         }
     }
@@ -508,6 +509,7 @@ public sealed partial class KafkaConsumerServiceTests
         {
             SetDlqProducer(service, producer);
         }
+
         var listener = CreatePostponementListener(service);
         await listener.OnPartitionsRevokedAsync([OwnedPartition], CancellationToken.None);
 

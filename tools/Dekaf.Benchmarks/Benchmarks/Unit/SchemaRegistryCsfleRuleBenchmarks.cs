@@ -295,6 +295,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
         {
             result = _executor.TransformSerializedPayload(Payload, contexts[i]);
         }
+
         return result;
     }
 
@@ -306,6 +307,7 @@ public class SchemaRegistryCsfleRuleBenchmarks
         {
             contexts[i] = CreateContext(schema, subject: $"{subjectPrefix}-{i}-value");
         }
+
         return contexts;
     }
 

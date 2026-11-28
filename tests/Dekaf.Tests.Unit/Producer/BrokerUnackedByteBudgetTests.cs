@@ -358,6 +358,7 @@ public sealed class BrokerUnackedByteBudgetTests
                 ref admissionBlocks,
                 sealToSendSeconds: 0.050);
         }
+
         await Assert.That(controller.WindowBytes).IsEqualTo(1_200);
 
         _ = CompleteActiveProbe(
@@ -453,6 +454,7 @@ public sealed class BrokerUnackedByteBudgetTests
             controller.RecordAcknowledgement(
                 100, Seconds(0.001), Seconds(0.003), false, controller.Generation, now);
         }
+
         _ = controller.CompleteInterval(0, 0, now, 0);
         await Assert.That(controller.WindowBytes).IsEqualTo(400);
 
@@ -463,6 +465,7 @@ public sealed class BrokerUnackedByteBudgetTests
             controller.RecordAcknowledgement(
                 100, Seconds(0.001), Seconds(0.020), false, controller.Generation, now);
         }
+
         _ = controller.CompleteInterval(0, 0, now, 0);
         await Assert.That(controller.WindowBytes).IsEqualTo(400);
 
@@ -572,6 +575,7 @@ public sealed class BrokerUnackedByteBudgetTests
                 ref admissionBlocks,
                 sealToSendSeconds: 0.050);
         }
+
         await Assert.That(controller.CapacityProbeFailureCount).IsGreaterThanOrEqualTo(2);
 
         // While the target is missed, failed experiments are the escape search: the next one
@@ -1518,6 +1522,7 @@ public sealed class BrokerUnackedByteBudgetTests
         {
             admissionBlocks++;
         }
+
         controller.RecordAcknowledgement(
             logicalBytes,
             rttTicks: Seconds(rttSeconds),

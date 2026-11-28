@@ -242,6 +242,7 @@ public class ConsumeAsyncStagingSerdeBenchmarks
         {
             lengthSum += Encoding.UTF8.GetString(bytes.Span).Length;
         }
+
         return lengthSum;
     }
 

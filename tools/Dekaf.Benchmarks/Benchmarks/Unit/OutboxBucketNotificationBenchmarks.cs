@@ -41,6 +41,7 @@ public class OutboxBucketNotificationBenchmarks
             _notify = capability.GetMethod("NotifyCommitted", [typeof(IReadOnlySet<int>)])!
                 .CreateDelegate<Action<IReadOnlySet<int>>>(notifier);
         }
+
         _reader = ((Channel<byte>)notifier.GetType().GetField("_notifications", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(notifier)!).Reader;
         if (!LocalCommit())

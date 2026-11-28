@@ -134,6 +134,7 @@ public sealed partial class ClientTelemetryManagerTests
             await context.Manager.StartAsync();
             await PushShareMetricsAsync(context);
         }
+
         var firstPoint = DecodeShareMetrics(first.Connection.RequestsOfType<PushTelemetryRequest>().Single())
             .Single().Gauge.DataPoints.Single();
         var secondPoint = DecodeShareMetrics(second.Connection.RequestsOfType<PushTelemetryRequest>().Single())
@@ -173,6 +174,7 @@ public sealed partial class ClientTelemetryManagerTests
         {
             context.Connection.Enqueue(new PushTelemetryResponse { ErrorCode = ErrorCode.TelemetryTooLarge });
         }
+
         await context.Manager.StartAsync();
         await PushShareMetricsAsync(context);
         var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
@@ -253,6 +255,7 @@ public sealed partial class ClientTelemetryManagerTests
                 .Decompress(new ReadOnlySequence<byte>(bytes), decompressed);
             bytes = decompressed.WrittenMemory;
         }
+
         return MetricsData.Parser.ParseFrom(bytes.ToArray()).ResourceMetrics
             .SelectMany(resource => resource.ScopeMetrics).SelectMany(scope => scope.Metrics).ToArray();
     }

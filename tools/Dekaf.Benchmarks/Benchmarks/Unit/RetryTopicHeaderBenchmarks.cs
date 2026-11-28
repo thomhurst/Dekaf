@@ -30,6 +30,7 @@ public class RetryTopicHeaderBenchmarks
         {
             throw new InvalidOperationException("Valid retry timestamp was rejected.");
         }
+
         return dueAt;
     }
 }

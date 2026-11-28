@@ -290,6 +290,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 timeline.Prune(nextUnprocessedOffset: 0, lastEnqueuedOffset: i - 1);
             }
+
             timeline.Append(lastEnqueuedOffset: i - 1, utcTicks: i);
         }
 
@@ -330,6 +331,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             {
                 timeline.Prune(nextUnprocessedOffset: i / 2, lastEnqueuedOffset: i - 1);
             }
+
             timeline.Append(lastEnqueuedOffset: i - 1, utcTicks: i);
         }
 

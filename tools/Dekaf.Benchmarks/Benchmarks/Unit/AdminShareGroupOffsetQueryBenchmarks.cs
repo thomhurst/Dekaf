@@ -56,6 +56,7 @@ public class AdminShareGroupOffsetQueryBenchmarks
             };
             individual.Add(groupId, new() { Groups = [groups[index]] });
         }
+
         var connection = new Connection(metadata, new() { Groups = groups }, individual, new() { Coordinators = coordinators });
         var pool = new Pool(connection);
         _metadata = new MetadataManager(pool, ["localhost:9092"]);
@@ -75,6 +76,7 @@ public class AdminShareGroupOffsetQueryBenchmarks
                 throw new InvalidOperationException("The single and batched fixtures must query identical offsets.");
             }
         }
+
         if (results.Count != Groups || Batch().GetAwaiter().GetResult() != Groups || Individual().GetAwaiter().GetResult() != Groups)
         {
             throw new InvalidOperationException("Every requested group must complete.");
@@ -92,6 +94,7 @@ public class AdminShareGroupOffsetQueryBenchmarks
         {
             completed += (await _admin.DescribeShareGroupOffsetsAsync(groupId)).Count;
         }
+
         return completed;
     }
 

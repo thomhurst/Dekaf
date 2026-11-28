@@ -64,6 +64,7 @@ public class HostedConsumerStartupTests
             builder.Services.Remove(descriptor);
             builder.Services.AddKeyedSingleton<IKafkaShareConsumer<string, string>>(descriptor.ServiceKey, consumer);
         }
+
         using var host = builder.Build();
 
         await host.StartAsync();

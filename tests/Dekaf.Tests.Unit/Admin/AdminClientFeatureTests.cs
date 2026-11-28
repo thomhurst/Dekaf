@@ -37,6 +37,7 @@ public sealed class AdminClientFeatureTests
             await Assert.ThrowsAsync<TimeoutException>(async () =>
                 await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { TimeoutMs = timeoutMs }));
         }
+
         await first.DidNotReceiveWithAnyArgs().SendAsync<MetadataRequest, MetadataResponse>(default!, default, default);
     }
 
@@ -88,6 +89,7 @@ public sealed class AdminClientFeatureTests
                 Arg.Any<ApiVersionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => WaitForCancellationAsync(started, call.Arg<CancellationToken>()));
         }
+
         var operation = admin.DescribeFeaturesAsync(
             new DescribeFeaturesOptions { NodeId = nodeId, TimeoutMs = callerCancels ? 30_000 : 200 }, cancellation.Token).AsTask();
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -101,6 +103,7 @@ public sealed class AdminClientFeatureTests
             var exception = await Assert.ThrowsAsync<TimeoutException>(async () => await operation);
             await Assert.That(exception!.Message).Contains(nodeId is null ? "(default)" : "node 2");
         }
+
         if (nodeId is not null)
         {
             await first.DidNotReceiveWithAnyArgs().SendAsync<ApiVersionsRequest, ApiVersionsResponse>(default!, default, default);

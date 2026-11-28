@@ -922,6 +922,7 @@ public sealed class InMemoryProducerFaultTests
         {
             barriers[index] = cluster.FaultPlan.PauseNext(scope);
         }
+
         return barriers;
     }
 
@@ -936,6 +937,7 @@ public sealed class InMemoryProducerFaultTests
                 [new TopicPartitionOffset($"orders-{index}", 0, index + 1)],
                 "billing").AsTask();
         }
+
         return operations;
     }
 

@@ -288,6 +288,7 @@ public sealed class ConsumerGroupDescribeMessageTests
         {
             writer.WriteInt8(1);
         }
+
         writer.WriteEmptyTaggedFields();
 
         writer.WriteInt32(0x1F);

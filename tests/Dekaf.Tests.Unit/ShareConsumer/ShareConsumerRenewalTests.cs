@@ -219,12 +219,15 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 await Assert.That(timestamp).IsLessThan(lastResponseBoundary);
             }
+
             if (timestamps.TryGetValue(poll.Current.Partition, out var earlierRecordTimestamp))
             {
                 await Assert.That(timestamp).IsEqualTo(earlierRecordTimestamp);
             }
+
             timestamps[poll.Current.Partition] = timestamp;
         }
+
         await Assert.That(timestamps.Count).IsEqualTo(2);
     }
 
@@ -1292,6 +1295,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             await Assert.That(offsets[index]).IsEqualTo(42 + index);
         }
+
         await Assert.That(sends).IsEqualTo(1);
     }
 
@@ -1317,6 +1321,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await Assert.That(moveNext.IsCompleted).IsFalse();
                 preparer.Release.SetResult();
             }
+
             await Assert.That(await moveNext).IsTrue();
             await Assert.That(poll.Current.Offset).IsEqualTo(42);
         }
@@ -1381,6 +1386,7 @@ public sealed partial class ShareConsumerRenewalTests
             ApplySuccessfulAcknowledgements(fixture.Consumer, RenewalAcknowledgements());
             FlushPendingAcknowledgements(fixture.Consumer);
         }
+
         var owners = (List<ShareRecordBatchOwner>)typeof(KafkaShareConsumer<string, string>)
             .GetField("_polledBatchOwners", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(fixture.Consumer)!;
@@ -1408,6 +1414,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(released[new("topic", 0)][0].AcknowledgeTypes)
                 .IsEquivalentTo([(byte)AcknowledgeType.Release]);
         }
+
         if (buffered)
         {
             await Assert.That(() => preparer.UndisclosedOwner!.Retain()).Throws<InvalidOperationException>();
@@ -1446,11 +1453,13 @@ public sealed partial class ShareConsumerRenewalTests
                 value = Deserialize(data, context);
                 return true;
             }
+
             UndisclosedOwner = CaptureOwner();
             if (!failDuringPreparation)
             {
                 throw new InvalidOperationException("Deserializer failure");
             }
+
             value = string.Empty;
             return false;
         }
@@ -1489,14 +1498,17 @@ public sealed partial class ShareConsumerRenewalTests
             pool.GetConnectionAsync(1, Arg.Any<CancellationToken>())
                 .Returns(call => leaseHandler(call.Arg<CancellationToken>()));
         }
+
         if (secondConnection is not null)
         {
             pool.GetConnectionAsync(2, Arg.Any<CancellationToken>()).Returns(secondConnection);
         }
+
         if (connection.SupportsShareGroup)
         {
             pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
         }
+
         var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(new MetadataResponse
         {
@@ -1866,6 +1878,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             assignedPartitions = [new TopicPartition("topic", 0)];
         }
+
         typeof(ShareConsumerCoordinator)
             .GetField("_assignedPartitions", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(coordinator, assignedPartitions.ToHashSet());
@@ -2029,6 +2042,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 await BeforeWrite(cancellationToken);
             }
+
             cancellationToken.ThrowIfCancellationRequested();
             context.MarkWriteStarted();
             return await SendCoreAsync<TRequest, TResponse>(request, apiVersion, context.ResponseCancellationToken);
@@ -2052,6 +2066,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 return SendAfterWriteWaitAsync<TRequest, TResponse>(request, apiVersion, requestWriteStarted, cancellationToken);
             }
+
             cancellationToken.ThrowIfCancellationRequested();
             requestWriteStarted();
             return SendCoreAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
@@ -2089,6 +2104,7 @@ public sealed partial class ShareConsumerRenewalTests
                 OnSend?.Invoke();
                 return AwaitMetadataAsync<TResponse>(MetadataHandler(cancellationToken));
             }
+
             if (request is ShareFetchRequest fetchRequest && ShareFetchHandler is not null)
             {
                 ShareFetchRequest = fetchRequest;
@@ -2096,6 +2112,7 @@ public sealed partial class ShareConsumerRenewalTests
                 OnSend?.Invoke();
                 return AwaitFetchAsync<TResponse>(ShareFetchHandler(fetchRequest, cancellationToken));
             }
+
             if (request is ShareAcknowledgeRequest acknowledgeRequest && ShareAcknowledgeHandler is not null)
             {
                 ShareAcknowledgeRequest = acknowledgeRequest;
@@ -2103,6 +2120,7 @@ public sealed partial class ShareConsumerRenewalTests
                 OnSend?.Invoke();
                 return AwaitAcknowledgementAsync<TResponse>(ShareAcknowledgeHandler(acknowledgeRequest, cancellationToken));
             }
+
             IKafkaResponse response = request switch
             {
                 ShareFetchRequest fetch => Capture(
@@ -2170,6 +2188,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw ShareFetchException;
             }
+
             if (request is ShareAcknowledgeRequest { ShareSessionEpoch: ShareSessionManager.CloseEpoch }
                 && DelayedFinalAcknowledgement is { } delayed)
             {

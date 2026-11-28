@@ -43,6 +43,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         {
             builder.WithValueSerializer(new Dekaf.Serialization.Json.JsonSerializer<TestOrder>(typeInfo));
         }
+
         await using var producer = await builder.BuildAsync(cancellationToken);
         await producer.ProduceAsync(new ProducerMessage<string, TestOrder>
         {
@@ -83,6 +84,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         {
             _ = await innerRegistry.PrepareAsync(topic, new TestOrder(), cancellationToken: cancellationToken);
         }
+
         ISerializer<TestOrder> inner = schemaRegistry
             ? innerRegistry
             : new Dekaf.Serialization.Json.JsonSerializer<TestOrder>();
@@ -125,6 +127,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             consumed = message.Value;
             break;
         }
+
         await Assert.That(consumed).IsNotNull();
         var offset = schemaRegistry ? 5 : 0;
         using var outerDocument = JsonDocument.Parse(consumed!.AsMemory(offset));

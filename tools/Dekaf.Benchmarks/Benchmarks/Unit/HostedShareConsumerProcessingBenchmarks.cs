@@ -64,13 +64,16 @@ public class HostedShareConsumerProcessingBenchmarks
                 {
                     throw new TimeoutException("The hosted handler did not start.");
                 }
+
                 _handler.Complete();
             }
         }
+
         if (!await _consumer.Completed.WaitAsync(30_000) || _consumer.Accepted - before != count)
         {
             throw new InvalidOperationException("Every supplied record must be processed and accepted.");
         }
+
         return _consumer.Accepted;
     }
 
@@ -150,6 +153,7 @@ public class HostedShareConsumerProcessingBenchmarks
                 {
                     yield return _record;
                 }
+
                 Completed.Signal();
             }
         }
@@ -159,6 +163,7 @@ public class HostedShareConsumerProcessingBenchmarks
             {
                 throw new InvalidOperationException("The success fixture must only accept records.");
             }
+
             Accepted++;
         }
         public ValueTask CommitAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;

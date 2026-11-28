@@ -22,6 +22,7 @@ public class KeyedConsumerWorkloadTests
                 }
             }
         }
+
         pass.ValidateComplete();
         if (!stop.IsCancellationRequested || tracker.MessageCount != 128)
         {
@@ -85,6 +86,7 @@ public class KeyedConsumerWorkloadTests
                 pass.Complete(index, 8);
             }
         }
+
         await Assert.That(stop.IsCancellationRequested).IsFalse();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
         {
@@ -130,6 +132,7 @@ public class KeyedConsumerWorkloadTests
         {
             await Assert.That(first.AsSpan(start, 16).SequenceEqual(other.AsSpan(start, 16))).IsTrue();
         }
+
         await Assert.That(first.AsSpan().SequenceEqual(other)).IsFalse();
     }
 

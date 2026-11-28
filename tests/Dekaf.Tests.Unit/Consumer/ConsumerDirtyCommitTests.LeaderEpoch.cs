@@ -75,6 +75,7 @@ public sealed partial class ConsumerDirtyCommitTests
         {
             await Assert.That(GetCommittedOffsets(requests[1])).IsEquivalentTo([stored]);
         }
+
         await Assert.That(GetDirtyStoredOffsets(consumer)).IsEmpty();
     }
 }

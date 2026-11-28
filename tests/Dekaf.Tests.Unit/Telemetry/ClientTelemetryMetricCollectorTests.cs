@@ -21,6 +21,7 @@ public sealed class ClientTelemetryMetricCollectorTests
             await Assert.That(Metric(snapshot, prefix + "avg").Value).IsGreaterThanOrEqualTo(0d);
             await Assert.That(Metric(snapshot, prefix + "max").Unit).IsEqualTo("ms");
         }
+
         await Assert.That(snapshot.Metrics.Any(m => m.Name.Contains(".node.", StringComparison.Ordinal))).IsFalse();
     }
 

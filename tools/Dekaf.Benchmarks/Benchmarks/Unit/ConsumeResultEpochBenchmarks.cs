@@ -18,6 +18,7 @@ public class ConsumeResultEpochBenchmarks
         {
             _epochs[index] = index % 4 == 0 ? null : index - 512;
         }
+
         ConstructBatch();
         Validate();
     }
@@ -42,6 +43,7 @@ public class ConsumeResultEpochBenchmarks
             ref readonly var record = ref _records[index];
             total += record.LeaderEpoch.GetValueOrDefault() + record.ProcessingIndex;
         }
+
         return total;
     }
 

@@ -52,6 +52,7 @@ public class ShareConsumerTelemetryParsingBenchmarks
             {
                 continue;
             }
+
             metrics.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(metrics, [MetricPrefixes]);
             metrics.GetType().GetMethod("FetchStarted", BindingFlags.Instance | BindingFlags.NonPublic)!

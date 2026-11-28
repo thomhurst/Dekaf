@@ -51,6 +51,7 @@ internal static class BenchmarkJobSelection
             {
                 return Resolve(argument[longPrefix.Length..]);
             }
+
             if (argument.StartsWith(shortPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 return Resolve(argument[shortPrefix.Length..]);

@@ -27,6 +27,7 @@ public class TransactionResponseArrayBoundsBenchmarks
             writer.WriteUnsignedVarInt(1);
             writer.WriteUnsignedVarInt(0);
         }
+
         writer.WriteUnsignedVarInt(0);
         _deleteRecordsPayload = buffer.WrittenMemory;
 

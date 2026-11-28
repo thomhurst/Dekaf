@@ -17,6 +17,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
         {
             throw new ArgumentException("Follower recovery requires the three-broker rack-aware environment.", nameof(options));
         }
+
         var servers = options.BootstrapServers.Split(',');
         const int connections = 3;
         const string clientId = "stress-follower-recovery";
@@ -53,6 +54,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
             partitions[p] = new TopicPartition(options.Topic, p);
             assignments[p] = new TopicPartitionOffset(options.Topic, p, 0);
         }
+
         consumer.IncrementalAssign(assignments);
         FollowerRecoverySnapshot? measured = null;
 
@@ -87,6 +89,7 @@ internal sealed class ConsumerFollowerRecoveryStressTest : IStressTestScenario
                     {
                         throughput.RecordError(new InvalidOperationException(oracle.LastViolation), "follower recovery correctness");
                     }
+
                     if (measured.InjectedFaults == 0 || measured.MatchingLeaderResponses + measured.LeaderResponsesAfterVerifiedProgress == 0
                         || measured.CompletePasses == 0
                         || (throughput.Warmup is not null && measured.MatchingLeaderResponses == 0))

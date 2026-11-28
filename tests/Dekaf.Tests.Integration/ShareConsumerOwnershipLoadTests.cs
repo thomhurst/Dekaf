@@ -84,6 +84,7 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
                     consumer.Acknowledge(record, AcknowledgeType.Accept);
                     await AssertPayloadAsync(retained, retainedId, payloadSize);
                 }
+
                 if (received.Count == (round + 1) * recordsPerRound)
                 {
                     break;

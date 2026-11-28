@@ -91,6 +91,7 @@ public class ConsumeOneStringSerdeBenchmarks
                     HeaderCount = 0,
                 };
             }
+
             _batchRecords[b] = records;
         }
 

@@ -43,10 +43,12 @@ public class ShareConsumerIdleAssignmentBenchmarks
             await consumer.Setup();
             consumer.PrepareIdlePolling(Batch);
         }
+
         if (await AssignmentArrival() != ConsumerCount)
         {
             throw new InvalidOperationException("Assignment arrival lost a consumer delivery.");
         }
+
         foreach (var consumer in _consumers)
         {
             consumer.PublishEmptyAssignment();
@@ -60,10 +62,12 @@ public class ShareConsumerIdleAssignmentBenchmarks
         {
             _pending[index] = _consumers[index].BeginIdleRound();
         }
+
         foreach (var consumer in _consumers)
         {
             consumer.PublishIdleAssignment();
         }
+
         var delivered = 0;
         for (var index = 0; index < _pending.Length; index++)
         {
@@ -72,6 +76,7 @@ public class ShareConsumerIdleAssignmentBenchmarks
                 delivered++;
             }
         }
+
         return delivered;
     }
 

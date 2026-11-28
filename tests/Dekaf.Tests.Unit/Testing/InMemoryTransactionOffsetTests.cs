@@ -74,11 +74,13 @@ public sealed class InMemoryTransactionOffsetTests
             await aborted.ProduceAsync(Message(0, "aborted"));
             await aborted.AbortAsync();
         }
+
         await using (var committed = producer.BeginTransaction())
         {
             await committed.ProduceAsync(Message(0, "committed"));
             await committed.CommitAsync();
         }
+
         await using var consumer = new InMemoryConsumer<string, string>(cluster,
             new InMemoryConsumerOptions { IsolationLevel = isolationLevel });
         consumer.Assign(Partition);
@@ -120,6 +122,7 @@ public sealed class InMemoryTransactionOffsetTests
                 await transaction.AbortAsync();
             }
         }
+
         await using var consumer = new InMemoryConsumer<string, string>(cluster,
             new InMemoryConsumerOptions { IsolationLevel = isolationLevel });
         consumer.Assign(Partition);
@@ -198,6 +201,7 @@ public sealed class InMemoryTransactionOffsetTests
                 await transaction.CommitAsync();
             }
         }
+
         if (readCommitted)
         {
             await using var admin = new InMemoryAdminClient(cluster);
@@ -207,10 +211,12 @@ public sealed class InMemoryTransactionOffsetTests
                     [ConfigAlter.Set("share.isolation.level", "read_committed")]
             });
         }
+
         if (withFault)
         {
             cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.ShareConsume)).Release();
         }
+
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-markers" });
         consumer.Subscribe(Partition.Topic);
@@ -223,6 +229,7 @@ public sealed class InMemoryTransactionOffsetTests
             consumer.Acknowledge(record,
                 releaseFirst && record.Offset == firstOffset ? AcknowledgeType.Release : AcknowledgeType.Accept);
         }
+
         long[] expected = readCommitted ? [2L, 6L] : [0L, 2L, 4L, 6L];
         await Assert.That(offsets).IsEquivalentTo(expected);
         await consumer.CommitAsync();

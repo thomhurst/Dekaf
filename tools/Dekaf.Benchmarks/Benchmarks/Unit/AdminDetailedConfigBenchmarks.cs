@@ -50,6 +50,7 @@ public class AdminDetailedConfigBenchmarks
             {
                 scoped = [resources[id - 1]];
             }
+
             connections.Add(id, new Connection(id, metadata,
                 new()
                 {
@@ -70,6 +71,7 @@ public class AdminDetailedConfigBenchmarks
                     }).ToArray()
                 }));
         }
+
         var pool = new Pool(connections);
         var manager = new MetadataManager(pool, ["localhost:9092"]);
         manager.Metadata.Update(metadata);

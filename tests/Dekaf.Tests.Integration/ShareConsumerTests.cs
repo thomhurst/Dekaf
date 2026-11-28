@@ -68,6 +68,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(values.Length);
     }
 
@@ -100,6 +101,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 Value = values[index]
             });
         }
+
         await producer.FlushAsync();
 
         var received = new HashSet<int>();
@@ -116,6 +118,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(messageCount);
         await consumer.CloseAsync(timeout.Token);
     }
@@ -381,6 +384,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 {
                     return;
                 }
+
                 var offsets = results[0].Offsets;
                 callbackIndexed = new long[offsets.Length];
                 callbackEnumerated = new long[offsets.Length];
@@ -388,6 +392,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 {
                     callbackIndexed[index] = offsets[index];
                 }
+
                 var enumeratedCount = 0;
                 foreach (var offset in offsets)
                 {
@@ -409,6 +414,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
                 break;
             }
         }
+
         await Assert.That(received.Count).IsEqualTo(messageCount);
         received.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));
 
@@ -417,6 +423,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         {
             consumer.Acknowledge(received[index], AcknowledgeType.Accept);
         }
+
         await consumer.CommitAsync(timeout.Token);
         await Assert.That(outcomes).HasSingleItem();
         var firstOutcome = outcomes![0];
@@ -431,6 +438,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         {
             consumer.Acknowledge(received[index], AcknowledgeType.Accept);
         }
+
         await consumer.CommitAsync(timeout.Token);
         await Assert.That(outcomes).HasSingleItem();
         var secondOutcome = outcomes![0];

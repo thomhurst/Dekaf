@@ -172,6 +172,7 @@ public sealed class ConsumerLastFetchedEpochTests
                 {
                     break;
                 }
+
                 epoch = segment.Epoch;
                 endOffset = segment.EndOffset;
             }

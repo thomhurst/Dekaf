@@ -46,6 +46,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             {
                 await context.Database.EnsureCreatedAsync();
             }
+
             var ownerServices = owner.GetServices<IHostedService>().ToArray();
             var writerServices = writer.GetServices<IHostedService>().ToArray();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -55,11 +56,13 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     await service.StartAsync(deadline.Token);
                 }
+
                 await ownerTime.Scheduled.Reader.ReadAsync(deadline.Token);
                 foreach (var service in writerServices)
                 {
                     await service.StartAsync(deadline.Token);
                 }
+
                 await writerTime.Scheduled.Reader.ReadAsync(deadline.Token);
                 await ownerTransport.Listening.Task.WaitAsync(deadline.Token);
                 await writerTransport.Listening.Task.WaitAsync(deadline.Token);
@@ -72,6 +75,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     context.AddOutboxMessage(topic, "remote", "committed", Serializers.String, Serializers.String, bucketCount: 1);
                     await context.SaveChangesAsync(deadline.Token);
                 }
+
                 await using var consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId($"outbox-remote-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
@@ -93,6 +97,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     await writerServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
+
                 for (var index = ownerServices.Length - 1; index >= 0; index--)
                 {
                     await ownerServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -134,6 +139,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 incoming.Writer.TryWrite(bucket);
                 peer.Writer.TryWrite(bucket);
             }
+
             return default;
         }
         public async Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default)
@@ -173,6 +179,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             {
                 await context.Database.EnsureCreatedAsync();
             }
+
             var relay = provider.GetServices<IHostedService>().OfType<OutboxRelayService>().Single();
             await relay.StartAsync(CancellationToken.None);
             try
@@ -185,6 +192,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     await context.SaveChangesAsync();
                     await transaction.RollbackAsync();
                 }
+
                 await using (var context = await factory.CreateDbContextAsync())
                 {
                     await using var transaction = await context.Database.BeginTransactionAsync();
@@ -236,6 +244,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             {
                 await context.Database.EnsureCreatedAsync();
             }
+
             var leavingServices = leaving.GetServices<IHostedService>().ToArray();
             var survivorServices = survivor.GetServices<IHostedService>().ToArray();
             var leavingStopped = false;
@@ -245,17 +254,20 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     await service.StartAsync(CancellationToken.None);
                 }
+
                 await WaitForConditionAsync(() => OwnedBy("a-leaving") == BucketCount, TimeSpan.FromSeconds(30));
                 foreach (var service in survivorServices)
                 {
                     await service.StartAsync(CancellationToken.None);
                 }
+
                 await WaitForConditionAsync(() => OwnedBy("b-survivor") == BucketCount / 2, TimeSpan.FromSeconds(30));
 
                 for (var index = leavingServices.Length - 1; index >= 0; index--)
                 {
                     await leavingServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
+
                 leavingStopped = true;
 
                 // The lease lasts far longer than this wait, so only the release can free
@@ -277,6 +289,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                             CreatedAtUtc = DateTimeOffset.UtcNow
                         });
                     }
+
                     await context.SaveChangesAsync();
                 }
 
@@ -304,6 +317,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     await survivorServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
+
                 if (!leavingStopped)
                 {
                     for (var index = leavingServices.Length - 1; index >= 0; index--)
@@ -361,10 +375,12 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     context.AddOutboxMessage(topic, "hot", index.ToString(), Serializers.String, Serializers.String,
                         bucketCount: 2, partition: 0);
                 }
+
                 context.AddOutboxMessage(topic, "quiet", "quiet", Serializers.String, Serializers.String,
                     bucketCount: 2, partition: 1);
                 await context.SaveChangesAsync();
             }
+
             var store = new DrainObservedStore(new EfCoreOutboxStore<OutboxContext>(factory), hotRows + 1);
             await using var publisher = new DekafOutboxPublisher(OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
                 builder => builder.WithBootstrapServers(KafkaContainer.BootstrapServers), null).Build());
@@ -401,11 +417,13 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     {
                         quietReceived++;
                     }
+
                     if (hotReceived + quietReceived == hotRows + 1)
                     {
                         break;
                     }
                 }
+
                 await Assert.That(hotReceived).IsEqualTo(hotRows);
                 await Assert.That(quietReceived).IsEqualTo(1);
             }
@@ -482,6 +500,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 {
                     owner.Scheduled.Writer.TryWrite(dueTime);
                 }
+
                 return true;
             }
             public void Dispose()
@@ -548,6 +567,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             {
                 return;
             }
+
             foreach (var tag in tags)
             {
                 if (tag.Key == "outbox.name" && Equals(tag.Value, "outbox-integration"))
@@ -636,6 +656,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await store.RenewalObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
                 await Assert.That(store.PeerBuckets).IsEmpty();
             }
+
             for (var i = 0; i < 5; i++)
             {
                 await Assert.That(messages[i].Key).IsEqualTo("order-1");
@@ -806,6 +827,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 }, cancellationToken);
                 RenewalObserved.SetResult();
             }
+
             return renewed;
         }
     }

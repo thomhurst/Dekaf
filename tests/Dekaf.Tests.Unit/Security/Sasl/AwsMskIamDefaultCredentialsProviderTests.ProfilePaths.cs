@@ -61,6 +61,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             Environment.SetEnvironmentVariable(overrideCredentials ? "AWS_SHARED_CREDENTIALS_FILE" : "AWS_CONFIG_FILE",
                 Path.Combine(home.DirectoryPath, "missing-override"));
         }
+
         using var http = CreateProfileHttpClient();
         var provider = new AwsMskIamDefaultCredentialsProvider(http, userProfileDirectory: home.DirectoryPath);
 

@@ -66,6 +66,7 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
                 {
                     ConnectionAttempts.Add(id);
                 }
+
                 return Connect(id, token);
             });
         _metadata = metadataOptions is null
@@ -101,6 +102,7 @@ internal sealed class ProducerInitializationHarness : IAsyncDisposable
                 });
             Connections.Add(broker.NodeId, connection);
         }
+
         Producer = new KafkaProducer<string, string>(new ProducerOptions
         {
             BootstrapServers = ["localhost:9092"],

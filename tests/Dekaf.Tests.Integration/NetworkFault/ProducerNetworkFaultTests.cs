@@ -200,6 +200,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             {
                 _ = await transaction.ProduceAsync(topic, "key", value, cancellationToken);
             }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -214,6 +215,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         {
             await Assert.That(string.Join(',', visibleFirst)).IsEqualTo(string.Join(',', firstTransaction));
         }
+
         await Assert.That(visible.Count).IsEqualTo(visibleFirst.Length + visibleSecond.Length);
     }
 

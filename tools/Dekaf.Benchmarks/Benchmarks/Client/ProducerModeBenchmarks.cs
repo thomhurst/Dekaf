@@ -90,6 +90,7 @@ public class ProducerModeBenchmarks
         {
             await producer.FireAsync(topic, PreAllocatedKeys[i % PreAllocatedKeys.Length], "warmup").ConfigureAwait(false);
         }
+
         await producer.FlushAsync().ConfigureAwait(false);
 
         // Let GC settle
@@ -106,11 +107,13 @@ public class ProducerModeBenchmarks
             await _nonIdempotentLeader.FlushAsync(cts.Token).ConfigureAwait(false);
         }
         catch { }
+
         try
         {
             await _nonIdempotentAll.FlushAsync(cts.Token).ConfigureAwait(false);
         }
         catch { }
+
         try
         {
             await _idempotentAll.FlushAsync(cts.Token).ConfigureAwait(false);

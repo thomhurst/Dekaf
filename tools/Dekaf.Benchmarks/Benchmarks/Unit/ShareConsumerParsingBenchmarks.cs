@@ -136,6 +136,7 @@ public class ShareConsumerParsingBenchmarks
                 var header = record.Headers[index];
                 headers[index] = new Header(header.Key, header.IsValueNull ? null : header.Value.ToArray());
             }
+
             _retained.Add(new ShareConsumeResult<int, int>
             {
                 Topic = record.Topic,
@@ -148,6 +149,7 @@ public class ShareConsumerParsingBenchmarks
                 DeliveryCount = record.DeliveryCount
             });
         }
+
         _releaseSynchronous();
         Validate(ParsePrepared());
         _releasePrepared();
@@ -242,10 +244,12 @@ public class ShareConsumerParsingBenchmarks
                 {
                     break;
                 }
+
                 await _coldConsumer.PrepareDeserializerAsync(pending, CancellationToken.None);
                 hasRetainedKey = pending.HasRetainedKey;
                 retainedKey = pending.RetainedKey;
             }
+
             return Traverse(records);
         }
         finally
@@ -273,6 +277,7 @@ public class ShareConsumerParsingBenchmarks
                 }
             }
         }
+
         return checksum;
     }
 
@@ -291,6 +296,7 @@ public class ShareConsumerParsingBenchmarks
             {
                 throw new InvalidOperationException("Borrowed parsing changed record data, metadata or order.");
             }
+
             var headerIndex = 0;
             foreach (var header in record.Headers)
             {
@@ -305,14 +311,18 @@ public class ShareConsumerParsingBenchmarks
                 {
                     throw new InvalidOperationException("Borrowed parsing changed header bytes, nullability or order.");
                 }
+
                 headerIndex++;
             }
+
             if (headerIndex != HeaderCount)
             {
                 throw new InvalidOperationException("Borrowed parsing changed header cardinality.");
             }
+
             index++;
         }
+
         if (index != RecordCount)
         {
             throw new InvalidOperationException("Borrowed parsing changed acquisition cardinality.");
@@ -336,10 +346,12 @@ public class ShareConsumerParsingBenchmarks
                 {
                     break;
                 }
+
                 await _coldConsumer.PrepareDeserializerAsync(pending, CancellationToken.None);
                 hasRetainedKey = pending.HasRetainedKey;
                 retainedKey = pending.RetainedKey;
             }
+
             Validate(records);
         }
         finally
@@ -368,6 +380,7 @@ public class ShareConsumerParsingBenchmarks
             {
                 throw new InvalidOperationException("The warm deserializer unexpectedly requested preparation.");
             }
+
             return records;
         }
         finally
@@ -392,6 +405,7 @@ public class ShareConsumerParsingBenchmarks
                 }
             }
         }
+
         return checksum;
     }
 
@@ -401,6 +415,7 @@ public class ShareConsumerParsingBenchmarks
         {
             throw new InvalidOperationException("The parser did not return the full acquired batch.");
         }
+
         for (var index = 0; index < records.Count; index++)
         {
             var record = records[index];
@@ -410,6 +425,7 @@ public class ShareConsumerParsingBenchmarks
             {
                 throw new InvalidOperationException("The parser changed record data or metadata.");
             }
+
             if (HeaderCount != 0
                 && (record.Headers[0].Key != "kind" || record.Headers[0].IsValueNull
                     || (record.Headers[0].Value.Length != 1 || record.Headers[0].Value.Span[0] != 42)
@@ -433,6 +449,7 @@ public class ShareConsumerParsingBenchmarks
             {
                 throw new InvalidOperationException("Deserializer context does not match its record.");
             }
+
             return value;
         }
 

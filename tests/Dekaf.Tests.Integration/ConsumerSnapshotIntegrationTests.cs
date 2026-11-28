@@ -427,6 +427,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         {
             records.Add(record);
         }
+
         return records;
     }
 

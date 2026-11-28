@@ -32,11 +32,13 @@ public class CertificateLoadingTests : IDisposable
             }
             catch { /* ignore */ }
         }
+
         try
         {
             Directory.Delete(_tempDir, recursive: true);
         }
         catch { /* ignore */ }
+
         GC.SuppressFinalize(this);
     }
 

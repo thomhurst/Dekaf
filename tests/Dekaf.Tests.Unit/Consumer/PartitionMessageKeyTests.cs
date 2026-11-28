@@ -48,12 +48,14 @@ public sealed class PartitionMessageKeyTests
                 {
                     throw new InvalidOperationException("Equal keys overlapped or arrived out of order.");
                 }
+
                 try
                 {
                     if (record.Offset < 2)
                     {
                         await release.Task.WaitAsync(cancellationToken);
                     }
+
                     last[key]++;
                     context.MarkProcessed(record);
                 }
@@ -68,6 +70,7 @@ public sealed class PartitionMessageKeyTests
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(key.Length - 32), offset % keyCount);
             lane.TryEnqueueForTest(Message(offset, key));
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
@@ -252,6 +255,7 @@ public sealed class PartitionMessageKeyTests
                         differentStarted.TrySetResult();
                         break;
                 }
+
                 context.MarkProcessed(records[0]);
             });
         var running = dispatcher.RunAsync(timeout.Token).AsTask();
@@ -317,6 +321,7 @@ public sealed class PartitionMessageKeyTests
                     started.TrySetResult();
                     await release.Task.WaitAsync(cancellationToken);
                 }
+
                 context.MarkProcessed(records[0]);
             });
         for (var offset = 0; offset < 4; offset++)
@@ -326,6 +331,7 @@ public sealed class PartitionMessageKeyTests
                 key, false, default, false, null, 0, TimestampType.CreateTime, null,
                 deserializer, Serializers.String));
         }
+
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
@@ -338,6 +344,7 @@ public sealed class PartitionMessageKeyTests
             release.TrySetResult();
             await running;
         }
+
         await Assert.That(offsets.SequenceEqual([0L, 1L, 2L, 3L])).IsTrue();
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(4);
     }
@@ -363,6 +370,7 @@ public sealed class PartitionMessageKeyTests
                 {
                     throw expected;
                 }
+
                 cancellation.Cancel();
                 return default;
             });
@@ -378,6 +386,7 @@ public sealed class PartitionMessageKeyTests
         {
             observed = error;
         }
+
         await Assert.That(calls).IsEqualTo(1);
         await Assert.That(fail ? ReferenceEquals(observed, expected) : observed is OperationCanceledException).IsTrue();
         await Assert.That(lane.GetCommitOffset()).IsNull();

@@ -121,6 +121,7 @@ public static class Program
         {
             KeyedConsumerWorkload.Validate(options.KeyedShape, options.Partitions, options.KeyedRecordsPerPartition, options.MessageSizeBytes);
         }
+
         Console.WriteLine("Dekaf Stress Test Runner");
         Console.WriteLine($"Duration: {options.DurationMinutes} minutes");
         Console.WriteLine($"Message Size: {options.MessageSizeBytes} bytes");
@@ -141,6 +142,7 @@ public static class Program
                 : $"Soak target rate: {options.SoakMessagesPerSecond:N0} msg/s");
             Console.WriteLine($"Resource sample interval: {options.ResourceSampleIntervalSeconds:N0} seconds");
         }
+
         Console.WriteLine($"Producer delivery diagnostics: {(options.EnableProducerDeliveryDiagnostics ? "enabled" : "disabled")}");
         Console.WriteLine($"Consumer fetch diagnostics: {(options.EnableConsumerFetchDiagnostics ? "enabled (adds Dekaf-only overhead)" : "disabled")}");
         Console.WriteLine($"Dekaf client logs: {StressClientLogging.MinimumLevel}+ " +
@@ -162,6 +164,7 @@ public static class Program
         {
             Console.WriteLine("Adaptive connections: requested but pinned for this multi-connection pass");
         }
+
         Console.WriteLine(new string('-', 50));
 
         Directory.CreateDirectory(options.OutputPath);
@@ -349,6 +352,7 @@ public static class Program
                 {
                     result.Client = "Dekaf (adaptive)";
                 }
+
                 results.Add(result);
 
                 GC.Collect();
@@ -377,6 +381,7 @@ public static class Program
                 {
                     result.Client = $"Dekaf ({connectionsPerBroker}conn)";
                 }
+
                 results.Add(result);
 
                 GC.Collect();
@@ -1047,6 +1052,7 @@ public static class Program
                     {
                         throw new ArgumentException("--brokers must be at least 1");
                     }
+
                     break;
                 case "--connections-per-broker":
                     options.ConnectionsPerBroker = int.Parse(args[++i]);
@@ -1054,6 +1060,7 @@ public static class Program
                     {
                         throw new ArgumentException("--connections-per-broker must be at least 1");
                     }
+
                     break;
                 case "--seed-messages":
                     options.SeedMessages = int.Parse(args[++i]);
@@ -1061,6 +1068,7 @@ public static class Program
                     {
                         throw new ArgumentException("--seed-messages must be at least 1");
                     }
+
                     break;
                 case "--roundtrip-steady-seconds":
                     options.RoundTripSteadySeconds = ParsePositiveInt(args[++i], "--roundtrip-steady-seconds");
@@ -1083,6 +1091,7 @@ public static class Program
                     {
                         options.AllowedFailureWindows.Add(window);
                     }
+
                     break;
                 case "--fault-duration-seconds":
                     options.FaultDurationSeconds = ParsePositiveInt(args[++i], "--fault-duration-seconds");
@@ -1111,6 +1120,7 @@ public static class Program
                     {
                         throw new ArgumentException("--soak-minimum-samples must be at least 2");
                     }
+
                     break;
                 case "--max-working-set-slope-mib-per-hour":
                     options.MaxWorkingSetSlopeMibPerHour = ParseNonNegativeDouble(args[++i], arg);

@@ -49,6 +49,7 @@ public class MpscFetchBufferTimeoutBenchmarks
             {
                 throw new InvalidOperationException("Cancellation source could not be reset.");
             }
+
             _cancellationToken = _cancellationSource.Token;
         }
 
@@ -114,6 +115,7 @@ public class MpscFetchBufferSignalBenchmarks
             {
                 throw new InvalidOperationException("Read wait did not complete within five seconds.");
             }
+
             spin.SpinOnce();
         }
 

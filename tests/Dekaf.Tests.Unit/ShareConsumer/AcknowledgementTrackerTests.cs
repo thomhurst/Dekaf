@@ -34,6 +34,7 @@ public class AcknowledgementTrackerTests
         {
             tracker.ReleaseUndeliveredRecords(partition, 10, 19);
         }
+
         tracker.TrackGapRecords(partition, 12, 13);
         tracker.TrackGapRecords(partition, 16, 16);
         tracker.TrackDeliveredRecords(partition, 20, 20);
@@ -52,6 +53,7 @@ public class AcknowledgementTrackerTests
                 types.Add(offset, batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))));
             }
         }
+
         var gap = (byte)AcknowledgeType.Gap;
         var release = (byte)AcknowledgeType.Release;
         await Assert.That(types).IsEquivalentTo(new Dictionary<long, byte>
@@ -139,6 +141,7 @@ public class AcknowledgementTrackerTests
         {
             tracker.TrackGapRecords(partition, batch * 5 + 4, batch * 5 + 4);
         }
+
         for (var batch = 0; batch < Batches; batch++)
         {
             for (var record = 0; record < 4; record++)
@@ -159,8 +162,10 @@ public class AcknowledgementTrackerTests
                 await Assert.That(batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))))
                     .IsEqualTo((byte)expected);
             }
+
             next = batch.LastOffset + 1;
         }
+
         await Assert.That(next).IsEqualTo(Batches * 5L);
     }
 
@@ -176,6 +181,7 @@ public class AcknowledgementTrackerTests
         {
             tracker.TrackGapRecords(partition, batch * 5 + 4, batch * 5 + 4);
         }
+
         tracker.TrackGapRecords(partition, 1_000, 1_000_000);
         for (var batch = 0; batch < Batches; batch++)
         {
@@ -184,6 +190,7 @@ public class AcknowledgementTrackerTests
                 tracker.TrackDeliveredRecords(partition, batch * 5 + record, batch * 5 + record);
             }
         }
+
         for (var offset = 0L; offset < Batches * 5; offset++)
         {
             if (offset % 5 != 4)
@@ -191,6 +198,7 @@ public class AcknowledgementTrackerTests
                 tracker.Acknowledge(partition, offset, offset % 3 == 0 ? AcknowledgeType.Reject : AcknowledgeType.Accept);
             }
         }
+
         tracker.Acknowledge(partition, 500_000, AcknowledgeType.Release, requireTracked: false);
         tracker.Acknowledge(partition, 2_000_000, AcknowledgeType.Release, requireTracked: false);
         tracker.Acknowledge(partition, 2_000_001, AcknowledgeType.Reject, requireTracked: false);
@@ -207,17 +215,20 @@ public class AcknowledgementTrackerTests
             {
                 continue;
             }
+
             for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
             {
                 types.Add(offset, batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))));
             }
         }
+
         for (var offset = 0L; offset < Batches * 5; offset++)
         {
             var expected = offset % 5 == 4 ? AcknowledgeType.Gap
                 : offset % 3 == 0 ? AcknowledgeType.Reject : AcknowledgeType.Accept;
             await Assert.That(types[offset]).IsEqualTo((byte)expected);
         }
+
         await Assert.That(types[2_000_000]).IsEqualTo((byte)AcknowledgeType.Release);
         await Assert.That(types[2_000_001]).IsEqualTo((byte)AcknowledgeType.Reject);
 
@@ -286,6 +297,7 @@ public class AcknowledgementTrackerTests
                     (byte)(batch.FirstOffset + index == 150 ? outcome : AcknowledgeType.Release));
             }
         }
+
         await Assert.That(release.AcknowledgeTypes).IsEquivalentTo(new byte[] { 2 });
     }
 
@@ -303,6 +315,7 @@ public class AcknowledgementTrackerTests
         {
             tracker.TrackDeliveredRecords(new TopicPartition("first", index), 10, 12);
         }
+
         var original = tracker.Flush();
 
         tracker.TrackDeliveredRecords(second, 40, 42);
@@ -336,8 +349,10 @@ public class AcknowledgementTrackerTests
             {
                 tracker.TrackDeliveredRecords(new TopicPartition("previous", index), 0, 0);
             }
+
             tracker.Flush();
         }
+
         var valid = new TopicPartition("valid", 0);
         var oversized = new TopicPartition("oversized", 1);
         tracker.TrackDeliveredRecords(valid, 0, 0);

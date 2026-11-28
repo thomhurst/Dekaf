@@ -742,6 +742,7 @@ public sealed partial class ClientTelemetryManagerTests
             {
                 await ShareConsumer.DisposeAsync();
             }
+
             await Manager.DisposeAsync().ConfigureAwait(false);
             await _metadataManager.DisposeAsync().ConfigureAwait(false);
             await _pool.DisposeAsync().ConfigureAwait(false);

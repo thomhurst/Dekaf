@@ -95,6 +95,7 @@ public class ShareConsumerPollBenchmarks
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = encodedValue.WrittenMemory };
         }
+
         var bytes = new ArrayBufferWriter<byte>();
         for (var index = 0; index < BatchCount; index++)
         {
@@ -106,6 +107,7 @@ public class ShareConsumerPollBenchmarks
             };
             batch.Write(bytes);
         }
+
         var totalRecords = checked(RecordCount * BatchCount);
         var acquired = ShareAcquisitionFixture.Create(1000, totalRecords, AcquisitionShape);
         var offsets = ShareAcquisitionFixture.Offsets(acquired);
@@ -173,12 +175,14 @@ public class ShareConsumerPollBenchmarks
         {
             expected += offset + 42;
         }
+
         var borrowedChecksum = ReplayChunkSize != 0 ? await PollBorrowedChunkedRenewalCycle()
             : RenewalMode ? await PollBorrowedRenewalCycle() : await PollBorrowedBatch();
         if (await PollCompatibilityBatch() != expected || borrowedChecksum != expected)
         {
             throw new InvalidOperationException("Polling changed the acquired records.");
         }
+
         if (CompatibilityMaxPollRecords != 0 && CompatibilityMaxPollRecords < _acquiredRecordCount
             && _connection.AcknowledgeRequests == 0)
         {
@@ -197,12 +201,15 @@ public class ShareConsumerPollBenchmarks
             {
                 _connection.CompletePendingFetch();
             }
+
             if (!await next)
             {
                 throw new InvalidOperationException("Polling ended before the batch was delivered.");
             }
+
             checksum += _records.Current.Offset + _records.Current.Value;
         }
+
         return checksum;
     }
 
@@ -217,15 +224,18 @@ public class ShareConsumerPollBenchmarks
             {
                 _connection.CompletePendingFetch();
             }
+
             if (!await next)
             {
                 throw new InvalidOperationException("Batch polling ended before delivery.");
             }
+
             foreach (var record in _batches.Current)
             {
                 checksum += record.Offset + record.Value;
             }
         }
+
         return checksum;
     }
 
@@ -236,21 +246,25 @@ public class ShareConsumerPollBenchmarks
         {
             _connection.CompletePendingFetch();
         }
+
         if (!await next)
         {
             throw new InvalidOperationException("Batch polling ended before delivery.");
         }
+
         long checksum = 0;
         foreach (var record in _batches.Current)
         {
             checksum += record.Offset + record.Value;
             _batches.Current.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         await _borrowed.CommitAsync();
         if (!await _batches.MoveNextAsync())
         {
             throw new InvalidOperationException("Renewal replay ended before delivery.");
         }
+
         var acknowledged = 0;
         foreach (var record in _batches.Current)
         {
@@ -258,21 +272,26 @@ public class ShareConsumerPollBenchmarks
             {
                 break; // Leave the last renewal active while earlier Accepts are pending.
             }
+
             _batches.Current.Acknowledge(record);
         }
+
         var commitsBeforeReplay = _connection.AcknowledgeRequests;
         if (!await _batches.MoveNextAsync())
         {
             throw new InvalidOperationException("Unread renewal was lost.");
         }
+
         if (_connection.AcknowledgeRequests != commitsBeforeReplay + 1)
         {
             throw new InvalidOperationException("Pending replay dispositions were not sent.");
         }
+
         foreach (var record in _batches.Current)
         {
             _batches.Current.Acknowledge(record);
         }
+
         return checksum;
     }
 
@@ -285,15 +304,18 @@ public class ShareConsumerPollBenchmarks
             {
                 _connection.CompletePendingFetch();
             }
+
             if (!await next)
             {
                 throw new InvalidOperationException("Batch polling ended before acquisition.");
             }
+
             foreach (var record in _batches.Current)
             {
                 _batches.Current.Acknowledge(record, AcknowledgeType.Renew);
             }
         }
+
         await _borrowed.CommitAsync();
 
         var replayed = 0;
@@ -304,10 +326,12 @@ public class ShareConsumerPollBenchmarks
             {
                 throw new InvalidOperationException("Renewal replay ended before completion.");
             }
+
             if (_batches.Current.Count > ReplayChunkSize)
             {
                 throw new InvalidOperationException("Renewal replay exceeded its poll budget.");
             }
+
             foreach (var record in _batches.Current)
             {
                 checksum += record.Offset + record.Value;
@@ -315,11 +339,13 @@ public class ShareConsumerPollBenchmarks
                 replayed++;
             }
         }
+
         await _borrowed.CommitAsync();
         if (replayed != _acquiredRecordCount)
         {
             throw new InvalidOperationException("Renewal replay changed acquisition cardinality.");
         }
+
         return checksum;
     }
 
@@ -332,11 +358,13 @@ public class ShareConsumerPollBenchmarks
             {
                 rangeIndex++;
             }
+
             var next = _records.MoveNextAsync();
             if (!next.IsCompleted)
             {
                 _connection.CompletePendingFetch();
             }
+
             if (!await next || _records.Current.Offset != offset || _records.Current.Value != 42
                 || _records.Current.DeliveryCount != acquired[rangeIndex].DeliveryCount)
             {
@@ -353,30 +381,36 @@ public class ShareConsumerPollBenchmarks
             {
                 _connection.CompletePendingFetch();
             }
+
             if (!await next)
             {
                 throw new InvalidOperationException("Borrowed polling lost an acquired batch.");
             }
+
             foreach (var record in _batches.Current)
             {
                 if (recordIndex >= offsets.Length || record.Offset != offsets[recordIndex++])
                 {
                     throw new InvalidOperationException("Borrowed polling changed acquisition order.");
                 }
+
                 while (record.Offset > acquired[rangeIndex].LastOffset)
                 {
                     rangeIndex++;
                 }
+
                 if (record.Value != 42 || record.DeliveryCount != acquired[rangeIndex].DeliveryCount)
                 {
                     throw new InvalidOperationException("Borrowed polling changed record data or delivery count.");
                 }
+
                 if (RenewalMode)
                 {
                     _batches.Current.Acknowledge(record);
                 }
             }
         }
+
         if (recordIndex != offsets.Length)
         {
             throw new InvalidOperationException("Borrowed polling changed acquisition cardinality.");
@@ -414,15 +448,18 @@ public class ShareConsumerPollBenchmarks
         {
             _connection.CompletePendingFetch();
         }
+
         if (!await next)
         {
             throw new InvalidOperationException("No first batch to unsubscribe from.");
         }
+
         _borrowed.Unsubscribe();
         if (PendingReleaseTask.GetValue(_borrowed) is Task pending)
         {
             await pending;
         }
+
         await _batches.DisposeAsync();
         PublishJoinedMembership(_borrowed);
         return _connection.ReleasedOffsets;
@@ -564,6 +601,7 @@ public class ShareConsumerPollBenchmarks
         {
             _connection.PendingMetadata = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+
         _missingLeaderAssignment!.Prepare(metadataDelayMs);
         try
         {
@@ -572,6 +610,7 @@ public class ShareConsumerPollBenchmarks
             {
                 throw new InvalidOperationException("Polling did not inspect the missing leader.");
             }
+
             return delivered;
         }
         finally
@@ -623,6 +662,7 @@ public class ShareConsumerPollBenchmarks
             {
                 throw new InvalidOperationException("Metadata was restored before missing-leader routing completed.");
             }
+
             ObservedMissingLeader = true;
             poll._metadataRestoreTimer!.Change(_delayMs, Timeout.Infinite);
         }
@@ -720,6 +760,7 @@ public class ShareConsumerPollBenchmarks
             {
                 return AwaitMetadataAsync<TResponse>(metadata.Task, token);
             }
+
             if (request is ShareAcknowledgeRequest acknowledge)
             {
                 AcknowledgeRequests++;
@@ -729,6 +770,7 @@ public class ShareConsumerPollBenchmarks
                     {
                         throw new InvalidOperationException("Unsubscribe did not close the broker session.");
                     }
+
                     ReleasedOffsets = 0;
                     foreach (var topic in acknowledge.Topics)
                     {
@@ -759,26 +801,31 @@ public class ShareConsumerPollBenchmarks
                     }
                 }
             }
+
             if (Asynchronous && request is ShareGroupHeartbeatRequest)
             {
                 if (_heartbeatPending)
                 {
                     throw new InvalidOperationException("The fixture allows one pending heartbeat at a time.");
                 }
+
                 _heartbeatCompletion.Reset();
                 _heartbeatPending = true;
                 return new ValueTask<TResponse>((IValueTaskSource<TResponse>)(object)this, _heartbeatCompletion.Version);
             }
+
             if (Asynchronous && request is ShareFetchRequest)
             {
                 if (_pending)
                 {
                     throw new InvalidOperationException("The fixture allows one pending fetch at a time.");
                 }
+
                 _completion.Reset();
                 _pending = true;
                 return new ValueTask<TResponse>((IValueTaskSource<TResponse>)(object)this, _completion.Version);
             }
+
             IKafkaResponse response = request switch
             {
                 ShareGroupHeartbeatRequest => _heartbeat,
@@ -801,6 +848,7 @@ public class ShareConsumerPollBenchmarks
             {
                 throw new InvalidOperationException("Polling suspended without a pending fixture response.");
             }
+
             _pending = false;
             _completion.SetResult(fetch);
         }
@@ -811,6 +859,7 @@ public class ShareConsumerPollBenchmarks
             {
                 return;
             }
+
             _heartbeatPending = false;
             _heartbeatCompletion.SetResult(_heartbeat);
         }

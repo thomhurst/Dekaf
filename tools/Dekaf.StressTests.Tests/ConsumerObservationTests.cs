@@ -35,6 +35,7 @@ public class ConsumerObservationTests
                 {
                     await Task.Delay(10, timeout.Token);
                 }
+
                 if (failAfterDrain)
                 {
                     throw new InvalidOperationException("drain failure");

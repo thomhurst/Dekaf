@@ -43,6 +43,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(100);
         }
+
         await using (var failedParse = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(async () => await failedParse.MoveNextAsync()).Throws<FormatException>();
@@ -100,6 +101,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             await Assert.That(poll.Current.Offset).IsEqualTo(offset);
         }
+
         await Assert.That(async () => await poll.MoveNextAsync()).Throws<FormatException>();
         var outcomes = FlushPendingAcknowledgements(fixture.Consumer);
         await Assert.That(outcomes[new("topic", 0)][0].AcknowledgeTypes)
@@ -161,6 +163,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return new(CreateAcknowledgeResponse((0, ErrorCode.TopicAuthorizationFailed)));
                 }
+
                 acknowledged.TrySetResult();
                 return new(CreateAcknowledgeResponse((0, ErrorCode.None)));
             }
@@ -183,6 +186,7 @@ public sealed partial class ShareConsumerRenewalTests
             typeof(ShareConsumerCoordinator).GetField("_assignedPartitions", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(coordinator, new HashSet<TopicPartition>());
         }
+
         await using (var failed = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator())
         {
             await Assert.That(async () => await failed.MoveNextAsync()).Throws<KafkaException>();
@@ -201,6 +205,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(await pending).IsTrue();
             await Assert.That(retry.Current.Offset).IsEqualTo(200);
         }
+
         await Assert.That(attempts).IsEqualTo(2);
         var released = connection.ShareAcknowledgeRequests[1].Topics[0].Partitions[0].AcknowledgementBatches[0];
         await Assert.That(released.AcknowledgeTypes)
@@ -373,6 +378,7 @@ public sealed partial class ShareConsumerRenewalTests
                 NodeEndpoints = []
             });
         }
+
         await Assert.That(await pending).IsTrue();
         await Assert.That(next.Current.Offset).IsEqualTo(200);
 
@@ -383,6 +389,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(connection.ShareAcknowledgeRequests).IsEmpty();
             await Assert.That(await next.MoveNextAsync()).IsTrue();
         }
+
         await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
         await Assert.That(connection.ShareAcknowledgeRequests[0].ShareSessionEpoch).IsNotEqualTo(0);
         var released = connection.ShareAcknowledgeRequests[0].Topics[0].Partitions[0];

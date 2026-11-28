@@ -266,6 +266,7 @@ public class ShareConsumerHealthCheckTests
             await Assert.That(registrations[name].FailureStatus).IsEqualTo(HealthStatus.Degraded);
             await Assert.That(registrations[name].Tags).IsEquivalentTo([tag]);
         }
+
         await Assert.That(OptionsOf(registrations["consumer"].Factory(provider))).IsSameReferenceAs(consumerOptions);
         await Assert.That(OptionsOf(registrations["producer"].Factory(provider))).IsSameReferenceAs(producerOptions);
         await Assert.That(OptionsOf(registrations["broker"].Factory(provider))).IsSameReferenceAs(brokerOptions);

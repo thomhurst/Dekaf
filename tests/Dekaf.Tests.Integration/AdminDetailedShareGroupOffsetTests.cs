@@ -28,6 +28,7 @@ public sealed class AdminDetailedShareGroupOffsetTests(KafkaTestContainer kafka)
         {
             Console.WriteLine($"Share offset result: {partition}; outcome={result.Outcome}; error={result.ErrorCode}; message={result.ErrorMessage}; exception={result.Exception}");
         }
+
         await Assert.That(results.Count).IsEqualTo(3);
         await Assert.That(results[first].IsSuccess).IsTrue();
         await Assert.That(results[second].IsSuccess).IsTrue();

@@ -63,6 +63,7 @@ public class OutboxDrainBenchmarks
         {
             await _cycle();
         }
+
         return Buckets * RowsPerBucket;
     }
 
@@ -103,6 +104,7 @@ public class OutboxDrainBenchmarks
                         CreatedAtUtc = DateTimeOffset.UnixEpoch
                     };
                 }
+
                 _short[bucket] = [_full[bucket][0]];
             }
         }

@@ -100,6 +100,7 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
             {
                 result.Add(group.GroupId, Response(group.GroupId));
             }
+
             result.Add("group", Response("group"));
             return result;
 

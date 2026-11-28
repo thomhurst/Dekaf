@@ -58,6 +58,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
                 {
                     await allowCommit.Task.WaitAsync(token);
                 }
+
                 context.MarkProcessed(record);
                 var committing = context.CommitProcessedAsync(token);
                 commitQueued.Set();
@@ -70,6 +71,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
                         await releaseFirst.Task.WaitAsync(token);
                     }
                 }
+
                 if (record.Offset == 2)
                 {
                     allCommitted.TrySetResult();
@@ -232,6 +234,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
                 thirdRecordRead.TrySetResult();
                 beforeReturn?.Invoke();
             }
+
             return Serializers.String.Deserialize(data, context);
         }
     }

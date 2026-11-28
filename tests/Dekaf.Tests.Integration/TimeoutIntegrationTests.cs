@@ -334,6 +334,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             using var flushCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await producer.FlushAsync(flushCts.Token).ConfigureAwait(false);
         }
+
         var elapsed = Environment.TickCount64 - startTime;
 
         // Assert - Should complete quickly (< 1 second)

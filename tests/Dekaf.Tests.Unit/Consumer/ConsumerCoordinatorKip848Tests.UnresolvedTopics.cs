@@ -251,6 +251,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 {
                     return ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: false));
                 }
+
                 refreshStarted.TrySetResult();
                 return new ValueTask<MetadataResponse>(firstRefresh.Task);
             },
@@ -384,6 +385,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             topics.Add(CreateTopic("test-topic", testTopicId ?? TestTopicId));
         }
+
         if (includeLateTopic)
         {
             topics.Add(CreateTopic("late-topic", LateTopicId));

@@ -94,6 +94,7 @@ public class SchemaRegistryPreparationBenchmarks
                 static (schemaId, _, _) => Task.FromResult(schemaId),
                 CancellationToken.None).ConfigureAwait(false);
         }
+
         _referencedSchema = CreateReferencedSchema();
         _context = new SerializationContext
         {
@@ -161,6 +162,7 @@ public class SchemaRegistryPreparationBenchmarks
                     Component = SerializationComponent.Value
                 }).ConfigureAwait(false);
         }
+
         _overflowContexts = new SerializationContext[14];
         _overflowContexts[0] = _overflowContextA;
         _overflowContexts[1] = _overflowContextB;
@@ -175,6 +177,7 @@ public class SchemaRegistryPreparationBenchmarks
                 Component = SerializationComponent.Value
             };
         }
+
         for (var index = 0; index < _overflowContexts.Length; index++)
         {
             await _genericOverflowSerializer
@@ -195,6 +198,7 @@ public class SchemaRegistryPreparationBenchmarks
                 static (_, topic, _) => topic,
                 static (_, subject) => new SubjectSchemaIdCache.SubjectSchemaIdCacheValue(subject.Length, null));
         }
+
         for (var index = 0; index < _subjectTurnoverTopics.Length; index++)
         {
             var topic = $"subject-cache-overflow-{index}";

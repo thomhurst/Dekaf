@@ -22,6 +22,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 bytes.Write(CreateFetchResponse(0, offset, 1).Responses[0].Partitions[0].RecordBytes.Span);
             }
+
             response = new ShareFetchResponse
             {
                 ErrorCode = ErrorCode.None,
@@ -44,6 +45,7 @@ public sealed partial class ShareConsumerRenewalTests
                 }]
             };
         }
+
         var frame = OwnResponse(response);
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2) { ShareFetchResponses = new([response]) };
         var preparer = new PausedDeserializerPreparer();
@@ -63,6 +65,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             preparer.Release.TrySetResult();
         }
+
         await Assert.That(await pending).IsFalse();
         await Assert.That(frame.Disposed).IsTrue();
         var owners = (List<ShareRecordBatchOwner>)typeof(KafkaShareConsumer<string, string>)
@@ -90,10 +93,12 @@ public sealed partial class ShareConsumerRenewalTests
                 records.Add(poll.Current);
             }
         }
+
         foreach (var record in records)
         {
             fixture.Consumer.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         ApplySuccessfulAcknowledgements(fixture.Consumer, FlushPendingAcknowledgements(fixture.Consumer));
         var owners = (List<ShareRecordBatchOwner>)fixture.Consumer.GetType()
             .GetField("_polledBatchOwners", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Consumer)!;
@@ -107,10 +112,12 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(GetActiveRenewedRecords(fixture.Consumer, assignment).Count).IsEqualTo(4);
             await Assert.That(owners.Count).IsEqualTo(1);
         }
+
         foreach (var record in records)
         {
             fixture.Consumer.Acknowledge(record, AcknowledgeType.Accept);
         }
+
         await fixture.Consumer.CommitAsync(stop.Token);
         await Assert.That(records[0].BatchOwner).IsNotNull();
         using (fixture.Consumer.BeginRecordBatchScope())
@@ -139,6 +146,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw new InvalidOperationException("Response frame returned twice.");
             }
+
             Disposed = true;
             if (MemoryMarshal.TryGetArray(bytes, out var array))
             {

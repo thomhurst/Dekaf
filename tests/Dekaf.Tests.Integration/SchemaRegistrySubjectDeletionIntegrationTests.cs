@@ -29,6 +29,7 @@ public sealed class SchemaRegistrySubjectDeletionIntegrationTests(KafkaWithSchem
         {
             await client.DeleteSubjectAsync(subject, permanent: true, cancellationToken: cancellationToken);
         }
+
         await Assert.ThrowsAsync<SchemaRegistryException>(() => observer.GetSchemaBySubjectAsync(subject));
 
         var restoredId = await client.RegisterSchemaAsync(subject, schema, normalize, cancellationToken);

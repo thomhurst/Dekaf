@@ -139,6 +139,7 @@ public partial class VaultKmsProviderTests
         {
             await Assert.That(results[index]).IsEquivalentTo(new byte[] { (byte)(index + 1) });
         }
+
         await client.Received(32).EncryptAsync(
             VaultAddress,
             "transit",
@@ -359,6 +360,7 @@ public partial class VaultKmsProviderTests
         {
             await Assert.That(token).IsEqualTo("app-token");
         }
+
         await Assert.That(loginCount).IsEqualTo(1);
     }
 

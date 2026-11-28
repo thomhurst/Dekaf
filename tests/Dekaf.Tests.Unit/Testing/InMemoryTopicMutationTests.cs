@@ -41,6 +41,7 @@ public sealed class InMemoryTopicMutationTests
                 await Assert.That(partition.ReplicaNodes).IsEquivalentTo([0]);
             }
         }
+
         await Assert.That(topic.NumPartitions).IsEqualTo(partitions);
         await Assert.That(topic.ReplicationFactor).IsEqualTo((short)replicas);
     }
@@ -139,6 +140,7 @@ public sealed class InMemoryTopicMutationTests
         {
             barrier.Release();
         }
+
         await pending.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(cluster.GetTopicPartitions("orders").Count).IsEqualTo(2);
@@ -176,9 +178,12 @@ public sealed class InMemoryTopicMutationTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        async Task Describe() => await admin.DescribeTopicsAsync(
-            ["orders"],
-            new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+        async Task Describe()
+        {
+            await admin.DescribeTopicsAsync(
+                ["orders"],
+                new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+        }
 
         await Assert.That(Describe).Throws<InvalidOperationException>();
         await Assert.That(await admin.ListTopicsAsync()).IsEmpty();

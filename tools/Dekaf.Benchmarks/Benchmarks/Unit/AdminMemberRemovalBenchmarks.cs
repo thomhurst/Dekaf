@@ -56,6 +56,7 @@ public class AdminMemberRemovalBenchmarks
                 ErrorCode = ErrorCode.None
             };
         }
+
         _options = new ConsumerGroupMemberRemovalOptions { RemoveAll = Mode == "RemoveAllMixed", Members = Mode == "RemoveAllMixed" ? [] : identities };
         var connection = new Connection(metadataResponse,
             new DescribeGroupsResponse
@@ -94,6 +95,7 @@ public class AdminMemberRemovalBenchmarks
         {
             throw new InvalidOperationException("Fixture must remove every requested identity.");
         }
+
         for (var index = 0; index < Members; index++)
         {
             if (result.Members[index].GroupInstanceId != (identities[index].GroupInstanceId ?? string.Empty)

@@ -71,6 +71,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         {
             ConsumerFetchPools.ReturnPendingFetchDataList(pendingItems);
         }
+
         var positions = (ConcurrentDictionary<TopicPartition, long>)GetField("_positions").GetValue(consumer)!;
         positions[Partition0] = Position;
 

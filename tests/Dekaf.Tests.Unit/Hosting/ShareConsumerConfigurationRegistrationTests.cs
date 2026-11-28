@@ -339,6 +339,7 @@ public class ShareConsumerConfigurationRegistrationTests
         {
             values["AcknowledgementMode"] = configured;
         }
+
         var configuration = Configuration(values);
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumerServiceFromConfiguration<Worker, string, string>(
@@ -478,6 +479,7 @@ public class ShareConsumerConfigurationRegistrationTests
         {
             values["AutoOffsetReset"] = policy;
         }
+
         var configuration = Configuration(values);
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddShareConsumer<string, string>(configuration));

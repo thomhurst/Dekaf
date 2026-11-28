@@ -191,6 +191,7 @@ public sealed class BrokerUnregistrationIntegrationTests(RackAwareKafkaContainer
         {
             await kafka.StartBrokerAsync(3, cancellationToken);
         }
+
         await TestWait.WaitForConditionAsync(
             async () => await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken),
             cluster => cluster.Nodes.Any(broker => broker.NodeId == 3), description: "restarted broker registers again");

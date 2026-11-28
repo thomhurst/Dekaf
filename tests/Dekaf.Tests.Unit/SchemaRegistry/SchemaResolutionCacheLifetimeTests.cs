@@ -56,6 +56,7 @@ public class SchemaResolutionCacheLifetimeTests
         {
             await Assert.That(reference.IsAlive).IsFalse();
         }
+
         GC.KeepAlive(cache);
     }
 
@@ -113,6 +114,7 @@ public class SchemaResolutionCacheLifetimeTests
         {
             await Resolve(cache, $"overflow-{index}", schema);
         }
+
         await Assert.That(cache.CachedEntryCount).IsEqualTo(capacity);
         await Assert.That(BookkeepingCount(cache)).IsEqualTo(capacity);
         await Assert.That(PooledEntryCount(cache)).IsEqualTo(0);
@@ -154,9 +156,11 @@ public class SchemaResolutionCacheLifetimeTests
             {
                 throw new InvalidOperationException("Cycle in eviction bookkeeping.");
             }
+
             var node = nodes.GetValue(index)!;
             index = (int)node.GetType().GetField("Next", flags)!.GetValue(node)!;
         }
+
         return count;
     }
 
@@ -182,6 +186,7 @@ public class SchemaResolutionCacheLifetimeTests
                 throw new InvalidOperationException("Expected the resolved entry to be removed.");
             }
         }
+
         return references;
     }
 

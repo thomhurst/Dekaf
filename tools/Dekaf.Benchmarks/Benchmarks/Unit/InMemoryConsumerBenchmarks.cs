@@ -193,6 +193,7 @@ public class InMemoryConsumerBenchmarks
             _customPlanStoredOffsetConsumer.StoreOffset(
                 new TopicPartitionOffset("other-topic", partition, 1));
         }
+
         _customPlanStoredOffsetConsumer.StoreOffset(StoredOffset);
 
         var snapshotCluster = new InMemoryKafkaCluster();

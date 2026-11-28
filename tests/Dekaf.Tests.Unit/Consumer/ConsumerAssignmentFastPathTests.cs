@@ -907,6 +907,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     await consumer!.CommitAsync(CancellationToken.None);
                 }
+
                 callbackCommitted.TrySetResult();
             }
             catch (Exception ex)
@@ -949,6 +950,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     commits.Add(call.ArgAt<OffsetCommitRequest>(0));
                 }
+
                 return ValueTask.FromResult(new OffsetCommitResponse { Topics = [] });
             });
         return (connectionPool, connection, commits);
@@ -1556,6 +1558,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             releaseFetch.TrySetResult();
         }
+
         var fetched = await fetch;
 
         if (fetchedOffset < 0)
@@ -1566,6 +1569,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             await Assert.That(fetched[partition].Offset).IsEqualTo(fetchedOffset);
         }
+
         await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(20);
 
         async ValueTask<OffsetFetchResponse> CaptureOffsetFetchAsync(CancellationToken cancellationToken)
@@ -2193,6 +2197,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             {
                 requestsStarted.TrySetResult();
             }
+
             try
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
@@ -2555,9 +2560,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 {
                     offsets.Add(pending.CurrentBaseOffset + pending.CurrentRecord.OffsetDelta);
                 }
+
                 flushPositions(pending);
             }
         }
+
         SetPrefetchedBytes(consumer, 0);
         var expectedCount = Math.Max(3, secondRecordCount);
         await Assert.That(offsets.SequenceEqual(Enumerable.Range(0, expectedCount).Select(static value => (long)value))).IsTrue();

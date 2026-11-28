@@ -369,6 +369,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             {
                 _revoked.Enqueue(partition);
             }
+
             return ValueTask.CompletedTask;
         }
 

@@ -63,10 +63,12 @@ public sealed class ProducerFlushCancellationTests(ProducerHealthKafkaContainer 
             await Assert.That(record).IsNotNull();
             received.Add(record!.Value.Key!, record.Value.Value);
         }
+
         for (var index = 0; index < 10; index++)
         {
             await Assert.That(received[$"key-{index}"]).IsEqualTo($"value-{index}");
         }
+
         var offsets = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cancellationToken);
         await Assert.That(offsets.High).IsEqualTo(11L);
     }

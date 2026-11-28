@@ -138,6 +138,7 @@ public class RoundTripMessageCodecTests
         {
             _ = factory.Create(i % 2);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -168,6 +169,7 @@ public class RoundTripMessageCodecTests
             var message = messages[i];
             validator.Record(message.Key, message.Value, message.ExpectedPartition, offsets[message.ExpectedPartition]++);
         }
+
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var snapshot = validator.CreateSnapshot(timedOut: false);
@@ -194,6 +196,7 @@ public class RoundTripMessageCodecTests
         {
             validator.Record(messages[i].Key, messages[i].Value, actualPartition: 0, actualOffset: i);
         }
+
         validator.Record(messages[70].Key, messages[70].Value, actualPartition: 0, actualOffset: total);
 
         var snapshot = validator.CreateSnapshot(timedOut: false);

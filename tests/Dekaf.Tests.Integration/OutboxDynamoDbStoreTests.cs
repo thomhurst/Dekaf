@@ -228,6 +228,7 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         {
             await EnqueueOneAsync(writer, bucket: 6);
         }
+
         await previousOwner.MarkPublishedAsync(6, await previousOwner.GetNextBatchAsync(6, 10));
         var fourth = await EnqueueOneAsync(writer, bucket: 6);
         var fifth = await EnqueueOneAsync(writer, bucket: 6);

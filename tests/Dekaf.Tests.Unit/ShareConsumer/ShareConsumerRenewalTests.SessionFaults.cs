@@ -219,10 +219,12 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     return new(CreateFetchResponse(0, 100, 3));
                 }
+
                 if (fetches >= 3)
                 {
                     cancellation.Cancel();
                 }
+
                 return new(new ShareFetchResponse { ErrorCode = ErrorCode.None, Responses = [], NodeEndpoints = [] });
             },
             ShareAcknowledgeHandler = (request, _) =>
@@ -236,6 +238,7 @@ public sealed partial class ShareConsumerRenewalTests
                         NodeEndpoints = []
                     });
                 }
+
                 if (sessionNotFound)
                 {
                     return new(new ShareAcknowledgeResponse
@@ -245,6 +248,7 @@ public sealed partial class ShareConsumerRenewalTests
                         NodeEndpoints = []
                     });
                 }
+
                 return ValueTask.FromException<ShareAcknowledgeResponse>(
                     new IOException("Connection reset before the response arrived."));
             }
@@ -338,6 +342,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     continue;
                 }
+
                 foreach (var batch in batches)
                 {
                     for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
@@ -470,10 +475,12 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 return ErrorCode.ShareSessionNotFound;
             }
+
             if (requestEpoch != _epoch)
             {
                 return ErrorCode.InvalidShareSessionEpoch;
             }
+
             _epoch++;
             return ErrorCode.None;
         }

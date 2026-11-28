@@ -72,6 +72,7 @@ public sealed class OutboxCommitNotificationTests
             observer.ObserveAmbientCommit(remote, new HashSet<int> { 2 });
             remote.Commit();
         }
+
         await Assert.That(waiting.IsCompleted).IsFalse();
         using (var local = new CommittableTransaction())
         {
@@ -79,6 +80,7 @@ public sealed class OutboxCommitNotificationTests
             observer.ObserveAmbientCommit(local, new HashSet<int> { 1 });
             local.Commit();
         }
+
         await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
     }
 
@@ -95,10 +97,12 @@ public sealed class OutboxCommitNotificationTests
         {
             context.Attach(new BusinessRow { Id = index });
         }
+
         if (outboxRow)
         {
             context.Set<OutboxMessage>().Add(Row());
         }
+
         var detectionPasses = 0;
         context.ChangeTracker.DetectedAllChanges += (_, _) => detectionPasses++;
 
@@ -161,6 +165,7 @@ public sealed class OutboxCommitNotificationTests
         {
             context.Attach(Row(index + 1));
         }
+
         context.Add(new BusinessRow { Id = 1 });
 
         await context.SaveChangesAsync();
@@ -190,6 +195,7 @@ public sealed class OutboxCommitNotificationTests
             {
                 await context.Database.EnsureCreatedAsync();
             }
+
             await Assert.That(context.ContextId.Lease).IsGreaterThan(previousLease);
             previousLease = context.ContextId.Lease;
             await SaveAsync(context, asynchronous);
@@ -221,6 +227,7 @@ public sealed class OutboxCommitNotificationTests
         {
             transaction.Commit();
         }
+
         await Assert.That(notifier.Count).IsEqualTo(rollback ? 0 : 1);
     }
 
@@ -362,6 +369,7 @@ public sealed class OutboxCommitNotificationTests
             {
                 return;
             }
+
             nested = true;
             context.SaveChanges();
         };
@@ -403,6 +411,7 @@ public sealed class OutboxCommitNotificationTests
         {
             return context.SaveChangesAsync();
         }
+
         context.SaveChanges();
         return Task.CompletedTask;
     }
@@ -474,6 +483,7 @@ public sealed class OutboxCommitNotificationTests
                 _cancel = false;
                 throw new OperationCanceledException("Cancel after the notification observer inspects the write.");
             }
+
             return result;
         }
 

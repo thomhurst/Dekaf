@@ -323,6 +323,7 @@ public class CompressionCodecComparisonBenchmarks
         {
             data[i] = pattern[i % pattern.Length];
         }
+
         return data;
     }
 }

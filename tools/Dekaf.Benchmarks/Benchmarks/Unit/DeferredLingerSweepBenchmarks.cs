@@ -34,6 +34,7 @@ public class DeferredLingerSweepBenchmarks
         {
             throw new InvalidOperationException("Expected a reactivation predecessor.");
         }
+
         _predecessor = predecessor!;
         Append(_reactivationAccumulator, "second"u8);
         ExpireLinger(_reactivationAccumulator);
@@ -64,6 +65,7 @@ public class DeferredLingerSweepBenchmarks
         {
             throw new InvalidOperationException("Expected the reactivated batch to seal.");
         }
+
         _predecessor = successor!;
 
         // Restore the same deferred state for the next invocation without iteration setup.

@@ -386,6 +386,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 throw new InvalidOperationException("processing failed");
             }
         }).Throws<InvalidOperationException>();
@@ -445,6 +446,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 consumer.StageExplicitCommitOffsetsForTesting();
                 throw new InvalidOperationException("stop after explicit handoff");
             }
@@ -472,6 +474,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 consumer.StageExplicitCommitOffsetsForTesting();
                 throw new InvalidOperationException("stop after explicit handoff");
             }
@@ -644,6 +647,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 break;
             }
         }
@@ -654,6 +658,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 break;
             }
         }
@@ -683,6 +688,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 break;
             }
         }
@@ -693,6 +699,7 @@ public sealed partial class OffsetStoreTimingTests
                 foreach (var _ in batch)
                 {
                 }
+
                 break;
             }
         }

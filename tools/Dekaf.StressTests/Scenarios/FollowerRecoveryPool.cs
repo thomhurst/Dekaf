@@ -74,6 +74,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         {
             return response;
         }
+
         try
         {
             ObserveResponse(connection.BrokerId, fetch, fetched, oracle, epoch);
@@ -85,10 +86,12 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
             {
                 fetched.Responses[t].ReturnToPoolAfterFailedParse();
             }
+
             fetched.PooledMemoryOwner?.Dispose();
             fetched.ReturnToPool();
             throw;
         }
+
         return response;
     }
 
@@ -98,6 +101,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         {
             throw new InvalidOperationException($"Unexpected fetch destination {brokerId} in the fixed replica assignment.");
         }
+
         for (var t = 0; t < response.Responses.Count; t++)
         {
             var responseTopic = response.Responses[t];
@@ -109,16 +113,19 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
                 {
                     continue;
                 }
+
                 var offset = FindRequestedOffset(requestTopic, partition.PartitionIndex);
                 if (brokerId == 1)
                 {
                     oracle.ObserveLeaderResponse(partition.PartitionIndex, offset, epoch);
                     continue;
                 }
+
                 if (partition.Records is not { Count: > 0 } records)
                 {
                     continue;
                 }
+
                 if (!oracle.ObserveFollowerData(partition.PartitionIndex, offset, epoch))
                 {
                     continue;
@@ -130,10 +137,12 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
                 {
                     records[b].DisposeAndReturnUnownedConsumerBatch();
                 }
+
                 if (records is List<Dekaf.Protocol.Records.RecordBatch> list)
                 {
                     FetchResponsePartition.ReturnRecordBatchList(list);
                 }
+
                 partition.Records = null;
                 partition.ErrorCode = ErrorCode.OffsetOutOfRange;
                 partition.PreferredReadReplica = -1;
@@ -151,6 +160,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
                 return topic;
             }
         }
+
         throw new InvalidOperationException("Fetch response did not match the recovery topic.");
     }
 
@@ -163,6 +173,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
                 return request.Partitions[p].FetchOffset;
             }
         }
+
         throw new InvalidOperationException("Fetch response partition was absent from the full request.");
     }
 

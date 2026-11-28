@@ -237,6 +237,7 @@ public class AdminClientGroupListingTests
         {
             pending.TrySetResult(new ListGroupsResponse { Groups = [Group("first", "Share", "share")] });
         }
+
         var result = await operation;
         await Assert.That(result.Select(static group => group.GroupId)).IsEquivalentTo(["first", "second"]);
     }
@@ -291,6 +292,7 @@ public class AdminClientGroupListingTests
                     Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call => new ValueTask<ListGroupsResponse>(WaitForCancellationAsync(call.ArgAt<CancellationToken>(2))));
         }
+
         var operation = admin.ListGroupsAsync(cancellationToken: cancellation.Token);
         cancellation.Cancel();
         await Assert.That(async () => await operation).Throws<OperationCanceledException>();
@@ -324,6 +326,7 @@ public class AdminClientGroupListingTests
                 ? new CapabilityConnection(connection, id == 2 ? secondVersion.Value : version)
                 : connection);
         }
+
         var pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<IKafkaConnection>(destinations[call.ArgAt<int>(0)]));

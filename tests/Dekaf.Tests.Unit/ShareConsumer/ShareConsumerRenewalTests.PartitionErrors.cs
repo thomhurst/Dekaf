@@ -135,6 +135,7 @@ public sealed partial class ShareConsumerRenewalTests
                 (0, ErrorCode.UnknownServerError, LeaderId: -1, LeaderEpoch: -1),
                 (1, ErrorCode.None, LeaderId: -1, LeaderEpoch: -1)));
         }
+
         responses.Enqueue(CreateFetchResponse(1, 200));
         var refreshes = 0;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2)

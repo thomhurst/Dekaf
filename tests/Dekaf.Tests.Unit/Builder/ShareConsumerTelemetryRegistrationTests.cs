@@ -47,6 +47,7 @@ public sealed class ShareConsumerTelemetryRegistrationTests
         {
             await consumer.DisposeAsync();
         }
+
         await Assert.That(() => consumer.RegisterMetricForSubscription(Metric("com.example.share.depth", 1)))
             .Throws<ObjectDisposedException>();
         await Assert.That(() => consumer.UnregisterMetricFromSubscription("missing"))

@@ -55,6 +55,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 poll.Current.Acknowledge(record);
             }
+
             await fixture.Consumer.CommitAsync();
         }
 
@@ -80,6 +81,7 @@ public sealed partial class ShareConsumerRenewalTests
                 }
             }
         }
+
         long[] expected = settleFirst ? [] : [100, 101, 102];
         await Assert.That(released).IsEquivalentTo(expected);
     }
@@ -121,6 +123,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             released.TrySetResult(CreateAcknowledgeResponse((0, ErrorCode.None)));
         }
+
         await Assert.That(await next).IsTrue();
         await Assert.That(connection.ShareFetchRequest!.ShareSessionEpoch).IsEqualTo(0);
         // Unsubscribe left the group after the final acknowledgement; the poll rejoined at epoch 0.
@@ -170,6 +173,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             poll.Current.Acknowledge(record, AcknowledgeType.Renew);
         }
+
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         var firstReplay = poll.Current.GetEnumerator();
         await Assert.That(firstReplay.MoveNext()).IsTrue();
@@ -206,6 +210,7 @@ public sealed partial class ShareConsumerRenewalTests
             var records = poll.Current.GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
         }
+
         fixture.Consumer.Unsubscribe();
         // Disposal awaits the tracked best-effort release task.
         await fixture.Consumer.DisposeAsync();
@@ -270,6 +275,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             source.Write(encoded);
         }
+
         var owner = new PoisonedBatchFrame(encoded.WrittenSpan.ToArray());
         var response = new ShareFetchResponse
         {
@@ -363,6 +369,7 @@ public sealed partial class ShareConsumerRenewalTests
             offsets.Add(record.Offset);
             batch.Acknowledge(record);
         }
+
         await Assert.That(offsets).IsEquivalentTo(new long[] { 100, 101, 102 });
         await fixture.Consumer.CommitAsync();
         var sent = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches!;
@@ -396,6 +403,7 @@ public sealed partial class ShareConsumerRenewalTests
                 offsets.Add(record.Offset);
             }
         }
+
         await Assert.That(offsets).IsEquivalentTo(new long[] { 100, 200 });
         await Assert.That(GetSessionEpoch(fixture.Consumer, 1)).IsEqualTo(1);
         await Assert.That(GetSessionEpoch(fixture.Consumer, 2)).IsEqualTo(1);
@@ -413,6 +421,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             responses.Enqueue(CreateFetchResponse(0, 100 + index));
         }
+
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchResponses = responses
@@ -433,12 +442,15 @@ public sealed partial class ShareConsumerRenewalTests
                     var records = batch.GetEnumerator();
                     await Assert.That(records.MoveNext()).IsTrue();
                 }
+
                 break;
             }
+
             await Assert.That(tracker).IsNotNull();
             await Assert.That(tracker!.HasPending).IsFalse();
             await Assert.That(tracker.RetainedBatchCount).IsEqualTo(0);
         }
+
         await Assert.That(connection.ShareAcknowledgeRequest).IsNull();
     }
 
@@ -491,6 +503,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             first.Acknowledge(records.Current);
         }
+
         var tracker = first.Storage.Tracker!;
         await Assert.That(await poll.MoveNextAsync()).IsTrue();
         // Advancing prunes the first lease's unread records without scanning the response.
@@ -561,6 +574,7 @@ public sealed partial class ShareConsumerRenewalTests
                 {
                     cancellation.Cancel();
                 }
+
                 return ValueTask.FromResult(++fetches == 1
                     ? CreateFetchResponse(0, 100, 2)
                     : new ShareFetchResponse { ErrorCode = ErrorCode.None, Responses = [], NodeEndpoints = [] });
@@ -690,6 +704,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             batch.Acknowledge(record, (AcknowledgeType)(record.Offset - 99));
         }
+
         await fixture.Consumer.CommitAsync();
         var sent = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches!;
         await Assert.That(sent).HasSingleItem();

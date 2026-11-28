@@ -64,10 +64,12 @@ public sealed class AdminClientDetailedSecurityTests
                 {
                     return ValueTask.FromResult(new CreateAclsResponse { Results = [new(), new() { ErrorCode = ErrorCode.NotController }, new() { ErrorCode = ErrorCode.ClusterAuthorizationFailed, ErrorMessage = "denied" }] });
                 }
+
                 if (request.Creations.Count != 1 || request.Creations[0].ResourceName != "same")
                 {
                     throw new InvalidOperationException("Replayed a completed ACL occurrence.");
                 }
+
                 return ValueTask.FromResult(new CreateAclsResponse { Results = [new()] });
             });
         var results = await admin.CreateAclsDetailedAsync([binding, binding, Binding("bad")]);
@@ -115,11 +117,13 @@ public sealed class AdminClientDetailedSecurityTests
                     salt[0] = 99;
                     return ValueTask.FromResult(new AlterUserScramCredentialsResponse { Results = [new() { User = "done" }, new() { User = "retry", ErrorCode = ErrorCode.NotController }] });
                 }
+
                 if (request.Deletions!.Count != 1 || request.Deletions[0].Name != "retry"
                     || upsert.Salt[0] != 0 || !ReferenceEquals(sentSalt, upsert.Salt) || !ReferenceEquals(sentPassword, upsert.SaltedPassword))
                 {
                     throw new InvalidOperationException("Retry changed user atomicity or credential snapshot.");
                 }
+
                 return ValueTask.FromResult(new AlterUserScramCredentialsResponse { Results = [new() { User = "retry" }] });
             });
         var results = await admin.AlterUserScramCredentialsDetailedAsync([

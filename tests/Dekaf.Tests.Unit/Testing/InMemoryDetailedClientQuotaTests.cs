@@ -42,6 +42,7 @@ public sealed class InMemoryDetailedClientQuotaTests
             await Assert.That(result[first].ErrorCode).IsEqualTo(error);
             await Assert.That(result[first].ErrorMessage).IsEqualTo("original rejection");
         }
+
         await Assert.That(result[second].IsSuccess).IsTrue();
         await Assert.That((await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All())).Count).IsEqualTo(succeeds ? 2 : 1);
     }

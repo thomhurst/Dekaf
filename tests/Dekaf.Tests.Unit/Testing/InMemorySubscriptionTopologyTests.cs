@@ -32,6 +32,7 @@ public sealed class InMemorySubscriptionTopologyTests
         {
             await admin.CreatePartitionsAsync(new Dictionary<string, int> { ["orders"] = 3 });
         }
+
         await Produce(producer, "orders", 1, "second");
         await Produce(producer, "orders", 2, "third");
 
@@ -77,12 +78,14 @@ public sealed class InMemorySubscriptionTopologyTests
         {
             consumer.Subscribe(static topic => topic.StartsWith("orders-", StringComparison.Ordinal));
         }
+
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         if (!autoCreate)
         {
             await using var admin = new InMemoryAdminClient(cluster);
             await admin.CreateTopicsAsync([new NewTopic { Name = "orders-eu", NumPartitions = 1, ReplicationFactor = 1 }]);
         }
+
         await Produce(producer, "orders-eu", 0, "match");
         await Produce(producer, "other-orders-eu", 0, "no match");
         var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
@@ -110,6 +113,7 @@ public sealed class InMemorySubscriptionTopologyTests
         {
             cluster.CommitOffsets("group", (IEnumerable<TopicPartitionOffset>)[new("orders", 1, 1)]);
         }
+
         await Assert.That(consumer.Assignment).Count().IsEqualTo(2);
         await Assert.That(consumer.GetPosition(new TopicPartition("orders", 1))).IsEqualTo(expected);
     }
@@ -134,6 +138,7 @@ public sealed class InMemorySubscriptionTopologyTests
         {
             await Produce(producer, "orders", partition, partition.ToString());
         }
+
         var received = new HashSet<int>();
         foreach (var consumer in new[] { first, second })
         {
@@ -142,6 +147,7 @@ public sealed class InMemorySubscriptionTopologyTests
                 await Assert.That(received.Add(record.Partition)).IsTrue();
             }
         }
+
         await Assert.That(received).Count().IsEqualTo(4);
     }
 
@@ -162,6 +168,7 @@ public sealed class InMemorySubscriptionTopologyTests
         {
             await Assert.That(consumer.Assignment).IsEmpty();
         }
+
         cluster.CreateTopic("orders");
         await Produce(producer, "orders", 0, "new");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Value).IsEqualTo("new");
@@ -201,6 +208,7 @@ public sealed class InMemorySubscriptionTopologyTests
             {
                 await Assert.That(consumer.Assignment).IsEmpty();
             }
+
             cluster.CreateTopic("orders");
             await Produce(producer, "orders", 0, "new");
             if (observeRecreation)
@@ -291,6 +299,7 @@ public sealed class InMemorySubscriptionTopologyTests
                 consumer.Unassign();
                 break;
         }
+
         var before = consumer.Assignment;
         cluster.CreateTopic("later");
         cluster.CreatePartitions("orders", 2);

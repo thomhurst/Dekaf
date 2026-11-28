@@ -69,6 +69,7 @@ public sealed class FlushCheckpointTests
             {
                 CompleteAndReturn(accumulator, flushedBatch, baseOffset: 0);
             }
+
             if (newerBatch is not null)
             {
                 CompleteAndReturn(accumulator, newerBatch, baseOffset: 1);
@@ -334,6 +335,7 @@ public sealed class FlushCheckpointTests
             {
                 CompleteAndReturn(accumulator, firstBatch, baseOffset: 0);
             }
+
             if (laterBatch is not null)
             {
                 CompleteAndReturn(accumulator, laterBatch, baseOffset: 0);
@@ -679,6 +681,7 @@ public sealed class FlushCheckpointTests
             {
                 await sealTask.WaitAsync(Bound);
             }
+
             if (batch is not null)
             {
                 CompleteAndReturn(accumulator, batch, baseOffset: 0);
@@ -814,10 +817,12 @@ public sealed class FlushCheckpointTests
             {
                 await rotatingAppend.WaitAsync(Bound);
             }
+
             if (olderBatch is not null)
             {
                 CompleteAndReturn(accumulator, olderBatch, baseOffset: 10);
             }
+
             if (finalBatch is not null)
             {
                 CompleteAndReturn(accumulator, finalBatch, baseOffset: 11);
@@ -834,6 +839,7 @@ public sealed class FlushCheckpointTests
                     TaskScheduler.Default
                 ).WaitAsync(Bound);
             }
+
             await pool.DisposeAsync();
         }
     }
@@ -896,6 +902,7 @@ public sealed class FlushCheckpointTests
             {
                 CompleteAndReturn(accumulator, firstBatch, baseOffset: 0);
             }
+
             if (secondBatch is not null)
             {
                 CompleteAndReturn(accumulator, secondBatch, baseOffset: 1);

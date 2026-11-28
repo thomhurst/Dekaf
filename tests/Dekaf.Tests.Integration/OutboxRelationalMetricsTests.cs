@@ -62,6 +62,7 @@ public sealed class OutboxRelationalMetricsTests
         {
             context.AddOutboxMessage(new OutboxMessage { MessageId = Guid.NewGuid(), Bucket = 0, Topic = "metrics", CreatedAtUtc = timestamp });
         }
+
         await context.SaveChangesAsync(timeout.Token);
         commands.Count = 0;
         var sample = await store.GetPendingMetricsAsync(timeout.Token);

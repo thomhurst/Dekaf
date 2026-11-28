@@ -983,6 +983,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 {
                     acks = string.Join(',', acknowledgedOffsets);
                 }
+
                 string captured;
                 lock (connection.CapturedProduceRequests)
                 {
@@ -1017,6 +1018,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
                 throw new TimeoutException($"Send 2 never happened: {Diagnose()}");
             }
+
             await Assert.That(sendLogger.SendCount).IsEqualTo(2);
 
             responses[0].SetResult(CreateSuccessResponse("test-topic", partition: 0, baseOffset: 100));
@@ -1026,6 +1028,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
                 throw new TimeoutException($"Acknowledgements never arrived: {Diagnose()}");
             }
+
             await Assert.That(acknowledgedOffsets).IsEquivalentTo([100L, 101L]);
         }
         finally
@@ -1218,6 +1221,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
                 await sender.DisposeAsync();
             }
+
             await accumulator.DisposeAsync();
             await vtPool.DisposeAsync();
         }
@@ -1662,6 +1666,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 sender.Enqueue(batches[^1]);
                 source.PublishRerouteBarrier();
             }
+
             await handoffComplete.Task.WaitAsync(DiagnosticWaitTimeout, ct);
 
             await Assert.That(rerouted).Count().IsEqualTo(totalBatches);
@@ -1670,6 +1675,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 await Assert.That(rerouted[i]).IsSameReferenceAs(batches[i]);
                 await Assert.That(mutedDuringReroute[i]).IsTrue();
             }
+
             await Assert.That(connection.CapturedProduceRequestCount).IsEqualTo(1);
             await TestWait.UntilAsync(() => !accumulator.IsMuted(batches[0].TopicPartition),
                 DiagnosticWaitTimeout, () => "Partition stayed muted after reroute handoff", ct);
@@ -1978,6 +1984,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
                 firstRequest = connection.CapturedProduceRequests[0].Topics;
             }
+
             await Assert.That(firstRequest.Select(static topic => topic.Partition))
                 .IsEquivalentTo([0, 1]);
 
@@ -2594,6 +2601,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
                 await Task.Delay(1, ct);
             }
+
             await Assert.That(accumulator.IsMuted(topicPartition)).IsFalse();
         }
         finally

@@ -91,6 +91,7 @@ public sealed partial class AdminClientRemoveMembersTests
             await Assert.That(result.Members[2].GroupInstanceId).IsEqualTo(string.Empty);
             await Assert.That(result.Members[2].MemberId).IsEqualTo("second");
         }
+
         await connection.Received(1).SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
             Arg.Is<LeaveGroupRequest>(request => request.Members.Count == 2
                 && request.Members[0].GroupInstanceId == "worker-a"
@@ -318,6 +319,7 @@ public sealed partial class AdminClientRemoveMembersTests
         {
             metadataManager.SetApiVersion(ApiKey.ConsumerGroupDescribe, 0, 1);
         }
+
         metadataManager.SetApiVersion(ApiKey.LeaveGroup, leaveGroupMinVersion, leaveGroupMaxVersion);
 
         connection.SendAsync<MetadataRequest, MetadataResponse>(

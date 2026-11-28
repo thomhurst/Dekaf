@@ -26,6 +26,7 @@ public sealed class ShareFetchResponseMemoryTests
             response.PooledMemoryOwner = new PooledResponseBuffer(new byte[1], 1, false)
                 .TransferOwnership(reservation);
         }
+
         await Assert.That(response.ErrorMessage).IsEqualTo("broker diagnostic");
         response.Dispose();
         response.Dispose();
@@ -56,6 +57,7 @@ public sealed class ShareFetchResponseMemoryTests
         {
             await Assert.That(reservation.Disposals).IsEqualTo(0);
         }
+
         response.Dispose();
         response.Dispose();
         if (reservation is not null)
@@ -119,6 +121,7 @@ public sealed class ShareFetchResponseMemoryTests
             {
                 await Assert.That(reservation.Disposals).IsEqualTo(1);
             }
+
             response.Dispose();
             await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(1);
             if (reservation is not null)

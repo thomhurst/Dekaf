@@ -61,6 +61,7 @@ public sealed partial class ShareConsumerRenewalTests
                 poll.Current.Acknowledge(record);
             }
         }
+
         await fixture.Consumer.CommitAsync();
         await Assert.That(offsets).IsEquivalentTo(new long[] { 100, 102 });
     }
@@ -77,6 +78,7 @@ public sealed partial class ShareConsumerRenewalTests
             bytes.AddRange(CreateFetchResponse(0, offset).Responses[0].Partitions[0].RecordBytes.ToArray());
             ranges[index] = new ShareFetchAcquiredRecords { FirstOffset = offset, LastOffset = offset, DeliveryCount = 1 };
         }
+
         var counted = new CountedAcquisitionRanges(ranges);
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
@@ -109,6 +111,7 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(records.Current.Offset).IsEqualTo(100 + index * 2);
             await Assert.That(records.Current.DeliveryCount).IsEqualTo((short)1);
         }
+
         await Assert.That(counted.Reads).IsLessThanOrEqualTo(count * 6);
     }
 

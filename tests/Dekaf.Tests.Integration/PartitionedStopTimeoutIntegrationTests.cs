@@ -99,6 +99,7 @@ public sealed class PartitionedStopTimeoutIntegrationTests(KafkaTestContainer ka
             }
             catch (TimeoutException) when (running.IsFaulted) { }
             catch (OperationCanceledException) when (running.IsCanceled) { }
+
             await Task.WhenAll(exited[0].Task, exited[1].Task).WaitAsync(TimeSpan.FromSeconds(10));
         }
         // Handler failures after the runtime returns must still fail this test.

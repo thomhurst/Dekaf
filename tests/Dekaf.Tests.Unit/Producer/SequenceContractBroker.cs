@@ -178,6 +178,7 @@ internal sealed class SequenceContractBroker
         {
             entry.Recent.Dequeue();
         }
+
         entry.Recent.Enqueue(appended);
         return baseOffset;
     }
@@ -188,6 +189,7 @@ internal sealed class SequenceContractBroker
         {
             _partitions[topicPartition] = partition = new PartitionLog();
         }
+
         return partition;
     }
 
@@ -197,6 +199,7 @@ internal sealed class SequenceContractBroker
         {
             partition.Producers[producerId] = entry = new ProducerEntry();
         }
+
         return entry;
     }
 

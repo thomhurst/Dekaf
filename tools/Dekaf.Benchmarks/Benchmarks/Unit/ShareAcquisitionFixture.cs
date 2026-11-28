@@ -36,6 +36,7 @@ internal static class ShareAcquisitionFixture
                 DeliveryCount = (short)(1 + index % 2)
             };
         }
+
         return ranges;
     }
 
@@ -49,6 +50,7 @@ internal static class ShareAcquisitionFixture
                 offsets.Add(offset);
             }
         }
+
         return offsets.ToArray();
     }
 }

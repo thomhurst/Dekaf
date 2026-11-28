@@ -43,6 +43,7 @@ public sealed class OutboxNotifierTests
         {
             notifier.NotifyCommitted(new HashSet<int> { 1, 64 });
         }
+
         await Assert.That(waiting.IsCompleted).IsFalse();
         time.Advance(TimeSpan.FromSeconds(1));
         await waiting.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
@@ -74,6 +75,7 @@ public sealed class OutboxNotifierTests
         {
             notifier.NotifyCommitted();
         }
+
         var first = notifier.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(first.IsCompletedSuccessfully).IsTrue();
         await first;
@@ -149,6 +151,7 @@ public sealed class OutboxNotifierTests
                     owner.Schedules++;
                     owner.OnSchedule?.Invoke();
                 }
+
                 return true;
             }
 

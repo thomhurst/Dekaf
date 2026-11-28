@@ -76,6 +76,7 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         {
             await Task.Delay(10, deadline.Token);
         }
+
         var queuedFetch = connection.SendPipelinedAsync<FetchRequest, FetchResponse>(
             new FetchRequest { ResponseMemoryPool = memoryPool }, 16, cancellationToken);
         var metadata = connection.SendAsync<MetadataRequest, MetadataResponse>(
@@ -425,6 +426,7 @@ public sealed class FetchBufferEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         {
             await Task.Delay(10, consumeTimeout.Token);
         }
+
         await Assert.That(pool.DepletedDurationSeconds).IsGreaterThan(0);
 
         // The application stalls well past RequestTimeout with the fetch buffer full.

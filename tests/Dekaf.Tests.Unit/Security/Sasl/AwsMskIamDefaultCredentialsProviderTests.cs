@@ -317,6 +317,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             {
                 values[name] = Environment.GetEnvironmentVariable(name);
             }
+
             return new EnvironmentSnapshot(values);
         }
 

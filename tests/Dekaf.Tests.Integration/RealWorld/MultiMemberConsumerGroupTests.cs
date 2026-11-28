@@ -270,6 +270,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             await c2Task;
         }
         catch (OperationCanceledException) { }
+
         await consumer2.DisposeAsync().ConfigureAwait(false);
 
         // Wait for consumer1 to pick up all 4 partitions after rebalance

@@ -75,6 +75,7 @@ public class WaveCoalesceGateTests
         {
             gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: 0);
         }
+
         var firstProbeAt = WaveCoalesceGate.SuppressedReprobeIntervalTicks;
 
         gate.OnSpinCompleted(coalescedAdditionalBatch: false, nowTicks: firstProbeAt);

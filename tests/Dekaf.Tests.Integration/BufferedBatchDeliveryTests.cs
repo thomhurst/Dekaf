@@ -50,12 +50,15 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
                         {
                             proven[new TopicPartition(topic, record.Partition)] = record.Offset + 1;
                         }
+
                         continue;
                     }
+
                     foreach (var record in batch)
                     {
                         failed.Add((record.Partition, record.Offset));
                     }
+
                     throw new InvalidOperationException("batch handler failed");
                 }
             }).Throws<InvalidOperationException>();
@@ -84,6 +87,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
         {
             replayed.Add((record.Partition, record.Offset));
         }
+
         await Assert.That(replayed).IsEquivalentTo(failed);
     }
 

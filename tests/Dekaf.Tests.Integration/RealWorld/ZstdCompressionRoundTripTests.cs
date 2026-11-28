@@ -28,6 +28,7 @@ public sealed class ZstdCompressionRoundTripTests(KafkaTestContainer kafka) : Ka
         {
             builder.WithCompressionLevel(compressionLevel.Value);
         }
+
         await using var producer = await builder.BuildAsync();
 
         await producer.ProduceAsync(new ProducerMessage<string, string>

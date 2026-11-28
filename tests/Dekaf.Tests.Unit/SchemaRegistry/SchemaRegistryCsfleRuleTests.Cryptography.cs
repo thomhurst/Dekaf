@@ -69,6 +69,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 readerKey[0] ^= 1;
                 break;
         }
+
         readerClient.AddDek(TestDek(algorithm, readerKey));
         var reader = CreateHandler(readerClient);
 
@@ -119,6 +120,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             releaseRegistration.Set();
         }
+
         var ciphertexts = await Task.WhenAll(operations).WaitAsync(TimeSpan.FromSeconds(15));
 
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
@@ -173,11 +175,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             client.AddDek(TestDek(algorithm, new byte[keyLength], DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds()));
         }
+
         client.RegisteredDekKeyMaterial = serverDek.KeyMaterial;
         if (conflict)
         {
             client.BeforeRegisterDek = () => client.AddDek(serverDek);
         }
+
         var writer = new SchemaRegistryCsfleRuleHandler(client, [new RejectingKmsProvider()]);
         var context = CreateHandlerContext(AlgorithmRule(algorithm, rotate));
         var payload = "server-managed key"u8.ToArray();

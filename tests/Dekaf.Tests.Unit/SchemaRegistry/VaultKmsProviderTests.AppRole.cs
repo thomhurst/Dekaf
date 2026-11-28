@@ -39,6 +39,7 @@ public partial class VaultKmsProviderTests
             {
                 return Task.FromResult(JsonResponse(SuccessfulLogin));
             }
+
             return Task.FromResult(malformedJson ? JsonResponse("{") : new HttpResponseMessage(HttpStatusCode.Forbidden));
         }));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
@@ -72,6 +73,7 @@ public partial class VaultKmsProviderTests
                 entered.SetResult();
                 await release.Task.WaitAsync(token);
             }
+
             return JsonResponse(SuccessfulLogin);
         }));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
@@ -88,6 +90,7 @@ public partial class VaultKmsProviderTests
         {
             release.TrySetResult();
         }
+
         var survivor = await (cancelOwner ? waiter : owner).WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(survivor).IsEqualTo("recovered-token");
         await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo(survivor);

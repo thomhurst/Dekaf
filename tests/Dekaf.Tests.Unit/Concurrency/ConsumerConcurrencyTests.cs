@@ -98,6 +98,7 @@ public class ConsumerConcurrencyTests
             {
                 count = assignment.Count;
             }
+
             await Assert.That(count == 0 || count == partitions.Length).IsTrue();
         }
     }

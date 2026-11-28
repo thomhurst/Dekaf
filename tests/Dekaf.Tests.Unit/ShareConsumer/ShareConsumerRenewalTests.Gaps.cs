@@ -96,6 +96,7 @@ public sealed partial class ShareConsumerRenewalTests
                 sent.Add(new(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray()));
             }
         }
+
         if (connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches is { } inline)
         {
             foreach (var batch in inline)
@@ -103,6 +104,7 @@ public sealed partial class ShareConsumerRenewalTests
                 sent.Add(new(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray()));
             }
         }
+
         var types = ExpandFlushedTypes(sent);
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
             tail == GapResponseTail.None ? GapResponseGaps : TruncatedResponseGaps, expectedDelivered);
@@ -172,8 +174,10 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 await Assert.That(await poll.MoveNextAsync()).IsTrue();
             }
+
             fixture.Consumer.Unsubscribe();
         }
+
         await fixture.Consumer.DisposeAsync();
 
         var sent = connection.ShareAcknowledgeRequest!.Topics[0].Partitions[0].AcknowledgementBatches!;
@@ -188,6 +192,7 @@ public sealed partial class ShareConsumerRenewalTests
                 await Assert.That(types[offset]).IsEqualTo((byte)AcknowledgeType.Gap);
             }
         }
+
         foreach (var offset in GapResponseDataOffsets)
         {
             if (types.TryGetValue(offset, out var type))
@@ -235,6 +240,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             records.Add(record);
         }
+
         poll.Current.Acknowledge(records[0]);
         poll.Current.Acknowledge(records[2], AcknowledgeType.Reject);
 
@@ -257,6 +263,7 @@ public sealed partial class ShareConsumerRenewalTests
                 expected[offset] = (byte)AcknowledgeType.Gap;
             }
         }
+
         if (deliveredType is { } type)
         {
             foreach (var offset in deliveredOffsets ?? GapResponseDataOffsets)
@@ -264,6 +271,7 @@ public sealed partial class ShareConsumerRenewalTests
                 expected[offset] = (byte)type;
             }
         }
+
         await Assert.That(types).IsEquivalentTo(expected);
     }
 
@@ -278,6 +286,7 @@ public sealed partial class ShareConsumerRenewalTests
             {
                 throw new InvalidOperationException($"Batch at {batch.FirstOffset} overlaps or is unordered.");
             }
+
             previousLast = batch.LastOffset;
             var expanded = ExpandAcknowledgementTypes(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes).ToArray();
             for (var index = 0; index < expanded.Length; index++)
@@ -285,6 +294,7 @@ public sealed partial class ShareConsumerRenewalTests
                 types.Add(batch.FirstOffset + index, expanded[index]);
             }
         }
+
         return types;
     }
 
@@ -310,6 +320,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             compacted.Write(buffer);
         }
+
         using (var marker = new RecordBatch
         {
             BaseOffset = 3,
@@ -326,6 +337,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             marker.Write(buffer);
         }
+
         var dataStart = buffer.WrittenCount;
         using (var data = new RecordBatch
         {
@@ -342,6 +354,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             data.Write(buffer);
         }
+
         var recordBytes = buffer.WrittenMemory;
         if (tail is GapResponseTail.TruncatedRecord or GapResponseTail.TruncatedFirstRecord)
         {

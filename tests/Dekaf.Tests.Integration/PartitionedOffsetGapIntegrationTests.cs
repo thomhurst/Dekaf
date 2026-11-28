@@ -27,12 +27,14 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
             { Topic = topic, Partition = 0, Key = "visible", Value = "first" }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
+
         await using (var transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             { Topic = topic, Partition = 0, Key = "hidden", Value = "aborted" }, timeout.Token);
             await transaction.AbortAsync(timeout.Token);
         }
+
         await using (var transaction = producer.BeginTransaction())
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
@@ -80,6 +82,7 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
                 {
                     await run;
                 }
+
                 await committed.Task.WaitAsync(timeout.Token);
                 await Assert.That(offsets[1]).IsGreaterThan(offsets[0] + 1);
                 await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), timeout.Token))
@@ -105,6 +108,7 @@ public sealed class PartitionedOffsetGapIntegrationTests(KafkaTestContainer kafk
             { Topic = topic, Partition = 0, Key = "visible", Value = "after-restart" }, timeout.Token);
             await transaction.CommitAsync(timeout.Token);
         }
+
         await using var restarted = await CreateConsumerAsync();
         restarted.Subscribe(topic);
         var next = await restarted.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);

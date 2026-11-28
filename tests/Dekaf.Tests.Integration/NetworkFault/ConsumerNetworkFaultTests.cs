@@ -93,6 +93,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             {
                 return;
             }
+
             if (entry.Message.StartsWith("Sending ConsumerGroupHeartbeat request", StringComparison.Ordinal))
             {
                 Volatile.Write(ref heartbeatSentAfterChange, 1);
@@ -156,6 +157,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             {
                 throw new TimeoutException($"No record from {addedTopic} was consumed within 60 s.");
             }
+
             added = await ConsumeNextAsync(consumer, remaining, cancellationToken);
         }
         while (added.Topic == firstTopic);
@@ -415,6 +417,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 {
                     await releaseFirst.Task.WaitAsync(handlerCancellation);
                 }
+
                 if (message.Value == "second")
                 {
                     secondProcessed.TrySetResult();
@@ -617,6 +620,7 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 {
                     secondProcessed.TrySetResult();
                 }
+
                 return ValueTask.CompletedTask;
             },
             new PartitionedProcessingOptions { CommitPolicy = commitPolicy },

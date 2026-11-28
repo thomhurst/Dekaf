@@ -159,6 +159,7 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
             {
                 throw new InvalidOperationException("DEK resolution did not converge within 32 HTTP requests.");
             }
+
             if (request.Method == HttpMethod.Get && uri.AbsolutePath == "/dek-registry/v1/keks/payments-kek")
             {
                 return Json(HttpStatusCode.OK, """{"name":"payments-kek","kmsType":"local-kms","kmsKeyId":"local://payments"}""");
@@ -175,6 +176,7 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
                 {
                     return Json(HttpStatusCode.Conflict, """{"error_code":40972,"message":"DEK already exists"}""");
                 }
+
                 var timestamp = DateTimeOffset.UtcNow.Subtract(version == 2 ? VersionTwoAge : TimeSpan.Zero).ToUnixTimeMilliseconds();
                 _versions.Add(version, (null, root.GetProperty("encryptedKeyMaterial").GetString(), timestamp));
                 RegisteredVersions.Add(version);
@@ -200,6 +202,7 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
             {
                 return Json(HttpStatusCode.NotFound, """{"error_code":40471,"message":"DEK not found"}""");
             }
+
             return Json(HttpStatusCode.OK, $$"""
                 {"kekName":"payments-kek","subject":"orders-value","version":{{version}},"algorithm":"{{AlgorithmName}}",
                  "keyMaterial":{{(dek.Key is null ? "null" : $"\"{dek.Key}\"")}},

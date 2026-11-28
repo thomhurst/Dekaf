@@ -59,6 +59,7 @@ public sealed partial class KafkaConsumerServiceTests
             {
                 await listener.OnPartitionsRevokedAsync([revoked], CancellationToken.None);
             }
+
             await listener.OnPartitionsAssignedAsync([revoked], CancellationToken.None);
             await ProcessWithRetriesAsync(service, result, stopping.Token);
 
@@ -78,6 +79,7 @@ public sealed partial class KafkaConsumerServiceTests
             await stopping.CancelAsync();
             await service.StopAsync(CancellationToken.None);
         }
+
         registration.Received(1).Dispose();
     }
 

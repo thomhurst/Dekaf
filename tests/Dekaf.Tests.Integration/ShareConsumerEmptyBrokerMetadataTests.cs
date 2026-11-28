@@ -29,6 +29,7 @@ public sealed class ShareConsumerEmptyBrokerMetadataTests(KafkaTestContainer kaf
                     [ConfigAlter.Set("share.auto.offset.reset", "earliest")]
             }, cancellationToken: cancellationToken);
         }
+
         await using var producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "key", "after-empty-metadata", cancellationToken);

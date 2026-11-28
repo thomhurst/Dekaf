@@ -22,6 +22,7 @@ public class OutboxRelayServiceTests
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
             await first.StopAsync(CancellationToken.None).WaitAsync(SignalTimeout);
         }
+
         store.Enqueue(Row(1));
         using var restartedNotifier = new OutboxNotifier(time);
         var publisher = new FakePublisher();
@@ -99,6 +100,7 @@ public class OutboxRelayServiceTests
                 await Assert.That(publisher.PublishCalls).IsEqualTo(0);
                 time.Advance(TimeSpan.FromMilliseconds(1));
             }
+
             await store.WaitForEmptyAsync(SignalTimeout);
             await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2, 3 });
             await Assert.That(publisher.PublishCalls).IsEqualTo(2);
@@ -140,6 +142,7 @@ public class OutboxRelayServiceTests
                 notifier.NotifyCommitted();
                 await time.WaitForTimerAsync(TimeSpan.FromSeconds(3));
             }
+
             time.Advance(TimeSpan.FromSeconds(2));
             await Assert.That(publisher.PublishCalls).IsEqualTo(1);
             await Assert.That(store.Rows(0).Count).IsEqualTo(1);
@@ -592,6 +595,7 @@ public class OutboxRelayServiceTests
                     {
                         _rows[row.Bucket] = list = [];
                     }
+
                     list.Add(row);
                 }
             }
@@ -617,6 +621,7 @@ public class OutboxRelayServiceTests
             {
                 throw new InvalidOperationException("Simulated lease store outage.");
             }
+
             OnLeaseAcquired?.Invoke();
             return _ownedBuckets;
         }
@@ -653,6 +658,7 @@ public class OutboxRelayServiceTests
                 {
                     return [];
                 }
+
                 batch = list.GetRange(0, Math.Min(maxCount, list.Count));
             }
 
@@ -684,6 +690,7 @@ public class OutboxRelayServiceTests
                 {
                     anyLeft |= rows.Count > 0;
                 }
+
                 if (!anyLeft)
                 {
                     _empty.TrySetResult();
@@ -730,6 +737,7 @@ public class OutboxRelayServiceTests
             {
                 return ValueTask.FromException(new InvalidOperationException("Simulated broker unreachable."));
             }
+
             return ValueTask.CompletedTask;
         }
 
@@ -751,6 +759,7 @@ public class OutboxRelayServiceTests
                 {
                     return new OutboxPublishResult(acked, new InvalidOperationException("Simulated per-record failure."));
                 }
+
                 PublishedIds.Enqueue(messages[i].Id);
                 acked++;
             }

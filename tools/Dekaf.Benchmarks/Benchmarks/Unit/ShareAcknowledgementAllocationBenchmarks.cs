@@ -31,11 +31,13 @@ public class ShareAcknowledgementAllocationBenchmarks
         {
             throw new InvalidOperationException("Acknowledgements did not form one bounded partition batch.");
         }
+
         var batch = wire[_partition][0];
         if (batch.FirstOffset != 0 || batch.LastOffset != RecordCount - 1 || batch.AcknowledgeTypes.Length != RecordCount)
         {
             throw new InvalidOperationException("Acknowledgements did not cover every delivered offset.");
         }
+
         for (var index = 0; index < RecordCount; index++)
         {
             var expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
@@ -73,6 +75,7 @@ public class ShareAcknowledgementAllocationBenchmarks
                 tracker.Acknowledge(_partition, index, Disposition(index), requireTracked: false);
             }
         }
+
         return tracker;
     }
 

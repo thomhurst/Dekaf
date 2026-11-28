@@ -346,6 +346,7 @@ public class ApiImprovementsTests
         {
             results.Add(item);
         }
+
         return results;
     }
 
@@ -356,6 +357,7 @@ public class ApiImprovementsTests
         {
             results.Add(item);
         }
+
         return results;
     }
 
