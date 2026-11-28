@@ -175,5 +175,4 @@ public class ConfigMessageEncodingTests
         await Assert.That(response.Responses[0].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(response.Responses[0].ResourceName).IsEqualTo("test");
     }
-
 }

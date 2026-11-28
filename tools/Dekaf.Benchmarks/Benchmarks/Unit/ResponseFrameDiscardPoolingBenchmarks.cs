@@ -77,8 +77,14 @@ public class ResponseFrameDiscardPoolingBenchmarks
         public override long Length => blob.Length;
         public override long Position
         {
-            get => _position;
-            set => throw new NotSupportedException();
+            get
+            {
+                return _position;
+            }
+            set
+            {
+                throw new NotSupportedException();
+            }
         }
 
         [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]

@@ -86,5 +86,4 @@ public class OutboxHeaderCodecTests
         await Assert.That(decoded[0].Value.ToArray()).IsEquivalentTo("one"u8.ToArray());
         await Assert.That(decoded[1].Value.ToArray()).IsEquivalentTo("two"u8.ToArray());
     }
-
 }

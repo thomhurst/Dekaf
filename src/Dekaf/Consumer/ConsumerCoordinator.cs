@@ -1211,7 +1211,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             throw new ObjectDisposedException(nameof(ConsumerCoordinator));
         }
 
-
         if (string.IsNullOrEmpty(_options.GroupId))
         {
             return;
@@ -3456,7 +3455,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         private readonly ConsumerCoordinator? _coordinator;
 
-        public AssignmentProcessingScope(ConsumerCoordinator coordinator) => _coordinator = coordinator;
+        public AssignmentProcessingScope(ConsumerCoordinator coordinator)
+        {
+            _coordinator = coordinator;
+        }
 
         public void Dispose()
         {

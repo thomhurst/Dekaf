@@ -2,6 +2,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Dekaf.Security;
+using DotNet.Testcontainers.Builders;
 using Testcontainers.Kafka;
 using TUnit.Core.Interfaces;
 
@@ -112,13 +113,13 @@ public class TlsKafkaContainer : IAsyncInitializer, IAsyncDisposable
             // Mount certificate files into the container. The byte[] overload copies content to an
             // exact file path; the string-path overload bind-mounts and can create a directory at
             // the target on some Docker hosts (e.g. Windows).
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.CaCertPemPath), caCertContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(serverCertPemPath), serverCertContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(serverKeyPemPath), serverKeyContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), ServerKeystoreContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), truststoreContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientCertPemPath), clientCertContainerPath)
-            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientKeyPemPath), clientKeyContainerPath)
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.CaCertPemPath), FilePath.Of(caCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(serverCertPemPath), FilePath.Of(serverCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(serverKeyPemPath), FilePath.Of(serverKeyContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerKeystorePath), FilePath.Of(ServerKeystoreContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ServerTruststorePath), FilePath.Of(truststoreContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientCertPemPath), FilePath.Of(clientCertContainerPath))
+            .WithResourceMapping(File.ReadAllBytes(_certGenerator.ClientKeyPemPath), FilePath.Of(clientKeyContainerPath))
             // Docker may assign a different ephemeral host port after stop/start. A fixed host
             // binding keeps existing clients' advertised endpoint valid across certificate rotation.
             .WithPortBinding(stableHostPort, KafkaContainerPort)

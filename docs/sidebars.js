@@ -103,6 +103,7 @@ const sidebars = {
         'observability',
         'health-checks',
         'admin/topic-identifiers',
+        'admin/describe-topics',
         'admin/partition-expansion',
         'admin/detailed-mutations',
         'admin/detailed-share-group-offsets',

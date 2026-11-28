@@ -84,7 +84,10 @@ public sealed class CompressionCodecRegistry
             var value = Volatile.Read(ref _defaultCompressionLevel);
             return value == NotSet ? null : value;
         }
-        set => Volatile.Write(ref _defaultCompressionLevel, value ?? NotSet);
+        set
+        {
+            Volatile.Write(ref _defaultCompressionLevel, value ?? NotSet);
+        }
     }
 
     /// <summary>

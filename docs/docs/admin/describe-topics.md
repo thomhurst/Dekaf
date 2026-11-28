@@ -1,0 +1,58 @@
+---
+sidebar_position: 2
+description: "Describe Kafka topics by name without creating missing topics."
+---
+
+# Describing topics by name
+
+`DescribeTopicsAsync(IEnumerable<string>)` refreshes metadata for the named topics. That metadata
+request follows the client's `AllowAutoTopicCreation` metadata setting, which defaults to `true`.
+On a broker with `auto.create.topics.enable=true`, describing a missing topic can therefore create it.
+
+Pass `DescribeTopicsOptions` to choose per call. With `AllowAutoTopicCreation = false`, the broker
+reports each problem topic in `TopicDescription.ErrorCode` and creates nothing, so a
+describe-only principal can check topic declarations:
+
+```csharp
+using Dekaf;
+using Dekaf.Admin;
+using Dekaf.Protocol;
+
+await using IAdminClient admin = Kafka.CreateAdminClient()
+    .WithBootstrapServers("localhost:9092")
+    .Build();
+
+var descriptions = await admin.DescribeTopicsAsync(
+    ["orders", "payments"],
+    new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+
+foreach (var (name, description) in descriptions)
+{
+    switch (description.ErrorCode)
+    {
+        case ErrorCode.None:
+            Console.WriteLine($"{name}: {description.Partitions.Count} partitions");
+            break;
+        case ErrorCode.UnknownTopicOrPartition:
+            Console.WriteLine($"{name}: missing");
+            break;
+        case ErrorCode.InvalidTopicException:
+            Console.WriteLine($"{name}: invalid name");
+            break;
+        default:
+            Console.WriteLine($"{name}: {description.ErrorCode}");
+            break;
+    }
+}
+```
+
+`AllowAutoTopicCreation = null`, the default, uses the client's metadata setting. Setting it to
+`true` asks the broker to create missing topics; the broker still creates one only when its
+`auto.create.topics.enable` is also true.
+
+The built-in and in-memory admin clients expose this overload through `ITopicDescriptionAdminClient`.
+The `IAdminClient` extension method keeps the normal call shape. A custom admin client must implement
+the capability interface, or the extension throws `NotSupportedException`. With
+`AllowAutoTopicCreation = false`, `InMemoryAdminClient` throws `InvalidOperationException` for a
+missing topic even when `InMemoryKafkaClusterOptions.AutoCreateTopics` is enabled, as it does for a
+cluster with auto-creation turned off.

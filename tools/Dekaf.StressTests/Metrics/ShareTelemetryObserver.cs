@@ -87,7 +87,10 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
             var raw = await _http.GetStringAsync("payloads").ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(outputDirectory, "telemetry-failure.tsv"), raw).ConfigureAwait(false);
         }
-        catch (Exception error) { Console.WriteLine($"Could not retain telemetry failure evidence: {error.Message}"); }
+        catch (Exception error)
+        {
+            Console.WriteLine($"Could not retain telemetry failure evidence: {error.Message}");
+        }
     }
 
     internal async Task<ShareTelemetrySnapshot> VerifyAsync(bool terminating, string outputDirectory, CancellationToken cancellationToken)

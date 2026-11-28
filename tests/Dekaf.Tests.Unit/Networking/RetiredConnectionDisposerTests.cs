@@ -99,8 +99,14 @@ public sealed class RetiredConnectionDisposerTests
 
         public int Value
         {
-            get => Volatile.Read(ref _value);
-            set => Volatile.Write(ref _value, value);
+            get
+            {
+                return Volatile.Read(ref _value);
+            }
+            set
+            {
+                Volatile.Write(ref _value, value);
+            }
         }
 
         public int Read()

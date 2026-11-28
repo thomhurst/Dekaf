@@ -26,6 +26,7 @@ public sealed partial class AdminClient :
     IReplicaLogDirAdminClient,
     INodeFeatureAdminClient,
     ITopicIdAdminClient,
+    ITopicDescriptionAdminClient,
     IStreamsGroupManagementAdminClient,
     IStreamsGroupDescriptionAdminClient,
     ITransactionRemediationAdminClient,
@@ -841,14 +842,37 @@ public sealed partial class AdminClient :
             .ToList();
     }
 
-    public async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
         IEnumerable<string> topicNames,
+        CancellationToken cancellationToken = default) =>
+        DescribeTopicsCoreAsync(topicNames, allowAutoTopicCreation: null, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
+        IEnumerable<string> topicNames,
+        DescribeTopicsOptions options,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return DescribeTopicsCoreAsync(topicNames, options.AllowAutoTopicCreation, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsCoreAsync(
+        IEnumerable<string> topicNames,
+        bool? allowAutoTopicCreation,
+        CancellationToken cancellationToken)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
         // Refresh metadata for specific topics
-        await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (allowAutoTopicCreation is { } allow)
+        {
+            await _metadataManager.RefreshTopicMetadataAsync(topicNames, allow, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _metadataManager.RefreshMetadataAsync(topicNames, forceRefresh: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
 
         var result = new Dictionary<string, TopicDescription>();
 
@@ -7166,7 +7190,10 @@ public sealed class AdminClientOptions
     } = 1000;
     public int ReconnectBackoffMs
     {
-        get => _reconnectBackoffMs;
+        get
+        {
+            return _reconnectBackoffMs;
+        }
         init
         {
             _reconnectBackoffMs = value;
@@ -7176,7 +7203,10 @@ public sealed class AdminClientOptions
 
     public int ReconnectBackoffMaxMs
     {
-        get => _reconnectBackoffMaxMs;
+        get
+        {
+            return _reconnectBackoffMaxMs;
+        }
         init
         {
             _reconnectBackoffMaxMs = value;
@@ -7212,8 +7242,14 @@ public sealed class AdminClientOptions
     /// </summary>
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     internal bool IsConnectionTimeoutMaxConfigured => _connectionTimeoutMax.HasValue;
@@ -7299,7 +7335,10 @@ public sealed class AdminClientOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);

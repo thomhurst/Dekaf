@@ -3589,20 +3589,32 @@ public sealed class TransactionTests
 
         public int CoordinatorNodeId
         {
-            get => connection.CoordinatorNodeId;
-            set => connection.CoordinatorNodeId = value;
+            get
+            {
+                return connection.CoordinatorNodeId;
+            }
+            set
+            {
+                connection.CoordinatorNodeId = value;
+            }
         }
 
         /// <summary>Runs while the coordinator answers each EndTxn, before the answer returns.</summary>
         public Action? BeforeEndTxnResponse
         {
-            set => connection.BeforeEndTxnResponse = value;
+            set
+            {
+                connection.BeforeEndTxnResponse = value;
+            }
         }
 
         /// <summary>Runs while the coordinator answers each InitProducerId, before the answer returns.</summary>
         public Action? BeforeInitProducerIdResponse
         {
-            set => connection.BeforeInitProducerIdResponse = value;
+            set
+            {
+                connection.BeforeInitProducerIdResponse = value;
+            }
         }
 
         /// <summary>
@@ -3611,7 +3623,10 @@ public sealed class TransactionTests
         /// </summary>
         public Func<int, int, ErrorCode>? AddPartitionsError
         {
-            set => connection.AddPartitionsError = value;
+            set
+            {
+                connection.AddPartitionsError = value;
+            }
         }
 
         /// <summary>
@@ -3620,7 +3635,10 @@ public sealed class TransactionTests
         /// </summary>
         public Func<int, ErrorCode>? AddPartitionsTopLevelError
         {
-            set => connection.AddPartitionsTopLevelError = value;
+            set
+            {
+                connection.AddPartitionsTopLevelError = value;
+            }
         }
 
         public short? AddPartitionsApiVersion => connection.AddPartitionsApiVersion;

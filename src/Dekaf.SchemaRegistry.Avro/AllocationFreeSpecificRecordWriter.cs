@@ -9,7 +9,10 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
 {
     private readonly FieldPlan[] _fields;
 
-    private AllocationFreeSpecificRecordWriter(FieldPlan[] fields) => _fields = fields;
+    private AllocationFreeSpecificRecordWriter(FieldPlan[] fields)
+    {
+        _fields = fields;
+    }
 
     internal static AllocationFreeSpecificRecordWriter<T> Create(global::Avro.Schema schema)
     {

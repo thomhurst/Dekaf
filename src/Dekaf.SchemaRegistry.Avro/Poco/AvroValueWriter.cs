@@ -12,7 +12,10 @@ public ref struct AvroValueWriter
     private Span<byte> _destination;
     private int _position;
 
-    internal AvroValueWriter(Span<byte> destination) => _destination = destination;
+    internal AvroValueWriter(Span<byte> destination)
+    {
+        _destination = destination;
+    }
 
     /// <summary>Number of encoded bytes.</summary>
     public readonly int WrittenCount => _position;

@@ -729,8 +729,14 @@ public readonly struct ConsumeResult<TKey, TValue>
     // completion ownership remains independent of borrowed fetch storage.
     internal int ProcessingIndex
     {
-        get => _leaderEpoch.Index;
-        init => _leaderEpoch = _leaderEpoch.WithIndex(value);
+        get
+        {
+            return _leaderEpoch.Index;
+        }
+        init
+        {
+            _leaderEpoch = _leaderEpoch.WithIndex(value);
+        }
     }
     internal OffsetCompletionBatch? ProcessingBatch
     {

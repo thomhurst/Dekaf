@@ -73,7 +73,10 @@ public sealed partial class ShareConsumerRenewalTests
                 await request.WaitAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (requestCancellation.IsCancellationRequested
-                && !cancellationToken.IsCancellationRequested) { canceled = true; }
+                && !cancellationToken.IsCancellationRequested)
+            {
+                canceled = true;
+            }
         }
         finally
         {

@@ -37,7 +37,10 @@ public sealed class SerializationReentrancyTests
         {
             outer.Serialize(new Payload("outer"), ref output, Context);
         }
-        catch (InvalidOperationException exception) { error = exception; }
+        catch (InvalidOperationException exception)
+        {
+            error = exception;
+        }
         var firstOutput = Text(output);
         output.ResetWrittenCount();
         nested.ResetWrittenCount();
@@ -139,7 +142,10 @@ public sealed class SerializationReentrancyTests
         {
             Serialize();
         }
-        catch (InvalidOperationException) { threw = true; }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
         nested.ResetWrittenCount();
         Serialize();
         await Assert.That(threw).IsTrue();
@@ -201,7 +207,10 @@ public sealed class SerializationReentrancyTests
         {
             Serialize();
         }
-        catch (InvalidOperationException) { threw = true; }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
         fail = false;
         innerOutput.ResetWrittenCount();
         Serialize();
@@ -248,7 +257,10 @@ public sealed class SerializationReentrancyTests
         {
             Serialize();
         }
-        catch (InvalidOperationException) { threw = true; }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
         rule.Throw = false;
         Serialize();
         await Assert.That(threw).IsTrue();

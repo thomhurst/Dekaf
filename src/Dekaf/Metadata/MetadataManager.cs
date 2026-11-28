@@ -85,8 +85,14 @@ public sealed partial class MetadataManager : IAsyncDisposable
         /// <summary>The failure the fetch is currently retrying, for a waiter whose budget ends first.</summary>
         public Exception? LastFailure
         {
-            get => Volatile.Read(ref _lastFailure);
-            set => Volatile.Write(ref _lastFailure, value);
+            get
+            {
+                return Volatile.Read(ref _lastFailure);
+            }
+            set
+            {
+                Volatile.Write(ref _lastFailure, value);
+            }
         }
     }
 
@@ -1269,6 +1275,21 @@ public sealed partial class MetadataManager : IAsyncDisposable
             forceRefresh,
             BootstrapResolutionFailureMode.PublicException,
             allowAutoTopicCreation: _options.AllowAutoTopicCreation,
+            cancellationToken);
+
+    /// <summary>
+    /// Forces a metadata refresh for specific topics, overriding whether the request may
+    /// auto-create missing topics.
+    /// </summary>
+    internal ValueTask RefreshTopicMetadataAsync(
+        IEnumerable<string> topics,
+        bool allowAutoTopicCreation,
+        CancellationToken cancellationToken) =>
+        RefreshMetadataAsyncCore(
+            topics,
+            forceRefresh: true,
+            BootstrapResolutionFailureMode.PublicException,
+            allowAutoTopicCreation,
             cancellationToken);
 
     private ValueTask RefreshMetadataForInitializationAsync(CancellationToken cancellationToken) =>

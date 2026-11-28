@@ -1,11 +1,11 @@
-namespace Dekaf.Security.Sasl;
-
 using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+
+namespace Dekaf.Security.Sasl;
 
 internal static class OAuthBearerJwtAssertion
 {

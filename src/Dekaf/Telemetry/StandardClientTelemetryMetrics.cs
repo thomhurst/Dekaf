@@ -133,7 +133,9 @@ internal sealed class StandardClientTelemetryMetrics
         private long _count, _total, _max;
 
         internal QueueTimeBatch(StandardClientTelemetryMetrics metrics)
-            => _measurement = Volatile.Read(ref metrics._queue);
+        {
+            _measurement = Volatile.Read(ref metrics._queue);
+        }
 
         internal void Record(long created, long drained)
         {

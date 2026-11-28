@@ -268,7 +268,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
             builder = builder
                 .WithPortBinding(9092, true)
-                .WithResourceMapping(RunWrapperScript, "/etc/kafka/docker/run", 0, 0,
+                .WithResourceMapping(RunWrapperScript, FilePath.Of("/etc/kafka/docker/run"), 0, 0,
                     UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |
                     UnixFileModes.GroupRead | UnixFileModes.GroupExecute |
                     UnixFileModes.OtherRead | UnixFileModes.OtherExecute)
@@ -321,7 +321,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     await ownedContainer.DisposeAsync().ConfigureAwait(false);
                 }
             }
-            finally { if (image is not null) { await image.DisposeAsync().ConfigureAwait(false); } }
+            finally
+            {
+                if (image is not null)
+                {
+                    await image.DisposeAsync().ConfigureAwait(false);
+                }
+            }
             throw;
         }
     }
@@ -732,7 +738,13 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 {
                     await _container.DisposeAsync().ConfigureAwait(false);
                 }
-                finally { if (_telemetryImage is not null) { await _telemetryImage.DisposeAsync().ConfigureAwait(false); } }
+                finally
+                {
+                    if (_telemetryImage is not null)
+                    {
+                        await _telemetryImage.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
             }
         }
 
@@ -747,7 +759,10 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                     await c.DisposeAsync().ConfigureAwait(false);
                     return (Exception?)null;
                 }
-                catch (Exception ex) { return ex; }
+                catch (Exception ex)
+                {
+                    return ex;
+                }
             });
 
             var exceptions = (await Task.WhenAll(disposeTasks).ConfigureAwait(false))
@@ -760,7 +775,10 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 {
                     await _network.DisposeAsync().ConfigureAwait(false);
                 }
-                catch (Exception ex) { exceptions.Add(ex); }
+                catch (Exception ex)
+                {
+                    exceptions.Add(ex);
+                }
             }
 
             if (exceptions.Count > 0)

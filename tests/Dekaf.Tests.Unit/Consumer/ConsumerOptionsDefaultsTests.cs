@@ -317,5 +317,4 @@ public class ConsumerOptionsDefaultsTests
         var options = CreateOptions();
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(2);
     }
-
 }

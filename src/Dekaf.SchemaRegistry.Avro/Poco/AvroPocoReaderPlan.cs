@@ -65,7 +65,10 @@ public readonly struct AvroPocoReadOperation
 /// <summary>Compact cached writer-schema node used by generated readers.</summary>
 public sealed class AvroPocoReadNode
 {
-    internal AvroPocoReadNode(AvroPocoTypeKind kind) => Kind = kind;
+    internal AvroPocoReadNode(AvroPocoTypeKind kind)
+    {
+        Kind = kind;
+    }
 
     /// <summary>Writer wire type.</summary>
     public AvroPocoTypeKind Kind

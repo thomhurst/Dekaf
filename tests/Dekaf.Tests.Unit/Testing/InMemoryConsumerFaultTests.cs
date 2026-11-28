@@ -3165,9 +3165,15 @@ public sealed class InMemoryConsumerFaultTests
     {
         public int Count => 1;
 
-        public TopicPartitionOffset this[int index] => index == 0
-            ? offset
-            : throw new ArgumentOutOfRangeException(nameof(index));
+        public TopicPartitionOffset this[int index]
+        {
+            get
+            {
+                return index == 0
+                    ? offset
+                    : throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
 
         public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
             throw new InvalidOperationException("Indexed collection was enumerated.");
@@ -3193,8 +3199,14 @@ public sealed class InMemoryConsumerFaultTests
 
         public event Action<KafkaFaultObservation>? FaultConsumed
         {
-            add => inner.FaultConsumed += value;
-            remove => inner.FaultConsumed -= value;
+            add
+            {
+                inner.FaultConsumed += value;
+            }
+            remove
+            {
+                inner.FaultConsumed -= value;
+            }
         }
 
         public int Count

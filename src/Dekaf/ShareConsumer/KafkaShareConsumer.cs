@@ -4004,7 +4004,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         internal ShareConsumeResult<TKey, TValue> Record
         {
-            get => _record;
+            get
+            {
+                return _record;
+            }
             set
             {
                 if (ReferenceEquals(_record, value))
@@ -4031,8 +4034,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
         internal bool Active
         {
-            get => ReceiptTimestamp > 0;
-            set => ReceiptTimestamp = value ? Math.Max(1, Math.Abs(ReceiptTimestamp)) : 0;
+            get
+            {
+                return ReceiptTimestamp > 0;
+            }
+            set
+            {
+                ReceiptTimestamp = value ? Math.Max(1, Math.Abs(ReceiptTimestamp)) : 0;
+            }
         }
     }
 

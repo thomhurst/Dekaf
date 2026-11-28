@@ -65,7 +65,10 @@ public class TopicProducerProduceAllBenchmarks
         private readonly int _expectedCount;
         private int _checksum;
 
-        public BenchmarkProducer(int expectedCount) => _expectedCount = expectedCount;
+        public BenchmarkProducer(int expectedCount)
+        {
+            _expectedCount = expectedCount;
+        }
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 

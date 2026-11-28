@@ -525,7 +525,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             }
             return _records;
         }
-        internal set => _records = value;
+        internal set
+        {
+            _records = value;
+        }
     }
 
     private IReadOnlyList<Record> _records = null!;
@@ -544,8 +547,13 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     int IReadOnlyCollection<Record>.Count =>
         ReferenceEquals(_records, this) ? GetLazyRecordCount() : Records.Count;
 
-    Record IReadOnlyList<Record>.this[int index] =>
-        ReferenceEquals(_records, this) ? GetLazyRecord(index) : Records[index];
+    Record IReadOnlyList<Record>.this[int index]
+    {
+        get
+        {
+            return ReferenceEquals(_records, this) ? GetLazyRecord(index) : Records[index];
+        }
+    }
 
     IEnumerator<Record> IEnumerable<Record>.GetEnumerator() =>
         ReferenceEquals(_records, this) ? EnumerateLazyRecords().GetEnumerator() : Records.GetEnumerator();
@@ -627,9 +635,12 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     internal int RecordCountUpperBound
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => ReferenceEquals(_records, this)
-            ? Math.Min(_recordCount, _rawRecordData.Length / Record.MinimumEncodedSize)
-            : _records is Record[] records ? records.Length : _records.Count;
+        get
+        {
+            return ReferenceEquals(_records, this)
+                ? Math.Min(_recordCount, _rawRecordData.Length / Record.MinimumEncodedSize)
+                : _records is Record[] records ? records.Length : _records.Count;
+        }
     }
 
     /// <summary>
@@ -1890,7 +1901,10 @@ internal readonly struct PooledRecordData
 
     public byte[]? PooledArray => _pooledArray;
 
-    public static implicit operator ReadOnlyMemory<byte>(PooledRecordData data) => data.Memory;
+    public static implicit operator ReadOnlyMemory<byte>(PooledRecordData data)
+    {
+        return data.Memory;
+    }
 }
 
 /// <summary>
@@ -1926,8 +1940,14 @@ internal sealed class ProducerRecordCountList : IReadOnlyList<Record>, IDisposab
         ? _count
         : throw new ObjectDisposedException(nameof(ProducerRecordCountList));
 
-    public Record this[int index] => throw new NotSupportedException(
-        "Producer record data is retained in encoded form and cannot be indexed.");
+    public Record this[int index]
+    {
+        get
+        {
+            throw new NotSupportedException(
+                "Producer record data is retained in encoded form and cannot be indexed.");
+        }
+    }
 
     public IEnumerator<Record> GetEnumerator() => throw new NotSupportedException(
         "Producer record data is retained in encoded form and cannot be enumerated.");

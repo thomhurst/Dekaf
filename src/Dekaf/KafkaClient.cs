@@ -1,7 +1,5 @@
-namespace Dekaf;
-
 using System.Net.Security;
-using Admin;
+using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Internal;
 using Dekaf.Metadata;
@@ -12,6 +10,8 @@ using Dekaf.Security;
 using Dekaf.Security.Sasl;
 using Dekaf.Streams;
 using Microsoft.Extensions.Logging;
+
+namespace Dekaf;
 
 /// <summary>
 /// Root client that owns shared Kafka infrastructure for related producers, consumers, and admin clients.
@@ -763,8 +763,14 @@ internal sealed class KafkaClientOptions
     } = ConnectionOptions.DefaultConnectionTimeout;
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     public bool EnableTcpKeepAlive
@@ -813,7 +819,10 @@ internal sealed class KafkaClientOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);

@@ -446,7 +446,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         private readonly ConditionalWeakTable<RegistrySchema, AvroTaggedFieldTransformer> _values = new();
         private readonly AvroSchema _schema;
 
-        public SchemaTransformers(AvroSchema schema) => _schema = schema;
+        public SchemaTransformers(AvroSchema schema)
+        {
+            _schema = schema;
+        }
 
         public AvroTaggedFieldTransformer Get(RegistrySchema registrySchema, AvroSchema tagSchema)
         {
@@ -1568,8 +1571,10 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
     private SerializerTransformerEntry? _lastSerializerTransformer;
     private PayloadSchemaTransformers? _lastPayloadSchema;
 
-    internal AvroTaggedFieldTransformerProvider() =>
+    internal AvroTaggedFieldTransformerProvider()
+    {
         _createPayloadTransformers = CreatePayloadTransformers;
+    }
 
     public ISchemaRegistryTaggedFieldTransformer Get(
         RegistrySchema payloadSchema,

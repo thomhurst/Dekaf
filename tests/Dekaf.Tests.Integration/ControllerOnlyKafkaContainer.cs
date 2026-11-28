@@ -46,7 +46,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
             .WithName($"dekaf-controller-only-{Guid.NewGuid():N}")
             .WithPortBinding(_hostPort, _hostPort)
             .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx384m -Xms384m")
-            .WithResourceMapping(Encoding.UTF8.GetBytes(config), "/tmp/controller.properties")
+            .WithResourceMapping(Encoding.UTF8.GetBytes(config), FilePath.Of("/tmp/controller.properties"))
             .WithEntrypoint("/bin/bash")
             .WithCommand("-ec", "/opt/kafka/bin/kafka-storage.sh format -t MkU3OEVBNTcwNTJENDM2Qk -c /tmp/controller.properties; exec /opt/kafka/bin/kafka-server-start.sh /tmp/controller.properties")
             // The controller enables request processing before its FeaturesPublisher has loaded

@@ -1,7 +1,7 @@
-namespace Dekaf.Security.Sasl;
-
 using System.Security.Cryptography;
 using System.Text.Json;
+
+namespace Dekaf.Security.Sasl;
 
 /// <summary>
 /// Configuration for OAuth 2.0 JWT-bearer assertion grants used with SASL/OAUTHBEARER.

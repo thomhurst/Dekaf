@@ -992,7 +992,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private int _nextStablePartitionOrdinal;
 
     // Adaptive connection scaling state (send-loop owned, single-threaded)
-    private bool _adaptiveScalingEnabled;
+    private readonly bool _adaptiveScalingEnabled;
     private readonly bool _canPhysicallyShrinkConnections;
     private bool _hasScaledConnectionGroup;
     private readonly int _minConnectionCount; // Initial ConnectionsPerBroker — never scale below this
@@ -1536,7 +1536,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     FailAndCleanupBatch(batch, expectedGeneration, ex);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                }
                 return;
             }
         }
@@ -2682,7 +2685,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     await AwaitPendingSingleConnectionFireAndForgetSendAsync().ConfigureAwait(false);
                 }
-                catch (Exception ex) { LogSendLoopFailed(ex, _brokerId); }
+                catch (Exception ex)
+                {
+                    LogSendLoopFailed(ex, _brokerId);
+                }
 
                 sendTimeoutCts.Dispose();
                 for (var c = 0; c < singleConnectionFireAndForgetTimeoutCts.Length; c++)
@@ -4233,7 +4239,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     {
                                         FailAndCleanupBatch(batches[j], ex);
                                     }
-                                    catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                                    catch (Exception cleanupEx)
+                                    {
+                                        LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                                    }
                                     LogBatchCleanupStepFailed(batchEx, _brokerId);
                                 }
                             }
@@ -4340,14 +4349,20 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         reusableResponseLookup?.Clear();
                     }
-                    catch (Exception clearEx) { LogBatchCleanupStepFailed(clearEx, _brokerId); }
+                    catch (Exception clearEx)
+                    {
+                        LogBatchCleanupStepFailed(clearEx, _brokerId);
+                    }
                     if (responseToReturn is not null)
                     {
                         try
                         {
                             responseToReturn.Return();
                         }
-                        catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx, _brokerId); }
+                        catch (Exception returnEx)
+                        {
+                            LogBatchCleanupStepFailed(returnEx, _brokerId);
+                        }
                     }
 
                     ReturnPendingResponseArrays(in pending);
@@ -4584,7 +4599,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         CompleteInflightEntry(batch);
                     }
-                    catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                    catch (Exception cleanupEx)
+                    {
+                        LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                    }
                     // The acknowledgement sees the exception the records were failed with: the
                     // failure report can replace a fatal fence of an identity an abort has since
                     // replaced with the non-fatal one.
@@ -4593,13 +4611,19 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         deliveredException = batch.FailAndGetDeliveredException(failureException);
                     }
-                    catch (Exception failEx) { LogBatchCleanupStepFailed(failEx, _brokerId); }
+                    catch (Exception failEx)
+                    {
+                        LogBatchCleanupStepFailed(failEx, _brokerId);
+                    }
                     try
                     {
                         _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
                             batch.CompletionSourcesCount, deliveredException);
                     }
-                    catch (Exception ackEx) { LogBatchCleanupStepFailed(ackEx, _brokerId); }
+                    catch (Exception ackEx)
+                    {
+                        LogBatchCleanupStepFailed(ackEx, _brokerId);
+                    }
                     CleanupBatch(batch);
                     batches[j] = null!;
                     continue;
@@ -4626,7 +4650,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     CompleteInflightEntry(batch);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                }
                 // Before CompleteSend: the completion resumes a serial awaited caller whose
                 // next append reads the undelivered count (app-limited bypass, #2510) —
                 // decrementing after would lose that race on nearly every message.
@@ -4638,7 +4665,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         partitionResponse.BaseOffset, timestamp,
                         batch.CompletionSourcesCount, null);
                 }
-                catch (Exception ackEx) { LogBatchCleanupStepFailed(ackEx, _brokerId); }
+                catch (Exception ackEx)
+                {
+                    LogBatchCleanupStepFailed(ackEx, _brokerId);
+                }
                 CleanupBatch(batch);
                 batches[j] = null!;
             }
@@ -4649,7 +4679,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     FailAndCleanupBatch(batch, new InvalidOperationException(
                     "Unexpected exception during response processing", batchEx));
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                }
                 batches[j] = null!;
             }
         }
@@ -4763,7 +4796,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     TimeoutKind.Delivery, elapsed, configured,
                                     $"Delivery timeout exceeded while awaiting response for {batch.TopicPartition}"));
                             }
-                            catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                            catch (Exception cleanupEx)
+                            {
+                                LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                            }
                         }
                         else
                         {
@@ -4778,7 +4814,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 {
                                     FailAndCleanupBatch(batch, batchEx);
                                 }
-                                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                                catch (Exception cleanupEx)
+                                {
+                                    LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                                }
                             }
                         }
                     }
@@ -4787,7 +4826,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         pending.ResponseTask.Abandon();
                     }
-                    catch (Exception abandonEx) { LogBatchCleanupStepFailed(abandonEx, _brokerId); }
+                    catch (Exception abandonEx)
+                    {
+                        LogBatchCleanupStepFailed(abandonEx, _brokerId);
+                    }
                 }
                 catch
                 {
@@ -5046,7 +5088,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 CompleteInflightEntry(batch);
             }
-            catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+            catch (Exception cleanupEx)
+            {
+                LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+            }
 
             // Apply backoff to prevent tight retry loops if the epoch bump doesn't
             // resolve the error (e.g., broker keeps rejecting with OOSN).
@@ -5481,7 +5526,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         {
                             _onAcknowledgement?.Invoke(batch.TopicPartition, -1, fireAndForgetTimestamp, batch.CompletionSourcesCount, null);
                         }
-                        catch (Exception ackEx) { LogBatchCleanupStepFailed(ackEx, _brokerId); }
+                        catch (Exception ackEx)
+                        {
+                            LogBatchCleanupStepFailed(ackEx, _brokerId);
+                        }
                     }
 
                     // Release everything synchronously (no pipelined response — fire-and-forget
@@ -5718,7 +5766,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     FailAndCleanupBatch(batch, ex);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                }
             }
 
             scratch.ClearReferences();
@@ -5805,7 +5856,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         FailAndCleanupBatch(batch, ex);
                     }
-                    catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+                    catch (Exception cleanupEx)
+                    {
+                        LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+                    }
                 }
             }
 
@@ -6223,7 +6277,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             _lastTopicCount = 0;
             _lastPartitionCount = 0;
         }
-
     }
 
     /// <summary>
@@ -7174,7 +7227,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     {
                         pending.ResponseTask.Abandon();
                     }
-                    catch (Exception abandonEx) { LogBatchCleanupStepFailed(abandonEx, _brokerId); }
+                    catch (Exception abandonEx)
+                    {
+                        LogBatchCleanupStepFailed(abandonEx, _brokerId);
+                    }
                 }
                 finally
                 {
@@ -7296,7 +7352,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 FailAndCleanupBatch(batch, expectedGeneration, cleanupEx);
             }
-            catch (Exception failEx) { LogBatchCleanupStepFailed(failEx, _brokerId); }
+            catch (Exception failEx)
+            {
+                LogBatchCleanupStepFailed(failEx, _brokerId);
+            }
             LogBatchCleanupStepFailed(cleanupEx, _brokerId);
         }
     }
@@ -7308,7 +7367,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             CleanupBatch(batch);
         }
-        catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+        catch (Exception cleanupEx)
+        {
+            LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+        }
     }
 
     private void FailAndCleanupBatch(ReadyBatch batch, int expectedGeneration, Exception ex)
@@ -7340,7 +7402,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 CleanupBatchResources(batch);
             }
-            catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+            catch (Exception cleanupEx)
+            {
+                LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+            }
         }
         finally
         {
@@ -7348,7 +7413,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             {
                 _accumulator.CompleteTerminalBookkeepingAndReturnReadyBatch(batch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx, _brokerId); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx, _brokerId);
+            }
         }
     }
 
@@ -7364,7 +7432,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             CompleteInflightEntry(batch);
         }
-        catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx, _brokerId); }
+        catch (Exception cleanupEx)
+        {
+            LogBatchCleanupStepFailed(cleanupEx, _brokerId);
+        }
         var deliveredException = ex;
         try
         {
@@ -7374,13 +7445,19 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 ? batch.FailAfterSendCompletionClaimedAndGetDeliveredException(ex)
                 : batch.FailAndGetDeliveredException(ex);
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx, _brokerId); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx, _brokerId);
+        }
         try
         {
             _onAcknowledgement?.Invoke(batch.TopicPartition, -1, DateTimeOffset.UtcNow,
             batch.CompletionSourcesCount, deliveredException);
         }
-        catch (Exception ackEx) { LogBatchCleanupStepFailed(ackEx, _brokerId); }
+        catch (Exception ackEx)
+        {
+            LogBatchCleanupStepFailed(ackEx, _brokerId);
+        }
     }
 
     private TransactionException CreateTransactionalBatchFailureException(
@@ -7455,7 +7532,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         {
             _accumulator.ReturnReadyBatch(batch);
         }
-        catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx, _brokerId); }
+        catch (Exception returnEx)
+        {
+            LogBatchCleanupStepFailed(returnEx, _brokerId);
+        }
     }
 
     private void CleanupBatchResources(ReadyBatch batch)

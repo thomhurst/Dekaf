@@ -148,8 +148,14 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
     internal static Action? AfterLagWatermarkReadForTest
     {
-        get => _afterLagWatermarkReadForTest;
-        set => _afterLagWatermarkReadForTest = value;
+        get
+        {
+            return _afterLagWatermarkReadForTest;
+        }
+        set
+        {
+            _afterLagWatermarkReadForTest = value;
+        }
     }
 
     public InMemoryConsumer(InMemoryKafkaCluster cluster)
@@ -425,7 +431,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
     bool IConsumerOffsetStoreTimingConfiguration.StoresOffsetsOnDelivery =>
         _options.EnableAutoOffsetStore &&
         _options.OffsetStoreTiming == OffsetStoreTiming.OnDelivery;
-
 
     IReadOnlySet<TopicPartition> IConsumerPartitions.Assignment => Assignment;
 

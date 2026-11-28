@@ -544,7 +544,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                     .ConfigureAwait(false);
                 await Assert.That(desc.Count).IsEqualTo(3);
             }
-            catch (Exception ex) { exceptions.Add(ex); }
+            catch (Exception ex)
+            {
+                exceptions.Add(ex);
+            }
         });
 
         var describeClusterTask = Task.Run(async () =>
@@ -554,7 +557,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                 var cluster = await admin.DescribeClusterAsync().ConfigureAwait(false);
                 await Assert.That(cluster.Nodes.Count).IsGreaterThan(0);
             }
-            catch (Exception ex) { exceptions.Add(ex); }
+            catch (Exception ex)
+            {
+                exceptions.Add(ex);
+            }
         });
 
         var describeConfigsTask = Task.Run(async () =>
@@ -565,7 +571,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                     .ConfigureAwait(false);
                 await Assert.That(configs.Count).IsGreaterThan(0);
             }
-            catch (Exception ex) { exceptions.Add(ex); }
+            catch (Exception ex)
+            {
+                exceptions.Add(ex);
+            }
         });
 
         var listTopicsTask = Task.Run(async () =>
@@ -575,7 +584,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                 var topics = await admin.ListTopicsAsync().ConfigureAwait(false);
                 await Assert.That(topics.Count).IsGreaterThan(0);
             }
-            catch (Exception ex) { exceptions.Add(ex); }
+            catch (Exception ex)
+            {
+                exceptions.Add(ex);
+            }
         });
 
         var listGroupsTask = Task.Run(async () =>
@@ -585,7 +597,10 @@ public class ConcurrentAdminTests(KafkaTestContainer kafka) : KafkaIntegrationTe
                 var groups = await admin.ListConsumerGroupsAsync().ConfigureAwait(false);
                 await Assert.That(groups).IsNotNull();
             }
-            catch (Exception ex) { exceptions.Add(ex); }
+            catch (Exception ex)
+            {
+                exceptions.Add(ex);
+            }
         });
 
         await Task.WhenAll(

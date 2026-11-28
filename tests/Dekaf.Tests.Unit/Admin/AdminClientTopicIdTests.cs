@@ -71,6 +71,72 @@ public sealed class AdminClientTopicIdTests
     }
 
     [Test]
+    public async Task DescribeTopicsAsync_ByNameWithoutOptions_AllowsAutoTopicCreation()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(Topic("orders", TopicId, ErrorCode.None)));
+
+        await context.Client.DescribeTopicsAsync(["orders"]);
+
+        var request = context.MetadataRequests.Single();
+        await Assert.That(request.AllowAutoTopicCreation).IsTrue();
+        await Assert.That(request.Topics!.Single().Name).IsEqualTo("orders");
+    }
+
+    [Test]
+    public async Task DescribeTopicsAsync_ByNameAutoCreationDisabled_ReportsMissingAndInvalidTopics()
+    {
+        await using var context = new AdminTestContext();
+        context.EnqueueMetadataResponse(MetadataResponseFor(
+            Topic("missing", Guid.Empty, ErrorCode.UnknownTopicOrPartition),
+            Topic("bad name", Guid.Empty, ErrorCode.InvalidTopicException)));
+        IAdminClient admin = context.Client;
+
+        var result = await admin.DescribeTopicsAsync(
+            ["missing", "bad name"],
+            new DescribeTopicsOptions { AllowAutoTopicCreation = false });
+
+        var request = context.MetadataRequests.Single();
+        await Assert.That(request.AllowAutoTopicCreation).IsFalse();
+        await Assert.That(request.Topics!.Count).IsEqualTo(2);
+        await Assert.That(request.Topics[0].Name).IsEqualTo("missing");
+        await Assert.That(request.Topics[1].Name).IsEqualTo("bad name");
+        await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
+        await Assert.That(result["bad name"].ErrorCode).IsEqualTo(ErrorCode.InvalidTopicException);
+    }
+
+    [Test]
+    public async Task DescribeTopicsAsync_ByNameAutoCreationUnset_UsesClientSetting()
+    {
+        await using var context = new AdminTestContext();
+
+        await context.Client.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+
+        await Assert.That(context.MetadataRequests.Single().AllowAutoTopicCreation).IsTrue();
+    }
+
+    [Test]
+    public async Task DescribeTopicsAsync_ByNameNullOptions_Throws()
+    {
+        await using var context = new AdminTestContext();
+
+        async Task Describe() => await context.Client.DescribeTopicsAsync(["orders"], (DescribeTopicsOptions)null!);
+
+        await Assert.That(Describe).Throws<ArgumentNullException>();
+        await Assert.That(context.MetadataRequests).IsEmpty();
+    }
+
+    [Test]
+    public async Task DescribeTopicsAsync_ByNameWithOptions_UnsupportedClient_Throws()
+    {
+        var admin = Substitute.For<IAdminClient>();
+
+        async Task Describe() => await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+
+        await Assert.That(Describe).Throws<NotSupportedException>();
+    }
+
+    [Test]
     public async Task DescribeTopicsAsync_BrokerBeforeMetadataV10_ThrowsBrokerVersionException()
     {
         await using var context = new AdminTestContext(metadataMaxVersion: 9);

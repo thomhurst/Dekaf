@@ -28,7 +28,10 @@ internal sealed class IncrementalBatchBuffer
     private int _lastAllocationOffset;
     private int _lastAllocationLength;
 
-    private IncrementalBatchBuffer(int batchSize) => Reset(batchSize);
+    private IncrementalBatchBuffer(int batchSize)
+    {
+        Reset(batchSize);
+    }
 
     internal int Length => _length;
 

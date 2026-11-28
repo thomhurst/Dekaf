@@ -2274,7 +2274,6 @@ public sealed partial class KafkaConnection :
         return Math.Max(DefaultPreSerializeInitialCapacity, (int)hintedCapacity);
     }
 
-
     /// <summary>
     /// Pre-serializes a request outside the write lock, then acquires the lock to write
     /// the pre-serialized bytes and flush. This minimizes lock hold time by keeping
@@ -5404,7 +5403,10 @@ public sealed class ConnectionOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
@@ -5549,8 +5551,14 @@ public sealed class ConnectionOptions
     /// </summary>
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     /// <summary>
@@ -5584,8 +5592,14 @@ public sealed class ConnectionOptions
     /// </summary>
     public int ConnectionsMaxIdleMs
     {
-        get => _connectionsMaxIdleMs;
-        init => _connectionsMaxIdleMs = ValidateConnectionsMaxIdleMs(value, nameof(ConnectionsMaxIdleMs));
+        get
+        {
+            return _connectionsMaxIdleMs;
+        }
+        init
+        {
+            _connectionsMaxIdleMs = ValidateConnectionsMaxIdleMs(value, nameof(ConnectionsMaxIdleMs));
+        }
     }
 
     /// <summary>

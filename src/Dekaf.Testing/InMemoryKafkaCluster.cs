@@ -1829,14 +1829,16 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal IReadOnlyDictionary<string, TopicDescription> DescribeTopics(IEnumerable<string> topicNames)
+    internal IReadOnlyDictionary<string, TopicDescription> DescribeTopics(
+        IEnumerable<string> topicNames,
+        bool allowAutoCreate = true)
     {
         lock (_gate)
         {
             var result = new Dictionary<string, TopicDescription>(StringComparer.Ordinal);
             foreach (var name in topicNames)
             {
-                var topic = GetTopicForRead(name);
+                var topic = GetTopicForRead(name, allowAutoCreate);
                 result[name] = DescribeTopic(topic);
             }
 
@@ -2255,14 +2257,14 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    private TopicState GetTopicForRead(string name)
+    private TopicState GetTopicForRead(string name, bool allowAutoCreate = true)
     {
         if (_topics.TryGetValue(name, out var state))
         {
             return state;
         }
 
-        if (!_options.AutoCreateTopics)
+        if (!allowAutoCreate || !_options.AutoCreateTopics)
         {
             throw new InvalidOperationException($"Topic '{name}' does not exist.");
         }

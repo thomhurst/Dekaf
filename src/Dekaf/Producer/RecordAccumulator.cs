@@ -90,7 +90,7 @@ internal readonly struct SpinLockGuard : IDisposable
 internal ref struct SpinLockGuard
 {
     private ref SpinLock _lock;
-    private bool _taken;
+    private readonly bool _taken;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public SpinLockGuard(ref SpinLock spinLock)
@@ -1607,7 +1607,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // near 1:1 Gen0:Gen2 collection ratio in idempotent producer workloads.
     // The intrusive list embeds prev/next pointers directly in ReadyBatch, so tracking
     // is zero-allocation. SpinLock critical sections are ~5-10 instructions (pointer ops).
+    // SpinLock is a mutable struct: a readonly field would make Enter/Exit run on defensive copies.
+#pragma warning disable IDE0044
     private SpinLock _inFlightBatchLock = new(enableThreadOwnerTracking: false);
+#pragma warning restore IDE0044
     private ReadyBatch? _inFlightBatchHead;
     private ReadyBatch? _inFlightBatchTail;
     // Entry sequence of the newest batch linked into the in-flight list. Written only under
@@ -1788,16 +1791,37 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private short _producerEpoch = -1;
     internal long ProducerId
     {
-        get => Volatile.Read(ref _producerId); set => Volatile.Write(ref _producerId, value);
+        get
+        {
+            return Volatile.Read(ref _producerId);
+        }
+        set
+        {
+            Volatile.Write(ref _producerId, value);
+        }
     }
     internal short ProducerEpoch
     {
-        get => Volatile.Read(ref _producerEpoch); set => Volatile.Write(ref _producerEpoch, value);
+        get
+        {
+            return Volatile.Read(ref _producerEpoch);
+        }
+        set
+        {
+            Volatile.Write(ref _producerEpoch, value);
+        }
     }
     private bool _isTransactional;
     internal bool IsTransactional
     {
-        get => Volatile.Read(ref _isTransactional); set => Volatile.Write(ref _isTransactional, value);
+        get
+        {
+            return Volatile.Read(ref _isTransactional);
+        }
+        set
+        {
+            Volatile.Write(ref _isTransactional, value);
+        }
     }
 
     /// <summary>
@@ -1842,7 +1866,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     errorCode, topicPartition.Topic, topicPartition.Partition, fatal.TransactionalId);
             }
         }
-        catch (Exception reportEx) { LogBatchCleanupStepFailed(reportEx); }
+        catch (Exception reportEx)
+        {
+            LogBatchCleanupStepFailed(reportEx);
+        }
 
         return exception;
     }
@@ -4210,12 +4237,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReleaseBatchMemory(batch);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx);
+                }
                 try
                 {
                     OnBatchExitsPipeline(batch);
                 }
-                catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+                catch (Exception cleanupEx)
+                {
+                    LogBatchCleanupStepFailed(cleanupEx);
+                }
             }
         }
         finally
@@ -6867,7 +6900,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 _batchPool.Return(currentBatch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx);
+            }
             if (releaseMemoryOnFailure)
             {
                 ReleaseDetachedBatchBytes(ref bytesToRelease);
@@ -9531,7 +9567,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 {
                     ReturnReadyBatch(orphanedBatch);
                 }
-                catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+                catch (Exception returnEx)
+                {
+                    LogBatchCleanupStepFailed(returnEx);
+                }
             }
         }
     }
@@ -9871,24 +9910,36 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             beforeFailure?.Invoke(batch);
         }
-        catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+        catch (Exception cleanupEx)
+        {
+            LogBatchCleanupStepFailed(cleanupEx);
+        }
         try
         {
             batch.Fail(exception);
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
         try
         {
             ReleaseBatchMemory(batch);
         }
-        catch (Exception memEx) { LogBatchCleanupStepFailed(memEx); }
+        catch (Exception memEx)
+        {
+            LogBatchCleanupStepFailed(memEx);
+        }
         if (removeFromPipeline)
         {
             try
             {
                 OnBatchExitsPipeline(batch);
             }
-            catch (Exception exitEx) { LogBatchCleanupStepFailed(exitEx); }
+            catch (Exception exitEx)
+            {
+                LogBatchCleanupStepFailed(exitEx);
+            }
         }
         if (returnToPool)
         {
@@ -9896,7 +9947,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             {
                 ReturnReadyBatch(batch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx);
+            }
         }
     }
 
@@ -9914,12 +9968,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             batch.Fail(exception);
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
         try
         {
             ReleaseBatchMemory(batch);
         }
-        catch (Exception memEx) { LogBatchCleanupStepFailed(memEx); }
+        catch (Exception memEx)
+        {
+            LogBatchCleanupStepFailed(memEx);
+        }
     }
 
     /// <summary>
@@ -10287,18 +10347,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         public long this[int index]
         {
-            readonly get => index switch
+            readonly get
             {
-                0 => _w0,
-                1 => _w1,
-                2 => _w2,
-                3 => _w3,
-                4 => _w4,
-                5 => _w5,
-                6 => _w6,
-                7 => _w7,
-                _ => throw new ArgumentOutOfRangeException(nameof(index))
-            };
+                return index switch
+                {
+                    0 => _w0,
+                    1 => _w1,
+                    2 => _w2,
+                    3 => _w3,
+                    4 => _w4,
+                    5 => _w5,
+                    6 => _w6,
+                    7 => _w7,
+                    _ => throw new ArgumentOutOfRangeException(nameof(index))
+                };
+            }
             set
             {
                 switch (index)
@@ -13164,7 +13227,10 @@ internal sealed class ReadyBatch
     internal bool IsPreSerialized
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Volatile.Read(ref _preSerialized) != 0;
+        get
+        {
+            return Volatile.Read(ref _preSerialized) != 0;
+        }
     }
     private int _preSerialized;
 
@@ -13412,7 +13478,10 @@ internal sealed class ReadyBatch
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
+    // SpinLock is a mutable struct: a readonly field would make Enter/Exit run on defensive copies.
+#pragma warning disable IDE0044
     private SpinLock _doneTaskObserverLock = new(enableThreadOwnerTracking: false);
+#pragma warning restore IDE0044
     private List<DoneTaskState>? _doneTaskObservers;
     private int _doneTaskObserverCount;
     private long _lastDoneTaskCompletion;

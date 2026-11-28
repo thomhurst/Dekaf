@@ -18,7 +18,10 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
     /// </summary>
     public required TimeSpan BaseDelay
     {
-        get => _baseDelay;
+        get
+        {
+            return _baseDelay;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value.Ticks, nameof(BaseDelay));
@@ -32,7 +35,10 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
     /// </summary>
     public required TimeSpan MaxDelay
     {
-        get => _maxDelay;
+        get
+        {
+            return _maxDelay;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value.Ticks, nameof(MaxDelay));
@@ -46,7 +52,10 @@ public sealed class ExponentialBackoffRetryPolicy : IRetryPolicy
     /// </summary>
     public required int MaxAttempts
     {
-        get => _maxAttempts;
+        get
+        {
+            return _maxAttempts;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(MaxAttempts));

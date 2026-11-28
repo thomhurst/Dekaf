@@ -271,5 +271,4 @@ public class AclMessageEncodingTests
         await Assert.That(response.FilterResults[0].MatchingAcls[0].PatternType).IsEqualTo((sbyte)3);
         await Assert.That(response.FilterResults[0].MatchingAcls[0].Principal).IsEqualTo("User:alice");
     }
-
 }

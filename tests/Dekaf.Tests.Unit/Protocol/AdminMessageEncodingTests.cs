@@ -923,5 +923,4 @@ public class AdminMessageEncodingTests
         await Assert.That(g3).IsEqualTo("group-gamma");
         await Assert.That(includeAuth).IsTrue();
     }
-
 }

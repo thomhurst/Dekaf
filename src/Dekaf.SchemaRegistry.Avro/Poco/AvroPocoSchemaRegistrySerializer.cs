@@ -1167,13 +1167,15 @@ public sealed class AvroPocoSchemaRegistrySerializer<T, TCodec>
     {
         Volatile.Write(ref _associatedSubjectCache, new SubjectSchemaIdCache());
     }
-
 }
 
 /// <summary>Rules buffer and sizing state for one serializer on one thread.</summary>
 internal sealed class AvroPocoSerializerBufferState
 {
-    internal AvroPocoSerializerBufferState(int threadId) => ThreadId = threadId;
+    internal AvroPocoSerializerBufferState(int threadId)
+    {
+        ThreadId = threadId;
+    }
 
     internal int ThreadId
     {

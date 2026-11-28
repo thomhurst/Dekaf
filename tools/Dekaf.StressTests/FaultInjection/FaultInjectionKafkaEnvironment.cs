@@ -710,36 +710,54 @@ internal sealed class FaultInjectionKafkaEnvironment : IAsyncDisposable
         {
             await ResetProxiesAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) { errors.Add(ex); }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
         foreach (var broker in _brokers)
         {
             try
             {
                 await broker.DisposeAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) { errors.Add(ex); }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
         }
 
         try
         {
             _dockerClient.Dispose();
         }
-        catch (Exception ex) { errors.Add(ex); }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
         try
         {
             _toxiproxyConnection.Dispose();
         }
-        catch (Exception ex) { errors.Add(ex); }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
         try
         {
             await _toxiproxyContainer.DisposeAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) { errors.Add(ex); }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
         try
         {
             await _network.DisposeAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) { errors.Add(ex); }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
 
         if (errors.Count > 0)
         {

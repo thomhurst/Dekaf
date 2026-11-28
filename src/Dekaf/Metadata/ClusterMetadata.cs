@@ -318,7 +318,10 @@ public sealed class ClusterMetadata
     public string? ClusterId
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _snapshot.ClusterId;
+        get
+        {
+            return _snapshot.ClusterId;
+        }
     }
 
     /// <summary>
@@ -327,7 +330,10 @@ public sealed class ClusterMetadata
     public int ControllerId
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _snapshot.ControllerId;
+        get
+        {
+            return _snapshot.ControllerId;
+        }
     }
 
     /// <summary>
@@ -336,7 +342,10 @@ public sealed class ClusterMetadata
     public DateTimeOffset LastRefreshed
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _snapshot.LastRefreshed;
+        get
+        {
+            return _snapshot.LastRefreshed;
+        }
     }
 
     /// <summary>

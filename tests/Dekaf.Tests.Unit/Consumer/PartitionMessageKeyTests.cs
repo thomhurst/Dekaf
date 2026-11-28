@@ -374,7 +374,10 @@ public sealed class PartitionMessageKeyTests
         {
             await dispatcher.RunAsync(cancellation.Token);
         }
-        catch (Exception error) { observed = error; }
+        catch (Exception error)
+        {
+            observed = error;
+        }
         await Assert.That(calls).IsEqualTo(1);
         await Assert.That(fail ? ReferenceEquals(observed, expected) : observed is OperationCanceledException).IsTrue();
         await Assert.That(lane.GetCommitOffset()).IsNull();

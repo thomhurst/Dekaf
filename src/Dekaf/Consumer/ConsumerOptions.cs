@@ -118,7 +118,10 @@ public sealed class ConsumerOptions
     /// </summary>
     public int AutoCommitIntervalMs
     {
-        get => _autoCommitIntervalMs;
+        get
+        {
+            return _autoCommitIntervalMs;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
@@ -340,7 +343,10 @@ public sealed class ConsumerOptions
     /// </summary>
     public int ReconnectBackoffMs
     {
-        get => _reconnectBackoffMs;
+        get
+        {
+            return _reconnectBackoffMs;
+        }
         init
         {
             _reconnectBackoffMs = value;
@@ -354,7 +360,10 @@ public sealed class ConsumerOptions
     /// </summary>
     public int ReconnectBackoffMaxMs
     {
-        get => _reconnectBackoffMaxMs;
+        get
+        {
+            return _reconnectBackoffMaxMs;
+        }
         init
         {
             _reconnectBackoffMaxMs = value;
@@ -390,8 +399,14 @@ public sealed class ConsumerOptions
     /// </summary>
     public TimeSpan ConnectionTimeoutMax
     {
-        get => _connectionTimeoutMax ?? ConnectionTimeout;
-        init => _connectionTimeoutMax = value;
+        get
+        {
+            return _connectionTimeoutMax ?? ConnectionTimeout;
+        }
+        init
+        {
+            _connectionTimeoutMax = value;
+        }
     }
 
     internal bool IsConnectionTimeoutMaxConfigured => _connectionTimeoutMax.HasValue;
@@ -511,7 +526,10 @@ public sealed class ConsumerOptions
     /// </summary>
     public int SaslScramMaxIterations
     {
-        get => _saslScramMaxIterations;
+        get
+        {
+            return _saslScramMaxIterations;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
@@ -829,7 +847,10 @@ public sealed class ConsumerOptions
     /// </summary>
     public int MaxConnectionsPerBroker
     {
-        get => _maxConnectionsPerBroker;
+        get
+        {
+            return _maxConnectionsPerBroker;
+        }
         init
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);

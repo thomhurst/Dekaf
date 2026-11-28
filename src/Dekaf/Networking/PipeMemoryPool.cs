@@ -171,7 +171,10 @@ internal sealed class PipeMemoryPool : MemoryPool<byte>
         private readonly PipeMemoryPool _parentPool;
         private byte[]? _array;
 
-        public PooledMemoryOwner(PipeMemoryPool parentPool) => _parentPool = parentPool;
+        public PooledMemoryOwner(PipeMemoryPool parentPool)
+        {
+            _parentPool = parentPool;
+        }
 
         /// <summary>
         /// Re-initializes the owner for reuse after being returned to the wrapper pool.

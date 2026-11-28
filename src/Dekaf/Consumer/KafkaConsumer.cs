@@ -288,23 +288,47 @@ internal sealed class PendingFetchData : IDisposable
         && IsExhausted == _yieldExhausted;
     internal long FetchEndOffsetExclusive
     {
-        get => _fetchEndOffsetExclusive;
-        private set => _fetchEndOffsetExclusive = value;
+        get
+        {
+            return _fetchEndOffsetExclusive;
+        }
+        private set
+        {
+            _fetchEndOffsetExclusive = value;
+        }
     }
     internal int FetchEndLeaderEpoch
     {
-        get => _fetchEndLeaderEpoch;
-        private set => _fetchEndLeaderEpoch = value;
+        get
+        {
+            return _fetchEndLeaderEpoch;
+        }
+        private set
+        {
+            _fetchEndLeaderEpoch = value;
+        }
     }
     internal bool ReachedSnapshotEnd
     {
-        get => _reachedSnapshotEnd;
-        private set => _reachedSnapshotEnd = value;
+        get
+        {
+            return _reachedSnapshotEnd;
+        }
+        private set
+        {
+            _reachedSnapshotEnd = value;
+        }
     }
     internal long SnapshotEndOffset
     {
-        get => _snapshotEndOffset;
-        private set => _snapshotEndOffset = value;
+        get
+        {
+            return _snapshotEndOffset;
+        }
+        private set
+        {
+            _snapshotEndOffset = value;
+        }
     }
     internal bool IsSnapshotEnd => SnapshotEndOffset >= 0;
     internal bool IsPartitionEof => _partitionEofOffset >= 0;
@@ -1875,7 +1899,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // before it is published.
     internal static Action<object>? BeforePendingRevocationsPublishedForTest;
 
-
     // Partition EOF tracking
     private readonly ConcurrentDictionary<TopicPartition, long> _lagEndOffsets = new();  // Visible end offset per partition for the lag gauge (thread-safe for prefetch)
     private readonly ConcurrentDictionary<TopicPartition, byte> _eofEmitted = new(); // Partitions where EOF has been emitted (lock-free)
@@ -2170,8 +2193,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private static Action? _beforeWatermarkCacheEntryCreationForTest;
     internal static Action? BeforeWatermarkCacheEntryCreationForTest
     {
-        get => _beforeWatermarkCacheEntryCreationForTest;
-        set => _beforeWatermarkCacheEntryCreationForTest = value;
+        get
+        {
+            return _beforeWatermarkCacheEntryCreationForTest;
+        }
+        set
+        {
+            _beforeWatermarkCacheEntryCreationForTest = value;
+        }
     }
     // Foreground-applied pause state. Keep at the cold field tail so the normal consume layout
     // remains stable; only queue admission/reconciliation reads or writes it.
@@ -10170,7 +10199,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-
     public void StoreOffset(TopicPartitionOffset offset)
     {
         TopicPartitionOffsetValidator.Validate(offset, nameof(offset));
@@ -11971,7 +11999,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 cts.Cancel();
             }
-            catch (ObjectDisposedException) { continue; }
+            catch (ObjectDisposedException)
+            {
+                continue;
+            }
         }
     }
 
@@ -13903,7 +13934,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _batchIterationEpoch.EndPublication();
             }
-
         }
         Volatile.Write(ref _lastCoordinatorAssignmentVersion, -1);
         Volatile.Write(ref _observedTopicIdentityMarker, assignmentSnapshot);
@@ -15111,7 +15141,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-
     /// <summary>
     /// Updates the watermark cache from a fetch response partition.
     /// The fetch response contains HighWatermark and LogStartOffset which correspond to
@@ -15640,8 +15669,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private int GetLastConsumedLeaderEpoch(TopicPartition partition) =>
         _lastConsumedLeaderEpochs.GetValueOrDefault(partition, -1);
-
-
 
     private bool ResetToDivergingEpoch(
         string topic,
