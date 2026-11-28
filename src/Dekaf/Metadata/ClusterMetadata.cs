@@ -718,7 +718,12 @@ public sealed class ClusterMetadata
                     && existingPartition is not null
                     && ShouldPreserveExistingPartition(existingPartition, p))
                 {
-                    partitions.Add(existingPartition);
+                    // Routing keeps the cached leader, but record whether this response reported
+                    // the partition leaderless so readiness waits do not treat it as ready.
+                    bool latestReportedNoLeader = p.LeaderId < 0 || p.ErrorCode == ErrorCode.LeaderNotAvailable;
+                    partitions.Add(existingPartition.LatestRefreshReportedNoLeader == latestReportedNoLeader
+                        ? existingPartition
+                        : existingPartition.WithLatestRefreshReportedNoLeader(latestReportedNoLeader));
                     EnsureBrokerPresent(brokers, existing, existingPartition.LeaderId);
                     continue;
                 }
@@ -882,5 +887,33 @@ public sealed class PartitionInfo
     public ErrorCode ErrorCode
     {
         get; init;
+    }
+
+    /// <summary>
+    /// True when the cache kept this partition's earlier leader over the latest Metadata response
+    /// (same leader epoch or unknown epoch) although that response reported no leader
+    /// (<c>LeaderId</c> -1 or <c>LEADER_NOT_AVAILABLE</c>). Routing still uses
+    /// <see cref="LeaderId"/>; readiness checks treat the partition as not ready.
+    /// </summary>
+    internal bool LatestRefreshReportedNoLeader
+    {
+        get; init;
+    }
+
+    internal PartitionInfo WithLatestRefreshReportedNoLeader(bool value)
+    {
+        return new PartitionInfo
+        {
+            PartitionIndex = PartitionIndex,
+            LeaderId = LeaderId,
+            LeaderEpoch = LeaderEpoch,
+            ReplicaNodes = ReplicaNodes,
+            IsrNodes = IsrNodes,
+            EligibleLeaderReplicas = EligibleLeaderReplicas,
+            LastKnownElr = LastKnownElr,
+            OfflineReplicas = OfflineReplicas,
+            ErrorCode = ErrorCode,
+            LatestRefreshReportedNoLeader = value
+        };
     }
 }
