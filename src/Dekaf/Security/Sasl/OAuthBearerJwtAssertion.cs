@@ -119,6 +119,7 @@ internal static class OAuthBearerJwtAssertion
         {
             throw new InvalidOperationException(message);
         }
+
         return value!;
     }
 
@@ -217,6 +218,7 @@ internal static class OAuthBearerJwtAssertion
                 {
                     WriteAdditionalClaimValue(writer, claimName, item);
                 }
+
                 writer.WriteEndArray();
                 break;
             default:
@@ -262,6 +264,7 @@ internal static class OAuthBearerJwtAssertion
             writer.WritePropertyName(propertyName);
             WriteAdditionalClaimValue(writer, claimName, propertyValue);
         }
+
         writer.WriteEndObject();
     }
 

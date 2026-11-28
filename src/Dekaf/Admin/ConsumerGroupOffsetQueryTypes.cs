@@ -60,6 +60,7 @@ public sealed class ConsumerGroupOffsetsResult
                     : null
             });
         }
+
         return new ConsumerGroupOffsetsResult { GroupId = source.GroupId, ErrorCode = source.ErrorCode, Offsets = offsets };
     }
 }

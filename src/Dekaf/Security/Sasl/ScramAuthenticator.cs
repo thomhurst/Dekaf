@@ -264,6 +264,7 @@ public sealed partial class ScramAuthenticator : ISaslAuthenticator
         {
             result[i] = (byte)(a[i] ^ b[i]);
         }
+
         return result;
     }
 }

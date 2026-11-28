@@ -30,10 +30,12 @@ public sealed class DescribeClusterRequest : IKafkaRequest<DescribeClusterRespon
         {
             writer.WriteInt8((sbyte)EndpointType);
         }
+
         if (version >= 2)
         {
             writer.WriteBoolean(IncludeFencedBrokers);
         }
+
         writer.WriteEmptyTaggedFields();
     }
 }

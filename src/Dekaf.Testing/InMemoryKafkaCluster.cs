@@ -175,10 +175,12 @@ public sealed partial class InMemoryKafkaCluster
         {
             RemoveTopicPartitions(records, name);
         }
+
         foreach (var offsets in _shareGroupOffsets.Values)
         {
             RemoveTopicPartitions(offsets, name);
         }
+
         OnTopologyChangedUnderLock();
         return true;
     }
@@ -279,6 +281,7 @@ public sealed partial class InMemoryKafkaCluster
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(groupInstanceId);
         }
+
         HashSet<TopicPartition> partitions = groupInstanceId is null
             ? new HashSet<TopicPartition>(subscribedPartitions)
             : new StaticMemberPartitions(subscribedPartitions, groupInstanceId);
@@ -301,6 +304,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _staticConsumerGroupMembers.Remove((groupId, replacedInstance));
             }
+
             if (groupInstanceId is not null)
             {
                 var staticMembers = _staticConsumerGroupMembers ??= new();
@@ -310,8 +314,10 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     members.Remove(previousMember!);
                 }
+
                 previousMember = memberId;
             }
+
             members[memberId] = new ConsumerGroupMemberState(registrationId, partitions, ownership);
             var generation = ++_nextConsumerGroupGeneration;
             _consumerGroupGenerations[groupId] = generation;
@@ -443,6 +449,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     break;
                 }
+
                 if (IsRecordVisibleUnderLock(record))
                 {
                     visible.Add(CloneRecord(record));
@@ -511,6 +518,7 @@ public sealed partial class InMemoryKafkaCluster
                             break;
                         }
                     }
+
                     if (failure is not null)
                     {
                         break;
@@ -557,6 +565,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _groupOffsetsChanged = null;
             }
+
             signal = _recordsChanged;
         }
 
@@ -971,11 +980,13 @@ public sealed partial class InMemoryKafkaCluster
             {
                 break;
             }
+
             if (candidate.Offset < offset ||
                 (isolationLevel == IsolationLevel.ReadCommitted && !IsRecordVisibleUnderLock(candidate)))
             {
                 continue;
             }
+
             if (!records.TryGetValue(candidate.Offset, out var candidateState))
             {
                 candidateState = new ShareRecordState();
@@ -1051,6 +1062,7 @@ public sealed partial class InMemoryKafkaCluster
                     (archivedPartitions ??= []).Add(new TopicPartition(record.Topic, record.Partition));
                 }
             }
+
             AdvanceShareStartOffsetsUnderLock(groupId, archivedPartitions);
         }
     }
@@ -1072,6 +1084,7 @@ public sealed partial class InMemoryKafkaCluster
         {
             ArgumentOutOfRangeException.ThrowIfGreaterThan(recordCount, deadLetterEligible.Length);
         }
+
         lock (_gate)
         {
             HashSet<TopicPartition>? archivedPartitions = null;
@@ -1084,11 +1097,13 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     deadLetterEligible[index] = archived && record.Type == AcknowledgeType.Reject;
                 }
+
                 if (archived)
                 {
                     (archivedPartitions ??= []).Add(new TopicPartition(record.Record.Topic, record.Record.Partition));
                 }
             }
+
             AdvanceShareStartOffsetsUnderLock(groupId, archivedPartitions);
         }
     }
@@ -1099,6 +1114,7 @@ public sealed partial class InMemoryKafkaCluster
         {
             return;
         }
+
         foreach (var partition in partitions)
         {
             AdvanceShareStartOffsetUnderLock(groupId, partition, GetShareRecordPartition(groupId, partition, create: false)!);
@@ -1225,6 +1241,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _recordsChanged = NewRecordsChangedSource();
             }
+
             return task;
         }
     }
@@ -1298,6 +1315,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     break;
                 }
+
                 if (record.TimestampMs >= timestamp)
                 {
                     return record.Offset;
@@ -1384,6 +1402,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 throw new KafkaException(errorCode, $"Share group '{groupId}' must be empty before altering offsets.");
             }
+
             CommitShareOffsetsUnderLock(groupId, offsets);
         }
     }
@@ -1584,6 +1603,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     return ErrorCode.NonEmptyGroup;
                 }
+
                 hadClassicDescription = classicDescriptions.Remove(groupId);
             }
 
@@ -1620,6 +1640,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 throw new KafkaException(errorCode, $"Share group '{groupId}' must be empty before deleting offsets.");
             }
+
             if (_shareGroupOffsets.TryGetValue(groupId, out var offsets))
             {
                 RemoveTopicPartitions(offsets, topicName);
@@ -1628,6 +1649,7 @@ public sealed partial class InMemoryKafkaCluster
                     _shareGroupOffsets.Remove(groupId);
                 }
             }
+
             ClearShareTopicRecordsUnderLock(groupId, topicName);
         }
     }
@@ -1653,6 +1675,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     results[new TopicPartition(offset.Topic, offset.Partition)] = ErrorCode.UnknownMemberId;
                 }
+
                 return results;
             }
 
@@ -1671,10 +1694,12 @@ public sealed partial class InMemoryKafkaCluster
                 groupOffsets[partition] = offset;
                 results[partition] = ErrorCode.None;
             }
+
             if (groupOffsets is not null)
             {
                 (_streamsGroupIds ??= new HashSet<string>(StringComparer.Ordinal)).Add(groupId);
             }
+
             return results;
         }
     }
@@ -1693,6 +1718,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     results[partition] = ErrorCode.GroupIdNotFound;
                 }
+
                 return results;
             }
 
@@ -1784,6 +1810,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 topic.Partitions.Add(new PartitionState());
             }
+
             OnTopologyChangedUnderLock();
         }
     }
@@ -1797,6 +1824,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 throw new KafkaException(ErrorCode.UnknownTopicOrPartition, $"Topic '{expansion.Name}' does not exist.");
             }
+
             if (expansion.Count <= topic.Partitions.Count)
             {
                 throw new KafkaException(ErrorCode.InvalidPartitions, "The total partition count must increase.");
@@ -1808,6 +1836,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     throw new KafkaException(ErrorCode.InvalidReplicaAssignment, "Assignments must describe every additional partition.");
                 }
+
                 foreach (var assignment in assignments)
                 {
                     // In-memory metadata models one broker, with replication factor one.
@@ -1824,6 +1853,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     topic.Partitions.Add(new PartitionState());
                 }
+
                 OnTopologyChangedUnderLock();
             }
         }
@@ -1945,10 +1975,12 @@ public sealed partial class InMemoryKafkaCluster
                 blockedByOngoingTransaction = true;
                 return false;
             }
+
             if (candidate.Offset < offset)
             {
                 continue;
             }
+
             if (isolationLevel == IsolationLevel.ReadUncommitted ||
                 IsRecordVisibleUnderLock(candidate))
             {
@@ -1986,6 +2018,7 @@ public sealed partial class InMemoryKafkaCluster
                 ErrorCode.IllegalGeneration,
                 $"Consumer group metadata for '{groupId}' is no longer current.");
         }
+
         return null;
     }
 
@@ -2008,6 +2041,7 @@ public sealed partial class InMemoryKafkaCluster
                     member.Ownership.Remove(partition);
                 }
             }
+
             foreach (var partition in assigned)
             {
                 member.Ownership.TryAdd(partition, generation);
@@ -2143,6 +2177,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return null;
             }
+
             groupRecords = [];
             _shareRecords.Add(groupId, groupRecords);
         }
@@ -2153,9 +2188,11 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return null;
             }
+
             records = [];
             groupRecords.Add(topicPartition, records);
         }
+
         return records;
     }
 
@@ -2197,6 +2234,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 break;
             }
+
             next = record.Offset;
             if (isolationLevel == IsolationLevel.ReadUncommitted || IsRecordVisibleUnderLock(record))
             {
@@ -2204,8 +2242,10 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     break;
                 }
+
                 records.Remove(next);
             }
+
             next++;
         }
 
@@ -2213,11 +2253,13 @@ public sealed partial class InMemoryKafkaCluster
         {
             return;
         }
+
         if (!_shareGroupOffsets.TryGetValue(groupId, out var offsets))
         {
             offsets = [];
             _shareGroupOffsets.Add(groupId, offsets);
         }
+
         offsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, next);
     }
 
@@ -2234,6 +2276,7 @@ public sealed partial class InMemoryKafkaCluster
                 }
             }
         }
+
         return false;
     }
 

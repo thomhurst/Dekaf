@@ -89,6 +89,7 @@ internal sealed class PendingFetchData : IDisposable
                         retiredPool.Pool.Clear();
                         retiredPool.Pool.Dispose();
                     }
+
                     currentPool.Clear();
                     // Keep one old generation reachable for returns that captured it before
                     // publication; the next ratchet forwards them and releases its storage.
@@ -428,6 +429,7 @@ internal sealed class PendingFetchData : IDisposable
             batch.AttachConsumerPoolOwner(instance, instance.HeaderGeneration);
             maximumRecordCount += batch.RecordCountUpperBound;
         }
+
         instance._maximumRecordCount = (int)Math.Clamp(maximumRecordCount, 1, int.MaxValue);
 
         if (abortedTransactions is { Count: > 0 })
@@ -441,6 +443,7 @@ internal sealed class PendingFetchData : IDisposable
                     queue = new Queue<long>();
                     instance._abortedProducers[at.ProducerId] = queue;
                 }
+
                 queue.Enqueue(at.FirstOffset);
             }
         }
@@ -523,6 +526,7 @@ internal sealed class PendingFetchData : IDisposable
             {
                 return;
             }
+
             totalRecordCount += recordCount;
         }
 
@@ -715,6 +719,7 @@ internal sealed class PendingFetchData : IDisposable
             {
                 return;
             }
+
             current = observed;
         }
     }
@@ -836,6 +841,7 @@ internal sealed class PendingFetchData : IDisposable
             {
                 ConfigureHeaderRouting(headerRoutingPlan);
             }
+
             return;
         }
 
@@ -1093,6 +1099,7 @@ internal sealed class PendingFetchData : IDisposable
                         high = middle;
                     }
                 }
+
                 _recordIndex = low;
             }
             else
@@ -1101,6 +1108,7 @@ internal sealed class PendingFetchData : IDisposable
                 // throw before a valid included record has been delivered.
                 _recordIndex++;
             }
+
             if (_recordIndex < _currentRecordsCount)
             {
                 continue;
@@ -1142,6 +1150,7 @@ internal sealed class PendingFetchData : IDisposable
             _batchIndex++;
             _recordIndex = 0;
         }
+
         return false;
     }
 
@@ -1174,6 +1183,7 @@ internal sealed class PendingFetchData : IDisposable
                     _abortedProducers.Remove(batch.ProducerId);
                 }
             }
+
             return true;
         }
 
@@ -1279,6 +1289,7 @@ internal sealed class PendingFetchData : IDisposable
                 _headerGeneration = 1;
             }
         }
+
         CurrentBaseOffset = 0;
         CurrentPartitionLeaderEpoch = -1;
         CurrentBaseTimestamp = 0;
@@ -2466,6 +2477,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             ArgumentOutOfRangeException.ThrowIfGreaterThan(options.ConnectionsPerBroker, options.MaxConnectionsPerBroker);
         }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPollRecords, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPollIntervalMs, 1);
         ValidateFetchBufferMemory(options);
@@ -2547,6 +2559,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 interceptors[i] = (IConsumerInterceptor<TKey, TValue>)options.Interceptors[i];
             }
+
             _interceptors = interceptors;
             _onBatchConsume = ApplyOnConsumeInterceptorsSlow;
         }
@@ -2560,12 +2573,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _telemetryMetricCollector.ConnectionCreationTotalProvider = sharedPool.GetConnectionCreationTotal;
         }
+
         _telemetryMetricCollector.RegisterMetricsForSubscription(options.ApplicationMetrics);
         _telemetryMetricCollector.ResourceAttributesProvider = CaptureTelemetryResourceAttributes;
         if (_telemetryMetricCollector.StandardMetrics is { } standardMetrics)
         {
             standardMetrics.AssignedPartitionCountProvider = () => _assignmentSnapshot.Count;
         }
+
         _loggerFactory = loggerFactory;
         _telemetryManager = new ClientTelemetryManager(
             _connectionPool,
@@ -3405,6 +3420,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     committedRecordCounts.Remove(new TopicPartition(offset.Topic, offset.Partition));
                 }
             }
+
             InvokeOnCommitInterceptors(offsets);
             return true;
         }
@@ -3504,6 +3520,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     hadPaused = RemovePartitionState(removedPartitions);
                 }
+
                 hadPaused |= DiscardUnsynchronizedRebalanceState(_acknowledgedCoordinatorAssignment);
             }
         }
@@ -3613,6 +3630,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             ClearLastConsumedLeaderEpoch(tp);
                         }
+
                         SetFetchPosition(tp, tpo.Offset);
                     }
                     // Otherwise the position initializes lazily: from the group's committed
@@ -3718,6 +3736,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             PublishPausedSnapshot();
         }
+
         InvalidatePartitionCache();
         InvalidateFetchRequestCache();
     }
@@ -3782,6 +3801,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         yield break;
                     }
+
                     continue;
                 }
 
@@ -3796,6 +3816,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         yield break;
                     }
+
                     continue;
                 }
 
@@ -3986,6 +4007,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     leaderEpoch));
             }
         }
+
         InvalidatePartitionCache();
     }
 
@@ -4068,6 +4090,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 recordIterationEpochSeed |= 1;
             }
+
             _recordIterationEpochSeed = recordIterationEpochSeed;
 
             var activeSnapshot = Volatile.Read(ref _activeSnapshot);
@@ -4177,6 +4200,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         pending.MarkYieldedProcessed();
                     }
+
                     var hasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
                         && BeginBufferedBatchFetch(pending);
                     var pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
@@ -4287,6 +4311,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     {
                                         pending.BufferCurrentForRedelivery();
                                     }
+
                                     break;
                                 }
 
@@ -4311,6 +4336,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                             {
                                                 pending.BufferCurrentForRedelivery();
                                             }
+
                                             break;
                                         }
                                     }
@@ -4318,10 +4344,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     {
                                         TrackConsumedPosition(pending, offset, messageBytes);
                                     }
+
                                     if (proveRejectedRecord)
                                     {
                                         pending.MarkYieldedProcessed();
                                     }
+
                                     filteredRecordRejected = true;
                                     goto FilteredRecordComplete;
                                 }
@@ -4493,6 +4521,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 {
                                     pending.BufferCurrentForRedelivery();
                                 }
+
                                 break;
                             }
 
@@ -4517,6 +4546,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     {
                                         pending.BufferCurrentForRedelivery();
                                     }
+
                                     break;
                                 }
                             }
@@ -4537,6 +4567,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     {
                                         pending.BufferCurrentForRedelivery();
                                     }
+
                                     break;
                                 }
                             }
@@ -4884,6 +4915,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             pending.EndCheckpointWindow(batch);
                         }
+
                         _batchLoopExitRequested = CompleteBatchPoll(
                             pending,
                             pendingFetchesVersion,
@@ -5083,6 +5115,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             pending.EndCheckpointWindow(batch);
                         }
+
                         _batchLoopExitRequested = CompleteBatchPoll(
                             pending,
                             pendingFetchesVersion,
@@ -5297,6 +5330,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         SetFetchPosition(partition, position);
                     }
+
                     _eofEmitted.TryRemove(partition, out _);
                 }
             }
@@ -5394,6 +5428,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _eofHoldPartitions.Clear();
         }
+
         eofEvent = default;
         return false;
     }
@@ -5619,11 +5654,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             _adaptiveFetchSizer?.RecordFetchStart();
                         }
+
                         await _brokerPrefetchScheduler.WaitForAnyAsync(cancellationToken).ConfigureAwait(false);
                         if (decision.RecordFetchWait)
                         {
                             _adaptiveFetchSizer?.RecordFetchEnd();
                         }
+
                         ReportBrokerPrefetchBacklog(decision.ReportBacklog);
                     }
                     else if (decision.Action == PrefetchLoopAction.DelayNoWork)
@@ -6210,6 +6247,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             {
                                 queuedDivergingEpochReset = true;
                             }
+
                             continue;
                         }
 
@@ -6242,6 +6280,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 LogPrefetchError(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
                                 BackOffPartitionFetch(tp, brokerId);
                             }
+
                             continue;
                         }
 
@@ -6383,6 +6422,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     StoreOffsetCore(pending, pending.ProvenOffset + 1, pending.ProvenLeaderEpoch);
                 }
+
                 stagedFullRange = pending.ProvenOffset + 1 >= nextOffset;
             }
         }
@@ -6795,6 +6835,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             nextOffset = pending.LastYieldedOffset + 1;
             leaderEpoch = pending.LastYieldedLeaderEpoch;
         }
+
         return true;
     }
 
@@ -6983,6 +7024,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     _settledStoreCount = _storeCount;
                 }
+
                 _storeCount++;
                 _ownership = ownership;
                 _offset = offset;
@@ -7006,6 +7048,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _retired = true;
             }
+
             Exit(sequence);
             return retire;
         }
@@ -7091,6 +7134,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     return sequence + 1;
                 }
+
                 spinner.SpinOnce();
             }
         }
@@ -7324,6 +7368,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _eofSupersededBelow[partition] = publishedEndExclusive;
         }
+
         _hasEofSupersededBounds = true;
     }
 
@@ -7507,6 +7552,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             var batch = batches[i];
             bytes += batch.BatchLength + PerBatchHeaderOverhead;
         }
+
         return bytes;
     }
 
@@ -7613,6 +7659,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Timeout expired with no messages - return null instead of throwing
             }
+
             return null;
         }
 
@@ -8259,6 +8306,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 {
                                     return false;
                                 }
+
                                 continue;
                             }
                         }
@@ -8321,8 +8369,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     {
                                         preparedKey.RetainPreparationActivity(activity);
                                     }
+
                                     activity = null;
                                 }
+
                                 return false;
                             }
                         }
@@ -8371,6 +8421,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     valueDeserializer: _valueDeserializer);
                             }
                         }
+
                         pendingDisposed |= EndConsumeOneFetchUse(pending);
 
                         if (pendingDisposed)
@@ -8542,6 +8593,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             activity = preparedKey.TakePreparationActivity(pending, offset);
                         }
+
                         var timestampMs = pending.CurrentBaseTimestamp + record.TimestampDelta;
                         var timestampType = pending.CurrentTimestampType;
                         // Hoist every record field used below into locals before the await:
@@ -8604,6 +8656,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 {
                                     return null;
                                 }
+
                                 continue;
                             }
                         }
@@ -8701,6 +8754,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                     .ConfigureAwait(false);
                             }
                         }
+
                         pendingDisposed |= EndConsumeOneFetchUse(pending);
 
                         if (pendingDisposed)
@@ -8768,6 +8822,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             EndConsumeOneFetchUseIfActive(pending);
                         }
+
                         throw;
                     }
                 }
@@ -8940,6 +8995,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             headerRouting.CopyTo(materializedHeaders);
         }
+
         TKey? key = default;
         if (!isKeyNull)
         {
@@ -9500,6 +9556,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     LogLeaveCallbackCommitAfterLeave(_options.RebalanceTimeoutMs);
                 }
+
                 return;
             }
 
@@ -9602,6 +9659,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 dirtyOffsetsSnapshot = SnapshotCommittableStoredOffsets(partitions);
             }
+
             offsetCount = dirtyOffsetsSnapshot.Count;
             if (offsetCount == 0)
             {
@@ -9720,6 +9778,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             copy[i] = offsets[i];
         }
+
         var observation = new OffsetCommitObservation(
             observedReason,
             new System.Collections.ObjectModel.ReadOnlyCollection<TopicPartitionOffset>(copy),
@@ -9794,6 +9853,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 continue;
             }
+
             if (!slot.TryReadDirty(
                     out var ownership,
                     out var offset,
@@ -9897,6 +9957,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     LogCommittedRevokedOffsets();
                 }
+
                 return;
             }
 
@@ -10195,6 +10256,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 return;
             }
+
             current = observed;
         }
     }
@@ -10263,6 +10325,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     TrySeedLeaderEpochFromCommittedLookup(partition, committedOffset.LeaderEpoch);
                 }
+
                 return committedOffset.Offset;
             }
         }
@@ -10437,6 +10500,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             BeforeStageRebalanceSeekLockForTest?.Invoke();
         }
+
         SemaphoreHelper.AcquireOrThrowDisposed(
             _assignmentLock,
             nameof(KafkaConsumer<TKey, TValue>));
@@ -10496,6 +10560,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 Diagnostics.DekafDiagnostics.OperationNamePoll, fetch.Topic);
             _metricTagsCache[fetch.Topic] = metricTags;
         }
+
         Diagnostics.DekafMetrics.MessagesReceived.Add(messageCount, metricTags);
         Diagnostics.DekafMetrics.BytesReceived.Add(bytesConsumed, metricTags);
     }
@@ -10555,6 +10620,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             ClearLastConsumedLeaderEpoch(partition);
         }
+
         SetPosition(partition, offset.Offset, dirty: true);
         SetFetchPosition(partition, offset.Offset);
         _eofEmitted.TryRemove(partition, out _);
@@ -10733,6 +10799,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _pendingRebalanceSeeks.TryRemove(partition, out _);
             }
+
             _minimumFetchBufferEpochsByPartition.TryRemove(partition, out _);
             _lastConsumedLeaderEpochs.TryRemove(partition, out _);
             _lastFetchedLeaderEpochs.TryRemove(partition, out _);
@@ -10764,6 +10831,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
         }
+
         return hadPaused;
     }
 
@@ -10839,6 +10907,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _pendingFetches.Enqueue(pending);
         }
+
         Interlocked.Increment(ref _pendingFetchDepth);
     }
 
@@ -11130,9 +11199,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 CaptureDepartingFetchPositions(leaveCapture, pending);
             }
+
             StagePendingFetchClear(pending.TopicPartition);
             DisposeQueuedFetch(pending);
         }
+
         while (_pausedPendingFetches.TryDequeue(out var pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
@@ -11140,15 +11211,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 CaptureDepartingFetchPositions(leaveCapture, pausedPending);
             }
+
             StagePendingFetchClear(pausedPending.TopicPartition);
             DisposeQueuedFetch(pausedPending);
         }
+
         while (_heldSkippedFetches.TryDequeue(out var heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             StagePendingFetchClear(heldPending.TopicPartition);
             DisposeQueuedFetch(heldPending);
         }
+
         _heldSkippedPartitions.Clear();
         // Also drain prefetched items that haven't been moved to _pendingFetches yet.
         // Without this, stale data from old partitions would surface after reassignment.
@@ -11236,6 +11310,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     StagePendingFetchClear(pending.TopicPartition);
                 }
+
                 DisposeQueuedFetch(pending);
             }
         }
@@ -11255,6 +11330,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     StagePendingFetchClear(pending.TopicPartition);
                 }
+
                 DisposeQueuedFetch(pending);
             }
         }
@@ -11274,6 +11350,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     StagePendingFetchClear(pending.TopicPartition);
                 }
+
                 DisposeQueuedFetch(pending);
             }
         }
@@ -11404,6 +11481,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _stagedDivergingEpochResetBatches++;
         }
+
         _batchIterationEpoch.BeginPublication();
         try
         {
@@ -11414,6 +11492,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             _batchIterationEpoch.EndPublication();
         }
+
         return true;
     }
 
@@ -11696,6 +11775,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _batchIterationEpoch.EndPublication();
             }
+
             recovered = true;
         }
 
@@ -11812,6 +11892,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             {
                                 TrackPrefetchedBytes(pending, release: true);
                             }
+
                             pending.Dispose();
                             break;
                         }
@@ -11957,6 +12038,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         stale = IsStaleAssignedCallbackPartitionLocked(partition, out _);
                     }
+
                     if (stale)
                     {
                         LogStaleRebalanceCallbackCallIgnored(nameof(Resume), partition.Topic, partition.Partition);
@@ -12192,6 +12274,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     throw new KafkaException(ErrorCode.LeaderNotAvailable, $"No leader found for partition {topicPartition}");
                 }
+
                 using var lease = connectionLease.Value;
                 var connection = lease.Connection;
 
@@ -12277,6 +12360,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     throw new KafkaException(ErrorCode.LeaderNotAvailable, $"No leader found for partition {topicPartition}");
                 }
+
                 using var lease = connectionLease.Value;
                 var connection = lease.Connection;
                 var topicId = GetTopicId(
@@ -12644,6 +12728,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _subscription.TryAdd(topic, 0);
             }
+
             PublishSubscriptionSnapshot();
             changed = true;
 
@@ -12813,6 +12898,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             }
                         }
                     }
+
                     var drainedRevocations = coordinatorRevocations is null ? null : coordinator.DrainedRevocationGenerations;
                     if (coordinatorRevocations is not null)
                     {
@@ -12851,6 +12937,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             CompleteAcknowledgedSync();
                         }
+
                         return;
                     }
 
@@ -12911,6 +12998,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         LogPartitionsAdded(newPartitions.Count);
                     }
+
                     if (removedPartitions is { Count: > 0 })
                     {
                         LogPartitionsRemoved(removedPartitions.Count);
@@ -12942,6 +13030,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         QueueCoordinatorRevokedPartitionsForFetchClear(removedPartitions, reassignedPartitions);
                     }
+
                     if (reclassifiedPartitions is not null)
                     {
                         // Reclassification keeps ownership: its staged seek and pause marker stay.
@@ -12950,6 +13039,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             retained.UnionWith(reassignedPartitions);
                         }
+
                         QueueCoordinatorRevokedPartitionsForFetchClear(reclassifiedPartitions, retained);
                     }
 
@@ -12959,6 +13049,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         _assignment.Add(partition);
                     }
+
                     lock (_snapshotStateGate)
                     {
                         PublishAssignmentSnapshotCore(newPartitions);
@@ -13037,6 +13128,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         AfterAssignmentSyncAcknowledgedForTest?.Invoke();
                         CompleteAcknowledgedSync();
                     }
+
                     unacknowledgedCoordinatorRevocations = null;
                 }
                 else
@@ -13142,6 +13234,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 resets.Add(partition, CreateAutoResetResolution(partition));
             }
         }
+
         await ResolveOffsetsAsync(resets, cancellationToken).ConfigureAwait(false);
 
         Exception? resetFailure = null;
@@ -13170,11 +13263,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     continue;
                 }
+
                 if (reset.Error is not null)
                 {
                     resetFailure ??= reset.Error;
                     continue;
                 }
+
                 offset = reset.Offset!.Value;
             }
 
@@ -13196,9 +13291,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     ClearLastConsumedLeaderEpoch(partition);
                 }
+
                 SetFetchPosition(partition, offset);
             }
         }
+
         if (resetFailure is not null)
         {
             ExceptionDispatchInfo.Capture(resetFailure).Throw();
@@ -13259,6 +13356,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
                 }
             }
+
             await ResolveOffsetsAsync(resets, cancellationToken).ConfigureAwait(false);
 
             Exception? resetFailure = null;
@@ -13296,6 +13394,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             {
                                 ClearLastConsumedLeaderEpoch(partition);
                             }
+
                             SetFetchPosition(partition, committedOffset.Offset);
                         }
                         else if (!deferred)
@@ -13307,6 +13406,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 ApplyPendingRebalanceSeek(partition, untilSyncAcknowledged: true);
                                 continue;
                             }
+
                             var offset = reset.Offset!.Value;
                             SetPosition(partition, offset, dirty: false);
                             ClearLastConsumedLeaderEpoch(partition);
@@ -13389,6 +13489,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 return;
             }
+
             _unacknowledgedAppliedRebalanceSeeks[partition] = offset;
         }
         else if (!_pendingRebalanceSeeks.TryRemove(partition, out offset))
@@ -13410,6 +13511,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 ClearLastConsumedLeaderEpoch(partition);
             }
+
             SetPosition(partition, offset.Offset, dirty: true);
             SetFetchPosition(partition, offset.Offset);
             _eofEmitted.TryRemove(partition, out _);
@@ -13429,10 +13531,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 coordinator.PruneRevocationSequence(drained.Key, drained.Value);
             }
+
             foreach (var acknowledged in _acknowledgedRevocationSequences)
             {
                 coordinator.PruneRevocationSequence(acknowledged.Key, acknowledged.Value);
             }
+
             coordinator.ForgetQueuedRevocationSequences();
         }
 
@@ -13517,6 +13621,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             ExceptionDispatchInfo.Capture(resolution.Error).Throw();
         }
+
         return resolution.Offset!.Value;
     }
 
@@ -13550,6 +13655,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     continue;
                 }
+
                 if (resolution.Error is not null)
                 {
                     failure ??= resolution.Error;
@@ -13562,6 +13668,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 ClearLastConsumedLeaderEpoch(partition);
             }
         }
+
         if (failure is not null)
         {
             ExceptionDispatchInfo.Capture(failure).Throw();
@@ -13765,6 +13872,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 consumeCts.Dispose();
             }
+
             _coordinator?.EndForegroundPollActivity();
             _telemetryMetricCollector.StandardMetrics?.EndPollWait();
         }
@@ -13935,6 +14043,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _batchIterationEpoch.EndPublication();
             }
         }
+
         Volatile.Write(ref _lastCoordinatorAssignmentVersion, -1);
         Volatile.Write(ref _observedTopicIdentityMarker, assignmentSnapshot);
     }
@@ -14314,6 +14423,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     _observedTopicIds[partition.Topic] = topicInfo.TopicId;
                 }
             }
+
             PruneObservedTopicIds(assignedTopics);
 
             if (changedTopics is not null)
@@ -14834,6 +14944,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             queuedDivergingEpochReset = true;
                         }
+
                         continue;
                     }
 
@@ -14866,6 +14977,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             LogFetchError(topic, partitionResponse.PartitionIndex, partitionResponse.ErrorCode);
                             BackOffPartitionFetch(tp, brokerId);
                         }
+
                         continue;
                     }
 
@@ -15062,15 +15174,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
             }
+
             var clusterId = _metadataManager.ClusterId;
             if (clusterId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
             }
+
             if (_options.ClientId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId);
             }
+
             if (_options.GroupId is not null)
             {
                 activity.SetTag(Diagnostics.DekafDiagnostics.MessagingConsumerGroupName, _options.GroupId);
@@ -15114,6 +15229,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 LogInterceptorOnConsumeError(ex, interceptor.GetType().Name);
             }
         }
+
         return current;
     }
 
@@ -15418,10 +15534,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 Volatile.Write(ref _low, low);
             }
+
             if (high > _high)
             {
                 Volatile.Write(ref _high, high);
             }
+
             if (lagEndOffset > _lagEndOffset)
             {
                 Volatile.Write(ref _lagEndOffset, lagEndOffset);
@@ -15491,6 +15609,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     _leaderEpoch = leaderEpoch;
                     _watermarkUpdateState = long.MinValue | watermarkUpdateSequence;
                 }
+
                 Volatile.Write(ref _version, version + 2);
                 return;
             }
@@ -15513,6 +15632,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     _minimumFetchBufferEpoch = minimumFetchBufferEpoch;
                 }
+
                 Volatile.Write(ref _version, version + 2);
                 return;
             }
@@ -15754,6 +15874,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             LogOffsetOutOfRangeReset(partition.Topic, partition.Partition, GetAutoOffsetResetName());
         }
+
         return default;
     }
 
@@ -15817,6 +15938,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     Monitor.Enter(metadataLock, ref metadataLockTaken);
                 }
+
                 if (ShouldDropOffsetReset(
                         partition,
                         fetchBufferEpoch,
@@ -16717,11 +16839,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         break;
                     }
                 }
+
                 if (!found)
                 {
                     return false;
                 }
             }
+
             return true;
         }
 
@@ -16735,6 +16859,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 return false;
             }
         }
+
         return true;
     }
 
@@ -17175,16 +17300,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             Interlocked.Decrement(ref _pendingFetchDepth);
             pending.Dispose();
         }
+
         while (_pausedPendingFetches.TryDequeue(out var pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pausedPending.Dispose();
         }
+
         while (_heldSkippedFetches.TryDequeue(out var heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             heldPending.Dispose();
         }
+
         while (_prefetchBuffer.TryRead(out var prefetched))
         {
             TrackPrefetchedBytes(prefetched, release: true);
@@ -17549,6 +17677,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             autoCommitCts = _autoCommitCts;
             autoCommitTask = _autoCommitTask;
         }
+
         lock (_prefetchStartLock)
         {
             prefetchCts = _prefetchCts;
@@ -17625,11 +17754,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             Interlocked.Decrement(ref _pendingFetchDepth);
             pending.Dispose();
         }
+
         while (_pausedPendingFetches.TryDequeue(out var pausedPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
             pausedPending.Dispose();
         }
+
         while (_heldSkippedFetches.TryDequeue(out var heldPending))
         {
             Interlocked.Decrement(ref _pendingFetchDepth);
@@ -17873,6 +18004,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             return default;
         }
+
         return bytes.IsEmpty ? Array.Empty<byte>() : bytes;
     }
 

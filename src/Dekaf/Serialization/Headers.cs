@@ -107,10 +107,12 @@ public sealed class Headers : IReadOnlyList<Header>
             {
                 count--;
             }
+
             if ((uint)tracestateIndex < (uint)headerCount)
             {
                 count--;
             }
+
             return count;
         }
     }
@@ -143,10 +145,12 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             return headers[index];
         }
+
         if (index < insertionIndex + stagedCount)
         {
             return GetStagedHeader(index - insertionIndex);
         }
+
         return headers[index - stagedCount];
     }
 
@@ -162,6 +166,7 @@ public sealed class Headers : IReadOnlyList<Header>
             {
                 destination[i] = headers[i];
             }
+
             return;
         }
 
@@ -225,6 +230,7 @@ public sealed class Headers : IReadOnlyList<Header>
                 return header;
             }
         }
+
         return null;
     }
 
@@ -323,6 +329,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             first++;
         }
+
         if (first == count)
         {
             return;
@@ -338,6 +345,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             _keySchemaIdentityIndex = -1;
         }
+
         if (valueSchemaIdentityIndex >= first)
         {
             _valueSchemaIdentityIndex = -1;
@@ -361,6 +369,7 @@ public sealed class Headers : IReadOnlyList<Header>
             {
                 newTracestateIndex = retained;
             }
+
             TrackSchemaIdentityCandidate(header.Key, retained);
             retained++;
         }
@@ -372,6 +381,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             _keySchemaIdentityIndex = FindLastSchemaIdentityIndex(KeySchemaIdentityHeader, first);
         }
+
         if (valueSchemaIdentityIndex >= first && _valueSchemaIdentityIndex < 0)
         {
             _valueSchemaIdentityIndex = FindLastSchemaIdentityIndex(ValueSchemaIdentityHeader, first);
@@ -420,6 +430,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             PushStagedRecordHeaders();
         }
+
         EndRecordHeaderStaging();
         _stagingRecordHeaders = true;
     }
@@ -526,6 +537,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             version = 1;
         }
+
         _nextDeferredTraceContextVersion = version;
         _deferredTraceContextVersion = version;
         _headers.Add(Header.CreateDeferredTraceparent("traceparent", activity));
@@ -687,6 +699,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             Array.Clear(_deferredTraceContextStack, 0, _deferredTraceContextStack.Length);
         }
+
         _deferredTraceContextDepth = 0;
     }
 
@@ -716,6 +729,7 @@ public sealed class Headers : IReadOnlyList<Header>
                 return index;
             }
         }
+
         return -1;
     }
 
@@ -730,6 +744,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             _headers.Capacity = count;
         }
+
         var traceparentIndex = -1;
         var tracestateIndex = -1;
         _keySchemaIdentityIndex = -1;
@@ -752,6 +767,7 @@ public sealed class Headers : IReadOnlyList<Header>
             {
                 tracestateIndex = materializedIndex;
             }
+
             TrackSchemaIdentityCandidate(header.Key, materializedIndex);
         }
 
@@ -776,6 +792,7 @@ public sealed class Headers : IReadOnlyList<Header>
                 SetStagedHeader(retained++, header);
             }
         }
+
         if (retained == count)
         {
             return;
@@ -785,11 +802,13 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             SetStagedHeader(index, default);
         }
+
         _stagedHeaderCount = retained;
         if (retained <= 2)
         {
             ReturnStagedHeaderOverflow();
         }
+
         RebuildStagedSchemaIdentityIndexes();
     }
 
@@ -1117,8 +1136,10 @@ public sealed class Headers : IReadOnlyList<Header>
             {
                 ReturnStagedHeaderOverflow(_stagedRecordHeadersStack[index].Overflow);
             }
+
             Array.Clear(_stagedRecordHeadersStack, 0, _stagedRecordHeadersStack.Length);
         }
+
         _stagedRecordHeadersDepth = 0;
     }
 
@@ -1241,6 +1262,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             Add(kvp.Key, kvp.Value);
         }
+
         return this;
     }
 
@@ -1257,6 +1279,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             Add(key, value);
         }
+
         return this;
     }
 
@@ -1272,6 +1295,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             Add(key, value);
         }
+
         return this;
     }
 
@@ -1287,6 +1311,7 @@ public sealed class Headers : IReadOnlyList<Header>
         {
             Add(key, value!);
         }
+
         return this;
     }
 
@@ -1431,6 +1456,7 @@ public readonly record struct Header
         {
             return traceState;
         }
+
         if (_deferredValue is null)
         {
 #if NETSTANDARD2_0

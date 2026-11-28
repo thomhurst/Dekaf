@@ -18,16 +18,19 @@ internal static class AvroValidationConfiguration
                 execution,
                 "Unsupported inline validation execution mode.");
         }
+
         if (execution == ValidationRulesExecution.Disabled)
         {
             return null;
         }
+
         if (ruleExecutor is not null and not SchemaRegistryRuleExecutor &&
             !ReferenceEquals(ruleExecutor, SchemaRegistryMigrationRunner.MarkerRuleExecutor))
         {
             throw new NotSupportedException(
                 "Inline validation rules require SchemaRegistryRuleExecutor so domain and encoding rule boundaries are known.");
         }
+
         return new AvroInlineRuleValidatorProvider(schemaRegistry);
     }
 }
@@ -54,6 +57,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return existing;
         }
+
         CacheResolvedSchema(registrySchema, resolvedSchema);
         return RegisterSlow(registrySchema, resolvedSchema);
     }
@@ -66,6 +70,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return existing;
         }
+
         return Register(registrySchema, runtimeSchema);
     }
 
@@ -78,10 +83,12 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return new ValueTask<AvroInlineRuleValidator>(existing);
         }
+
         if (registrySchema.References is not { Count: > 0 })
         {
             return new ValueTask<AvroInlineRuleValidator>(Register(registrySchema, runtimeSchema));
         }
+
         if (_schemaRegistry is null)
         {
             throw new SchemaRegistryRuleException(
@@ -109,6 +116,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return resolved;
         }
+
         if (registrySchema.References is { Count: > 0 })
         {
             throw new SchemaRegistryRuleException(
@@ -138,6 +146,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 registrySchema,
                 static _ => throw new InvalidOperationException("Registered Avro validator cache changed unexpectedly."));
         }
+
         return validator;
     }
 
@@ -162,10 +171,12 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
             throw new SchemaRegistryRuleException(
                 $"Schema {schemaId} is not an Avro schema (type: {schema.SchemaType}).");
         }
+
         if (!_registeredSchemas.TryGetValue(schema, out var validator))
         {
             validator = Register(schema, GetResolvedSchema(schema));
         }
+
         Volatile.Write(ref _lastSchema, new SchemaValidatorCacheEntry(schemaId, validator));
         return validator;
     }
@@ -176,6 +187,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return;
         }
+
         try
         {
             _resolvedSchemas.Add(registrySchema, resolvedSchema);
@@ -207,6 +219,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 _ = names.Add(referenced);
             }
         }
+
         return AvroSchema.Parse(registrySchema.SchemaString, names);
     }
 
@@ -219,6 +232,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
         {
             return null;
         }
+
         if (schema is global::Avro.NamedSchema named &&
             string.Equals(named.Fullname, fullName, StringComparison.Ordinal))
         {
@@ -249,6 +263,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 return found;
             }
         }
+
         return null;
     }
 
@@ -265,6 +280,7 @@ internal sealed class AvroInlineRuleValidatorProvider : IInlineValidationRuleExe
                 return found;
             }
         }
+
         return null;
     }
 

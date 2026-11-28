@@ -65,6 +65,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             throw new ArgumentException("A dead letter policy requires DeadLetterOptions.", nameof(deadLetterPolicy));
         }
+
         _processingCompletedCallback = _operationCompleted.Signal;
         _consumer = consumer;
         _logger = logger;
@@ -130,6 +131,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             builder.WithBootstrapServers(servers);
         }
+
         _deadLetterOptions?.ConfigureProducer?.Invoke(builder);
         // Routing must be durable even if the callback selected weaker acknowledgements.
         return builder.WithAcks(Acks.All).Build();
@@ -153,23 +155,28 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 throw new InvalidOperationException("Hosted share consumers require verified Explicit acknowledgement mode. Wrappers must implement IShareConsumerConfiguration.");
             }
+
             if (_consumer is IHostedShareConsumer hostedConsumer)
             {
                 hostedConsumer.ObserveAcknowledgements(ObserveAcknowledgements, _shutdownCancellation.Token);
             }
+
             if (_deadLetterOptions is not null)
             {
                 if (!_deadLetterOptions.AwaitDelivery)
                 {
                     throw new InvalidOperationException("Hosted share consumers require AwaitDelivery for durable routing.");
                 }
+
                 if (_consumer is not IRawShareRecordAccessor raw)
                 {
                     throw new InvalidOperationException("This share consumer does not support raw record capture required for durable routing.");
                 }
+
                 raw.EnableRawRecordTracking();
                 _producer = CreateDeadLetterProducer();
             }
+
             var topics = BuildTopics();
             // No record is acquired yet, so a transient failure (see ServiceRestartPolicy) delays
             // this consumer instead of faulting the host. Both clients return immediately once
@@ -182,6 +189,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     {
                         await _producer.InitializeAsync(_pollCancellation.Token).ConfigureAwait(false);
                     }
+
                     await _consumer.InitializeAsync(_pollCancellation.Token).ConfigureAwait(false);
                     initialized = true;
                     _consumer.Subscribe(topics);
@@ -193,6 +201,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     await DelayBeforeRestartAsync(exception, ++restartAttempt).ConfigureAwait(false);
                 }
             }
+
             while (!_pollCancellation.IsCancellationRequested)
             {
                 try
@@ -205,10 +214,12 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                         {
                             ExceptionDispatchInfo.Capture(pollFailure).Throw();
                         }
+
                         if (Volatile.Read(ref _shutdownStarted) != 0)
                         {
                             break;
                         }
+
                         _lastRenewal = _consumer is IHostedShareConsumer acquisition
                             ? acquisition.AcquisitionStartedTimestamp : Stopwatch.GetTimestamp();
                         _acquisitionLost = false;
@@ -221,6 +232,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                             current = null;
                             continue;
                         }
+
                         var processingToken = _processingCancellation.Token;
                         _recordDisposition = AcknowledgeType.Accept;
                         Exception? processingFailure = null;
@@ -251,19 +263,23 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                                 await _operationCompleted.WaitAsync(Timeout.Infinite).ConfigureAwait(false);
                                                 continue;
                                             }
+
                                             if (await _operationCompleted.WaitAsync(GetRenewalDelayMs()).ConfigureAwait(false))
                                             {
                                                 continue;
                                             }
+
                                             if (operation.IsCompleted)
                                             {
                                                 break;
                                             }
+
                                             if (IsAcquisitionLockExpired())
                                             {
                                                 _acquisitionLost = true;
                                                 continue;
                                             }
+
                                             renewalStarted = Stopwatch.GetTimestamp();
                                             _acquisitionRenewed = true;
                                             _renewalConfirmed = false;
@@ -287,6 +303,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                             {
                                                 _lastRenewal = renewalStarted;
                                             }
+
                                             LogStaleAcquisition(exception, record.Topic, record.Partition);
                                         }
                                         catch (Exception exception) when (IsRecoverableAcknowledgementFailure(exception))
@@ -297,6 +314,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                             {
                                                 _lastRenewal = renewalStarted;
                                             }
+
                                             LogRecoverableAcknowledgementFailure(exception, record.Topic, record.Partition);
                                         }
                                         catch (Exception exception)
@@ -310,6 +328,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                         }
                                     }
                                 }
+
                                 try
                                 {
                                     // Already complete: this consumes the result once without registering
@@ -320,10 +339,12 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                 {
                                     LogFailure(exception, record.Topic);
                                 }
+
                                 if (renewalFailure is not null)
                                 {
                                     ExceptionDispatchInfo.Capture(renewalFailure).Throw();
                                 }
+
                                 break;
                             }
                             catch (Exception exception) when (processingFailure is null && !processingToken.IsCancellationRequested)
@@ -331,6 +352,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                                 processingFailure = exception;
                             }
                         }
+
                         processingToken.ThrowIfCancellationRequested();
                         if (IsAcquisitionLockExpired())
                         {
@@ -340,12 +362,14 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                         {
                             _consumer.Acknowledge(record, _recordDisposition);
                         }
+
                         current = null;
                         if (Volatile.Read(ref _shutdownStarted) != 0)
                         {
                             break;
                         }
                     }
+
                     break;
                 }
                 catch (Exception exception) when (current is null && _acknowledgementFailure is null &&
@@ -362,6 +386,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     await DelayBeforeRestartAsync(exception, ++restartAttempt).ConfigureAwait(false);
                 }
             }
+
             if (_acknowledgementFailure is { } acknowledgementFailure)
             {
                 ExceptionDispatchInfo.Capture(acknowledgementFailure).Throw();
@@ -398,6 +423,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     LogFailure(exception, current.Topic);
                 }
             }
+
             if (initialized)
             {
                 try
@@ -418,6 +444,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     _acknowledgementFailure ??= exception;
                     LogFailure(exception, null);
                 }
+
                 try
                 {
                     await _consumer.CloseAsync(_shutdownCancellation.Token).ConfigureAwait(false);
@@ -427,6 +454,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     LogFailure(exception, null);
                 }
             }
+
             if (_producer is not null)
             {
                 try
@@ -438,6 +466,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     LogFailure(exception, null);
                 }
             }
+
             if (executionFailure is null && _acknowledgementFailure is { } finalAcknowledgementFailure)
             {
                 await OnErrorAsync(finalAcknowledgementFailure, current, CancellationToken.None).ConfigureAwait(false);
@@ -465,8 +494,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 {
                     _renewalConfirmed = true;
                 }
+
                 continue;
             }
+
             if (IsStaleAcquisitionFailure(exception))
             {
                 // Rejected acquisitions are redelivered by the broker, so at-least-once still holds.
@@ -474,14 +505,17 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 {
                     _acquisitionLost = true;
                 }
+
                 LogStaleAcquisition(exception, result.TopicPartition.Topic, result.TopicPartition.Partition);
                 continue;
             }
+
             if (IsRecoverableAcknowledgementFailure(exception, reportedByConsumer: true))
             {
                 LogRecoverableAcknowledgementFailure(exception, result.TopicPartition.Topic, result.TopicPartition.Partition);
                 continue;
             }
+
             _acknowledgementFailure ??= exception;
             _pollCancellation.Cancel();
         }
@@ -511,6 +545,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             // whether the broker accepts it or rejects it as stale.
             _consumer.Acknowledge(record, AcknowledgeType.Release);
         }
+
         LogAcquisitionLockExpired(record.Topic, record.Partition, record.Offset);
     }
 
@@ -556,6 +591,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             return ProcessWhenDueAsync(record, dueAt, cancellationToken);
         }
+
         return ProcessAsync(record, cancellationToken);
     }
 
@@ -569,8 +605,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 break;
             }
+
             await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(remaining.TotalMilliseconds, int.MaxValue - 1)), cancellationToken).ConfigureAwait(false);
         }
+
         await ProcessAsync(record, cancellationToken).ConfigureAwait(false);
     }
 
@@ -582,6 +620,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             var remaining = timeout - Stopwatch.GetElapsedTime(_lastRenewal).TotalMilliseconds;
             intervalMs = Math.Min(intervalMs, remaining / 3);
         }
+
         return (int)Math.Max(1, intervalMs);
     }
 
@@ -616,6 +655,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 return;
             }
+
             var delay = _retryPolicy?.GetNextDelay(attempt, exception);
             var retryInPlace = delay is not null || (_retryPolicy is null && retryTopics?.IsEnabled != true &&
                 attempt < (_deadLetterOptions?.MaxFailures ?? 1));
@@ -629,6 +669,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                         return;
                     }
                 }
+
                 attempt++;
                 try
                 {
@@ -660,6 +701,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     {
                         return;
                     }
+
                     stage = MessageFailureStage.RetryTopicRouting;
                     try
                     {
@@ -678,10 +720,12 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     exhausted = true;
                 }
             }
+
             if (IsAcquisitionLockExpired())
             {
                 return;
             }
+
             if (_deadLetterPolicy is not null && (exhausted || _deadLetterPolicy.ShouldDeadLetter(converted, exception, failureCount)))
             {
                 stage = MessageFailureStage.DeadLetterRouting;
@@ -697,11 +741,13 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     routingException = failure;
                     await OnDeadLetterRoutingFailedAsync(failure, record, cancellationToken).ConfigureAwait(false);
                 }
+
                 if (IsAcquisitionLockExpired())
                 {
                     return;
                 }
             }
+
             var disposition = await GetFailureDispositionAsync(new ShareMessageFailureContext<TKey, TValue>(record,
                 exception, attempt, failureCount, stage, routingException), cancellationToken).ConfigureAwait(false);
             if (disposition == MessageFailureDisposition.Discard)
@@ -709,15 +755,18 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 _recordDisposition = AcknowledgeType.Reject;
                 return;
             }
+
             if (disposition == MessageFailureDisposition.Redeliver)
             {
                 _recordDisposition = AcknowledgeType.Release;
                 return;
             }
+
             if (disposition != MessageFailureDisposition.Retry)
             {
                 throw new InvalidOperationException($"Unsupported message failure disposition: {disposition}.");
             }
+
             ExceptionDispatchInfo.Capture(routingException ?? exception).Throw();
         }
     }
@@ -730,6 +779,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             throw new InvalidOperationException("Raw record data is unavailable; the source record cannot be accepted.");
         }
+
         await _producer.ProduceAsync(new ProducerMessage<byte[]?, byte[]?>
         {
             Topic = topic,
@@ -746,6 +796,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             return source;
         }
+
         var sourceTopics = new HashSet<string>(source, StringComparer.Ordinal);
         var topics = new HashSet<string>(source, StringComparer.Ordinal);
         _retrySourceTopics = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -759,13 +810,16 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                 {
                     continue;
                 }
+
                 if (_retrySourceTopics.TryGetValue(retryTopic, out var existingSource) && existingSource != topic)
                 {
                     throw new InvalidOperationException($"Retry topic '{retryTopic}' belongs to multiple source topics.");
                 }
+
                 _retrySourceTopics[retryTopic] = topic;
             }
         }
+
         return topics.ToArray();
     }
 
@@ -784,6 +838,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             {
                 continue;
             }
+
             headers.Add(header);
         }
         // Topic membership, not a message header, determines the original source topic.
@@ -791,6 +846,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             headers.Add(RetryTopicHeaders.SourceTopicKey, sourceTopic);
         }
+
         return headers;
     }
 
@@ -800,6 +856,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         {
             return;
         }
+
         _shutdownCancellation.CancelAfter(_options.ShutdownTimeout);
         _pollCancellation.Cancel();
         if (!_options.DrainOnShutdown)
@@ -836,6 +893,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
             await _disposed.Task.ConfigureAwait(false);
             return;
         }
+
         try
         {
             BeginShutdown();
@@ -852,6 +910,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     LogFailure(exception, null);
                 }
             }
+
             if (_producer is not null)
             {
                 try
@@ -863,6 +922,7 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     LogFailure(exception, null);
                 }
             }
+
             try
             {
                 await _consumer.DisposeAsync().ConfigureAwait(false);

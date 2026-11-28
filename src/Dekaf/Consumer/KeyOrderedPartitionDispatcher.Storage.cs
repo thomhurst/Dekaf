@@ -42,10 +42,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 return new KeyLane();
             }
+
             _freeLanes = lane.StorageOrNext;
             lane.StorageOrNext = null;
             return lane;
         }
+
         var lanes = Unsafe.As<Stack<KeyLane>>(_freeLanes!);
         return lanes.Count != 0 ? lanes.Pop() : new KeyLane();
     }
@@ -114,6 +116,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         {
             return ref CollectionsMarshal.GetValueRefOrAddDefault(CompactLanes, new(key), out _);
         }
+
         return ref CollectionsMarshal.GetValueRefOrAddDefault(StandardLanes, key, out _);
     }
 
@@ -131,6 +134,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 lane?.ReleaseKey();
             }
+
             lanes.Clear();
         }
         else
@@ -140,6 +144,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 lane?.ReleaseKey();
             }
+
             lanes.Clear();
         }
     }

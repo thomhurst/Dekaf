@@ -441,6 +441,7 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
                     currentProfile = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     profiles[section] = currentProfile;
                 }
+
                 continue;
             }
 

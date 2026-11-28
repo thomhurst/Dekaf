@@ -88,6 +88,7 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
         {
             return; // Already completed
         }
+
         _core.SetResult(result);
     }
 
@@ -120,6 +121,7 @@ public sealed class PooledValueTaskSource<T> : IValueTaskSource<T>
         {
             return; // Already completed
         }
+
         _core.SetException(exception);
     }
 

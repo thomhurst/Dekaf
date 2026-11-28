@@ -180,6 +180,7 @@ internal sealed class FetchSessionHandler
                 partitions = [];
                 forgottenPartitions[tp.Topic] = partitions;
             }
+
             partitions.Add(tp.Partition);
         }
 
@@ -232,6 +233,7 @@ internal sealed class FetchSessionHandler
                 entry = (topicId, []);
                 byTopic[topic] = entry;
             }
+
             entry.Partitions.Add(partition);
         }
 

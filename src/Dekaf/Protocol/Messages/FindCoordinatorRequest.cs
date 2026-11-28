@@ -48,6 +48,7 @@ public sealed class FindCoordinatorRequest : IKafkaRequest<FindCoordinatorRespon
         {
             throw new ArgumentException("A share coordinator key requires a non-empty topic ID.", nameof(topicId));
         }
+
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
 
         var topicIdBytes = new byte[16];

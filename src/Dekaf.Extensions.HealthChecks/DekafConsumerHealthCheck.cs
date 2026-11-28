@@ -256,6 +256,7 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
             {
                 data["HeartbeatAgeMilliseconds"] = heartbeatAge.TotalMilliseconds;
             }
+
             if (snapshot.LastHeartbeatFailure is { } failure)
             {
                 data["LastHeartbeatFailure"] = failure;

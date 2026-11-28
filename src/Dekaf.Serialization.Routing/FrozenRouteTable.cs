@@ -32,14 +32,17 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
             {
                 throw new InvalidOperationException("Routes cannot be changed after Freeze().");
             }
+
             if (!_registrations.TryAdd(key, route))
             {
                 throw new InvalidOperationException("A route is already registered for the supplied key.");
             }
+
             if (route is IRecordHeaderSerializer { ProducesRecordHeaders: true })
             {
                 Volatile.Write(ref _producesRecordHeaders, true);
             }
+
             if (route is IAsyncDeserializerPreparationRequirement { RequiresPreparation: true })
             {
                 Volatile.Write(ref _requiresDeserializerPreparation, true);
@@ -55,11 +58,13 @@ internal sealed class FrozenRouteTable<TKey, TRoute>(IEqualityComparer<TKey>? co
             {
                 throw new InvalidOperationException("Routes cannot be changed after Freeze().");
             }
+
             _fallback = route;
             if (route is IRecordHeaderSerializer { ProducesRecordHeaders: true })
             {
                 Volatile.Write(ref _producesRecordHeaders, true);
             }
+
             if (route is IAsyncDeserializerPreparationRequirement { RequiresPreparation: true })
             {
                 Volatile.Write(ref _requiresDeserializerPreparation, true);

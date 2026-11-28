@@ -15,6 +15,7 @@ internal static partial class DekafOptionsBinding
             {
                 throw new ArgumentException("AutoOffsetResetDuration must be set for AutoOffsetReset.ByDuration.", nameof(options));
             }
+
             builder.WithAutoOffsetResetByDuration(duration);
         }
         else
@@ -23,20 +24,24 @@ internal static partial class DekafOptionsBinding
             {
                 throw new ArgumentException("AutoOffsetResetDuration requires AutoOffsetReset.ByDuration.", nameof(options));
             }
+
             if (options.AutoOffsetReset is { } reset)
             {
                 builder.WithAutoOffsetReset(reset);
             }
         }
+
         builder.WithDeadLetterQueueOptions(options.DeadLetterQueueTopic, options.DeadLetterQueueCopyRecord);
         if (options.ClientId is not null)
         {
             builder.WithClientId(options.ClientId);
         }
+
         if (options.RackId is not null)
         {
             builder.WithRackId(options.RackId);
         }
+
         builder.WithFetchMinBytes(options.FetchMinBytes);
         builder.WithFetchMaxBytes(options.FetchMaxBytes);
         builder.WithMaxPartitionFetchBytes(options.MaxPartitionFetchBytes);
@@ -73,10 +78,12 @@ internal static partial class DekafOptionsBinding
         {
             builder.WithAcknowledgementCommitCallback(options.AcknowledgementCommitCallback);
         }
+
         if (options.RetryPolicy is not null)
         {
             builder.WithRetryPolicy(options.RetryPolicy);
         }
+
         foreach (var metric in options.ApplicationMetrics)
         {
             builder.RegisterMetricForSubscription(metric);

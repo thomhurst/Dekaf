@@ -45,6 +45,7 @@ public sealed partial class AdminClient
                 deadline.CancelAfter(timeoutMs);
             }
         }
+
         var token = deadline.Token;
         var pending = items;
         try
@@ -83,6 +84,7 @@ public sealed partial class AdminClient
                     AddNotAttemptedMutations(pending, getKey, results, failure);
                     return;
                 }
+
                 using var lease = acquiredLease;
                 var version = _metadataManager.GetNegotiatedApiVersion(
                     lease.Connection, protocol.ApiKey, protocol.MinimumVersion, protocol.MaximumVersion);
@@ -93,6 +95,7 @@ public sealed partial class AdminClient
                 {
                     return;
                 }
+
                 token.ThrowIfCancellationRequested();
 
                 TResponse response;
@@ -111,6 +114,7 @@ public sealed partial class AdminClient
                         results[getKey(item)] = AdminMutationResult.Unconfirmed(
                             AdminMutationOutcome.Unknown, "The mutation may have applied; no definitive response was received.", failure);
                     }
+
                     return;
                 }
 
@@ -130,6 +134,7 @@ public sealed partial class AdminClient
                         retryFailure ??= new KafkaException(result.ErrorCode!.Value, result.ErrorMessage ?? "The broker rejected the mutation.");
                     }
                 }
+
                 if (retryFailure is not null)
                 {
                     pending = retry!;
@@ -142,6 +147,7 @@ public sealed partial class AdminClient
             var failure = MutationFailure(exception, deadline, timeoutMs, protocol.Operation, cancellationToken);
             AddNotAttemptedMutations(items, getKey, results, failure);
         }
+
         return results;
     }
 
@@ -173,6 +179,7 @@ public sealed partial class AdminClient
         {
             throw new ControllerUnavailableException();
         }
+
         return _connectionPool.LeaseConnectionAsync(controllerId, cancellationToken);
     }
 
@@ -215,6 +222,7 @@ public sealed partial class AdminClient
         {
             AddMutationResult(results, key(response), AdminMutationResult.FromResponse(code(response), message(response)));
         }
+
         return results;
     }
 

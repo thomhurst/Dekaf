@@ -79,6 +79,7 @@ public sealed class PartitionedProcessingMonitor
         {
             _sources.Clear();
         }
+
         Volatile.Write(ref _attached, 0);
     }
 
@@ -273,6 +274,7 @@ internal sealed class OutstandingRecordTimeline
             {
                 first.LastOffset = entries[(_head + i + 1) % entries.Length].LastOffset;
             }
+
             entries[(_head + merged) % entries.Length] = first;
         }
 

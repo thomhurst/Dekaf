@@ -51,6 +51,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 count += CountAcknowledgedRecords(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes);
             }
         }
+
         metrics.AcknowledgementsFailed(count);
     }
 
@@ -63,16 +64,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return _hostedRequestCancellationToken.CanBeCanceled ? context : null;
         }
+
         if (context is null)
         {
             context = metrics.GetRequestWriteContext(brokerId);
             context.Reset();
         }
+
         if (!metrics.Enabled(ShareConsumerTelemetryMetrics.Groups.Acknowledgements))
         {
             metrics.StartFetch(brokerId, 0);
             return context;
         }
+
         long count = 0;
         for (var topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
         {
@@ -84,11 +88,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                     count += CountAcknowledgedRecords(single.FirstOffset, single.LastOffset, single.AcknowledgeTypes);
                     continue;
                 }
+
                 var batches = partitions[partitionIndex].AcknowledgementBatches;
                 if (batches is null)
                 {
                     continue;
                 }
+
                 for (var index = 0; index < batches.Count; index++)
                 {
                     var batch = batches[index];
@@ -96,6 +102,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
         }
+
         metrics.StartFetch(brokerId, count);
         return context;
     }
@@ -108,11 +115,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return _hostedRequestCancellationToken.CanBeCanceled ? context : null;
         }
+
         if (context is null)
         {
             context = metrics.GetRequestWriteContext(brokerId);
             context.Reset();
         }
+
         long count = 0;
         for (var topicIndex = 0; topicIndex < request.Topics.Count; topicIndex++)
         {
@@ -127,6 +136,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
         }
+
         metrics.AcknowledgementRequestStarted(brokerId, count);
         return context;
     }
@@ -138,6 +148,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return null;
         }
+
         var context = metrics.GetRequestWriteContext(brokerId);
         context.Reset();
         metrics.StartFetch(brokerId, 0, resetRecords: false);
@@ -150,6 +161,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         {
             return types[0] == (byte)AcknowledgeType.Gap ? 0 : lastOffset - firstOffset + 1;
         }
+
         long count = types.Count;
         if (types is byte[] array)
         {
@@ -173,6 +185,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
         }
+
         return count;
     }
 }

@@ -171,4 +171,7 @@ dotnet_diagnostic.IDE0053.severity = suggestion
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE0061.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
+
+# Dekaf: tests/ and tools/ do not yet follow IDE2003 (#4230); src/ and samples/ do.
+[{tests,tools}/**.cs]
 dotnet_diagnostic.IDE2003.severity = suggestion

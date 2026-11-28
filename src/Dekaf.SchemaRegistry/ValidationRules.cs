@@ -417,6 +417,7 @@ internal sealed class CompiledValidationRule
             Array.Clear(values);
             generation = ++t_memberGeneration;
         }
+
         return new ValidationCelMemberValues(values, generation);
     }
 
@@ -434,6 +435,7 @@ internal sealed class CompiledValidationRule
             Array.Clear(sizes);
             generation = ++t_sizeGeneration;
         }
+
         return new ValidationCelSizeValues(sizes, generation);
     }
 
@@ -446,6 +448,7 @@ internal sealed class CompiledValidationRule
         {
             GrowValueResolutionFrames(frameIndex + 1);
         }
+
         return new ValidationCelValueResolution(index);
     }
 
@@ -480,6 +483,7 @@ internal sealed class CompiledValidationRule
             Array.Clear(values);
             generation = 1;
         }
+
         return new ValidationCelMemberValues(values, generation);
     }
 
@@ -507,6 +511,7 @@ internal sealed class CompiledValidationRule
             Array.Clear(sizes);
             generation = 1;
         }
+
         return new ValidationCelSizeValues(sizes, generation);
     }
 
@@ -516,6 +521,7 @@ internal sealed class CompiledValidationRule
         {
             throw new InvalidOperationException("CEL value resolutions must be released in reverse order.");
         }
+
         t_valueResolutionDepth--;
     }
 
@@ -533,12 +539,14 @@ internal sealed class CompiledValidationRule
         {
             t_equalities = equalities = new ValidationCelEqualitySlot[8];
         }
+
         if (unchecked(++t_equalityGeneration) == 0)
         {
             Array.Clear(equalities);
             t_pairEqualities = default;
             t_equalityGeneration = 1;
         }
+
         return t_equalityGeneration;
     }
 
@@ -552,6 +560,7 @@ internal sealed class CompiledValidationRule
             value = false;
             return false;
         }
+
         EnsureEqualityCapacity(equalityIndex);
         ref readonly var slot = ref t_equalities![equalityIndex];
         value = slot.Value;
@@ -567,6 +576,7 @@ internal sealed class CompiledValidationRule
         {
             return;
         }
+
         EnsureEqualityCapacity(equalityIndex);
         ref var slot = ref t_equalities![equalityIndex];
         slot.Value = value;
@@ -584,6 +594,7 @@ internal sealed class CompiledValidationRule
             value = false;
             return false;
         }
+
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
         ref readonly var slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         value = slot.Value;
@@ -602,6 +613,7 @@ internal sealed class CompiledValidationRule
         {
             return;
         }
+
         NormalizeEqualityIndexes(ref leftIndex, ref rightIndex);
         ref var slot = ref t_pairEqualities[GetEqualitySlot(leftIndex, rightIndex)];
         slot.LeftIndex = leftIndex;
@@ -628,6 +640,7 @@ internal sealed class CompiledValidationRule
         {
             return;
         }
+
         var equalities = t_equalities;
         Array.Resize(ref equalities, Math.Max(equalityIndex + 1, equalities.Length * 2));
         t_equalities = equalities;
@@ -745,6 +758,7 @@ internal readonly struct ValidationCelMemberValues(
         {
             return ValidationCelValue.Missing;
         }
+
         return value.IsTyped
             ? value.Value
             : ValidationCelValue.FromJson(source.Slice(value.Start, value.Length), index + 1);
@@ -912,6 +926,7 @@ internal ref struct JsonObjectPropertyIndex
             {
                 return;
             }
+
             scan.Skip();
         }
     }
@@ -933,6 +948,7 @@ internal ref struct JsonObjectPropertyIndex
             {
                 return entry.TokenStart == checked((int)reader.TokenStartIndex);
             }
+
             bucket = (bucket + 1) & (_bucketCapacity - 1);
         }
     }
@@ -973,6 +989,7 @@ internal ref struct JsonObjectPropertyIndex
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         if (_rentedEntries is not null)
         {
             ArrayPool<Entry>.Shared.Return(_rentedEntries);
@@ -995,6 +1012,7 @@ internal ref struct JsonObjectPropertyIndex
             {
                 return bucket;
             }
+
             bucket = (bucket + 1) & (_bucketCapacity - 1);
         }
     }
@@ -1011,6 +1029,7 @@ internal ref struct JsonObjectPropertyIndex
         {
             newEntries[index] = GetEntry(index);
         }
+
         newBuckets.Fill(-1);
 
         for (var index = 0; index < _count; index++)
@@ -1020,6 +1039,7 @@ internal ref struct JsonObjectPropertyIndex
             {
                 bucket = (bucket + 1) & (bucketCapacity - 1);
             }
+
             newBuckets[bucket] = index;
         }
 
@@ -1027,10 +1047,12 @@ internal ref struct JsonObjectPropertyIndex
         {
             ArrayPool<int>.Shared.Return(_rentedBuckets);
         }
+
         if (_rentedEntries is not null)
         {
             ArrayPool<Entry>.Shared.Return(_rentedEntries);
         }
+
         _rentedEntries = entries;
         _rentedBuckets = buckets;
         _entryCapacity = entryCapacity;
@@ -1142,6 +1164,7 @@ internal ref struct JsonObjectPropertyIndex
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
+
         return hash;
     }
 
@@ -1171,6 +1194,7 @@ internal sealed class ValidationCelMemberTable
             var memberIndex = memberIndexes[index];
             root.Add(paths[memberIndex], memberIndex, depth: 0);
         }
+
         _root = root.Build();
     }
 
@@ -1215,11 +1239,13 @@ internal sealed class ValidationCelMemberTable
                 {
                     return;
                 }
+
                 var index = Find(ref reader);
                 if (!reader.Read())
                 {
                     return;
                 }
+
                 var start = checked((int)reader.TokenStartIndex);
                 if (index >= 0 && _children[index] is { } child)
                 {
@@ -1227,6 +1253,7 @@ internal sealed class ValidationCelMemberTable
                     {
                         child.Clear(values);
                     }
+
                     if (reader.TokenType == JsonTokenType.StartObject)
                     {
                         child.Resolve(ref reader, json, values);
@@ -1235,6 +1262,7 @@ internal sealed class ValidationCelMemberTable
                     {
                         reader.Skip();
                     }
+
                     if (!values.IsSet(child._markerValueIndex))
                     {
                         values.Set(child._markerValueIndex, 0, 0);
@@ -1286,11 +1314,13 @@ internal sealed class ValidationCelMemberTable
                     {
                         return -1;
                     }
+
                     var index = stored - 1;
                     if (name.SequenceEqual(_names[index]))
                     {
                         return index;
                     }
+
                     bucket = (bucket + 1) & (_buckets.Length - 1);
                 }
             }
@@ -1332,6 +1362,7 @@ internal sealed class ValidationCelMemberTable
             {
                 children[index] = _children[index]?.Build();
             }
+
             return new MemberNode(
                 [.. _names],
                 [.. _valueIndexes],
@@ -1363,6 +1394,7 @@ internal sealed class ValidationCelMemberTable
         {
             capacity <<= 1;
         }
+
         var buckets = new int[capacity];
         for (var index = 0; index < names.Length; index++)
         {
@@ -1371,8 +1403,10 @@ internal sealed class ValidationCelMemberTable
             {
                 bucket = (bucket + 1) & (capacity - 1);
             }
+
             buckets[bucket] = index + 1;
         }
+
         return buckets;
     }
 
@@ -1383,6 +1417,7 @@ internal sealed class ValidationCelMemberTable
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
+
         return hash;
     }
 }
@@ -1466,6 +1501,7 @@ internal readonly record struct ValidationCelValue(
         {
             throw Unsupported("CEL arithmetic operators require numeric operands.");
         }
+
         return value with
         {
             Number = !value.IsFloating && value.Boolean
@@ -1519,6 +1555,7 @@ internal readonly record struct ValidationCelValue(
         {
             position++;
         }
+
         if (position == 0)
         {
             return false;
@@ -1540,11 +1577,13 @@ internal readonly record struct ValidationCelValue(
             {
                 position++;
             }
+
             var exponentStart = position;
             while (position < text.Length && IsAsciiDigit(text[position]))
             {
                 position++;
             }
+
             if (position == exponentStart)
             {
                 return false;
@@ -1599,11 +1638,13 @@ internal readonly record struct ValidationCelValue(
         {
             return Missing;
         }
+
         var reader = new Utf8JsonReader(json.Span, ValidationCelJsonReader.Options);
         if (!reader.Read())
         {
             return Missing;
         }
+
         return reader.TokenType switch
         {
             JsonTokenType.Null => Null,
@@ -1640,10 +1681,12 @@ internal readonly record struct ValidationCelValue(
         {
             return Literal;
         }
+
         if (IsUtf8Literal)
         {
             return Encoding.UTF8.GetString(Utf8Literal.Span);
         }
+
         var reader = new Utf8JsonReader(Json.Span, ValidationCelJsonReader.Options);
         _ = reader.Read();
         return reader.GetString() ?? string.Empty;
@@ -1688,10 +1731,12 @@ internal readonly ref struct ValidationCelJsonNumber
                 {
                     exponentStart++;
                 }
+
                 while (exponentStart < value.Length && value[exponentStart] == (byte)'0')
                 {
                     exponentStart++;
                 }
+
                 exponentDigits = value[exponentStart..];
                 break;
             }
@@ -1757,6 +1802,7 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             return Sign.CompareTo(other.Sign);
         }
+
         if (Sign == 0)
         {
             return 0;
@@ -1823,6 +1869,7 @@ internal readonly ref struct ValidationCelJsonNumber
             {
                 return leftSign.CompareTo(rightSign);
             }
+
             if (leftSign == 0)
             {
                 return 0;
@@ -1833,6 +1880,7 @@ internal readonly ref struct ValidationCelJsonNumber
             {
                 comparison = left[..leftLength].SequenceCompareTo(right[..rightLength]);
             }
+
             return leftSign > 0 ? comparison : -comparison;
         }
         finally
@@ -1841,6 +1889,7 @@ internal readonly ref struct ValidationCelJsonNumber
             {
                 ArrayPool<byte>.Shared.Return(rentedRight);
             }
+
             if (rentedLeft is not null)
             {
                 ArrayPool<byte>.Shared.Return(rentedLeft);
@@ -1864,10 +1913,12 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             value = (value * 10) + magnitude[index] - (byte)'0';
         }
+
         if (negative)
         {
             value = -value;
         }
+
         return true;
     }
 
@@ -1882,6 +1933,7 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             return WriteInt64(adjustment, destination, out sign);
         }
+
         if (adjustment == 0)
         {
             magnitude.CopyTo(destination);
@@ -1906,11 +1958,13 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             comparison = magnitude.SequenceCompareTo(adjustmentText[..adjustmentLength]);
         }
+
         if (comparison == 0)
         {
             sign = 0;
             return 0;
         }
+
         if (comparison > 0)
         {
             sign = negative ? -1 : 1;
@@ -1954,6 +2008,7 @@ internal readonly ref struct ValidationCelJsonNumber
                 sum -= 10;
                 addend++;
             }
+
             destination[--write] = (byte)('0' + sum);
         }
 
@@ -1977,6 +2032,7 @@ internal readonly ref struct ValidationCelJsonNumber
                 difference += 10;
                 subtrahend++;
             }
+
             destination[position] = (byte)('0' + difference);
         }
 
@@ -1985,6 +2041,7 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             start++;
         }
+
         var length = magnitude.Length - start;
         destination.Slice(start, length).CopyTo(destination);
         return length;
@@ -1997,6 +2054,7 @@ internal readonly ref struct ValidationCelJsonNumber
         {
             value = (value * 10) + magnitude[index] - (byte)'0';
         }
+
         return value;
     }
 
@@ -2027,6 +2085,7 @@ internal readonly ref struct ValidationCelJsonNumber
                 {
                     continue;
                 }
+
                 Current = _value[_position];
                 return true;
             }
@@ -2137,6 +2196,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return ValidationCelValue.False;
         }
+
         if (operation == ValidationCelTokenKind.Or && RequireBoolean(leftValue))
         {
             return ValidationCelValue.True;
@@ -2175,10 +2235,12 @@ internal sealed class ValidationCelBinaryNode(
         {
             throw Unsupported("Cannot compare a missing CEL member; guard optional members with has(...).");
         }
+
         if (left.Kind != right.Kind)
         {
             return false;
         }
+
         return left.Kind switch
         {
             ValidationCelValueKind.Null => true,
@@ -2206,10 +2268,12 @@ internal sealed class ValidationCelBinaryNode(
         {
             return value;
         }
+
         if (leftValueIndex < 0 || rightValueIndex < 0)
         {
             return CompareAggregateValues(left, right);
         }
+
         if (CompiledValidationRule.TryGetEquality(
                 context.EqualityGeneration,
                 leftValueIndex,
@@ -2256,6 +2320,7 @@ internal sealed class ValidationCelBinaryNode(
             {
                 return false;
             }
+
             if (left.Utf8Literal.Span.SequenceEqual(right.Utf8Literal.Span) &&
                 (leftComparer is null
                     ? rightComparer is null
@@ -2265,6 +2330,7 @@ internal sealed class ValidationCelBinaryNode(
             {
                 return true;
             }
+
             if (leftComparer is not null && rightComparer is not null)
             {
                 return leftComparer.AreEqual(
@@ -2272,6 +2338,7 @@ internal sealed class ValidationCelBinaryNode(
                     rightComparer,
                     right.Utf8Literal);
             }
+
             return false;
         }
 
@@ -2284,10 +2351,12 @@ internal sealed class ValidationCelBinaryNode(
         {
             return CompareNumbers(left, right);
         }
+
         if (left.Kind == ValidationCelValueKind.String && right.Kind == ValidationCelValueKind.String)
         {
             return ValidationCelStrings.Compare(left, right);
         }
+
         throw Unsupported("Comparison operands must have matching numeric or string types.");
     }
 
@@ -2297,6 +2366,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return ValidationCelValue.FromNumber(RequireNumber(left) + RequireNumber(right));
         }
+
         var leftFloating = GetFloatingNumber(left);
         var rightFloating = GetFloatingNumber(right);
         if (!RequiresDecimalMixedArithmetic(left, leftFloating) &&
@@ -2304,6 +2374,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return ValidationCelValue.FromFloating(leftFloating + rightFloating);
         }
+
         return TryGetDecimalArithmeticNumber(left, out var leftNumber) &&
             TryGetDecimalArithmeticNumber(right, out var rightNumber)
             ? ValidationCelValue.FromNumber(leftNumber + rightNumber)
@@ -2316,6 +2387,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return ValidationCelValue.FromNumber(RequireNumber(left) - RequireNumber(right));
         }
+
         var leftFloating = GetFloatingNumber(left);
         var rightFloating = GetFloatingNumber(right);
         if (!RequiresDecimalMixedArithmetic(left, leftFloating) &&
@@ -2323,6 +2395,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return ValidationCelValue.FromFloating(leftFloating - rightFloating);
         }
+
         return TryGetDecimalArithmeticNumber(left, out var leftNumber) &&
             TryGetDecimalArithmeticNumber(right, out var rightNumber)
             ? ValidationCelValue.FromNumber(leftNumber - rightNumber)
@@ -2351,6 +2424,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             return false;
         }
+
         number = (decimal)floating;
         return true;
     }
@@ -2368,22 +2442,27 @@ internal sealed class ValidationCelBinaryNode(
             {
                 return null;
             }
+
             return left.Floating.CompareTo(right.Floating);
         }
+
         if (left.IsFloating)
         {
             if (right.IsFloatingLiteral)
             {
                 return left.Floating.CompareTo(right.Floating);
             }
+
             return CompareFloatingToExact(left.Floating, right);
         }
+
         if (right.IsFloating)
         {
             if (left.IsFloatingLiteral)
             {
                 return left.Floating.CompareTo(right.Floating);
             }
+
             var comparison = CompareFloatingToExact(right.Floating, left);
             return comparison.HasValue ? -comparison.Value : null;
         }
@@ -2407,10 +2486,12 @@ internal sealed class ValidationCelBinaryNode(
         {
             return null;
         }
+
         if (double.IsPositiveInfinity(floating))
         {
             return 1;
         }
+
         if (double.IsNegativeInfinity(floating))
         {
             return -1;
@@ -2473,6 +2554,7 @@ internal sealed class ValidationCelBinaryNode(
             significand |= 1UL << 52;
             binaryExponent = exponentBits - 1023 - 52;
         }
+
         if (significand == 0)
         {
             destination[0] = (byte)'0';
@@ -2498,6 +2580,7 @@ internal sealed class ValidationCelBinaryNode(
                 limbs[index] = (uint)(product % limbBase);
                 carry = product / limbBase;
             }
+
             if (carry != 0)
             {
                 limbs[limbCount++] = (uint)carry;
@@ -2509,6 +2592,7 @@ internal sealed class ValidationCelBinaryNode(
         {
             throw Unsupported("CEL floating-point number could not be formatted.");
         }
+
         for (var index = limbCount - 2; index >= 0; index--)
         {
             if (!Utf8Formatter.TryFormat(
@@ -2519,6 +2603,7 @@ internal sealed class ValidationCelBinaryNode(
             {
                 throw Unsupported("CEL floating-point number could not be formatted.");
             }
+
             digitCount += limbDigits;
         }
 
@@ -2527,12 +2612,14 @@ internal sealed class ValidationCelBinaryNode(
         {
             destination[written++] = (byte)'-';
         }
+
         var scale = binaryExponent < 0 ? -binaryExponent : 0;
         if (scale == 0)
         {
             digits[..digitCount].CopyTo(destination[written..]);
             return written + digitCount;
         }
+
         if (digitCount <= scale)
         {
             destination[written++] = (byte)'0';
@@ -2572,14 +2659,17 @@ internal sealed class ValidationCelBinaryNode(
         {
             return value.Json.Span;
         }
+
         if (!value.Utf8Literal.IsEmpty)
         {
             return value.Utf8Literal.Span;
         }
+
         if (Utf8Formatter.TryFormat(value.Number, buffer, out var written))
         {
             return buffer[..written];
         }
+
         throw Unsupported("CEL number could not be formatted.");
     }
 }
@@ -2631,6 +2721,7 @@ internal static class ValidationCelJsonEquality
             {
                 ArrayPool<int>.Shared.Return(rentedBuckets);
             }
+
             if (rentedNodes is not null)
             {
                 ArrayPool<EqualityNode>.Shared.Return(rentedNodes);
@@ -2649,6 +2740,7 @@ internal static class ValidationCelJsonEquality
                 count++;
             }
         }
+
         return count;
     }
 
@@ -2711,6 +2803,7 @@ internal static class ValidationCelJsonEquality
                 {
                     nodes[parent.LastChild].NextSibling = nodeIndex;
                 }
+
                 parent.LastChild = nodeIndex;
                 parent.ChildCount++;
             }
@@ -2745,10 +2838,12 @@ internal static class ValidationCelJsonEquality
             {
                 capacity = checked(capacity << 1);
             }
+
             node.BucketStart = total;
             node.BucketCount = capacity;
             total = checked(total + capacity);
         }
+
         return total;
     }
 
@@ -2781,12 +2876,14 @@ internal static class ValidationCelJsonEquality
                         parent.ChildCount++;
                         break;
                     }
+
                     if (nodes[existingIndex].NameHash == nodes[childIndex].NameHash &&
                         IndexedNamesEqual(source, nodes[existingIndex], nodes[childIndex]))
                     {
                         buckets[bucket] = childIndex;
                         break;
                     }
+
                     bucket = parent.BucketStart +
                         ((bucket - parent.BucketStart + 1) & (parent.BucketCount - 1));
                 }
@@ -2891,13 +2988,16 @@ internal static class ValidationCelJsonEquality
             {
                 return childIndex < 0;
             }
+
             if (childIndex < 0 ||
                 !NodesEqual(childIndex, source, nodes, buckets, ref rightReader, ref equalityEpoch))
             {
                 return false;
             }
+
             childIndex = nodes[childIndex].NextSibling;
         }
+
         return false;
     }
 
@@ -2917,6 +3017,7 @@ internal static class ValidationCelJsonEquality
             {
                 return matched == node.ChildCount;
             }
+
             if (rightReader.TokenType != JsonTokenType.PropertyName || node.BucketCount == 0)
             {
                 return false;
@@ -2931,6 +3032,7 @@ internal static class ValidationCelJsonEquality
                 {
                     return false;
                 }
+
                 ref var child = ref nodes[childIndex];
                 if (child.NameHash == hash && NameEquals(source, child, ref rightReader))
                 {
@@ -2968,13 +3070,16 @@ internal static class ValidationCelJsonEquality
                     {
                         matched += equal ? 1 : -1;
                     }
+
                     child.Matched = equal;
                     break;
                 }
+
                 bucket = node.BucketStart +
                     ((bucket - node.BucketStart + 1) & (node.BucketCount - 1));
             }
         }
+
         return false;
     }
 
@@ -2987,6 +3092,7 @@ internal static class ValidationCelJsonEquality
         {
             return rightReader.ValueTextEquals(source.Slice(node.NameStart, node.NameLength));
         }
+
         var leftReader = ReadName(node, source);
         return StringsEqual(ref leftReader, ref rightReader);
     }
@@ -3022,6 +3128,7 @@ internal static class ValidationCelJsonEquality
         {
             return Hash(reader.ValueSpan);
         }
+
         var maximumLength = reader.ValueSpan.Length;
         byte[]? rented = null;
         Span<byte> decoded = maximumLength <= 256
@@ -3047,6 +3154,7 @@ internal static class ValidationCelJsonEquality
         {
             hash = (hash ^ value[index]) * 16777619u;
         }
+
         return hash;
     }
 
@@ -3133,6 +3241,7 @@ internal sealed class ValidationCelFunctionNode(
             {
                 throw Unsupported($"CEL function '{name}' requires string operands.");
             }
+
             return ValidationCelValue.FromBoolean(ValidationCelStrings.Evaluate(value, candidate, name switch
             {
                 "startsWith" => ValidationCelStringOperation.StartsWith,
@@ -3173,6 +3282,7 @@ internal sealed class ValidationCelFunctionNode(
         {
             context.Sizes.Set(value.SizeIndex, size);
         }
+
         return size;
     }
 
@@ -3193,10 +3303,12 @@ internal sealed class ValidationCelFunctionNode(
         {
             return ValidationCelStrings.GetLength(value);
         }
+
         if (value.Kind == ValidationCelValueKind.Bytes)
         {
             return value.Utf8Literal.Length;
         }
+
         if (value.Kind is not (ValidationCelValueKind.Array or ValidationCelValueKind.Object))
         {
             throw Unsupported("CEL function 'size' requires a string, list, or map.");
@@ -3212,6 +3324,7 @@ internal sealed class ValidationCelFunctionNode(
                 count++;
                 reader.Skip();
             }
+
             return count;
         }
 
@@ -3281,6 +3394,7 @@ internal static class ValidationCelStrings
         {
             Array.Clear(t_values);
         }
+
         t_generation = 1;
     }
 
@@ -3364,9 +3478,11 @@ internal static class ValidationCelStrings
             {
                 throw Unsupported("CEL string contains invalid UTF-8.");
             }
+
             text = text[consumed..];
             count++;
         }
+
         return count;
     }
 
@@ -3541,11 +3657,13 @@ internal sealed class ValidationCelParser
         {
             return condition;
         }
+
         if (sizedMemberCount >= 0)
         {
             RollbackSizedMembers(sizedMemberCount);
             UsesRootSize = usedRootSize;
         }
+
         var whenTrue = ParseConditional();
         Expect(ValidationCelTokenKind.Colon);
         var whenFalse = ParseConditional();
@@ -3553,6 +3671,7 @@ internal sealed class ValidationCelParser
         {
             RollbackSizedMembers(sizedMemberCount);
         }
+
         return new ValidationCelConditionalNode(condition, whenTrue, whenFalse);
     }
 
@@ -3563,6 +3682,7 @@ internal sealed class ValidationCelParser
         {
             left = new ValidationCelBinaryNode(ValidationCelTokenKind.Or, left, ParseAnd());
         }
+
         return left;
     }
 
@@ -3573,6 +3693,7 @@ internal sealed class ValidationCelParser
         {
             left = new ValidationCelBinaryNode(ValidationCelTokenKind.And, left, ParseEquality());
         }
+
         return left;
     }
 
@@ -3592,11 +3713,13 @@ internal sealed class ValidationCelParser
                     leftValue.ValueIndex,
                     rightValue.ValueIndex));
             }
+
             var equality = new ValidationCelBinaryNode(operation, left, right, equalityIndex);
             UsesCachedEquality |= equality.UsesCachedEquality;
             UsesRootAggregateEquality |= equality.UsesRootAggregateEquality;
             left = equality;
         }
+
         return left;
     }
 
@@ -3629,6 +3752,7 @@ internal sealed class ValidationCelParser
             var operation = Take().Kind;
             left = new ValidationCelBinaryNode(operation, left, ParseAdditive());
         }
+
         return left;
     }
 
@@ -3640,6 +3764,7 @@ internal sealed class ValidationCelParser
             var operation = Take().Kind;
             left = new ValidationCelBinaryNode(operation, left, ParseUnary());
         }
+
         return left;
     }
 
@@ -3649,6 +3774,7 @@ internal sealed class ValidationCelParser
         {
             return ParsePrimary();
         }
+
         return new ValidationCelUnaryNode(Take().Kind, ParseUnary());
     }
 
@@ -3702,6 +3828,7 @@ internal sealed class ValidationCelParser
             {
                 _sizeArgumentDepth++;
             }
+
             ValidationCelNode[] arguments;
             try
             {
@@ -3714,6 +3841,7 @@ internal sealed class ValidationCelParser
                     _sizeArgumentDepth--;
                 }
             }
+
             UsesSize |= isSize;
             return identifier == "timestamp"
                 ? ParseTimestamp(arguments)
@@ -3734,6 +3862,7 @@ internal sealed class ValidationCelParser
         {
             throw Unsupported($"Unsupported CEL call '{identifier}'.");
         }
+
         return new ValidationCelFunctionNode(identifier[(separator + 1)..], ParseArguments(), node);
     }
 
@@ -3778,16 +3907,20 @@ internal sealed class ValidationCelParser
             {
                 break;
             }
+
             if (++digitCount > 9)
             {
                 return false;
             }
+
             nanoseconds = nanoseconds * 10 + digit;
         }
+
         if (digitCount == 0)
         {
             return false;
         }
+
         while (digitCount++ < 9)
         {
             nanoseconds *= 10;
@@ -3818,19 +3951,23 @@ internal sealed class ValidationCelParser
             {
                 throw Unsupported($"Unsupported CEL identifier '{identifier}'.");
             }
+
             path[index] = Encoding.UTF8.GetBytes(segments[index]);
         }
+
         if (!_memberIndexes.TryGetValue(memberPath, out var memberIndex))
         {
             memberIndex = _memberPaths.Count;
             _memberIndexes.Add(memberPath, memberIndex);
             _memberPaths.Add(path);
         }
+
         _usedMemberIndexes.Add(memberIndex);
         if (_sizeArgumentDepth != 0 && _sizedMemberIndexes?.Add(memberIndex) == true)
         {
             _sizedMemberAdditions!.Add(memberIndex);
         }
+
         return new ValidationCelThisNode(memberIndex);
     }
 
@@ -3841,10 +3978,12 @@ internal sealed class ValidationCelParser
         {
             return;
         }
+
         for (var index = additions.Count - 1; index >= count; index--)
         {
             _sizedMemberIndexes!.Remove(additions[index]);
         }
+
         additions.RemoveRange(count, additions.Count - count);
     }
 
@@ -3861,6 +4000,7 @@ internal sealed class ValidationCelParser
         {
             return [];
         }
+
         var arguments = new List<ValidationCelNode>();
         do
         {
@@ -3877,6 +4017,7 @@ internal sealed class ValidationCelParser
         {
             _position++;
         }
+
         if (_position == _expression.Length)
         {
             return new ValidationCelToken(ValidationCelTokenKind.End, string.Empty);
@@ -3929,14 +4070,17 @@ internal sealed class ValidationCelParser
                     _position++;
                     return ReadBytes(_expression[_position]);
                 }
+
                 if (char.IsDigit(character))
                 {
                     return ReadNumber();
                 }
+
                 if (char.IsLetter(character) || character == '_')
                 {
                     return ReadIdentifier();
                 }
+
                 throw Unsupported($"Unsupported CEL character '{character}'.");
         }
     }
@@ -3952,6 +4096,7 @@ internal sealed class ValidationCelParser
             _position++;
             return new ValidationCelToken(combined, string.Empty);
         }
+
         return new ValidationCelToken(single, string.Empty);
     }
 
@@ -3962,6 +4107,7 @@ internal sealed class ValidationCelParser
         {
             throw Unsupported($"Expected '{second}{second}'.");
         }
+
         _position++;
         return new ValidationCelToken(kind, string.Empty);
     }
@@ -3974,6 +4120,7 @@ internal sealed class ValidationCelParser
         {
             _position++;
         }
+
         var text = _expression[start.._position];
         return text switch
         {
@@ -4008,6 +4155,7 @@ internal sealed class ValidationCelParser
             {
                 _position++;
             }
+
             while (_position < _expression.Length && char.IsDigit(_expression[_position]))
             {
                 _position++;
@@ -4028,15 +4176,18 @@ internal sealed class ValidationCelParser
             {
                 return new ValidationCelToken(ValidationCelTokenKind.String, builder.ToString());
             }
+
             if (character != '\\')
             {
                 builder.Append(character);
                 continue;
             }
+
             if (_position == _expression.Length)
             {
                 throw Unsupported("Unterminated CEL string escape.");
             }
+
             builder.Append(_expression[_position++] switch
             {
                 'n' => '\n',
@@ -4048,6 +4199,7 @@ internal sealed class ValidationCelParser
                 var escaped => throw Unsupported($"Unsupported CEL string escape '\\{escaped}'.")
             });
         }
+
         throw Unsupported("Unterminated CEL string literal.");
     }
 
@@ -4067,11 +4219,13 @@ internal sealed class ValidationCelParser
                     string.Empty,
                     bytes.ToArray());
             }
+
             if (character != '\\')
             {
                 text.Append(character);
                 continue;
             }
+
             if (_position == _expression.Length)
             {
                 throw Unsupported("Unterminated CEL bytes escape.");
@@ -4084,12 +4238,14 @@ internal sealed class ValidationCelParser
                 bytes.Add((byte)ReadHexEscape(2));
                 continue;
             }
+
             if (escaped is >= '0' and <= '3')
             {
                 AppendUtf8(text, bytes);
                 bytes.Add(ReadOctalEscape(escaped));
                 continue;
             }
+
             if (escaped is 'u' or 'U')
             {
                 var codePoint = ReadHexEscape(escaped == 'u' ? 4 : 8);
@@ -4097,6 +4253,7 @@ internal sealed class ValidationCelParser
                 {
                     throw Unsupported("CEL Unicode escape must contain a valid scalar value.");
                 }
+
                 if (codePoint <= char.MaxValue)
                 {
                     text.Append((char)codePoint);
@@ -4107,6 +4264,7 @@ internal sealed class ValidationCelParser
                     text.Append((char)(0xd800 + (codePoint >> 10)));
                     text.Append((char)(0xdc00 + (codePoint & 0x3ff)));
                 }
+
                 continue;
             }
 
@@ -4127,6 +4285,7 @@ internal sealed class ValidationCelParser
                 var invalid => throw Unsupported($"Unsupported CEL bytes escape '\\{invalid}'.")
             });
         }
+
         throw Unsupported("Unterminated CEL bytes literal.");
     }
 
@@ -4150,6 +4309,7 @@ internal sealed class ValidationCelParser
             };
             value = (value << 4) | nibble;
         }
+
         return value;
     }
 
@@ -4159,12 +4319,14 @@ internal sealed class ValidationCelParser
         {
             throw Unsupported("Incomplete CEL octal escape.");
         }
+
         var second = _expression[_position++];
         var third = _expression[_position++];
         if (second is not (>= '0' and <= '7') || third is not (>= '0' and <= '7'))
         {
             throw Unsupported("Invalid CEL octal escape.");
         }
+
         return (byte)(((first - '0') << 6) | ((second - '0') << 3) | third - '0');
     }
 
@@ -4174,6 +4336,7 @@ internal sealed class ValidationCelParser
         {
             return;
         }
+
         bytes.AddRange(Encoding.UTF8.GetBytes(text.ToString()));
         text.Clear();
     }
@@ -4184,6 +4347,7 @@ internal sealed class ValidationCelParser
         {
             return false;
         }
+
         _current = ReadNextToken();
         return true;
     }
@@ -4201,6 +4365,7 @@ internal sealed class ValidationCelParser
         {
             throw Unsupported($"Expected {kind} but found '{_current.Text}'.");
         }
+
         _current = ReadNextToken();
     }
 }
@@ -4218,10 +4383,12 @@ internal static class ValidationCelHelpers
         {
             throw Unsupported("CEL arithmetic operators require numeric operands.");
         }
+
         if (value.Boolean)
         {
             return value.Number;
         }
+
         throw Unsupported("CEL arithmetic operands must fit the decimal range.");
     }
 

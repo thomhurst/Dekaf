@@ -77,6 +77,7 @@ public sealed class RetryTopicOptions
         {
             throw new ArgumentOutOfRangeException(nameof(delay), delay, "Retry topic delays must be greater than zero.");
         }
+
         if (delay.Ticks < TimeSpan.TicksPerMillisecond)
         {
             throw new ArgumentOutOfRangeException(nameof(delay), delay, "Retry topic delays must be at least one millisecond.");
@@ -98,14 +99,17 @@ public sealed class RetryTopicOptions
         {
             return $"{delay.Ticks / TimeSpan.TicksPerDay}d";
         }
+
         if (delay.Ticks % TimeSpan.TicksPerHour == 0)
         {
             return $"{delay.Ticks / TimeSpan.TicksPerHour}h";
         }
+
         if (delay.Ticks % TimeSpan.TicksPerMinute == 0)
         {
             return $"{delay.Ticks / TimeSpan.TicksPerMinute}m";
         }
+
         if (delay.Ticks % TimeSpan.TicksPerSecond == 0)
         {
             return $"{delay.Ticks / TimeSpan.TicksPerSecond}s";

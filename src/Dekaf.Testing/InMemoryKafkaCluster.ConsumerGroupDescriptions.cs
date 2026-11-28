@@ -23,6 +23,7 @@ public sealed partial class InMemoryKafkaCluster
                         Assignment = member.Assignment?.ToArray()
                     };
                 }
+
                 return new GroupDescription
                 {
                     GroupId = groupId,
@@ -45,6 +46,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     state = "Stable";
                 }
+
                 var assignments = BuildConsumerGroupAssignments(groupId);
                 foreach (var (memberId, member) in members)
                 {

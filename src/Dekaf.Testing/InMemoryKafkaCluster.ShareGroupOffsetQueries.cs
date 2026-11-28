@@ -10,6 +10,7 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return new(offsets);
             }
+
             return new();
         }
     }

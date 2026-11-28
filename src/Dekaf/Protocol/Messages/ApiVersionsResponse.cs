@@ -140,6 +140,7 @@ public sealed class ApiVersionsResponse : IKafkaResponse
         {
             reader.SkipTaggedFields();
         }
+
         return new ApiVersion(apiKey, minVersion, maxVersion);
     }
 

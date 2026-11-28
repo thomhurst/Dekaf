@@ -34,11 +34,13 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return CopyClassicGroupDescription(snapshot, includeAuthorizedOperations);
             }
+
             if (!_consumerGroupOffsets.ContainsKey(groupId) || _consumerGroupGenerations.ContainsKey(groupId) ||
                 _streamsGroupIds?.Contains(groupId) == true)
             {
                 return AdminClient.ClassicGroupError(groupId, ErrorCode.GroupIdNotFound);
             }
+
             return new ClassicGroupDescriptionResult
             {
                 GroupId = groupId,
@@ -74,6 +76,7 @@ public sealed partial class InMemoryKafkaCluster
                 MemberAssignment = member.AssignmentData.ToArray()
             };
         }
+
         return AdminClient.MapClassicGroup(new DescribeGroupsResponseGroup
         {
             GroupId = source.GroupId,

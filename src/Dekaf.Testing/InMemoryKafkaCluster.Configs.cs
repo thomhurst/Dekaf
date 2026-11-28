@@ -31,6 +31,7 @@ public sealed partial class InMemoryKafkaCluster
                     Source = ConfigSource.DynamicTopicConfig
                 };
             }
+
             return entries;
         }
     }
@@ -63,6 +64,7 @@ public sealed partial class InMemoryKafkaCluster
                     topic.Configs[change.Name] = value;
                 }
             }
+
             return ErrorCode.None;
         }
     }

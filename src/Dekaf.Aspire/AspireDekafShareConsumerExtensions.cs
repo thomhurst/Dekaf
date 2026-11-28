@@ -222,6 +222,7 @@ public static class AspireDekafShareConsumerExtensions
             {
                 consumer.WithBootstrapServers(settings.ConnectionString);
             }
+
             configureBuilder?.Invoke(services, consumer);
         }
 

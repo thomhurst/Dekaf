@@ -60,6 +60,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 throw new SchemaRegistryRuleException(
                     $"Schema Registry rule '{context.Rule.Name}' did not match any Avro field tags.");
             }
+
             if (!reader.End)
             {
                 throw new SchemaRegistryRuleException(
@@ -82,6 +83,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             workspace = workspace.GetOrCreateNested();
         }
+
         return workspace;
     }
 
@@ -103,6 +105,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         {
             workspace = workspace.Nested;
         }
+
         return workspace;
     }
 
@@ -142,6 +145,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 CopyFixed(ref reader, output, 1);
                 return;
             case AvroSchema.Type.Int:
@@ -151,6 +155,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 CopyLong(ref reader, output);
                 return;
             case AvroSchema.Type.Float:
@@ -158,6 +163,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 CopyFixed(ref reader, output, sizeof(float));
                 return;
             case AvroSchema.Type.Double:
@@ -165,6 +171,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 CopyFixed(ref reader, output, sizeof(double));
                 return;
             case AvroSchema.Type.String:
@@ -178,6 +185,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 CopyFixed(ref reader, output, ((global::Avro.FixedSchema)schema).Size);
                 return;
             case AvroSchema.Type.Record:
@@ -186,6 +194,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowUnsupported(context, schema.Tag);
                 }
+
                 TransformRecord(valuePlan, plan, ref reader, output, context, state, transform);
                 return;
             case AvroSchema.Type.Array:
@@ -281,11 +290,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowInvalidBlock(context);
                 }
+
                 count = -count;
                 if (reader.ReadLength() > reader.Remaining)
                 {
                     ThrowInvalidBlock(context);
                 }
+
                 output.WriteLong(count);
             }
             else
@@ -303,6 +314,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowInvalidBlock(context);
                 }
+
                 continue;
             }
 
@@ -345,11 +357,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ThrowInvalidBlock(context);
                 }
+
                 count = -count;
                 if (reader.ReadLength() > reader.Remaining)
                 {
                     ThrowInvalidBlock(context);
                 }
+
                 output.WriteLong(count);
             }
             else
@@ -457,6 +471,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 return transformer;
             }
+
             return GetSlow(registrySchema, tagSchema);
         }
 
@@ -549,6 +564,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 return state.MetadataKind == MetadataTagsKind.None;
             }
+
             if (tags.Count != state.MetadataCount)
             {
                 return false;
@@ -611,6 +627,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 _ = version.Current;
             }
+
             return new PlanState(plan, MetadataTagsKind.SortedDictionary, tags.Count, 0, version);
         }
 
@@ -734,6 +751,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     targets[i].Refresh(rule);
                 }
+
                 Volatile.Write(ref _ruleTagsVersion, version);
             }
         }
@@ -750,11 +768,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 count += targets[i].IsTarget ? 1 : 0;
             }
+
             var counter = new TargetCounter(count);
             for (var i = 0; i < targets.Length; i++)
             {
                 targets[i].SetCounter(counter);
             }
+
             return counter;
         }
 
@@ -794,10 +814,12 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 schema = logical.BaseSchema;
             }
+
             if (tagSchema is global::Avro.LogicalSchema tagLogical)
             {
                 tagSchema = tagLogical.BaseSchema;
             }
+
             if (tagSchema is global::Avro.UnionSchema ownerUnion &&
                 schema is not global::Avro.UnionSchema)
             {
@@ -862,11 +884,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                             mutableTargets,
                             ref hasTargets);
                     }
+
                     var isZeroWidth = true;
                     for (var i = 0; i < fieldPlans.Length; i++)
                     {
                         isZeroWidth &= fieldPlans[i].IsZeroWidth;
                     }
+
                     valuePlan.IsZeroWidth = isZeroWidth;
                     break;
                 case global::Avro.ArraySchema array:
@@ -912,6 +936,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                             mutableTargets,
                             ref hasTargets);
                     }
+
                     break;
             }
 
@@ -944,6 +969,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 return null;
             }
+
             if (record.TryGetField(payloadFieldName, out var field))
             {
                 return field;
@@ -958,6 +984,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     continue;
                 }
+
                 for (var aliasIndex = 0; aliasIndex < aliases.Count; aliasIndex++)
                 {
                     if (string.Equals(aliases[aliasIndex], payloadFieldName, StringComparison.Ordinal))
@@ -1011,6 +1038,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 return false;
             }
+
             for (var i = 0; i < aliases.Count; i++)
             {
                 if (string.Equals(payloadBranch.Fullname, aliases[i].Fullname, StringComparison.Ordinal))
@@ -1106,6 +1134,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                     {
                         patternIndex++;
                     }
+
                     current[0] = previous[0];
                     for (var valueIndex = 1; valueIndex < rowLength; valueIndex++)
                     {
@@ -1181,6 +1210,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                     {
                         continue;
                     }
+
                     if (tags is not (FrozenSet<string> or IImmutableSet<string>))
                     {
                         throw new SchemaRegistryRuleException(
@@ -1188,6 +1218,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                             "cannot be mutated in place without a per-message scan. Use FrozenSet<string> or " +
                             "IImmutableSet<string>, and remove then re-add the metadata dictionary entry to update tags.");
                     }
+
                     (matchingMetadata ??= []).Add(tags);
                 }
             }
@@ -1324,11 +1355,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 ReleaseInactiveOversizedOutputs(input);
             }
+
             var nextSlot = _outputSlot;
             if (_outputs[nextSlot] is not null && input.Overlaps(_outputs[nextSlot]))
             {
                 nextSlot ^= 1;
             }
+
             _outputSlot = nextSlot;
 
             var output = _outputs[_outputSlot];
@@ -1337,6 +1370,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 CryptographicOperations.ZeroMemory(output.AsSpan(0, outputLength));
             }
+
             _outputLengths[_outputSlot] = 0;
             _length = 0;
             EnsureOutput(minimumCapacity);
@@ -1351,6 +1385,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     continue;
                 }
+
                 var output = _outputs[i];
                 if (input.Overlaps(output))
                 {
@@ -1408,6 +1443,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 throw new InvalidOperationException("Could not encode the encrypted Avro string field as Base64.");
             }
+
             _temporaryLength = written;
             return new ReadOnlyMemory<byte>(_temporary!, 0, written);
         }
@@ -1460,6 +1496,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 CryptographicOperations.ZeroMemory(_temporary.AsSpan(0, _temporaryLength));
             }
+
             _temporaryLength = 0;
             if (_temporary is null || _temporary.Length < minimumLength)
             {
@@ -1467,6 +1504,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     ArrayPool<byte>.Shared.Return(_temporary, clearArray: true);
                 }
+
                 _temporary = ArrayPool<byte>.Shared.Rent(minimumLength);
             }
 
@@ -1480,12 +1518,14 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 return;
             }
+
             var replacement = ArrayPool<byte>.Shared.Rent(minimumLength);
             if (output is not null)
             {
                 output.AsSpan(0, _length).CopyTo(replacement);
                 ArrayPool<byte>.Shared.Return(output, clearArray: true);
             }
+
             _outputs[_outputSlot] = replacement;
             var slotMask = 1 << _outputSlot;
             if (replacement.Length > MaxRetainedBufferSize)
@@ -1518,6 +1558,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 throw new SchemaRegistryRuleException("Avro payload ended before the tagged field transform completed.");
             }
+
             var value = _payload.Slice(Position, length);
             Position += length;
             return value;
@@ -1530,6 +1571,7 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
                 throw new SchemaRegistryRuleException($"Invalid Avro length {length}.");
             }
+
             return (int)length;
         }
 
@@ -1542,11 +1584,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
                 {
                     throw new SchemaRegistryRuleException("Avro payload ended inside a variable-length integer.");
                 }
+
                 var current = _payload.Span[Position++];
                 if (shift == 63 && current > 1)
                 {
                     throw new SchemaRegistryRuleException("Avro payload contains an invalid variable-length integer.");
                 }
+
                 encoded |= (ulong)(current & 0x7F) << shift;
                 if ((current & 0x80) == 0)
                 {
@@ -1602,6 +1646,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
         {
             return resolved;
         }
+
         if (schema.References is { Count: > 0 })
         {
             throw new SchemaRegistryRuleException(

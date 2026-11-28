@@ -70,6 +70,7 @@ public static class OutboxServiceCollectionExtensions
         {
             builder.WithLoggerFactory(loggerFactory);
         }
+
         configureProducer(builder);
         // Applied after the caller's delegate so they cannot be downgraded: prefix
         // accounting is only truthful when every counted ack is durable (Acks.All) and

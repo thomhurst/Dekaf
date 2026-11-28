@@ -123,8 +123,10 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                     {
                         results.Add(item.Key, AdminMutationResult.FromResponse(response.ErrorCode, response.ErrorMessage));
                     }
+
                     return results;
                 }
+
                 foreach (var topic in response.Responses)
                 {
                     foreach (var partition in topic.Partitions)
@@ -133,6 +135,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                             AdminMutationResult.FromResponse(partition.ErrorCode, partition.ErrorMessage));
                     }
                 }
+
                 return results;
             }, cancellationToken);
     }
@@ -149,8 +152,10 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             {
                 throw new ArgumentException("Mutation entities must be distinct.", parameterName);
             }
+
             result.Add(key);
         }
+
         return result;
     }
 
@@ -167,15 +172,18 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             {
                 throw new ArgumentException("Topic names must be distinct.", nameof(topics));
             }
+
             var hasAssignments = topic.ReplicaAssignments is { Count: > 0 };
             if (!hasAssignments && (topic.NumPartitions < -1 || topic.NumPartitions == 0))
             {
                 throw new ArgumentOutOfRangeException(nameof(topics), "Partition count must be positive or -1 for broker defaults.");
             }
+
             if (!hasAssignments && (topic.ReplicationFactor < -1 || topic.ReplicationFactor == 0))
             {
                 throw new ArgumentOutOfRangeException(nameof(topics), "Replication factor must be positive or -1 for broker defaults.");
             }
+
             List<CreateTopicAssignment>? assignments = null;
             if (topic.ReplicaAssignments is { } requested)
             {
@@ -186,6 +194,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                     assignments.Add(new() { PartitionIndex = pair.Key, BrokerIds = CopyMutationReplicas(pair.Value) });
                 }
             }
+
             result.Add(new()
             {
                 Name = topic.Name,
@@ -195,6 +204,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                 Configs = topic.Configs?.Select(static pair => new CreateTopicConfig { Name = pair.Key, Value = pair.Value }).ToArray()
             });
         }
+
         return result;
     }
 
@@ -217,8 +227,10 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
                     replicas = CopyMutationReplicas(requested);
                 }
             }
+
             result.Add(new(pair.Key, replicas));
         }
+
         return result;
     }
 
@@ -229,6 +241,7 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
         {
             throw new ArgumentException("Replica assignments cannot be empty.", nameof(replicas));
         }
+
         var copy = new int[replicas.Count];
         var seen = new HashSet<int>();
         for (var i = 0; i < copy.Length; i++)
@@ -238,8 +251,10 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             {
                 throw new ArgumentException("Replica IDs must be distinct.", nameof(replicas));
             }
+
             copy[i] = replicas[i];
         }
+
         return copy;
     }
 
@@ -253,13 +268,16 @@ public sealed partial class AdminClient : IDetailedTopicMutationAdminClient
             {
                 topics.Add(item.Key.Topic, partitions = new());
             }
+
             partitions.Add(new() { PartitionIndex = item.Key.Partition, Replicas = item.Value });
         }
+
         var result = new List<AlterPartitionReassignmentsRequestTopic>(topics.Count);
         foreach (var topic in topics)
         {
             result.Add(new() { Name = topic.Key, Partitions = topic.Value });
         }
+
         return result;
     }
 }

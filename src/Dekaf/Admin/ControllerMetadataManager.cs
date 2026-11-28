@@ -67,6 +67,7 @@ internal sealed class ControllerMetadataManager : IDisposable
         {
             initializationCts.CancelAfter(_options.InitTimeoutMs);
         }
+
         var initializationToken = initializationCts.Token;
         try
         {
@@ -323,6 +324,7 @@ internal sealed class ControllerMetadataManager : IDisposable
             {
                 throw InvalidEndpoint(value);
             }
+
             if (port is < 1 or > ushort.MaxValue)
             {
                 throw InvalidEndpoint(value);
@@ -333,6 +335,7 @@ internal sealed class ControllerMetadataManager : IDisposable
             {
                 host = host[1..^1];
             }
+
             if (string.IsNullOrWhiteSpace(host))
             {
                 throw InvalidEndpoint(value);
@@ -501,6 +504,7 @@ internal sealed class ControllerMetadataManager : IDisposable
         {
             return [];
         }
+
         if (destination != retained.Length)
         {
             Array.Resize(ref retained, destination);

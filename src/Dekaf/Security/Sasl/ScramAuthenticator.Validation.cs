@@ -29,15 +29,18 @@ public sealed partial class ScramAuthenticator
             {
                 throw new AuthenticationException("Invalid SCRAM attribute name");
             }
+
             if (name == 'm')
             {
                 throw new AuthenticationException("Unsupported mandatory SCRAM extension");
             }
+
             var mask = 1UL << bit;
             if ((seen & mask) != 0)
             {
                 throw new AuthenticationException("Duplicate SCRAM attribute");
             }
+
             seen |= mask;
 
             var value = part[2..];
@@ -48,14 +51,17 @@ public sealed partial class ScramAuthenticator
             {
                 throw new AuthenticationException("Invalid SCRAM attribute value");
             }
+
             if (serverFirst && attributeIndex < 3 && name != "rsi"[attributeIndex])
             {
                 throw new AuthenticationException("SCRAM server-first-message requires nonce, salt, and iterations in order");
             }
+
             if (!serverFirst && attributeIndex == 0 && name is not ('v' or 'e'))
             {
                 throw new AuthenticationException("SCRAM server-final-message requires a verifier or error");
             }
+
             if (!serverFirst && attributeIndex > 0 && name is 'v' or 'e')
             {
                 throw new AuthenticationException("SCRAM server-final-message cannot contain both verifier and error");
@@ -79,11 +85,13 @@ public sealed partial class ScramAuthenticator
                     result.Error = value;
                     break;
             }
+
             attributeIndex++;
             if (separator < 0)
             {
                 break;
             }
+
             message = message[(separator + 1)..];
             if (message.IsEmpty)
             {
@@ -95,6 +103,7 @@ public sealed partial class ScramAuthenticator
         {
             throw new AuthenticationException("Required SCRAM server attributes are missing");
         }
+
         return result;
     }
 
@@ -104,6 +113,7 @@ public sealed partial class ScramAuthenticator
         {
             throw new AuthenticationException("SCRAM iteration count must be a positive decimal integer");
         }
+
         var count = 0;
         for (var index = 0; index < value.Length; index++)
         {
@@ -112,12 +122,15 @@ public sealed partial class ScramAuthenticator
             {
                 throw new AuthenticationException("Invalid or out-of-range SCRAM iteration count");
             }
+
             count = count * 10 + digit;
         }
+
         if (count > _maxIterations)
         {
             throw new AuthenticationException($"SCRAM iteration count {count} exceeds configured maximum {_maxIterations} (SaslScramMaxIterations)");
         }
+
         return count;
     }
 
@@ -127,6 +140,7 @@ public sealed partial class ScramAuthenticator
         {
             throw new AuthenticationException(error);
         }
+
         if (value.IsEmpty)
         {
             return Array.Empty<byte>();
@@ -137,6 +151,7 @@ public sealed partial class ScramAuthenticator
         {
             padding = value[^2] == '=' ? 2 : 1;
         }
+
         var payloadLength = value.Length - padding;
         var last = 0;
         for (var index = 0; index < payloadLength; index++)
@@ -152,6 +167,7 @@ public sealed partial class ScramAuthenticator
         {
             throw new AuthenticationException(error);
         }
+
         return Convert.FromBase64String(value.ToString());
     }
 

@@ -19,6 +19,7 @@ public sealed partial class InMemoryKafkaCluster
         {
             return ErrorCode.NonEmptyGroup;
         }
+
         return allowMissing || _shareGroupsWithMemberHistory.Contains(groupId) || _shareGroupOffsets.ContainsKey(groupId)
             ? ErrorCode.None : ErrorCode.GroupIdNotFound;
     }
@@ -37,15 +38,18 @@ public sealed partial class InMemoryKafkaCluster
             {
                 _shareGroupOffsets.Add(groupId, new());
             }
+
             var error = GetTopicPartitionErrorUnderLock(item.TopicPartition);
             if (error != ErrorCode.None)
             {
                 return error == ErrorCode.UnknownTopicId ? ErrorCode.UnknownTopicOrPartition : error;
             }
+
             if (item.StartOffset < 0)
             {
                 return ErrorCode.InvalidRequest;
             }
+
             CommitShareOffsetsUnderLock(groupId, [new(item.TopicPartition.Topic, item.TopicPartition.Partition, item.StartOffset)]);
             return ErrorCode.None;
         }
@@ -60,15 +64,18 @@ public sealed partial class InMemoryKafkaCluster
             {
                 return groupError;
             }
+
             if (!_topics.ContainsKey(topicName))
             {
                 return ErrorCode.UnknownTopicOrPartition;
             }
+
             if (_shareGroupOffsets.TryGetValue(groupId, out var offsets))
             {
                 // Keep the group identity after deleting its final offset, as the broker does.
                 RemoveTopicPartitions(offsets, topicName);
             }
+
             ClearShareTopicRecordsUnderLock(groupId, topicName);
             return ErrorCode.None;
         }

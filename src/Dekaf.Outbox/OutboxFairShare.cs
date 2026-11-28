@@ -138,6 +138,7 @@ public static class OutboxFairShare
         {
             assigned[index] = start + index;
         }
+
         return assigned;
     }
 
@@ -188,6 +189,7 @@ public static class OutboxFairShare
         {
             activeRelayIds.Add(relayId);
         }
+
         activeRelayIds.Sort(StringComparer.Ordinal);
         return activeRelayIds.IndexOf(relayId);
     }

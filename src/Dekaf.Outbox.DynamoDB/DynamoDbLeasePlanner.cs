@@ -112,6 +112,7 @@ internal static class DynamoDbLeasePlanner
         {
             activeRelayIds.Add(relayId);
         }
+
         var shares = OutboxFairShare.ComputeAll(bucketCount, activeRelayIds, held);
         var starts = new int[shares.Length];
         for (var lower = 1; lower < shares.Length; lower++)

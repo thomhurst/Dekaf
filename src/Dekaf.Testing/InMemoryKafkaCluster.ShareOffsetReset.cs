@@ -56,6 +56,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     offset = timestampOffset;
                 }
+
                 break;
         }
 
@@ -63,6 +64,7 @@ public sealed partial class InMemoryKafkaCluster
         {
             _shareGroupOffsets[groupId] = offsets = [];
         }
+
         offsets[partition] = new TopicPartitionOffset(partition.Topic, partition.Partition, offset);
         return offset;
     }

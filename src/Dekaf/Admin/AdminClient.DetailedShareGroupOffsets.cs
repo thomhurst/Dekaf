@@ -26,6 +26,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
                 {
                     return MapGroupMutationError(pending, static item => item.TopicPartition, response.ErrorCode, response.ErrorMessage);
                 }
+
                 var results = new Dictionary<TopicPartition, AdminMutationResult>(pending.Count);
                 foreach (var topic in response.Responses)
                 {
@@ -35,6 +36,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
                             AdminMutationResult.FromResponse(partition.ErrorCode, partition.ErrorMessage));
                     }
                 }
+
                 return results;
             }, cancellationToken);
     }
@@ -73,8 +75,10 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
             {
                 throw new ArgumentException("Topic partitions must be distinct.", nameof(offsets));
             }
+
             items.Add(item);
         }
+
         return items;
     }
 
@@ -87,13 +91,16 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
             {
                 topics.Add(item.TopicPartition.Topic, partitions = new());
             }
+
             partitions.Add(new() { PartitionIndex = item.TopicPartition.Partition, StartOffset = item.StartOffset });
         }
+
         var requests = new List<AlterShareGroupOffsetsRequestTopic>(topics.Count);
         foreach (var topic in topics)
         {
             requests.Add(new() { TopicName = topic.Key, Partitions = topic.Value });
         }
+
         return new() { GroupId = groupId, Topics = requests };
     }
 
@@ -105,6 +112,7 @@ public sealed partial class AdminClient : IDetailedShareGroupOffsetAdminClient
         {
             results.Add(key(item), AdminMutationResult.FromResponse(error, message));
         }
+
         return results;
     }
 }

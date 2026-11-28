@@ -106,6 +106,7 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
         {
             topics[i] = new MetadataRequestTopic { Name = topicNames[i] };
         }
+
         return new MetadataRequest { Topics = topics };
     }
 
@@ -128,6 +129,7 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
             {
                 topics[i++] = new MetadataRequestTopic { Name = name };
             }
+
             return new MetadataRequest
             {
                 Topics = topics,

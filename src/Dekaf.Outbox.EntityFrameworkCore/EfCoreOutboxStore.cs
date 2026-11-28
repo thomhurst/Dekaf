@@ -315,6 +315,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             {
                 pending.Add(bucket);
             }
+
             return pending;
         }
 
@@ -502,6 +503,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         {
             ids[i] = publishedMessages[i].Id;
         }
+
         await context.Set<OutboxMessage>()
             .Where(m => m.Bucket == bucket && ids.Contains(m.Id))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
@@ -580,6 +582,7 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             {
                 return;
             }
+
             seen = current;
         }
     }

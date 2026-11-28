@@ -198,6 +198,7 @@ internal sealed class AdaptiveFetchSizer
                     Grow();
                     _consecutiveGrowSignals = 0;
                 }
+
                 break;
 
             case var r when r > _shrinkThreshold:

@@ -17,8 +17,10 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     return [];
                 }
+
                 throw new GroupException(ErrorCode.GroupIdNotFound, $"Consumer group '{groupId}' does not exist.") { GroupId = groupId };
             }
+
             var snapshot = new ConsumerGroupMemberIdentity[members.Count];
             var index = 0;
             foreach (var entry in members)
@@ -27,6 +29,7 @@ public sealed partial class InMemoryKafkaCluster
                     ? new ConsumerGroupMemberIdentity { GroupInstanceId = instanceId }
                     : new ConsumerGroupMemberIdentity { MemberId = entry.Key };
             }
+
             return snapshot;
         }
     }
@@ -49,6 +52,7 @@ public sealed partial class InMemoryKafkaCluster
                 {
                     memberId = _staticConsumerGroupMembers?.GetValueOrDefault((groupId, instanceId));
                 }
+
                 results[index] = new ConsumerGroupMemberRemovalResult
                 {
                     GroupInstanceId = identity.GroupInstanceId ?? string.Empty,
@@ -57,6 +61,7 @@ public sealed partial class InMemoryKafkaCluster
                         ? ErrorCode.None : ErrorCode.UnknownMemberId
                 };
             }
+
             var changed = false;
             foreach (var result in results)
             {
@@ -69,6 +74,7 @@ public sealed partial class InMemoryKafkaCluster
                     }
                 }
             }
+
             if (changed)
             {
                 if (members!.Count == 0)
@@ -84,6 +90,7 @@ public sealed partial class InMemoryKafkaCluster
                     RefreshConsumerGroupOwnershipUnderLock(groupId);
                 }
             }
+
             return new RemoveMembersFromConsumerGroupResult { GroupId = groupId, Members = results };
         }
     }

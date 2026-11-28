@@ -635,6 +635,7 @@ public sealed class SchemaRegistrySerializer<T> :
             {
                 return cached;
             }
+
             if (TryGetOverflow(subject, out cached))
             {
                 return cached;
@@ -1036,6 +1037,7 @@ public sealed class SchemaRegistrySerializer<T> :
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 }
@@ -1154,6 +1156,7 @@ public sealed class SchemaRegistryDeserializer<T> :
                 $"{nameof(SchemaRegistryDeserializerConfig.SchemaIdStrategy)} must be Prefix for the generic deserializer.",
                 nameof(config));
         }
+
         _ownsClient = ownsClient;
         _ruleExecutor = ruleExecutor;
         _subjectNames = DeserializerSubjectNameCache.Create(schemaRegistry, config);
@@ -1381,6 +1384,7 @@ public sealed class SchemaRegistryDeserializer<T> :
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 }

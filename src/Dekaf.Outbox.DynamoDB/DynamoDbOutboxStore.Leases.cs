@@ -126,6 +126,7 @@ public sealed partial class DynamoDbOutboxStore
         {
             owner = item.TryGetValue(DynamoDbOutboxSchema.Owner, out var ownerValue) ? ownerValue.S : null;
         }
+
         return true;
     }
 
@@ -368,6 +369,7 @@ public sealed partial class DynamoDbOutboxStore
             {
                 return;
             }
+
             seen = current;
         }
     }

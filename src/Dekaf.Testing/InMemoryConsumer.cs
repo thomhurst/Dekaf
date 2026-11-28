@@ -535,6 +535,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _leavingGroup = _disposed;
             }
+
             if (!revocation.IsCompleted)
             {
                 pending = revocation.AsTask();
@@ -613,6 +614,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     cancellationToken).ConfigureAwait(false);
                 continue;
             }
+
             try
             {
                 lock (_gate)
@@ -927,6 +929,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     return result;
                 }
+
                 if (retry)
                 {
                     continue;
@@ -939,10 +942,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     return asyncResult;
                 }
+
                 if (attempt.Retry)
                 {
                     continue;
                 }
+
                 if (attempt.StopPolling)
                 {
                     return null;
@@ -1037,6 +1042,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     StoreOffsetUnderLock(capturedInDoubt);
                 }
+
                 ClearInDoubtRecordUnderLock();
             }
 
@@ -1064,6 +1070,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 _cluster.CommitOffsets(groupId, offsetList);
                 MarkOffsetsCommittedUnderLock(offsetList);
             }
+
             return;
         }
 
@@ -1202,6 +1209,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             throw new ArgumentNullException(nameof(offsets));
         }
+
         ThrowIfDisposed();
 
         var count = offsets.Count;
@@ -1687,6 +1695,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 {
                     _storedOffsetsVersion++;
                 }
+
                 DiscardInDoubtRecordUnderLock(partition);
                 MarkRepositionedUnderLock(partition);
             }
@@ -1937,6 +1946,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     StoreOffsetUnderLock(bound.Partition, bound.EndOffset);
                 }
             }
+
             activePartitionIndex++;
         }
 
@@ -2236,6 +2246,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                             StoreOffsetUnderLock(partition, nextReadableOffset);
                         }
                     }
+
                     continue;
                 }
 
@@ -2387,6 +2398,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 StoreOffsetUnderLock(partition, record.Offset + 1);
             }
+
             if (_options.OffsetCommitMode == OffsetCommitMode.Auto)
             {
                 if (capturedCommit is null)
@@ -2489,6 +2501,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 StoreOffsetUnderLock(partition, record.Offset + 1);
             }
+
             if (_options.OffsetCommitMode == OffsetCommitMode.Auto)
             {
                 CommitStoredOffsets();
@@ -2640,6 +2653,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 serializationHeaders.Add(record.Headers[index]);
             }
         }
+
         TKey? key = default;
         if (!record.IsKeyNull)
         {
@@ -2735,6 +2749,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             PreserveDepartingOffsetUnderLock(partition);
         }
+
         _assignment.Clear();
         _paused.Clear();
         _positions.Clear();
@@ -2814,6 +2829,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             _storedOffsetsVersion++;
         }
+
         return resolved;
     }
 
@@ -2840,6 +2856,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             _departingOffsets.Clear();
         }
+
         var inDoubtPartition = inDoubtOffset is { } pending
             ? new TopicPartition(pending.Topic, pending.Partition)
             : (TopicPartition?)null;
@@ -2873,6 +2890,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             offsets[index++] = capturedInDoubt;
         }
+
         foreach (var (partition, offset) in _storedOffsets)
         {
             if (partition != inDoubtPartition && assignment.Contains(partition))
@@ -3005,6 +3023,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             capacity = checked(capacity * 2);
         }
+
         Array.Resize(ref _commitOffsets, capacity);
     }
 
@@ -3172,6 +3191,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             InvalidatePotentialFaultActiveResourcesUnderLock();
         }
+
         (_pendingAutoCommitAdvancements ??= [])[reservationPartition] = new PendingAutoCommitAdvancement(
             reservationPosition,
             resumePartition,
@@ -3324,6 +3344,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             InvalidatePotentialFaultActiveResourcesUnderLock();
         }
+
         if (_pendingAutoCommitAdvancements.Count == 0)
         {
             _pendingAutoCommitAdvancements = null;
@@ -3338,6 +3359,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 SharedWaiter: true,
                 SharedWaiterCompletion: null));
         }
+
         _cluster.SignalRecordsChanged();
         return pending.Completion;
     }
@@ -3383,6 +3405,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _retryInDoubtNextOffset = -1;
             }
+
             if (_pendingAutoCommitAdvancements is not null &&
                 _pendingAutoCommitAdvancements.TryGetValue(inDoubtPartition, out var pending) &&
                 pending.Position == inDoubtNextOffset)
@@ -3391,6 +3414,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     pending.Completion.Task,
                     cancellationToken);
             }
+
             if (_indexedFaultPlan is { Count: 0 })
             {
                 return default;
@@ -3407,6 +3431,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 return default;
             }
+
             var selectionVersion = new ConsumerSelectionVersion(
                 _consumerStateVersion,
                 consumerGroupGeneration);
@@ -3457,6 +3482,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     _retryInDoubtNextOffset = expectedPosition;
                 }
             }
+
             throw;
         }
 
@@ -3792,6 +3818,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             return;
         }
+
         _storedOffsets[partition] = offset;
         _storedOffsetsVersion++;
     }
@@ -3887,6 +3914,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 RevokePartitionUnderLock(partition);
             }
         }
+
         foreach (var (partition, position) in addedPositions)
         {
             _positions[partition] = position;
@@ -3896,6 +3924,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             _consumerStateVersion++;
         }
+
         _assignmentOwnership = ownership;
         _consumerGroupGeneration = consumerGroupGeneration;
         return current;
@@ -3971,6 +4000,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _listenerAssignment.ExceptWith(revoked);
             }
+
             if (assigned is not null)
             {
                 _listenerAssignment.UnionWith(assigned);
@@ -3987,6 +4017,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _departingOffsets.Remove(partition);
             }
+
             if (lost && revoked is not null)
             {
                 RemoveDepartingOffsetsUnderLock(revoked);
@@ -4027,6 +4058,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         {
                             outcome = new RebalanceDeliveryOutcome(null, assigned, false);
                         }
+
                         return;
                     }
                 }
@@ -4061,10 +4093,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     _listenerAssignment.UnionWith(revoked!);
                     _listenerAssignmentLost |= lost;
                 }
+
                 if (assigned is not null)
                 {
                     _listenerAssignment.ExceptWith(assigned);
                 }
+
                 if (!revocationDelivered && regained is not null)
                 {
                     // A regained partition keeps its old token, so the retry reports it again.
@@ -4074,8 +4108,10 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         _listenerOwnership[partition] = ownership;
                     }
                 }
+
                 _listenerConsumerStateVersion = -1;
             }
+
             throw;
         }
         finally
@@ -4207,6 +4243,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 _ = GetCurrentAssignmentUnderLock();
             }
+
             lost = _listenerAssignmentLost || IsGroupMembershipLostUnderLock();
             _listenerAssignmentLost = false;
             _leavingGroup = true;
@@ -4221,6 +4258,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     PreserveDepartingOffsetUnderLock(partition);
                 }
             }
+
             revoked = _listenerAssignment.ToArray();
             _listenerAssignment.Clear();
             _listenerConsumerStateVersion = -1;
@@ -4253,10 +4291,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                         {
                             partitions.ExceptWith(outcome.Unreported);
                         }
+
                         if (outcome.Restored is not null)
                         {
                             partitions.UnionWith(outcome.Restored);
                         }
+
                         revoked = partitions.ToArray();
                         if (outcome.Lost && !lost)
                         {
@@ -4269,6 +4309,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     }
                 }
             }
+
             if (revoked.Length == 0)
             {
                 return;
@@ -4294,6 +4335,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                     {
                         RemoveDepartingOffsetsUnderLock(revoked);
                     }
+
                     throw;
                 }
             }
@@ -4347,11 +4389,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         {
             _paused.Remove(partition);
         }
+
         _positions.Remove(partition);
         if (_storedOffsets.Remove(partition))
         {
             _storedOffsetsVersion++;
         }
+
         DiscardInDoubtRecordUnderLock(partition);
         MarkRepositionedUnderLock(partition);
         if (_retryInDoubtPartition.Equals(partition))
@@ -4386,6 +4430,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             {
                 matches = _subscription.Contains(topic.Name);
             }
+
             if (!matches)
             {
                 continue;
@@ -4424,6 +4469,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
                 _assignment.Remove(partition);
                 RevokePartitionUnderLock(partition);
             }
+
             foreach (var (partition, position) in addedPositions)
             {
                 _assignment.Add(partition);
@@ -4449,6 +4495,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             _subscription.Clear();
             _subscription.UnionWith(topicIds.Keys);
         }
+
         _subscriptionTopicIds = topicIds;
         Volatile.Write(ref _subscriptionTopologyVersion, version);
     }

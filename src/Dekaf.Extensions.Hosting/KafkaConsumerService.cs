@@ -909,6 +909,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 {
                     RewindForPendingRevocation(result);
                 }
+
                 break;
         }
 
@@ -1059,6 +1060,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 {
                     continue;
                 }
+
                 if (retrySourceTopics.TryGetValue(retryTopic, out var existingSource) &&
                     !string.Equals(existingSource, sourceTopic, StringComparison.Ordinal))
                 {
@@ -1156,6 +1158,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         {
             LogRetryTopicDelay(result.Topic, result.Partition, result.Offset, delay);
         }
+
         return true;
     }
 
@@ -1285,6 +1288,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 {
                     _postponements.Remove(partition);
                 }
+
                 return false;
             }
 

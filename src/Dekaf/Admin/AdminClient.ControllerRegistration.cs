@@ -61,6 +61,7 @@ public sealed partial class AdminClient
                 {
                     unregisterMayHaveApplied = true;
                 }
+
                 throw KafkaException.FromErrorCode(
                     response.ErrorCode,
                     response.ErrorMessage ?? $"UnregisterController failed: {response.ErrorCode}");

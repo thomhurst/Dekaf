@@ -48,6 +48,7 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
         {
             return;
         }
+
         Interlocked.Increment(ref _sequence);
         Volatile.Write(ref _leaderEpoch, leaderEpoch);
         Volatile.Write(ref _completedRecords, completedRecords);

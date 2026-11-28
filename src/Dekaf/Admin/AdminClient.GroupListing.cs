@@ -43,6 +43,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
             {
                 pending[i] = ListBrokerGroupsAsync(brokers[i].NodeId, states, types, typesOptional, attemptToken);
             }
+
             var responses = await Task.WhenAll(pending).ConfigureAwait(false);
 
             var capacity = 0;
@@ -86,6 +87,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
                     });
                 }
             }
+
             return result;
         }, cancellationToken, timeoutMs, operationName).ConfigureAwait(false);
     }
@@ -103,6 +105,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
             throw new KafkaException(ErrorCode.UnsupportedVersion,
                 $"Group state filtering requires ListGroups v4; broker {brokerId} negotiated v{version}.");
         }
+
         if (types is { Count: > 0 } && version < 5)
         {
             // Brokers below v5 predate group types, so an optional type filter is dropped.
@@ -111,6 +114,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
                 throw new KafkaException(ErrorCode.UnsupportedVersion,
                     $"Group type filtering requires ListGroups v5; broker {brokerId} negotiated v{version}.");
             }
+
             types = null;
         }
 
@@ -123,6 +127,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
         {
             throw new KafkaException(response.ErrorCode, $"ListGroups failed on broker {brokerId}: {response.ErrorCode}");
         }
+
         return response;
     }
 
@@ -133,10 +138,12 @@ public sealed partial class AdminClient : IGroupListingAdminClient
         {
             return true;
         }
+
         if (value is null)
         {
             return false;
         }
+
         for (var i = 0; i < filter.Count; i++)
         {
             if (string.Equals(filter[i], value, comparison))
@@ -144,6 +151,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
                 return true;
             }
         }
+
         return false;
     }
 
@@ -157,6 +165,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
                 ArgumentException.ThrowIfNullOrWhiteSpace(states[i], nameof(states));
             }
         }
+
         if (types is not null)
         {
             for (var i = 0; i < types.Count; i++)
@@ -164,6 +173,7 @@ public sealed partial class AdminClient : IGroupListingAdminClient
                 ArgumentException.ThrowIfNullOrWhiteSpace(types[i], nameof(types));
             }
         }
+
         if (protocols is not null)
         {
             for (var i = 0; i < protocols.Count; i++)

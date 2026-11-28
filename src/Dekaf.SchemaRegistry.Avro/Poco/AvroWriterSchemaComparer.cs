@@ -28,10 +28,12 @@ internal static class AvroWriterSchemaComparer
         {
             return true;
         }
+
         if (left.Tag != right.Tag)
         {
             return false;
         }
+
         if (left.IsNamed && !string.Equals(left.Fullname, right.Fullname, StringComparison.Ordinal))
         {
             return false;
@@ -49,6 +51,7 @@ internal static class AvroWriterSchemaComparer
                 {
                     return true;
                 }
+
                 try
                 {
                     for (var index = 0; index < left.Fields.Length; index++)
@@ -63,30 +66,35 @@ internal static class AvroWriterSchemaComparer
                 {
                     inProgress.Remove((left, right));
                 }
+
                 break;
             case AvroWriterSchemaTag.Enumeration:
                 if (!left.Symbols.AsSpan().SequenceEqual(right.Symbols))
                 {
                     return false;
                 }
+
                 break;
             case AvroWriterSchemaTag.Fixed:
                 if (left.Size != right.Size)
                 {
                     return false;
                 }
+
                 break;
             case AvroWriterSchemaTag.Array or AvroWriterSchemaTag.Map or AvroWriterSchemaTag.Logical:
                 if (!Equals(left.Child!, right.Child!, inProgress))
                 {
                     return false;
                 }
+
                 break;
             case AvroWriterSchemaTag.Union:
                 if (left.Branches.Length != right.Branches.Length)
                 {
                     return false;
                 }
+
                 for (var index = 0; index < left.Branches.Length; index++)
                 {
                     if (!Equals(left.Branches[index], right.Branches[index], inProgress))
@@ -94,6 +102,7 @@ internal static class AvroWriterSchemaComparer
                         return false;
                     }
                 }
+
                 break;
         }
 
@@ -124,6 +133,7 @@ internal static class AvroWriterSchemaComparer
         {
             return false;
         }
+
         for (var index = 0; index < left.Length; index++)
         {
             var found = false;
@@ -135,15 +145,18 @@ internal static class AvroWriterSchemaComparer
                     {
                         return false;
                     }
+
                     found = true;
                     break;
                 }
             }
+
             if (!found)
             {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -168,6 +181,7 @@ internal static class AvroWriterSchemaComparer
                 {
                     return false;
                 }
+
                 var leftItems = left.EnumerateArray();
                 var rightItems = right.EnumerateArray();
                 while (leftItems.MoveNext() && rightItems.MoveNext())
@@ -177,6 +191,7 @@ internal static class AvroWriterSchemaComparer
                         return false;
                     }
                 }
+
                 return true;
             default:
                 return orderedObjects ? OrderedObjectEquals(left, right) : UnorderedObjectEquals(left, right);
@@ -198,10 +213,12 @@ internal static class AvroWriterSchemaComparer
             {
                 return false;
             }
+
             if (!hasLeft)
             {
                 return true;
             }
+
             if (!string.Equals(l.Current.Name, r.Current.Name, StringComparison.Ordinal) ||
                 !JsonEquals(l.Current.Value, r.Current.Value, orderedObjects: true))
             {
@@ -227,6 +244,7 @@ internal static class AvroWriterSchemaComparer
         {
             count--;
         }
+
         return count == 0;
     }
 
@@ -237,11 +255,13 @@ internal static class AvroWriterSchemaComparer
         {
             return false;
         }
+
         if (leftIsFloat)
         {
             return double.Parse(left, NumberStyles.Float, CultureInfo.InvariantCulture) ==
                    double.Parse(right, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
+
         return BigInteger.Parse(left, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) ==
                BigInteger.Parse(right, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
     }

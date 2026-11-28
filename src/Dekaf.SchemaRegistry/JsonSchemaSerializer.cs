@@ -133,6 +133,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         {
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         _schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -301,6 +302,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         {
             throw new ArgumentOutOfRangeException(nameof(config), _schemaIdStrategy, "Unknown schema identity strategy.");
         }
+
         _schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -792,6 +794,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                     {
                         validationRules.ValidateRules(payload, schemaId, _validationRulesFailFast);
                     }
+
                     validator?.Validate(payload.Span, schemaId);
                     if (_validationRulesExecution == ValidationRulesExecution.AfterDomainRules)
                     {
@@ -829,6 +832,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                         {
                             validationRules.ValidateRules(payload, schemaId, _validationRulesFailFast);
                         }
+
                         validator?.Validate(payload.Span, schemaId);
                         payload = _ruleExecutor.TransformSerializedPayload(payload, ruleContext);
                         if (validationRules is not null &&
@@ -864,6 +868,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                     SchemaIdSerializerStrategy.Header);
                 payload.Span.CopyTo(span);
             }
+
             destination.Advance(totalSize);
         }
         finally
@@ -872,6 +877,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             {
                 writerCache.DiscardCurrent();
             }
+
             t_writerCache = writerCache;
         }
     }
@@ -936,6 +942,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                     {
                         validationRules.ValidateRules(payload, schemaId, _validationRulesFailFast);
                     }
+
                     validator?.Validate(payload.Span, schemaId);
                     if (_validationRulesExecution == ValidationRulesExecution.AfterDomainRules)
                     {
@@ -973,6 +980,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
                         {
                             validationRules.ValidateRules(payload, schemaId, _validationRulesFailFast);
                         }
+
                         validator?.Validate(payload.Span, schemaId);
                         payload = _ruleExecutor.TransformSerializedPayload(payload, ruleContext);
                         if (validationRules is not null &&
@@ -1017,6 +1025,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             {
                 writerCache.DiscardCurrent();
             }
+
             t_writerCache = writerCache;
         }
     }
@@ -1418,6 +1427,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 
@@ -1907,6 +1917,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                 subject = GetSubjectName(schemaId, schema, context);
                 schema = _schemaRegistry.GetSchemaSync(schemaId, subject, SchemaRegistryTimeout);
             }
+
             if (_migrationRunner is null)
             {
                 var ruleContext = SchemaRegistryRuleContext.Rent(
@@ -1935,6 +1946,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
                         {
                             validationRules!.ValidateRules(payload, schemaId, _validationRulesFailFast);
                         }
+
                         payload = _ruleExecutor!.TransformDeserializedPayload(payload, ruleContext);
                         if (_validationRulesExecution == ValidationRulesExecution.AfterDomainRules)
                         {
@@ -2093,6 +2105,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             throw new InvalidOperationException(
                 $"Schema with GUID {key.SchemaGuid:D} is not a JSON schema. Type: {unscopedSchema.SchemaType}");
         }
+
         if (_ruleExecutor is null && _migrationRunner is null)
         {
             return new GuidResolvedSchema(-1, null, unscopedSchema);
@@ -2164,6 +2177,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         {
             throw new InvalidDataException("JSON schema identity headers cannot contain trailing data.");
         }
+
         return identity;
     }
 
@@ -2216,6 +2230,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 

@@ -227,6 +227,7 @@ internal static class TraceContextPropagator
             bytes[i] = (byte)value;
             nonzero |= value;
         }
+
         return nonzero != 0;
     }
 

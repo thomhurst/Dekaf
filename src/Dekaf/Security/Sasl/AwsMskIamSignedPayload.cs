@@ -31,6 +31,7 @@ internal static class AwsMskIamSignedPayload
         {
             throw new ArgumentOutOfRangeException(nameof(expiration), "Expiration must be positive");
         }
+
         if (expiration.TotalSeconds > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(nameof(expiration), "Expiration is too large");
@@ -83,6 +84,7 @@ internal static class AwsMskIamSignedPayload
             {
                 writer.WriteString("x-amz-security-token", credentials.SessionToken);
             }
+
             writer.WriteString("x-amz-signedheaders", SignedHeaders);
             writer.WriteString("x-amz-expires", expires);
             writer.WriteString("x-amz-signature", signature);

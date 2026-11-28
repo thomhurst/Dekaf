@@ -67,6 +67,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                         {
                             byBroker.Add(leader.NodeId, brokerPartitions = []);
                         }
+
                         brokerPartitions.Add(partition, resolution);
                     }
 
@@ -83,6 +84,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     {
                         retryFailure ??= failure;
                     }
+
                     if (retryFailure is not null)
                     {
                         ExceptionDispatchInfo.Capture(retryFailure).Throw();
@@ -93,6 +95,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     {
                         hasPending |= resolution.IsPending;
                     }
+
                     if (!hasPending)
                     {
                         return;
@@ -129,6 +132,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 (missingTopics ??= new HashSet<string>(StringComparer.Ordinal)).Add(partition.Topic);
             }
         }
+
         if (missingTopics is null)
         {
             return;
@@ -174,6 +178,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                 {
                     byTopic.Add(partition.Topic, topicPartitions = []);
                 }
+
                 topicPartitions.Add(new ListOffsetsRequestPartition
                 {
                     PartitionIndex = partition.Partition,
@@ -187,6 +192,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             {
                 topics.Add(new ListOffsetsRequestTopic { Name = topic, Partitions = partitions });
             }
+
             var response = await connection.SendWithClientTelemetryAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 new ListOffsetsRequest
                 {
@@ -261,6 +267,7 @@ public sealed partial class KafkaConsumer<TKey, TValue>
                     resolution.Error = failure;
                 }
             }
+
             return null;
         }
     }

@@ -526,6 +526,7 @@ public sealed partial class KafkaConnection :
                     : $"TLS handshake failed: {authenticationException.Message} Certificate validation: {validationFailure}";
                 throw AuthenticationException.FromTlsHandshake(message, authenticationException);
             }
+
             networkStream = sslStream;
             _isTls = true;
         }
@@ -672,10 +673,12 @@ public sealed partial class KafkaConnection :
         {
             socket.SendBufferSize = _options.SendBufferSize;
         }
+
         if (_options.ReceiveBufferSize > 0)
         {
             socket.ReceiveBufferSize = _options.ReceiveBufferSize;
         }
+
         ConfigureTcpKeepAlive(socket);
 
         return socket;
@@ -762,6 +765,7 @@ public sealed partial class KafkaConnection :
         {
             return;
         }
+
         collector.RecordRequestLatency(BrokerId, started, KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
         // Owned pools record throttle through BrokerThrottleState. A shared pool
         // has no collector there; attribute this response to its logical client.
@@ -930,6 +934,7 @@ public sealed partial class KafkaConnection :
             {
                 throw new ObjectDisposedException(nameof(KafkaConnection));
             }
+
             if (Volatile.Read(ref _retirementState) >= 2)
             {
                 throw new ObjectDisposedException(nameof(KafkaConnection), "Connection has been retired");
@@ -1245,6 +1250,7 @@ public sealed partial class KafkaConnection :
         {
             throw new ObjectDisposedException(nameof(KafkaConnection));
         }
+
         if (Volatile.Read(ref _retirementState) >= 2)
         {
             throw new ObjectDisposedException(nameof(KafkaConnection), "Connection has been retired");
@@ -1420,6 +1426,7 @@ public sealed partial class KafkaConnection :
             {
                 throw new ObjectDisposedException(nameof(KafkaConnection));
             }
+
             if (Volatile.Read(ref _retirementState) >= 2)
             {
                 throw new ObjectDisposedException(nameof(KafkaConnection), "Connection has been retired");
@@ -2195,6 +2202,7 @@ public sealed partial class KafkaConnection :
                 response.PooledMemoryOwner = pooledBuffer.TransferOwnership(reservation);
                 transferred = true;
             }
+
             return response;
         }
         finally
@@ -2432,6 +2440,7 @@ public sealed partial class KafkaConnection :
         {
             writer.WriteString(request.TransactionalId);
         }
+
         writer.WriteInt16(request.Acks);
         writer.WriteInt32(request.TimeoutMs);
         if (flexible)
@@ -2442,6 +2451,7 @@ public sealed partial class KafkaConnection :
         {
             writer.WriteInt32(1);
         }
+
         if (apiVersion >= ProduceRequest.TopicIdVersion)
         {
             writer.WriteUuid(topic.TopicId);
@@ -2454,6 +2464,7 @@ public sealed partial class KafkaConnection :
         {
             writer.WriteString(topic.Name);
         }
+
         if (flexible)
         {
             writer.WriteUnsignedVarInt(2); // one partition
@@ -2462,6 +2473,7 @@ public sealed partial class KafkaConnection :
         {
             writer.WriteInt32(1);
         }
+
         writer.WriteInt32(partition.Index);
 
         var encodedBatchSize = batch.GetEncodedSize(partition.Compression);
@@ -2473,6 +2485,7 @@ public sealed partial class KafkaConnection :
         {
             writer.WriteInt32(encodedBatchSize);
         }
+
         if (!batch.TryWriteSegmentedHeader(
                 metadataWriter,
                 partition.Compression,
@@ -2510,6 +2523,7 @@ public sealed partial class KafkaConnection :
             writer.WriteEmptyTaggedFields(); // topic
             writer.WriteEmptyTaggedFields(); // request
         }
+
         suffixOffset = prefixLength;
         suffixLength = metadataWriter.WrittenCount - prefixLength;
 
@@ -2572,6 +2586,7 @@ public sealed partial class KafkaConnection :
                     pendingSegments.Add(segment);
                 }
             }
+
             if (suffixLength > 0)
             {
                 pendingSegments.Add(new ArraySegment<byte>(metadataArray, suffixOffset, suffixLength));
@@ -3150,9 +3165,11 @@ public sealed partial class KafkaConnection :
             {
                 Volatile.Write(ref _receiveTimeoutDeadlineTimestamp, GetReceiveTimeoutDeadlineTimestamp());
             }
+
             Volatile.Write(ref _responseAdmissionWaiting, 0);
             request.Request?.EndAdmissionWait(request.Version);
         }
+
         _admissionRequest = default;
         Volatile.Write(ref _responseAdmissionInProgress, 0);
         TrySignalReauthenticationResponsesDrained();
@@ -3701,6 +3718,7 @@ public sealed partial class KafkaConnection :
             {
                 _pendingRequestPool.Return(removed.Request);
             }
+
             throw new ObjectDisposedException(nameof(KafkaConnection));
         }
     }
@@ -4121,6 +4139,7 @@ public sealed partial class KafkaConnection :
             {
                 CryptographicOperations.ZeroMemory(pkcs12);
             }
+
             certificate.Dispose();
         }
     }
@@ -4866,6 +4885,7 @@ public sealed partial class KafkaConnection :
                         throw new InvalidOperationException(
                             $"Failed to read tagged field count VarInt at offset {offset} in SASL response (buffer length: {responseSize})");
                     }
+
                     offset += bytesRead;
 
                     for (var i = 0; i < tagCount; i++)
@@ -4877,6 +4897,7 @@ public sealed partial class KafkaConnection :
                             throw new InvalidOperationException(
                                 $"Failed to read tag key VarInt at offset {offset} in SASL response (buffer length: {responseSize}, tag index: {i}/{tagCount})");
                         }
+
                         offset += tagBytesRead;
 
                         span = responseBuffer.AsSpan(offset);
@@ -4886,6 +4907,7 @@ public sealed partial class KafkaConnection :
                             throw new InvalidOperationException(
                                 $"Failed to read tag size VarInt at offset {offset} in SASL response (buffer length: {responseSize}, tag index: {i}/{tagCount})");
                         }
+
                         offset += sizeBytesRead + size;
                     }
                 }
@@ -4915,6 +4937,7 @@ public sealed partial class KafkaConnection :
             {
                 throw new IOException("Connection closed unexpectedly");
             }
+
             totalRead += read;
         }
     }
@@ -5186,6 +5209,7 @@ public sealed partial class KafkaConnection :
                 cert.Dispose();
             }
         }
+
         _loadedClientCertificate?.Dispose();
 
         FailAllPendingRequests(new ObjectDisposedException(nameof(KafkaConnection)));
@@ -5854,6 +5878,7 @@ internal sealed class ResponseBufferPool
         {
             Interlocked.Add(ref _retainedNativeBufferCount, -released);
         }
+
         return released;
     }
 
@@ -6466,6 +6491,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         {
             TryBeginAdmissionWait(version);
         }
+
         if (callerToken.IsCancellationRequested
             || Interlocked.CompareExchange(
                 ref _admissionState,
@@ -6673,6 +6699,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                 throw new InvalidOperationException(
                     $"Incomplete or malformed VarInt for tagged field count at offset {offset} (buffer length: {bufferLength})");
             }
+
             offset += bytesRead;
 
             // Sanity check: tag count should be reasonable
@@ -6697,6 +6724,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                     throw new InvalidOperationException(
                         $"Incomplete or malformed VarInt for tag key at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
+
                 offset += tagBytesRead;
 
                 if (offset >= bufferLength)
@@ -6712,6 +6740,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                     throw new InvalidOperationException(
                         $"Incomplete or malformed VarInt for tag size at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
+
                 offset += sizeBytesRead + size;
 
                 if (offset > bufferLength)

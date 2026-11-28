@@ -135,6 +135,7 @@ internal sealed class ResponseFrameReader : IDisposable
             {
                 _frameArray = _responseBufferPool.Pool.Rent(frameSize);
             }
+
             _frameSize = frameSize;
 
             // Copy whatever part of the payload is already buffered.
@@ -269,6 +270,7 @@ internal sealed class ResponseFrameReader : IDisposable
             {
                 _frameArray = _responseBufferPool.Pool.Rent(frameSize);
             }
+
             _frameSize = frameSize;
 
             var buffered = Math.Min(frameSize, BufferedByteCount);
@@ -457,6 +459,7 @@ internal sealed class ResponseFrameReader : IDisposable
             {
                 _responseBufferPool.Pool.Return(frameArray);
             }
+
             nativeFrame?.Return();
         }
         finally

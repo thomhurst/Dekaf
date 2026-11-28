@@ -21,6 +21,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
         {
             return new(new Dictionary<string, ShareGroupOffsetsResult>(StringComparer.Ordinal));
         }
+
         AdminClient.ThrowIfShareOffsetQueryDeadlineExpired(opts.TimeoutMs);
         return ExecuteWithTimeoutAsync<IReadOnlyDictionary<string, ShareGroupOffsetsResult>>(async token =>
         {
@@ -32,6 +33,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                     results.Add(groupId, AdminClient.ShareGroupOffsetsError(groupId, ErrorCode.None));
                     continue;
                 }
+
                 try
                 {
                     await ApplyAdminFaultAsync(token, groupId: groupId).ConfigureAwait(false);
@@ -57,6 +59,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                             error = exception.ErrorCode ?? ErrorCode.UnknownServerError;
                             message = exception.Message;
                         }
+
                         var offset = stored.TryGetValue(partition, out var checkpoint) ? checkpoint : (TopicPartitionOffset?)null;
                         offsets.Add(partition, new()
                         {
@@ -69,6 +72,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                                 ? Math.Max(0, _cluster.GetWatermarks(partition).High - offset.Value.Offset) : -1
                         });
                     }
+
                     results.Add(groupId, new() { GroupId = groupId, Offsets = offsets });
                 }
                 catch (KafkaException exception)
@@ -78,6 +82,7 @@ public sealed partial class InMemoryAdminClient : IShareGroupOffsetQueryAdminCli
                         exception.ErrorCode ?? ErrorCode.UnknownServerError, exception.Message));
                 }
             }
+
             token.ThrowIfCancellationRequested();
             return results;
         }, opts.TimeoutMs, nameof(ListShareGroupOffsetsAsync), cancellationToken);

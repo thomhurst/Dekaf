@@ -84,6 +84,7 @@ public sealed class DescribeShareGroupOffsetsRequestGroup
             {
                 topicsList[i] = DescribeShareGroupOffsetsRequestTopic.Read(ref reader);
             }
+
             topics = topicsList;
         }
 

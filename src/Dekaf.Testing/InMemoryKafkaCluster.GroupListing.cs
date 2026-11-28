@@ -18,11 +18,13 @@ public sealed partial class InMemoryKafkaCluster
             {
                 ids.UnionWith(_streamsGroupIds);
             }
+
             var classicDescriptions = _classicGroupDescriptions;
             if (classicDescriptions is not null)
             {
                 ids.ExceptWith(classicDescriptions.Keys);
             }
+
             var result = new List<GroupListing>(ids.Count + (classicDescriptions?.Count ?? 0));
             foreach (var id in ids)
             {
@@ -43,6 +45,7 @@ public sealed partial class InMemoryKafkaCluster
                     State = active ? "Stable" : "Empty"
                 });
             }
+
             if (classicDescriptions is not null)
             {
                 foreach (var (id, classic) in classicDescriptions)
@@ -57,12 +60,14 @@ public sealed partial class InMemoryKafkaCluster
                     });
                 }
             }
+
             foreach (var share in ListShareGroups())
             {
                 if (!ids.Add(share.GroupId))
                 {
                     continue;
                 }
+
                 result.Add(new GroupListing
                 {
                     GroupId = share.GroupId,
@@ -71,6 +76,7 @@ public sealed partial class InMemoryKafkaCluster
                     State = share.HasActiveMembers ? "Stable" : "Empty"
                 });
             }
+
             result.Sort(static (left, right) => StringComparer.Ordinal.Compare(left.GroupId, right.GroupId));
             return result;
         }

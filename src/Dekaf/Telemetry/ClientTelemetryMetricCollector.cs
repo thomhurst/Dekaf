@@ -210,6 +210,7 @@ internal sealed class ClientTelemetryMetricCollector
             {
                 StandardMetrics?.RecordRequest(requestApiKey, startTimestamp);
             }
+
             return;
         }
 

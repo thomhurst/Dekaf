@@ -75,6 +75,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                 _config.SchemaIdStrategy,
                 "Unknown schema identity strategy.");
         }
+
         _ownsClient = ownsClient;
         if (!string.IsNullOrEmpty(_config.ReaderSchema))
         {
@@ -742,6 +743,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                     scopedSchema,
                     GetRuleSchema(scopedSchema, writerPlan));
             }
+
             var migration = _config.ValidationRulesExecution == ValidationRulesExecution.BeforeDomainRules
                 ? _migrationRunner!.TransformWithBeforeDomainValidation(
                     payload,
@@ -790,6 +792,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                         _config.ValidationRulesFailFast);
                 }
             }
+
             var reader = new AvroValueReader(migration.Payload.Span);
             return TCodec.Read(ref reader, plan);
         }
@@ -820,11 +823,13 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             validator.Validate(payload, schemaId, _config.ValidationRulesFailFast);
         }
+
         payload = ruleExecutor.TransformDeserializedDomainPayload(payload, context);
         if (_config.ValidationRulesExecution == ValidationRulesExecution.AfterDomainRules)
         {
             validator.Validate(payload, schemaId, _config.ValidationRulesFailFast);
         }
+
         return payload;
     }
 
@@ -842,10 +847,12 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             throw AvroPocoRuleSupport.CreateNotSupportedException();
         }
+
         if (plan.ResolvedWriterSchema is { } resolved)
         {
             return resolved;
         }
+
         var parsed = AvroSchema.Parse(schema.SchemaString);
         plan.ResolvedWriterSchema = parsed;
         return parsed;
@@ -864,6 +871,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             throw AvroPocoRuleSupport.CreateNotSupportedException();
         }
+
         plan.ResolvedWriterSchema = await AvroSchemaReferenceResolver.ParseAsync(
                 _schemaRegistry,
                 schema,
@@ -954,8 +962,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                     target.Schema,
                     GetRuleSchema(target.Schema, plan));
             }
+
             (plans ??= []).Add(target.Id, plan);
         }
+
         return plans;
     }
 
@@ -1018,6 +1028,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -1165,6 +1176,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             await AttachRuleSchemaAsync(schema, plan, cancellationToken).ConfigureAwait(false);
         }
+
         return plan;
     }
 
@@ -1336,6 +1348,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             throw new InvalidOperationException(
                 $"Schema GUID {key.SchemaGuid:D} is {unscopedSchema.SchemaType}, not Avro.");
         }
+
         if (_ruleExecutor is null && _migrationRunner is null)
         {
             var schemaId = Interlocked.Decrement(ref _nextGuidPlanId);
@@ -1347,6 +1360,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             {
                 await AttachRuleSchemaAsync(unscopedSchema, plan, cancellationToken).ConfigureAwait(false);
             }
+
             CacheSuccessfulPlan(schemaId, plan);
             return new GuidResolvedSchema(schemaId, plan);
         }
@@ -1391,6 +1405,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             throw new InvalidDataException("Avro schema identity headers cannot contain trailing data.");
         }
+
         return identity;
     }
 
@@ -1445,6 +1460,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             _schemaRegistry.Dispose();
         }
+
         return ValueTask.CompletedTask;
     }
 

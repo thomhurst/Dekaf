@@ -251,6 +251,7 @@ public sealed class BootstrapResolutionException : KafkaException
         {
             throw new ArgumentException("At least one unresolved bootstrap server is required.", nameof(unresolvedBootstrapServers));
         }
+
         if (timeout < TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(timeout), "Bootstrap resolution timeout cannot be negative.");

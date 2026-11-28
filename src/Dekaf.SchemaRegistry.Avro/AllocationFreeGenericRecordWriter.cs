@@ -27,6 +27,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "null");
                 }
+
                 encoder.WriteNull();
                 return;
 
@@ -35,6 +36,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "boolean");
                 }
+
                 encoder.WriteBoolean(boolean);
                 return;
 
@@ -43,6 +45,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "int");
                 }
+
                 encoder.WriteInt(integer);
                 return;
 
@@ -51,6 +54,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "long");
                 }
+
                 encoder.WriteLong(longInteger);
                 return;
 
@@ -59,6 +63,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "float");
                 }
+
                 encoder.WriteFloat(single);
                 return;
 
@@ -67,6 +72,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "double");
                 }
+
                 encoder.WriteDouble(doubleValue);
                 return;
 
@@ -75,6 +81,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "string");
                 }
+
                 encoder.WriteString(text);
                 return;
 
@@ -83,6 +90,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "bytes");
                 }
+
                 encoder.WriteBytes(bytes);
                 return;
 
@@ -198,6 +206,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteBoolean(booleans[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Int when array is int[] integers:
@@ -206,6 +215,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteInt(integers[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Long when array is long[] longIntegers:
@@ -214,6 +224,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteLong(longIntegers[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Float when array is float[] singles:
@@ -222,6 +233,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteFloat(singles[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Double when array is double[] doubles:
@@ -230,6 +242,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteDouble(doubles[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.String when array is string[] strings:
@@ -238,6 +251,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteString(strings[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Bytes when array is byte[][] byteArrays:
@@ -246,6 +260,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     encoder.WriteBytes(byteArrays[i]);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Logical when array is DateTime[] dateTimes:
@@ -254,6 +269,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     WriteDateTime((global::Avro.LogicalSchema)itemSchema, dateTimes[i], encoder);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Logical when array is TimeSpan[] timeSpans:
@@ -262,6 +278,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     WriteTimeSpan((global::Avro.LogicalSchema)itemSchema, timeSpans[i], encoder);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Logical when array is Guid[] guids:
@@ -270,6 +287,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     WriteUuid((global::Avro.LogicalSchema)itemSchema, guids[i], encoder);
                 }
+
                 return;
 
             case global::Avro.Schema.Type.Logical when array is global::Avro.AvroDecimal[] decimals:
@@ -278,6 +296,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     encoder.StartItem();
                     WriteDecimal((global::Avro.LogicalSchema)itemSchema, decimals[i], encoder);
                 }
+
                 return;
         }
 
@@ -288,6 +307,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 encoder.StartItem();
                 WriteValue(itemSchema, objects[i], encoder);
             }
+
             return;
         }
 
@@ -667,9 +687,11 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(null, "union");
                 }
+
                 encoder.WriteUnionIndex(union.NullIndex);
                 continue;
             }
+
             encoder.WriteUnionIndex(branch.Index);
             TWriter.Write(branch.Schema, value.GetValueOrDefault(), encoder);
         }
@@ -720,9 +742,11 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(null, "union");
                 }
+
                 encoder.WriteUnionIndex(union.NullIndex);
                 continue;
             }
+
             encoder.WriteUnionIndex(branch.Index);
             TWriter.Write(branch.Schema, value.GetValueOrDefault(), encoder);
         }
@@ -773,9 +797,11 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(null, "union");
                 }
+
                 encoder.WriteUnionIndex(union.NullIndex);
                 continue;
             }
+
             encoder.WriteUnionIndex(branch.Index);
             TWriter.Write(branch.Schema, value.GetValueOrDefault(), encoder);
         }
@@ -794,10 +820,12 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             {
                 _ = union.GetValueBranch(typeof(T));
             }
+
             if (union.NullIndex < 0)
             {
                 throw TypeMismatch(null, "union");
             }
+
             encoder.WriteUnionIndex(union.NullIndex);
         }
     }
@@ -815,10 +843,12 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             {
                 _ = union.GetValueBranch(typeof(T));
             }
+
             if (union.NullIndex < 0)
             {
                 throw TypeMismatch(null, "union");
             }
+
             encoder.WriteUnionIndex(union.NullIndex);
         }
     }
@@ -930,6 +960,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, schema.LogicalTypeName);
                 }
+
                 WriteDateTime(schema, date, encoder);
                 return;
 
@@ -938,6 +969,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, schema.LogicalTypeName);
                 }
+
                 WriteTimeSpan(schema, time, encoder);
                 return;
 
@@ -946,6 +978,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "uuid");
                 }
+
                 WriteUuid(schema, guid, encoder);
                 return;
 
@@ -954,6 +987,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     throw TypeMismatch(value, "decimal");
                 }
+
                 WriteDecimal(schema, decimalValue, encoder);
                 return;
 
@@ -1024,6 +1058,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         {
             throw new InvalidOperationException("Unable to format an Avro UUID.");
         }
+
         encoder.WriteString(uuid.Slice(0, charsWritten));
     }
 
@@ -1145,6 +1180,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     {
                         AddSchema(fields[i].Schema, visited);
                     }
+
                     break;
 
                 case global::Avro.Schema.Type.Array:
@@ -1162,6 +1198,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     {
                         AddSchema(union[i], visited);
                     }
+
                     break;
 
                 case global::Avro.Schema.Type.Logical:
@@ -1259,12 +1296,14 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                         {
                             _arrayBranch = resolved;
                         }
+
                         break;
                     case global::Avro.Schema.Type.Map:
                         if (_mapBranch.Schema is null)
                         {
                             _mapBranch = resolved;
                         }
+
                         break;
                     case global::Avro.Schema.Type.Logical:
                         var logical = (global::Avro.LogicalSchema)branch;
@@ -1275,6 +1314,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                             conditionalValueTypes |= GetAssignableValueTypes(type);
                             hasPotentialConditionalValueTypeBranch |= type.IsValueType;
                         }
+
                         if (type == typeof(bool))
                         {
                             SetCompatibleBranch(type, ref booleanBranch, resolved, conditional, ref conditionalBranchBuilders);
@@ -1330,6 +1370,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                                 ref conditionalBranchBuilders);
                             _typedBranches[type] = typedBranch;
                         }
+
                         break;
                 }
             }
@@ -1475,6 +1516,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 {
                     return new UnionBranch(NullIndex, _schema[NullIndex]);
                 }
+
                 throw NoMatch(value);
             }
 
@@ -1541,6 +1583,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     {
                         return fallback;
                     }
+
                     throw NoMatch(value);
                 }
             }
@@ -1589,6 +1632,7 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                     builder.Candidates.Add(new ConditionalUnionCandidate(branch, conditional));
                     conditionalBranchBuilders.Add(type, builder);
                 }
+
                 return;
             }
 
@@ -1661,38 +1705,47 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             {
                 flags |= ValueTypeFlags.Boolean;
             }
+
             if (type.IsAssignableFrom(typeof(int)))
             {
                 flags |= ValueTypeFlags.Int;
             }
+
             if (type.IsAssignableFrom(typeof(long)))
             {
                 flags |= ValueTypeFlags.Long;
             }
+
             if (type.IsAssignableFrom(typeof(float)))
             {
                 flags |= ValueTypeFlags.Float;
             }
+
             if (type.IsAssignableFrom(typeof(double)))
             {
                 flags |= ValueTypeFlags.Double;
             }
+
             if (type.IsAssignableFrom(typeof(DateTime)))
             {
                 flags |= ValueTypeFlags.DateTime;
             }
+
             if (type.IsAssignableFrom(typeof(TimeSpan)))
             {
                 flags |= ValueTypeFlags.TimeSpan;
             }
+
             if (type.IsAssignableFrom(typeof(Guid)))
             {
                 flags |= ValueTypeFlags.Guid;
             }
+
             if (type.IsAssignableFrom(typeof(global::Avro.AvroDecimal)))
             {
                 flags |= ValueTypeFlags.Decimal;
             }
+
             return flags;
         }
 
@@ -1702,38 +1755,47 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             {
                 return ValueTypeFlags.Boolean;
             }
+
             if (type == typeof(int))
             {
                 return ValueTypeFlags.Int;
             }
+
             if (type == typeof(long))
             {
                 return ValueTypeFlags.Long;
             }
+
             if (type == typeof(float))
             {
                 return ValueTypeFlags.Float;
             }
+
             if (type == typeof(double))
             {
                 return ValueTypeFlags.Double;
             }
+
             if (type == typeof(DateTime))
             {
                 return ValueTypeFlags.DateTime;
             }
+
             if (type == typeof(TimeSpan))
             {
                 return ValueTypeFlags.TimeSpan;
             }
+
             if (type == typeof(Guid))
             {
                 return ValueTypeFlags.Guid;
             }
+
             if (type == typeof(global::Avro.AvroDecimal))
             {
                 return ValueTypeFlags.Decimal;
             }
+
             return ValueTypeFlags.None;
         }
 
