@@ -68,7 +68,10 @@ public sealed class InMemoryTopicReadinessTests
         await using var admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => admin.WaitForTopicsAsync(
             ["orders"], cancellationToken: cancellation.Token).AsTask());
+
+        // The caller's token, not the internal linked timeout token, as AdminClient reports it.
+        await Assert.That(exception!.CancellationToken == cancellation.Token).IsTrue();
     }
 }

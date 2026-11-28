@@ -228,5 +228,11 @@ public sealed partial class InMemoryAdminClient
                 $"{operationName} timed out after {timeoutMs} ms.",
                 exception);
         }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested &&
+            exception.CancellationToken != cancellationToken)
+        {
+            // Report the caller's token rather than the internal linked token, as AdminClient does.
+            throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+        }
     }
 }
