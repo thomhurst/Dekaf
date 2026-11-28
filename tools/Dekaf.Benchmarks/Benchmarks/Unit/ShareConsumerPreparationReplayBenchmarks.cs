@@ -16,7 +16,7 @@ public class ShareConsumerPreparationReplayBenchmarks
     public void Setup()
     {
         var records = new Record[RecordCount];
-        for (var index = 0; index < records.Length; index++)
+        for (int index = 0; index < records.Length; index++)
         {
             records[index] = new Record
             {
@@ -40,8 +40,8 @@ public class ShareConsumerPreparationReplayBenchmarks
     [Benchmark(Baseline = true)]
     public int LegacyReplayEveryColdRecord()
     {
-        var checksum = 0;
-        for (var targetIndex = 0; targetIndex < RecordCount; targetIndex++)
+        int checksum = 0;
+        for (int targetIndex = 0; targetIndex < RecordCount; targetIndex++)
         {
             var reader = new KafkaProtocolReader(_recordBytes);
             var batch = RecordBatch.Read(ref reader);
@@ -65,9 +65,9 @@ public class ShareConsumerPreparationReplayBenchmarks
         var batch = RecordBatch.Read(ref reader);
         try
         {
-            var checksum = 0;
-            var records = batch.Records;
-            for (var index = 0; index < records.Count; index++)
+            int checksum = 0;
+            IReadOnlyList<Record> records = batch.Records;
+            for (int index = 0; index < records.Count; index++)
             {
                 checksum += records[index].Value.Span[0];
             }

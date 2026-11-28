@@ -24,7 +24,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     [Arguments(true, 4095)]
     public async Task ScramIterationLimit_AcceptsBrokerAtLimitAndRejectsAbove(bool sha512, int limit)
     {
-        var builder = Kafka.CreateAdminClient()
+        Admin.AdminClientBuilder builder = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithSaslScramMaxIterations(limit);
         if (sha512)
@@ -36,11 +36,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             builder.WithSaslScramSha256(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword);
         }
 
-        await using var admin = builder.Build();
+        await using Admin.IAdminClient admin = builder.Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         if (limit == 4096)
         {
-            var topics = await admin.ListTopicsAsync(cancellationToken: timeout.Token);
+            IReadOnlyList<Admin.TopicListing> topics = await admin.ListTopicsAsync(cancellationToken: timeout.Token);
             await Assert.That(topics).IsNotNull();
         }
         else
@@ -58,9 +58,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Producer_WithSaslPlain_SuccessfullyProduces()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
+        string topic = await saslKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-plain-producer")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -69,7 +69,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "plain-key",
@@ -86,11 +86,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Consumer_WithSaslPlain_SuccessfullyConsumes()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
-        var groupId = $"sasl-plain-consumer-group-{Guid.NewGuid():N}";
+        string topic = await saslKafka.CreateTestTopicAsync();
+        string groupId = $"sasl-plain-consumer-group-{Guid.NewGuid():N}";
 
         // Produce a message first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-plain-producer-for-consumer")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -105,7 +105,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         }, CancellationToken.None);
 
         // Act - consume with SASL/PLAIN
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-plain-consumer")
             .WithGroupId(groupId)
@@ -116,11 +116,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Topic).IsEqualTo(topic);
         await Assert.That(r.Key).IsEqualTo("plain-consumer-key");
         await Assert.That(r.Value).IsEqualTo("plain-consumer-value");
@@ -134,9 +134,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Producer_WithSaslScramSha256_SuccessfullyProduces()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
+        string topic = await saslKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram256-producer")
             .WithSaslScramSha256(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -145,7 +145,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "scram256-key",
@@ -162,11 +162,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Consumer_WithSaslScramSha256_SuccessfullyConsumes()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
-        var groupId = $"sasl-scram256-consumer-group-{Guid.NewGuid():N}";
+        string topic = await saslKafka.CreateTestTopicAsync();
+        string groupId = $"sasl-scram256-consumer-group-{Guid.NewGuid():N}";
 
         // Produce a message first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram256-producer-for-consumer")
             .WithSaslScramSha256(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -181,7 +181,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         }, CancellationToken.None);
 
         // Act - consume with SCRAM-SHA-256
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram256-consumer")
             .WithGroupId(groupId)
@@ -192,11 +192,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Topic).IsEqualTo(topic);
         await Assert.That(r.Key).IsEqualTo("scram256-consumer-key");
         await Assert.That(r.Value).IsEqualTo("scram256-consumer-value");
@@ -210,9 +210,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Producer_WithSaslScramSha512_SuccessfullyProduces()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
+        string topic = await saslKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram512-producer")
             .WithSaslScramSha512(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -221,7 +221,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "scram512-key",
@@ -238,11 +238,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task Consumer_WithSaslScramSha512_SuccessfullyConsumes()
     {
         // Arrange
-        var topic = await saslKafka.CreateTestTopicAsync();
-        var groupId = $"sasl-scram512-consumer-group-{Guid.NewGuid():N}";
+        string topic = await saslKafka.CreateTestTopicAsync();
+        string groupId = $"sasl-scram512-consumer-group-{Guid.NewGuid():N}";
 
         // Produce a message first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram512-producer-for-consumer")
             .WithSaslScramSha512(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -257,7 +257,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         }, CancellationToken.None);
 
         // Act - consume with SCRAM-SHA-512
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-scram512-consumer")
             .WithGroupId(groupId)
@@ -268,11 +268,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Topic).IsEqualTo(topic);
         await Assert.That(r.Key).IsEqualTo("scram512-consumer-key");
         await Assert.That(r.Value).IsEqualTo("scram512-consumer-value");
@@ -290,7 +290,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         // or during the first ProduceAsync call when the connection is established lazily.
         await Assert.ThrowsAsync<AuthenticationException>(async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(saslKafka.BootstrapServers)
                 .WithClientId("sasl-invalid-producer")
                 .WithSaslPlain("wronguser", "wrongpassword")
@@ -321,7 +321,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         // or when the consumer tries to join the group / fetch metadata.
         await Assert.ThrowsAsync<AuthenticationException>(async () =>
         {
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(saslKafka.BootstrapServers)
                 .WithClientId("sasl-invalid-consumer")
                 .WithGroupId($"sasl-invalid-group-{Guid.NewGuid():N}")
@@ -336,7 +336,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
 
             // If BuildAsync doesn't fail (lazy connection), consuming should fail
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 break; // Should not reach here
             }
@@ -351,9 +351,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task AdminClient_WithSaslPlain_SuccessfullyListsTopics()
     {
         // Arrange - create a topic first so we have something to list
-        var topic = await saslKafka.CreateTestTopicAsync();
+        string topic = await saslKafka.CreateTestTopicAsync();
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-admin-client")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -361,7 +361,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             .Build();
 
         // Act
-        var topics = await adminClient.ListTopicsAsync();
+        IReadOnlyList<Admin.TopicListing> topics = await adminClient.ListTopicsAsync();
 
         // Assert
         await Assert.That(topics.Count).IsGreaterThan(0);
@@ -372,9 +372,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task AdminClient_WithSaslScramSha256_SuccessfullyCreatesTopic()
     {
         // Arrange
-        var topicName = $"sasl-admin-scram256-{Guid.NewGuid():N}";
+        string topicName = $"sasl-admin-scram256-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-admin-scram256")
             .WithSaslScramSha256(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -399,9 +399,9 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     public async Task AdminClient_WithSaslScramSha512_SuccessfullyCreatesTopic()
     {
         // Arrange
-        var topicName = $"sasl-admin-scram512-{Guid.NewGuid():N}";
+        string topicName = $"sasl-admin-scram512-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-admin-scram512")
             .WithSaslScramSha512(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -427,14 +427,14 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     {
         var renewer = new Admin.DelegationTokenPrincipal("User", SaslKafkaContainer.SaslUsername);
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-admin-delegation-token")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var token = await adminClient.CreateDelegationTokenAsync(
+        Admin.DelegationToken token = await adminClient.CreateDelegationTokenAsync(
             renewers: [renewer],
             maxLifetime: TimeSpan.FromMinutes(30));
 
@@ -444,11 +444,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
             await Assert.That(token.Hmac).IsNotEmpty();
             await Assert.That(token.Renewers.Single()).IsEqualTo(renewer);
 
-            var describedToken = await WaitForDescribedDelegationTokenAsync(adminClient, token.TokenId);
+            Admin.DelegationToken describedToken = await WaitForDescribedDelegationTokenAsync(adminClient, token.TokenId);
             await Assert.That(describedToken.Renewers.Select(r => r.PrincipalName))
                 .Contains(SaslKafkaContainer.SaslUsername);
 
-            var expiry = await adminClient.RenewDelegationTokenAsync(token.Hmac, TimeSpan.FromMinutes(10));
+            DateTimeOffset expiry = await adminClient.RenewDelegationTokenAsync(token.Hmac, TimeSpan.FromMinutes(10));
             await Assert.That(expiry).IsGreaterThan(DateTimeOffset.UtcNow);
         }
         finally
@@ -478,11 +478,11 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
     {
         // Verifies that messages produced with one SASL mechanism can be consumed with another.
         // Authentication is per-connection, not per-message, so this should work.
-        var topic = await saslKafka.CreateTestTopicAsync();
-        var groupId = $"sasl-cross-mech-group-{Guid.NewGuid():N}";
+        string topic = await saslKafka.CreateTestTopicAsync();
+        string groupId = $"sasl-cross-mech-group-{Guid.NewGuid():N}";
 
         // Produce with PLAIN
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-cross-producer")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
@@ -497,7 +497,7 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         }, CancellationToken.None);
 
         // Consume with SCRAM-SHA-256
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId("sasl-cross-consumer")
             .WithGroupId(groupId)
@@ -508,34 +508,34 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Key).IsEqualTo("cross-key");
         await Assert.That(r.Value).IsEqualTo("cross-value");
     }
 
     private async Task ProduceWithDelegationTokenAsync(bool useSha512)
     {
-        var topic = await saslKafka.CreateTestTopicAsync();
-        var mechanismName = useSha512 ? "sha512" : "sha256";
+        string topic = await saslKafka.CreateTestTopicAsync();
+        string mechanismName = useSha512 ? "sha512" : "sha256";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(saslKafka.BootstrapServers)
             .WithClientId($"sasl-token-admin-{mechanismName}")
             .WithSaslPlain(SaslKafkaContainer.SaslUsername, SaslKafkaContainer.SaslPassword)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
 
-        var token = await adminClient.CreateDelegationTokenAsync(maxLifetime: TimeSpan.FromMinutes(30));
+        Admin.DelegationToken token = await adminClient.CreateDelegationTokenAsync(maxLifetime: TimeSpan.FromMinutes(30));
 
         try
         {
-            await using var producer = await BuildDelegationTokenProducerAsync(useSha512, mechanismName, token);
+            await using IKafkaProducer<string, string> producer = await BuildDelegationTokenProducerAsync(useSha512, mechanismName, token);
 
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"token-{mechanismName}-key",
@@ -556,12 +556,12 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         string mechanismName,
         Admin.DelegationToken token)
     {
-        var tokenHmac = Convert.ToBase64String(token.Hmac);
+        string tokenHmac = Convert.ToBase64String(token.Hmac);
         AuthenticationException? lastError = null;
 
-        for (var attempt = 0; attempt < 30; attempt++)
+        for (int attempt = 0; attempt < 30; attempt++)
         {
-            var producerBuilder = Kafka.CreateProducer<string, string>()
+            ProducerBuilder<string, string> producerBuilder = Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(saslKafka.BootstrapServers)
                 .WithClientId($"sasl-token-producer-{mechanismName}-{attempt}")
                 .WithAcks(Acks.All)
@@ -589,10 +589,10 @@ public class SaslAuthenticationTests(SaslKafkaContainer saslKafka)
         Admin.IAdminClient adminClient,
         string tokenId)
     {
-        for (var attempt = 0; attempt < 30; attempt++)
+        for (int attempt = 0; attempt < 30; attempt++)
         {
-            var described = await adminClient.DescribeDelegationTokensAsync();
-            var token = described.SingleOrDefault(t => t.TokenId == tokenId);
+            IReadOnlyList<Admin.DelegationToken> described = await adminClient.DescribeDelegationTokensAsync();
+            Admin.DelegationToken? token = described.SingleOrDefault(t => t.TokenId == tokenId);
             if (token is not null)
             {
                 return token;

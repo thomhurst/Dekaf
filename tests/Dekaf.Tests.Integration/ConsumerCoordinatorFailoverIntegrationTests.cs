@@ -34,7 +34,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     [After(Test)]
     public void PrintClassicDiagnostics()
     {
-        var state = TestContext.Current?.Execution.Result?.State;
+        TestState? state = TestContext.Current?.Execution.Result?.State;
         if (state is not (TestState.Failed or TestState.Timeout or TestState.Cancelled)
             || _classicDiagnostics.IsEmpty)
         {
@@ -49,20 +49,20 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorFailover_CommitsResumeWithoutLossOrDuplicates(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-failover-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-failover-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var records = new ConcurrentDictionary<(int Partition, long Offset), int>();
 
-        await using var first = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> first = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
-        await using var second = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
         first.Subscribe(topic);
         second.Subscribe(topic);
-        var consumeTasks = new[]
+        Task[] consumeTasks = new[]
         {
             ConsumeAndCommitAsync(first, records, scenarioCancellation.Token),
             ConsumeAndCommitAsync(second, records, scenarioCancellation.Token)
@@ -118,21 +118,21 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorFailover_HeartbeatsRediscoverAndConverge(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-heartbeat-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-heartbeat-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         var firstListener = new AssignmentListener();
         var secondListener = new AssignmentListener();
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        await using var first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
+        await using IKafkaConsumer<string, string> first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
             .ConfigureAwait(false);
-        await using var second = await CreateConsumerAsync(groupId, secondListener, cancellationToken)
+        await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(groupId, secondListener, cancellationToken)
             .ConfigureAwait(false);
         first.Subscribe(topic);
         second.Subscribe(topic);
-        var pollTasks = new[]
+        Task[] pollTasks = new[]
         {
             PollAsync(first, scenarioCancellation.Token),
             PollAsync(second, scenarioCancellation.Token)
@@ -142,7 +142,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         {
             await WaitForStableAssignmentAsync(firstListener, secondListener, pollTasks, cancellationToken)
                 .ConfigureAwait(false);
-            var revocationsBefore = firstListener.RevocationCount + secondListener.RevocationCount;
+            int revocationsBefore = firstListener.RevocationCount + secondListener.RevocationCount;
             stoppedBrokerId = await kafka.GetGroupCoordinatorIdAsync(groupId, cancellationToken)
                 .ConfigureAwait(false);
             AssertExpectedCoordinator(stoppedBrokerId.Value, expectedCoordinatorId);
@@ -158,7 +158,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             await WaitForStableAssignmentAsync(firstListener, secondListener, pollTasks, cancellationToken)
                 .ConfigureAwait(false);
 
-            var revocationsAfter = firstListener.RevocationCount + secondListener.RevocationCount;
+            int revocationsAfter = firstListener.RevocationCount + secondListener.RevocationCount;
             AssertNoRebalanceStorm(revocationsBefore, revocationsAfter);
 
             await kafka.StartBrokerAsync(stoppedBrokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -180,18 +180,18 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorFailover_DuringMemberJoin_Converges(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-join-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-join-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         var firstListener = new AssignmentListener();
         var secondListener = new AssignmentListener();
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        await using var first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
+        await using IKafkaConsumer<string, string> first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
             .ConfigureAwait(false);
         first.Subscribe(topic);
-        var firstPoll = PollAsync(first, scenarioCancellation.Token);
+        Task firstPoll = PollAsync(first, scenarioCancellation.Token);
         Task? secondPoll = null;
         IKafkaConsumer<string, string>? second = null;
 
@@ -220,7 +220,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var overlap = firstListener.Assignment.Intersect(secondListener.Assignment).ToArray();
+            TopicPartition[] overlap = firstListener.Assignment.Intersect(secondListener.Assignment).ToArray();
             await Assert.That(overlap).IsEmpty();
 
             await kafka.StartBrokerAsync(stoppedBrokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -255,17 +255,17 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_JoinRetriesThroughStaleMetadataAndResumesConsuming(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-crash-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-crash-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var records = new ConcurrentDictionary<(int Partition, long Offset), int>();
 
-        await using var consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
         consumer.Subscribe(topic);
-        var consumeTasks = new[] { ConsumeAsync(consumer, records, scenarioCancellation.Token) };
+        Task[] consumeTasks = new[] { ConsumeAsync(consumer, records, scenarioCancellation.Token) };
 
         try
         {
@@ -329,12 +329,12 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_CommitAsyncInsideStaleMetadataWindow_Succeeds(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-crash-commit-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-crash-commit-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using var consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
         consumer.Subscribe(topic);
 
@@ -346,10 +346,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             using (var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 drain.CancelAfter(ConvergenceTimeout);
-                var consumed = 0;
+                int consumed = 0;
                 while (consumed < MessageCount)
                 {
-                    var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
+                    ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
                         .ConfigureAwait(false);
                     if (result is not { } record)
                     {
@@ -375,7 +375,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             await AssertCommittedOffsetsAsync(topic, groupId, cancellationToken).ConfigureAwait(false);
 
             // Reads ride out the same window: the committed offset comes back through the consumer.
-            var committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken)
+            long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken)
                 .ConfigureAwait(false);
             if (committed != MessagesPerPartition)
             {
@@ -406,16 +406,16 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_AdminReadsInsideStaleMetadataWindow_Succeed(
         CancellationToken cancellationToken)
     {
-        var groupId = $"coordinator-crash-admin-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-crash-admin-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using var consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
         consumer.Subscribe(topic);
         // Built and used before the crash, so its metadata and connections name the coordinator.
-        await using var admin = kafka.CreateAdminClient();
+        await using Admin.IAdminClient admin = kafka.CreateAdminClient();
 
         try
         {
@@ -425,10 +425,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             using (var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 drain.CancelAfter(ConvergenceTimeout);
-                var consumed = 0;
+                int consumed = 0;
                 while (consumed < MessageCount)
                 {
-                    var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
+                    ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
                         .ConfigureAwait(false);
                     if (result is not { } record)
                     {
@@ -452,7 +452,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             await kafka.KillBrokerAsync(crashedBrokerId.Value, cancellationToken).ConfigureAwait(false);
 
             // No wait for the coordinator to move: the reads start inside the window.
-            var groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
+            IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
                 .ConfigureAwait(false);
             if (!groups.ContainsKey(groupId))
             {
@@ -485,8 +485,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         CancellationToken cancellationToken)
     {
         const int committedPerPartition = 5;
-        var groupId = $"coordinator-crash-second-member-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"coordinator-crash-second-member-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -496,9 +496,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         var secondListener = new AssignmentListener();
         var consumeTasks = new List<Task>();
 
-        await using var first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
+        await using IKafkaConsumer<string, string> first = await CreateConsumerAsync(groupId, firstListener, cancellationToken)
             .ConfigureAwait(false);
-        await using var second = await CreateConsumerAsync(groupId, secondListener, cancellationToken)
+        await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(groupId, secondListener, cancellationToken)
             .ConfigureAwait(false);
         first.Subscribe(topic);
         consumeTasks.Add(ConsumeAndCommitAsync(first, firstRecords, scenarioCancellation.Token));
@@ -549,10 +549,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var drainStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            long drainStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             while (firstRecords.Keys.Concat(secondRecords.Keys).Distinct().Count() < MessageCount)
             {
-                foreach (var task in consumeTasks)
+                foreach (Task task in consumeTasks)
                 {
                     if (task.IsFaulted)
                     {
@@ -572,7 +572,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             // The second member never saw the group before. A record below the offsets the first
             // member committed before the crash can reach it only through a failed OffsetFetch
             // falling back to auto.offset.reset=earliest.
-            var replayed = secondRecords.Keys.Where(static key => key.Offset < committedPerPartition).ToArray();
+            (int Partition, long Offset)[] replayed = secondRecords.Keys.Where(static key => key.Offset < committedPerPartition).ToArray();
             if (replayed.Length > 0)
             {
                 throw new InvalidOperationException(
@@ -611,18 +611,18 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task LeaderCrash_NoCommittedOffset_PositionInitRetries(CancellationToken cancellationToken)
     {
         const int recordCount = 10;
-        var groupId = $"leader-crash-position-init-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        string groupId = $"leader-crash-position-init-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All)
             .WithIdempotence(true)
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false))
         {
-            for (var i = 0; i < recordCount; i++)
+            for (int i = 0; i < recordCount; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -635,7 +635,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         }
 
         // Built before the crash so the consumer's metadata still names the dead leader.
-        await using var consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener: null, cancellationToken)
             .ConfigureAwait(false);
 
         try
@@ -649,7 +649,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             drain.CancelAfter(ConvergenceTimeout + ConvergenceTimeout);
             while (offsets.Count < recordCount)
             {
-                var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
+                ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), drain.Token)
                     .ConfigureAwait(false);
                 if (result is { } record)
                 {
@@ -681,17 +681,17 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task ClassicCoordinatorFailover_CommitsResumeWithoutLossOrDuplicates(
         CancellationToken cancellationToken)
     {
-        var groupId = $"classic-coordinator-failover-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"classic-coordinator-failover-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var records = new ConcurrentDictionary<(int Partition, long Offset), int>();
-        using var first = CreateClassicConsumer(groupId);
-        using var second = CreateClassicConsumer(groupId);
+        using ConfluentKafka.IConsumer<string, string> first = CreateClassicConsumer(groupId);
+        using ConfluentKafka.IConsumer<string, string> second = CreateClassicConsumer(groupId);
         first.Subscribe(topic);
         second.Subscribe(topic);
-        var consumeTasks = new[]
+        Task[] consumeTasks = new[]
         {
             ConsumeAndCommitClassicAsync(first, records, scenarioCancellation.Token),
             ConsumeAndCommitClassicAsync(second, records, scenarioCancellation.Token)
@@ -748,18 +748,18 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task ClassicCoordinatorFailover_HeartbeatsRediscoverAndConverge(
         CancellationToken cancellationToken)
     {
-        var groupId = $"classic-coordinator-heartbeat-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"classic-coordinator-heartbeat-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         var firstListener = new AssignmentListener();
         var secondListener = new AssignmentListener();
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var first = CreateClassicConsumer(groupId, firstListener);
-        using var second = CreateClassicConsumer(groupId, secondListener);
+        using ConfluentKafka.IConsumer<string, string> first = CreateClassicConsumer(groupId, firstListener);
+        using ConfluentKafka.IConsumer<string, string> second = CreateClassicConsumer(groupId, secondListener);
         first.Subscribe(topic);
         second.Subscribe(topic);
-        var pollTasks = new[]
+        Task[] pollTasks = new[]
         {
             PollClassicAsync(first, scenarioCancellation.Token),
             PollClassicAsync(second, scenarioCancellation.Token)
@@ -768,15 +768,15 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         // librdkafka owns the truth about what each classic consumer holds. Deriving it from
         // the rebalance callbacks instead can wedge the wait forever on a set that a missed
         // or reordered callback left stale, with nothing but a test timeout to show for it.
-        var firstAssignment = () => ClassicAssignment(first);
-        var secondAssignment = () => ClassicAssignment(second);
+        Func<HashSet<TopicPartition>> firstAssignment = () => ClassicAssignment(first);
+        Func<HashSet<TopicPartition>> secondAssignment = () => ClassicAssignment(second);
 
         try
         {
             await WaitForStableAssignmentAsync(
                     firstAssignment, secondAssignment, pollTasks, cancellationToken)
                 .ConfigureAwait(false);
-            var revocationsBefore = firstListener.RevocationCount + secondListener.RevocationCount;
+            int revocationsBefore = firstListener.RevocationCount + secondListener.RevocationCount;
             stoppedBrokerId = await kafka.GetGroupCoordinatorIdAsync(groupId, cancellationToken)
                 .ConfigureAwait(false);
             AssertExpectedCoordinator(stoppedBrokerId.Value, expectedCoordinatorId);
@@ -793,7 +793,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     firstAssignment, secondAssignment, pollTasks, cancellationToken)
                 .ConfigureAwait(false);
 
-            var revocationsAfter = firstListener.RevocationCount + secondListener.RevocationCount;
+            int revocationsAfter = firstListener.RevocationCount + secondListener.RevocationCount;
             AssertNoRebalanceStorm(revocationsBefore, revocationsAfter);
 
             await kafka.StartBrokerAsync(stoppedBrokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -816,16 +816,16 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     public async Task ClassicCoordinatorFailover_DuringMemberJoin_Converges(
         CancellationToken cancellationToken)
     {
-        var groupId = $"classic-coordinator-join-{Guid.NewGuid():N}";
-        var (topic, expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
+        string groupId = $"classic-coordinator-join-{Guid.NewGuid():N}";
+        (string topic, int expectedCoordinatorId) = await CreateScenarioAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
         var firstListener = new AssignmentListener();
         var secondListener = new AssignmentListener();
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var first = CreateClassicConsumer(groupId, firstListener);
+        using ConfluentKafka.IConsumer<string, string> first = CreateClassicConsumer(groupId, firstListener);
         first.Subscribe(topic);
-        var firstPoll = PollClassicAsync(first, scenarioCancellation.Token);
+        Task firstPoll = PollClassicAsync(first, scenarioCancellation.Token);
         Task? secondPoll = null;
         ConfluentKafka.IConsumer<string, string>? second = null;
 
@@ -855,7 +855,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var overlap = ClassicAssignment(first).Intersect(ClassicAssignment(second)).ToArray();
+            TopicPartition[] overlap = ClassicAssignment(first).Intersect(ClassicAssignment(second)).ToArray();
             await Assert.That(overlap).IsEmpty();
 
             await kafka.StartBrokerAsync(stoppedBrokerId.Value, cancellationToken).ConfigureAwait(false);
@@ -878,9 +878,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         string groupId,
         CancellationToken cancellationToken)
     {
-        var coordinatorId = await kafka.FindGroupCoordinatorIdAsync(groupId, cancellationToken)
+        int coordinatorId = await kafka.FindGroupCoordinatorIdAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(
                 PartitionCount,
                 excludedLeaderId: coordinatorId)
             .ConfigureAwait(false);
@@ -899,7 +899,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
     private static void AssertNoRebalanceStorm(int revocationsBefore, int revocationsAfter)
     {
-        var failoverRevocations = revocationsAfter - revocationsBefore;
+        int failoverRevocations = revocationsAfter - revocationsBefore;
         if (failoverRevocations > 2)
         {
             throw new InvalidOperationException(
@@ -912,7 +912,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         IRebalanceListener? listener,
         CancellationToken cancellationToken)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithGroupId(groupId)
             .WithClientId($"coordinator-failover-{Guid.NewGuid():N}")
@@ -948,7 +948,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         string groupId,
         AssignmentListener? listener = null)
     {
-        var builder = new ConfluentKafka.ConsumerBuilder<string, string>(new ConfluentKafka.ConsumerConfig
+        ConfluentKafka.ConsumerBuilder<string, string> builder = new ConfluentKafka.ConsumerBuilder<string, string>(new ConfluentKafka.ConsumerConfig
         {
             BootstrapServers = kafka.BootstrapServers,
             GroupId = groupId,
@@ -995,7 +995,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         int countPerPartition,
         CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All)
             .WithIdempotence(true)
@@ -1004,9 +1004,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            for (var offset = startPerPartition; offset < startPerPartition + countPerPartition; offset++)
+            for (int offset = startPerPartition; offset < startPerPartition + countPerPartition; offset++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -1028,7 +1028,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
                 .ConfigureAwait(false);
             if (result is { } record)
             {
@@ -1044,7 +1044,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
                 .ConfigureAwait(false);
             if (result is not { } record)
             {
@@ -1068,7 +1068,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    var result = ConsumeClassicTolerant(consumer, TimeSpan.FromMilliseconds(200));
+                    ConfluentKafka.ConsumeResult<string, string>? result = ConsumeClassicTolerant(consumer, TimeSpan.FromMilliseconds(200));
                     if (result is null)
                     {
                         continue;
@@ -1217,10 +1217,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         IReadOnlyList<Task> backgroundTasks,
         CancellationToken cancellationToken)
     {
-        var startedAt = TimeProvider.System.GetTimestamp();
+        long startedAt = TimeProvider.System.GetTimestamp();
         while (!condition())
         {
-            var failed = backgroundTasks.FirstOrDefault(static task => task.IsFaulted);
+            Task? failed = backgroundTasks.FirstOrDefault(static task => task.IsFaulted);
             if (failed is not null)
             {
                 await failed.ConfigureAwait(false);
@@ -1285,8 +1285,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         return WaitForConvergenceAsync(
             () =>
             {
-                var firstAssignment = first();
-                var secondAssignment = second();
+                HashSet<TopicPartition> firstAssignment = first();
+                HashSet<TopicPartition> secondAssignment = second();
                 return firstAssignment.Count > 0
                        && secondAssignment.Count > 0
                        && firstAssignment.Count + secondAssignment.Count == PartitionCount
@@ -1302,10 +1302,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     {
         try
         {
-            await using var admin = kafka.CreateAdminClient();
-            var groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
+            await using Admin.IAdminClient admin = kafka.CreateAdminClient();
+            IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
                 .ConfigureAwait(false);
-            if (!groups.TryGetValue(groupId, out var group))
+            if (!groups.TryGetValue(groupId, out Admin.GroupDescription? group))
             {
                 return "group not found";
             }
@@ -1342,21 +1342,21 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         CancellationToken cancellationToken,
         int expectedMemberCount = 2)
     {
-        await using var admin = kafka.CreateAdminClient();
-        var startedAt = TimeProvider.System.GetTimestamp();
-        var memberCount = 0;
+        await using Admin.IAdminClient admin = kafka.CreateAdminClient();
+        long startedAt = TimeProvider.System.GetTimestamp();
+        int memberCount = 0;
 
         while (TimeProvider.System.GetElapsedTime(startedAt) < CoordinatorRecoveryTimeout)
         {
-            var failed = pollTasks.FirstOrDefault(static task => task.IsFaulted);
+            Task? failed = pollTasks.FirstOrDefault(static task => task.IsFaulted);
             if (failed is not null)
             {
                 await failed.ConfigureAwait(false);
             }
 
-            var groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
+            IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken)
                 .ConfigureAwait(false);
-            memberCount = groups.TryGetValue(groupId, out var group) ? group.Members.Count : 0;
+            memberCount = groups.TryGetValue(groupId, out Admin.GroupDescription? group) ? group.Members.Count : 0;
             if (memberCount == expectedMemberCount)
             {
                 return;
@@ -1384,7 +1384,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
     private static async Task ObserveCancellationAsync(IEnumerable<Task> tasks)
     {
-        foreach (var task in tasks)
+        foreach (Task task in tasks)
         {
             try
             {
@@ -1397,11 +1397,11 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     private static void AssertCompleteSequences(
         IReadOnlyDictionary<(int Partition, long Offset), int> records)
     {
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            for (var offset = 0; offset < MessagesPerPartition; offset++)
+            for (int offset = 0; offset < MessagesPerPartition; offset++)
             {
-                if (!records.TryGetValue((partition, offset), out var count) || count != 1)
+                if (!records.TryGetValue((partition, offset), out int count) || count != 1)
                 {
                     throw new InvalidOperationException(
                         $"Expected {partition}:{offset} exactly once; actual count {count}.");
@@ -1418,9 +1418,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     private static void AssertNoRecordLoss(
         IReadOnlyDictionary<(int Partition, long Offset), int> records)
     {
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            for (var offset = 0; offset < MessagesPerPartition; offset++)
+            for (int offset = 0; offset < MessagesPerPartition; offset++)
             {
                 if (!records.ContainsKey((partition, offset)))
                 {
@@ -1458,18 +1458,18 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         string groupId,
         CancellationToken cancellationToken)
     {
-        await using var admin = kafka.CreateAdminClient();
+        await using Admin.IAdminClient admin = kafka.CreateAdminClient();
         var visibility = System.Diagnostics.Stopwatch.StartNew();
-        var highWatermarkWriteGroupId = GroupOnSameOffsetsPartition(groupId);
-        for (var read = 1; ; read++)
+        string highWatermarkWriteGroupId = GroupOnSameOffsetsPartition(groupId);
+        for (int read = 1; ; read++)
         {
-            var committed = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
+            IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
                 .ConfigureAwait(false);
-            var missing = false;
-            for (var partition = 0; partition < PartitionCount; partition++)
+            bool missing = false;
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 var topicPartition = new TopicPartition(topic, partition);
-                if (!committed.TryGetValue(topicPartition, out var offset))
+                if (!committed.TryGetValue(topicPartition, out long offset))
                 {
                     missing = true;
                     continue;
@@ -1515,10 +1515,10 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     /// </summary>
     private static string GroupOnSameOffsetsPartition(string groupId)
     {
-        var partition = OffsetsTopicPartition(groupId);
-        for (var suffix = 0; ; suffix++)
+        int partition = OffsetsTopicPartition(groupId);
+        for (int suffix = 0; ; suffix++)
         {
-            var candidate = $"{groupId}-hw-{suffix}";
+            string candidate = $"{groupId}-hw-{suffix}";
             if (OffsetsTopicPartition(candidate) == partition)
             {
                 return candidate;
@@ -1529,8 +1529,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     private static int OffsetsTopicPartition(string groupId)
     {
         // Java's String.hashCode over UTF-16 code units, with int overflow.
-        var hash = 0;
-        foreach (var c in groupId)
+        int hash = 0;
+        foreach (char c in groupId)
         {
             hash = unchecked((31 * hash) + c);
         }
@@ -1543,13 +1543,13 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         string groupId,
         CancellationToken cancellationToken)
     {
-        await using var admin = kafka.CreateAdminClient();
-        var committed = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
+        await using Admin.IAdminClient admin = kafka.CreateAdminClient();
+        IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
             .ConfigureAwait(false);
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             var topicPartition = new TopicPartition(topic, partition);
-            if (!committed.TryGetValue(topicPartition, out var offset) || offset != MessagesPerPartition)
+            if (!committed.TryGetValue(topicPartition, out long offset) || offset != MessagesPerPartition)
             {
                 throw new InvalidOperationException(
                     $"Committed offset for {topicPartition} expected {MessagesPerPartition}, actual " +
@@ -1568,7 +1568,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
         public void Assign(IEnumerable<TopicPartition> partitions)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _assignment[partition] = 0;
             }
@@ -1611,7 +1611,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
 
         private void Remove(IEnumerable<TopicPartition> partitions)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _assignment.TryRemove(partition, out _);
             }

@@ -43,7 +43,7 @@ public class PartitionedShutdownBenchmarks
             StopPolicy = PartitionStopPolicy.Drain,
             StopTimeout = SafetyTimeout
         }, null);
-        var runtimeType = _runtime.GetType();
+        Type runtimeType = _runtime.GetType();
         _stop = runtimeType.GetMethod("StopAllBoundedAsync", PrivateInstance)!
             .CreateDelegate<Func<ValueTask>>(_runtime);
         _startDeadline = runtimeType.GetMethod("StopHandlerCommits", PrivateInstance)!
@@ -55,11 +55,11 @@ public class PartitionedShutdownBenchmarks
             (_, error) => _processorFailure = error);
         var lanes = (Dictionary<TopicPartition, PartitionLane<string, string>>)runtimeType.GetField("_lanes", PrivateInstance)!.GetValue(_runtime)!;
         lanes.Add(partition, _lane);
-        var completionBatch = _lane.CreateCompletionBatch(RecordCount);
-        var published = 0;
+        OffsetCompletionBatch? completionBatch = _lane.CreateCompletionBatch(RecordCount);
+        int published = 0;
         try
         {
-            for (var index = 0; index < RecordCount; index++)
+            for (int index = 0; index < RecordCount; index++)
             {
                 var record = new ConsumeResult<string, string>("shutdown", 0, index,
                     default, true, default, true, null, 0, TimestampType.NotAvailable, null, null, null);
@@ -86,7 +86,7 @@ public class PartitionedShutdownBenchmarks
         {
             started.TrySetResult();
             await _release.Task.WaitAsync(token);
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset != _processed++)
                 {
@@ -103,7 +103,7 @@ public class PartitionedShutdownBenchmarks
     public async ValueTask DrainFullQueue()
     {
         _startDeadline();
-        var stopping = _stop();
+        ValueTask stopping = _stop();
         _release.TrySetResult();
         await stopping;
         _writerAccepted = await _backpressure;
@@ -116,7 +116,7 @@ public class PartitionedShutdownBenchmarks
         {
             // Also release and observe the handler if the measured operation failed.
             _release.TrySetResult();
-            var failure = _lane.StopAsync(PartitionStopPolicy.Cancel, SafetyTimeout)
+            Exception? failure = _lane.StopAsync(PartitionStopPolicy.Cancel, SafetyTimeout)
                 .AsTask().GetAwaiter().GetResult();
             _backpressure.GetAwaiter().GetResult();
             if (failure is not null || _processorFailure is not null)
@@ -132,7 +132,7 @@ public class PartitionedShutdownBenchmarks
         }
         finally
         {
-            foreach (var name in new[] { "_shutdownCancellation", "_restartCancellation" })
+            foreach (string name in new[] { "_shutdownCancellation", "_restartCancellation" })
             {
                 ((CancellationTokenSource)_runtime.GetType().GetField(name, PrivateInstance)!
                     .GetValue(_runtime)!).Dispose();

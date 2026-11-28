@@ -38,19 +38,19 @@ public class OutboxDrainBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var bucketCount = Poisoned ? Buckets + 1 : Buckets;
+        int bucketCount = Poisoned ? Buckets + 1 : Buckets;
         _store = new Store(bucketCount, poisonBucket: Poisoned ? Buckets : -1);
         _relay = new OutboxRelayService(_store, new Publisher(poisonBucket: Poisoned ? Buckets : -1),
             new OutboxRelayOptions { BucketCount = bucketCount, BatchSize = 32 },
             NullLogger<OutboxRelayService>.Instance);
-        var cycle = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo cycle = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         _cycle = (Func<ValueTask>)typeof(OutboxDrainBenchmarks).GetMethod(nameof(BindCycle), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(cycle.ReturnType.GetGenericArguments()[0]).Invoke(null, new object[] { _relay, cycle })!;
     }
 
     private static Func<ValueTask> BindCycle<T>(OutboxRelayService relay, MethodInfo method)
     {
-        var cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
+        Func<CancellationToken, ValueTask<T>> cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
         return async () => await cycle(CancellationToken.None);
     }
 
@@ -92,11 +92,11 @@ public class OutboxDrainBenchmarks
             _remaining = new int[buckets];
             _full = new OutboxMessage[buckets][];
             _short = new OutboxMessage[buckets][];
-            for (var bucket = 0; bucket < buckets; bucket++)
+            for (int bucket = 0; bucket < buckets; bucket++)
             {
                 _buckets[bucket] = bucket;
                 _full[bucket] = new OutboxMessage[32];
-                for (var index = 0; index < 32; index++)
+                for (int index = 0; index < 32; index++)
                 {
                     _full[bucket][index] = new OutboxMessage
                     {

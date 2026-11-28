@@ -18,18 +18,18 @@ public sealed class ConsumerConnectionScalingIntegrationTests(KafkaTestContainer
     public async Task Consumer_WithConnectionsPerBroker_ConsumesSuccessfully(
         int connectionsPerBroker, bool adaptiveConnections)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 50;
 
         // Produce messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-conn-scaling-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -39,7 +39,7 @@ public sealed class ConsumerConnectionScalingIntegrationTests(KafkaTestContainer
             }, CancellationToken.None);
         }
 
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-conn-scaling-consumer")
             .WithGroupId(groupId)
@@ -54,11 +54,11 @@ public sealed class ConsumerConnectionScalingIntegrationTests(KafkaTestContainer
             builder.WithoutAdaptiveConnections();
         }
 
-        await using var consumer = await builder.BuildAsync();
+        await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, messageCount);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, messageCount);
         await Assert.That(messages).Count().IsEqualTo(messageCount);
         await CommitAndVerifyOffsetsAsync(consumer, messages);
     }

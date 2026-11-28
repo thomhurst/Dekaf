@@ -26,7 +26,7 @@ public class RetryTopicHeaderBenchmarks
     [Benchmark]
     public DateTimeOffset ReadDueTimestamp()
     {
-        if (!RetryTopicHeaders.TryGetDueAt(_headers, out var dueAt))
+        if (!RetryTopicHeaders.TryGetDueAt(_headers, out DateTimeOffset dueAt))
         {
             throw new InvalidOperationException("Valid retry timestamp was rejected.");
         }

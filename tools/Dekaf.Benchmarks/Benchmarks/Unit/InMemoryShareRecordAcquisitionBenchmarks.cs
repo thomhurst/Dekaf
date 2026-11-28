@@ -29,7 +29,7 @@ public class InMemoryShareRecordAcquisitionBenchmarks
         _benchmarkLeases = new InMemoryRecord[OperationsPerInvoke];
         await using var producer = new InMemoryProducer<byte[], byte[]>(_cluster);
         await producer.ProduceAsync(_topicPartition.Topic, [], []).ConfigureAwait(false);
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             await producer.ProduceAsync(_topicPartition.Topic, [], []).ConfigureAwait(false);
         }
@@ -47,8 +47,8 @@ public class InMemoryShareRecordAcquisitionBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public int ActiveMemberSuccessfulAcquisitionAndRelease()
     {
-        var acquired = 0;
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        int acquired = 0;
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             if (_cluster.TryAcquireShareRecord(
                     GroupId,

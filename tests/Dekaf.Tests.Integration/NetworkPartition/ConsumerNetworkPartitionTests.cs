@@ -20,7 +20,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         CancellationToken cancellationToken)
     {
         var configuredTimeout = TimeSpan.FromMilliseconds(750);
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("api-timeout-initialize-consumer")
             .WithDefaultApiTimeout(configuredTimeout)
@@ -30,11 +30,11 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         await kafka.PauseAsync();
         try
         {
-            var startedAt = Stopwatch.GetTimestamp();
-            var exception = await Assert.That(async () =>
+            long startedAt = Stopwatch.GetTimestamp();
+            KafkaTimeoutException? exception = await Assert.That(async () =>
                     await consumer.InitializeAsync(cancellationToken))
                 .Throws<KafkaTimeoutException>();
-            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
 
             await AssertApiTimeoutAsync(exception, configuredTimeout, elapsed);
         }
@@ -50,8 +50,8 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         CancellationToken cancellationToken)
     {
         var configuredTimeout = TimeSpan.FromMilliseconds(750);
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("api-timeout-commit-consumer")
             .WithGroupId($"api-timeout-{Guid.NewGuid():N}")
@@ -62,11 +62,11 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         await kafka.PauseAsync();
         try
         {
-            var startedAt = Stopwatch.GetTimestamp();
-            var exception = await Assert.That(async () =>
+            long startedAt = Stopwatch.GetTimestamp();
+            KafkaTimeoutException? exception = await Assert.That(async () =>
                     await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 0)], cancellationToken))
                 .Throws<KafkaTimeoutException>();
-            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
 
             await AssertApiTimeoutAsync(exception, configuredTimeout, elapsed);
         }
@@ -82,8 +82,8 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         CancellationToken cancellationToken)
     {
         var configuredTimeout = TimeSpan.FromMilliseconds(750);
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("api-timeout-consumer")
             .WithDefaultApiTimeout(configuredTimeout)
@@ -94,11 +94,11 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         await kafka.PauseAsync();
         try
         {
-            var startedAt = Stopwatch.GetTimestamp();
-            var exception = await Assert.That(async () =>
+            long startedAt = Stopwatch.GetTimestamp();
+            KafkaTimeoutException? exception = await Assert.That(async () =>
                     await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cancellationToken))
                 .Throws<KafkaTimeoutException>();
-            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
 
             await AssertApiTimeoutAsync(exception, configuredTimeout, elapsed);
         }
@@ -114,8 +114,8 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         CancellationToken cancellationToken)
     {
         var configuredTimeout = TimeSpan.FromMilliseconds(750);
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("api-timeout-offsets-consumer")
             .WithDefaultApiTimeout(configuredTimeout)
@@ -126,13 +126,13 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         await kafka.PauseAsync();
         try
         {
-            var startedAt = Stopwatch.GetTimestamp();
-            var exception = await Assert.That(async () =>
+            long startedAt = Stopwatch.GetTimestamp();
+            KafkaTimeoutException? exception = await Assert.That(async () =>
                     await consumer.GetOffsetsForTimesAsync(
                         [new TopicPartitionTimestamp(topic, 0, TopicPartitionTimestamp.Earliest)],
                         cancellationToken))
                 .Throws<KafkaTimeoutException>();
-            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startedAt);
 
             await AssertApiTimeoutAsync(exception, configuredTimeout, elapsed);
         }
@@ -159,9 +159,9 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
     public async Task Consumer_LatestOffsetResolutionFailure_DoesNotReplayFromZero(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync();
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("offset-resolution-setup-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -176,7 +176,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             }, cancellationToken);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("offset-resolution-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
@@ -193,7 +193,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             using var unavailableCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             unavailableCts.CancelAfter(TimeSpan.FromSeconds(15));
 
-            var offsetResolutionFailure = await Assert.That(async () =>
+            KafkaException? offsetResolutionFailure = await Assert.That(async () =>
             {
                 _ = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), unavailableCts.Token)
                     .ConfigureAwait(false);
@@ -208,7 +208,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
 
         using var recoveryCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         recoveryCts.CancelAfter(TimeSpan.FromSeconds(20));
-        var consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), recoveryCts.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), recoveryCts.Token).AsTask();
 
         while (consumer.GetPosition(partition) != 1)
         {
@@ -220,7 +220,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             await Task.Delay(TimeSpan.FromMilliseconds(50), recoveryCts.Token).ConfigureAwait(false);
         }
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("offset-resolution-recovery-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -235,7 +235,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             }, recoveryCts.Token).ConfigureAwait(false);
         }
 
-        var result = await consumeTask.ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumeTask.ConfigureAwait(false);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("after");
@@ -246,17 +246,17 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
     public async Task Consumer_RejoinsGroup_AfterNetworkPartition()
     {
         // Arrange: short session timeout and heartbeat interval for fast detection
-        var topic = await kafka.CreateTestTopicAsync();
-        var groupId = $"partition-test-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync();
+        string groupId = $"partition-test-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-consumer-partition-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -266,7 +266,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-consumer-partition")
             .WithGroupId(groupId)
@@ -279,7 +279,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         // Consume all initial messages
         var prePartitionMessages = new List<string>();
         using var preCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await foreach (var msg in consumer.ConsumeAsync(preCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(preCts.Token))
         {
             prePartitionMessages.Add(msg.Value!);
             if (prePartitionMessages.Count >= 5)
@@ -303,7 +303,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             await Task.Delay(TimeSpan.FromSeconds(3));
 
             // Produce new messages after recovery
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -314,7 +314,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             }
 
             // Assert: consumer should rejoin and consume new messages
-            var postPartitionMessages = await ConsumeMatchingValuesAsync(
+            List<string> postPartitionMessages = await ConsumeMatchingValuesAsync(
                 consumer,
                 expectedCount: 3,
                 value => value.StartsWith("post-", StringComparison.Ordinal),
@@ -332,17 +332,17 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
     public async Task Consumer_RebalanceStabilizes_AfterNetworkPartition()
     {
         // Arrange: topic with 2 partitions
-        var topic = await kafka.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"rebalance-test-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"rebalance-test-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-rebalance-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial messages across partitions
-        for (var i = 0; i < 6; i++)
+        for (int i = 0; i < 6; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -358,7 +358,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         var revokedPartitions = new List<int>();
         var rebalanceListener = new TestRebalanceListener(assignedPartitions, revokedPartitions);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("test-rebalance-consumer")
             .WithGroupId(groupId)
@@ -372,7 +372,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         // Consume initial messages
         var initialMessages = new List<string>();
         using var initCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await foreach (var msg in consumer.ConsumeAsync(initCts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(initCts.Token))
         {
             initialMessages.Add(msg.Value!);
             if (initialMessages.Count >= 6)
@@ -395,7 +395,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             await Task.Delay(TimeSpan.FromSeconds(3));
 
             // Produce more messages after recovery
-            for (var i = 0; i < 4; i++)
+            for (int i = 0; i < 4; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -407,7 +407,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
             }
 
             // Assert: consumer should rejoin, get partition assignments, and consume new messages
-            var postMessages = await ConsumeMatchingValuesAsync(
+            List<string> postMessages = await ConsumeMatchingValuesAsync(
                 consumer,
                 expectedCount: 4,
                 value => value.StartsWith("post-", StringComparison.Ordinal),
@@ -474,7 +474,7 @@ public class ConsumerNetworkPartitionTests(NetworkPartitionKafkaContainer kafka)
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     if (msg.Value is { } value && predicate(value))
                     {

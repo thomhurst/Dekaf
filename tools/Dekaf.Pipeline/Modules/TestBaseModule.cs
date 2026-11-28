@@ -18,7 +18,7 @@ public abstract class TestBaseModule : Module<IReadOnlyList<CommandResult>>
 
     internal static string GetTargetFramework()
     {
-        var framework = Environment.GetEnvironmentVariable("NET_VERSION");
+        string? framework = Environment.GetEnvironmentVariable("NET_VERSION");
         return string.IsNullOrWhiteSpace(framework) ? "net10.0" : framework;
     }
 
@@ -37,15 +37,15 @@ public abstract class TestBaseModule : Module<IReadOnlyList<CommandResult>>
     {
         var results = new List<CommandResult>();
 
-        foreach (var framework in TestableFrameworks)
+        foreach (string framework in TestableFrameworks)
         {
-            var project = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == ProjectFileName);
+            ModularPipelines.FileSystem.FilePath? project = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == ProjectFileName);
             if (project is null)
             {
                 throw new InvalidOperationException($"Project {ProjectFileName} not found");
             }
 
-            var testResult = await context.Tools.DotNet.RunAsync(
+            CommandResult testResult = await context.Tools.DotNet.RunAsync(
                 new DotNetRunOptions
                 {
                     NoBuild = true,

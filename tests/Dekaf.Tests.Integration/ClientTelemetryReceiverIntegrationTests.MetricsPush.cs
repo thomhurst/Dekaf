@@ -12,9 +12,9 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
     public async Task MetricsPushDisabled_ClientsWorkWithoutSendingTelemetry(CancellationToken cancellationToken)
     {
         const string applicationName = "com.example.telemetry.optout.depth";
-        var clientId = $"telemetry-optout-{Guid.NewGuid():N}";
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        await using (var configAdmin = kafka.CreateAdminClient())
+        string clientId = $"telemetry-optout-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        await using (IAdminClient configAdmin = kafka.CreateAdminClient())
         {
             await configAdmin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -33,7 +33,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
         // Each opted-out client still runs its Kafka operations through initialization,
         // normal work and disposal. The share consumer's offset-reset setting also runs its
         // group configuration through an internal admin client.
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId(clientId)
             .WithMetricsPush(false)
@@ -44,18 +44,18 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             await Assert.That(((IKafkaClientInstanceIdentity)producer).ClientInstanceId).IsNull();
         }
 
-        await using (var admin = Kafka.CreateAdminClient()
+        await using (IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId(clientId)
             .WithMetricsPush(false)
             .Build())
         {
-            var topics = await admin.ListTopicsAsync(cancellationToken: cancellationToken);
+            IReadOnlyList<TopicListing> topics = await admin.ListTopicsAsync(cancellationToken: cancellationToken);
             await Assert.That(topics.Any(listed => listed.Name == topic)).IsTrue();
             await Assert.That(((IKafkaClientInstanceIdentity)admin).ClientInstanceId).IsNull();
         }
 
-        await using (var shareConsumer = await Kafka.CreateShareConsumer<string, string>()
+        await using (ShareConsumer.IKafkaShareConsumer<string, string> shareConsumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId(clientId)
             .WithGroupId(clientId + "-group")
@@ -65,7 +65,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
             .BuildAsync(cancellationToken))
         {
             shareConsumer.Subscribe(topic);
-            await foreach (var record in shareConsumer.PollAsync(cancellationToken))
+            await foreach (ShareConsumer.ShareConsumeResult<string, string> record in shareConsumer.PollAsync(cancellationToken))
             {
                 await Assert.That(record.Value).IsEqualTo("value");
                 break;
@@ -78,7 +78,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
         // has been answered. A sentinel with push on then proves the receiver is recording this
         // client id, and every payload recorded for it must come from the sentinel.
         Guid sentinelIdentity;
-        await using (var sentinel = await Kafka.CreateProducer<string, string>()
+        await using (Producer.IKafkaProducer<string, string> sentinel = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId(clientId)
             .RegisterMetricForSubscription(metric)
@@ -89,7 +89,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests
 
         await kafka.WaitForPayloadAsync(clientId,
             payload => payload.IsTerminating && payload.ClientInstanceId == sentinelIdentity, cancellationToken);
-        var payloads = await kafka.ReadPayloadsAsync(clientId, cancellationToken);
+        IReadOnlyList<ReceivedTelemetry> payloads = await kafka.ReadPayloadsAsync(clientId, cancellationToken);
         await Assert.That(payloads.All(payload => payload.ClientInstanceId == sentinelIdentity)).IsTrue();
     }
 }

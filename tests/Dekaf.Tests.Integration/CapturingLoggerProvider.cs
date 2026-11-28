@@ -41,7 +41,7 @@ internal sealed class CapturingLoggerProvider(Action<CapturedLogEntry>? entryCap
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            var properties = state is IEnumerable<KeyValuePair<string, object?>> structuredState
+            KeyValuePair<string, object?>[] properties = state is IEnumerable<KeyValuePair<string, object?>> structuredState
                 ? structuredState.ToArray()
                 : [];
             var entry = new CapturedLogEntry(
@@ -66,7 +66,7 @@ internal sealed record CapturedLogEntry(
 {
     public bool TryGetProperty<T>(string name, out T? value)
     {
-        foreach (var property in Properties)
+        foreach (KeyValuePair<string, object?> property in Properties)
         {
             if (property.Key == name && property.Value is T typedValue)
             {

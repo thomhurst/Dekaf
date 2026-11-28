@@ -10,11 +10,11 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
     [Test]
     public async Task ClientMaxInFlight_NonIdempotentProducer_ProducesOrderedBatches()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var client = Kafka.Connect(KafkaContainer.BootstrapServers, builder => builder
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers, builder => builder
             .WithMaxInFlightRequestsPerConnection(1)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
-        await using var producer = await client.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>()
             .WithIdempotence(false)
             .WithBatchSize(1024)
             .BuildAsync();
@@ -22,7 +22,7 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
             .GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(producer)!;
         await Assert.That(options.MaxInFlightRequestsPerConnection).IsEqualTo(1);
 
-        await using var consumer = await client.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await client.CreateConsumer<string, string>()
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync();
         consumer.Assign(new TopicPartition(topic, 0));
@@ -36,8 +36,8 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
         }, CancellationToken.None);
 
         var produces = new Task<RecordMetadata>[32];
-        var payload = new string('x', 1024);
-        for (var i = 0; i < produces.Length; i++)
+        string payload = new string('x', 1024);
+        for (int i = 0; i < produces.Length; i++)
         {
             produces[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -49,9 +49,9 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
         }
 
         await Task.WhenAll(produces).WaitAsync(TimeSpan.FromSeconds(30));
-        var messages = await ConsumeMessagesAsync(consumer, produces.Length + 1);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, produces.Length + 1);
         await Assert.That(messages[0].Value).IsEqualTo("warmup");
-        for (var i = 0; i < produces.Length; i++)
+        for (int i = 0; i < produces.Length; i++)
         {
             await Assert.That(messages[i + 1].Key).IsEqualTo(i.ToString());
             await Assert.That(messages[i + 1].Value).IsEqualTo(payload);
@@ -61,11 +61,11 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
     [Test]
     public async Task SeparateRolePools_ProduceAndConsumeThroughRootClient()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var client = Kafka.Connect(KafkaContainer.BootstrapServers, builder =>
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using KafkaClient client = Kafka.Connect(KafkaContainer.BootstrapServers, builder =>
             builder.WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()));
-        await using var producer = await client.CreateProducer<string, string>().BuildAsync();
-        await using var consumer = await client.CreateConsumer<string, string>()
+        await using IKafkaProducer<string, string> producer = await client.CreateProducer<string, string>().BuildAsync();
+        await using IKafkaConsumer<string, string> consumer = await client.CreateConsumer<string, string>()
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync();
         consumer.Assign(new TopicPartition(topic, 0));
@@ -77,7 +77,7 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
             Value = "root-client-value"
         }, CancellationToken.None);
 
-        var messages = await ConsumeMessagesAsync(consumer, count: 1);
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, count: 1);
 
         await Assert.That(messages.Count).IsEqualTo(1);
         await Assert.That(messages[0].Key).IsEqualTo("root-client-key");

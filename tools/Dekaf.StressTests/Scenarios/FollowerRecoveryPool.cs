@@ -69,9 +69,9 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         IKafkaConnection connection, TRequest request, short apiVersion, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
     {
-        var oracle = Oracle;
-        var epoch = oracle?.Epoch ?? 0;
-        var response = await connection.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken).ConfigureAwait(false);
+        FollowerRecoveryOracle? oracle = Oracle;
+        int epoch = oracle?.Epoch ?? 0;
+        TResponse response = await connection.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken).ConfigureAwait(false);
         return ObserveCompletedResponse(connection, request, response, oracle, epoch);
     }
 
@@ -79,12 +79,12 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         IKafkaConnection connection, TRequest request, short apiVersion, bool callerTimeout, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
     {
-        var oracle = Oracle;
-        var epoch = oracle?.Epoch ?? 0;
-        var pending = callerTimeout
+        FollowerRecoveryOracle? oracle = Oracle;
+        int epoch = oracle?.Epoch ?? 0;
+        Task<TResponse> pending = callerTimeout
             ? connection.SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken)
             : connection.SendPipelinedAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
-        var response = await pending.ConfigureAwait(false);
+        TResponse response = await pending.ConfigureAwait(false);
         return ObserveCompletedResponse(connection, request, response, oracle, epoch);
     }
 
@@ -104,7 +104,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
         catch
         {
             // No caller owns a response rejected by the experiment's oracle.
-            for (var t = 0; t < fetched.Responses.Count; t++)
+            for (int t = 0; t < fetched.Responses.Count; t++)
             {
                 fetched.Responses[t].ReturnToPoolAfterFailedParse();
             }
@@ -124,19 +124,19 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
             throw new InvalidOperationException($"Unexpected fetch destination {brokerId} in the fixed replica assignment.");
         }
 
-        for (var t = 0; t < response.Responses.Count; t++)
+        for (int t = 0; t < response.Responses.Count; t++)
         {
-            var responseTopic = response.Responses[t];
-            var requestTopic = FindRequestedTopic(request, responseTopic);
-            for (var p = 0; p < responseTopic.Partitions.Count; p++)
+            FetchResponseTopic responseTopic = response.Responses[t];
+            FetchRequestTopic requestTopic = FindRequestedTopic(request, responseTopic);
+            for (int p = 0; p < responseTopic.Partitions.Count; p++)
             {
-                var partition = responseTopic.Partitions[p];
+                FetchResponsePartition partition = responseTopic.Partitions[p];
                 if (partition.ErrorCode != ErrorCode.None)
                 {
                     continue;
                 }
 
-                var offset = FindRequestedOffset(requestTopic, partition.PartitionIndex);
+                long offset = FindRequestedOffset(requestTopic, partition.PartitionIndex);
                 if (brokerId == 1)
                 {
                     oracle.ObserveLeaderResponse(partition.PartitionIndex, offset, epoch);
@@ -155,7 +155,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
 
                 // These records never reach PendingFetchData. The response retains its
                 // network memory owner until the consumer handles the injected error.
-                for (var b = 0; b < records.Count; b++)
+                for (int b = 0; b < records.Count; b++)
                 {
                     records[b].DisposeAndReturnUnownedConsumerBatch();
                 }
@@ -174,9 +174,9 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
 
     private FetchRequestTopic FindRequestedTopic(FetchRequest request, FetchResponseTopic response)
     {
-        for (var t = 0; t < request.Topics.Count; t++)
+        for (int t = 0; t < request.Topics.Count; t++)
         {
-            var topic = request.Topics[t];
+            FetchRequestTopic topic = request.Topics[t];
             if (topic.Topic == _topic && topic.TopicId == response.TopicId)
             {
                 return topic;
@@ -188,7 +188,7 @@ internal sealed class FollowerRecoveryPool : IConnectionPool
 
     private static long FindRequestedOffset(FetchRequestTopic request, int partition)
     {
-        for (var p = 0; p < request.Partitions.Count; p++)
+        for (int p = 0; p < request.Partitions.Count; p++)
         {
             if (request.Partitions[p].Partition == partition)
             {

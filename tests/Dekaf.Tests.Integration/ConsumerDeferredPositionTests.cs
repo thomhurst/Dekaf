@@ -19,11 +19,11 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
     public async Task RetriableOffsetLookup_DeliversPositionedPartitionAndInitializesDeferredPartitionAfterRecovery(
         ErrorCode errorCode, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken))
         {
-            foreach (var (partition, value) in new[] { (0, "initial"), (0, "during-failure"), (1, "after-recovery") })
+            foreach ((int partition, string? value) in new[] { (0, "initial"), (0, "during-failure"), (1, "after-recovery") })
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -35,7 +35,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
             }
         }
 
-        var clientId = $"deferred-position-{Guid.NewGuid():N}";
+        string clientId = $"deferred-position-{Guid.NewGuid():N}";
         await using var pool = new OffsetFetchFaultPool(new ConnectionPool(clientId, new ConnectionOptions()), errorCode);
         await using var metadata = new MetadataManager(pool, [KafkaContainer.BootstrapServers]);
         await using var consumer = new KafkaConsumer<string, string>(new ConsumerOptions
@@ -50,7 +50,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
         await consumer.InitializeAsync(cancellationToken);
         pool.EnableFault();
         consumer.Subscribe(topic);
-        var initial = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? initial = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(initial).IsNotNull();
         await Assert.That(initial!.Value.Value).IsEqualTo("initial");
 
@@ -71,14 +71,14 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
         while (true);
         await Assert.That(pool.FailedRequests).IsGreaterThan(0);
 
-        var duringFailure = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), lookupTimeout.Token);
+        ConsumeResult<string, string>? duringFailure = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), lookupTimeout.Token);
         await Assert.That(duringFailure).IsNotNull();
         await Assert.That(duringFailure!.Value.Partition).IsEqualTo(0);
         await Assert.That(duringFailure.Value.Value).IsEqualTo("during-failure");
         await Assert.That(consumer.GetPosition(new TopicPartition(topic, 1))).IsNull();
 
         pool.DisableFault();
-        var recovered = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        ConsumeResult<string, string>? recovered = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await Assert.That(recovered).IsNotNull();
         await Assert.That(recovered!.Value.Partition).IsEqualTo(1);
         await Assert.That(recovered.Value.Value).IsEqualTo("after-recovery");
@@ -153,7 +153,7 @@ public sealed class ConsumerDeferredPositionTests(KafkaTestContainer kafka) : Ka
                     // requests fail for a different retriable reason until the test heals them.
                     if (Interlocked.CompareExchange(ref owner._enabled, 2, 1) == 1)
                     {
-                        var topics = fetch.Topics!.Select(topic => new OffsetFetchResponseTopic
+                        OffsetFetchResponseTopic[] topics = fetch.Topics!.Select(topic => new OffsetFetchResponseTopic
                         {
                             Name = topic.Name,
                             TopicId = topic.TopicId,

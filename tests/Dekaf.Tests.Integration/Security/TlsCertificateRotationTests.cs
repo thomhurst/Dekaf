@@ -18,22 +18,22 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
     [Test]
     public async Task BrokerCertificateRotation_EnforcesAndRefreshesTrustWithoutMessageLoss()
     {
-        using var baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
+        using X509Certificate2 baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
         await kafka.RestartWithServerCertificateAsync(baselineCertificate).ConfigureAwait(false);
 
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
-        var staticTlsConfig = CreateTlsConfig(kafka.CaCertificate);
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        TlsConfig staticTlsConfig = CreateTlsConfig(kafka.CaCertificate);
 
-        await using var staticTrustProducer = await CreateProducerBuilder("tls-static-trust", staticTlsConfig)
+        await using IKafkaProducer<string, string> staticTrustProducer = await CreateProducerBuilder("tls-static-trust", staticTlsConfig)
             .BuildAsync().ConfigureAwait(false);
         await ProduceAsync(staticTrustProducer, topic, "before-rotation").ConfigureAwait(false);
 
-        using var sameCaCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
+        using X509Certificate2 sameCaCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
         await kafka.RestartWithServerCertificateAsync(sameCaCertificate).ConfigureAwait(false);
         await ProduceAsync(staticTrustProducer, topic, "after-same-ca-rotation").ConfigureAwait(false);
 
         var reloadableTrust = new ReloadableCertificateTrust(kafka.CaCertificate);
-        await using var reloadableTrustProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> reloadableTrustProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("tls-reloadable-trust")
             .UseTls(new TlsConfig { TargetHost = "localhost" })
@@ -46,11 +46,11 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         await ProduceAsync(reloadableTrustProducer, topic, "before-ca-rotation").ConfigureAwait(false);
 
         using var rotatedAuthority = new TestCertificateGenerator();
-        using var newCaCertificate = rotatedAuthority.GenerateServerCertificate();
+        using X509Certificate2 newCaCertificate = rotatedAuthority.GenerateServerCertificate();
         await kafka.RestartWithServerCertificateAsync(newCaCertificate).ConfigureAwait(false);
 
         var stopwatch = Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
+        AuthenticationException? exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
             await ProduceAsync(staticTrustProducer, topic, "untrusted-ca").ConfigureAwait(false));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -62,7 +62,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         reloadableTrust.TrustedRoot = rotatedAuthority.CaCertificate;
         await ProduceAsync(reloadableTrustProducer, topic, "after-trust-refresh").ConfigureAwait(false);
 
-        var values = await ConsumeValuesAsync(
+        List<string> values = await ConsumeValuesAsync(
             topic,
             reloadableTrust,
             expectedCount: 4).ConfigureAwait(false);
@@ -79,23 +79,23 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
     [Test]
     public async Task ExpiredBrokerCertificate_ExistingConnectionSurvivesButReconnectFailsCleanly()
     {
-        using var baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
+        using X509Certificate2 baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
         await kafka.RestartWithServerCertificateAsync(baselineCertificate).ConfigureAwait(false);
 
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
-        var notAfter = DateTimeOffset.UtcNow.AddSeconds(45);
-        using var expiringCertificate = kafka.CertificateGenerator.GenerateServerCertificate(
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        DateTimeOffset notAfter = DateTimeOffset.UtcNow.AddSeconds(45);
+        using X509Certificate2 expiringCertificate = kafka.CertificateGenerator.GenerateServerCertificate(
             DateTimeOffset.UtcNow.AddMinutes(-1),
             notAfter);
         await kafka.RestartWithServerCertificateAsync(expiringCertificate).ConfigureAwait(false);
 
-        await using var producer = await CreateProducerBuilder(
+        await using IKafkaProducer<string, string> producer = await CreateProducerBuilder(
                 "tls-expiring-certificate",
                 CreateTlsConfig(kafka.CaCertificate))
             .BuildAsync().ConfigureAwait(false);
         await ProduceAsync(producer, topic, "before-expiry").ConfigureAwait(false);
 
-        var expiryDelay = expiringCertificate.NotAfter.ToUniversalTime() - DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        TimeSpan expiryDelay = expiringCertificate.NotAfter.ToUniversalTime() - DateTime.UtcNow + TimeSpan.FromSeconds(2);
         if (expiryDelay > TimeSpan.Zero)
         {
             await Task.Delay(expiryDelay).ConfigureAwait(false);
@@ -105,7 +105,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         await ((KafkaProducer<string, string>)producer).CloseConnectionsForTestingAsync().ConfigureAwait(false);
 
         var stopwatch = Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
+        AuthenticationException? exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
             await ProduceAsync(producer, topic, "reconnect-after-expiry").ConfigureAwait(false));
 
         await Assert.That(exception!.IsRetriable).IsFalse();
@@ -118,16 +118,16 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
     [Test]
     public async Task IntermediateIssuedBrokerCertificate_ValidatesAgainstRootOnlyCaConfig()
     {
-        using var baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
+        using X509Certificate2 baselineCertificate = kafka.CertificateGenerator.GenerateServerCertificate();
         await kafka.RestartWithServerCertificateAsync(baselineCertificate).ConfigureAwait(false);
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
 
         // The broker sends its certificate and the intermediate; the client trusts only the root.
-        using var intermediate = kafka.CertificateGenerator.GenerateIntermediateCaCertificate();
-        using var intermediateIssuedCertificate = kafka.CertificateGenerator.GenerateServerCertificate(issuer: intermediate);
+        using X509Certificate2 intermediate = kafka.CertificateGenerator.GenerateIntermediateCaCertificate();
+        using X509Certificate2 intermediateIssuedCertificate = kafka.CertificateGenerator.GenerateServerCertificate(issuer: intermediate);
         await kafka.RestartWithServerCertificateAsync(intermediateIssuedCertificate, intermediate).ConfigureAwait(false);
 
-        await using var producer = await CreateProducerBuilder(
+        await using IKafkaProducer<string, string> producer = await CreateProducerBuilder(
                 "tls-intermediate-issued",
                 CreateTlsConfig(kafka.CaCertificate))
             .BuildAsync().ConfigureAwait(false);
@@ -151,7 +151,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         ReloadableCertificateTrust trust,
         int expectedCount)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("tls-rotation-consumer")
             .WithGroupId($"tls-rotation-{Guid.NewGuid():N}")
@@ -167,7 +167,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
         var values = new List<string>(expectedCount);
         while (values.Count < expectedCount)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
             await Assert.That(result).IsNotNull();
             values.Add(result!.Value.Value);
         }
@@ -217,7 +217,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
                 return false;
             }
 
-            using var serverCertificate = LoadCertificate(certificate.Export(X509ContentType.Cert));
+            using X509Certificate2 serverCertificate = LoadCertificate(certificate.Export(X509ContentType.Cert));
             using var validationChain = new X509Chain();
             validationChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             validationChain.ChainPolicy.CustomTrustStore.Add(TrustedRoot);

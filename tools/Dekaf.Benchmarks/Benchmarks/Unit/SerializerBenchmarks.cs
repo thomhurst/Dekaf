@@ -186,7 +186,7 @@ public class SerializerBenchmarks
         var keyContext = new SerializationContext { Topic = "test", Component = SerializationComponent.Key };
         var valueContext = new SerializationContext { Topic = "test", Component = SerializationComponent.Value };
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             var keyWriter = new ReusableBufferWriter(ref _reusableKeyBuffer, 64);
             Serializers.String.Serialize(_batchKeys[i], ref keyWriter, keyContext);
@@ -223,7 +223,7 @@ public class SerializerBenchmarks
         var arrayWriter = new ArrayBufferWriter<byte>(256);
         Serializers.String.Serialize(_mediumString, ref arrayWriter, _context);
 
-        var buffer = ProducerDataPool.BytePool.Rent(arrayWriter.WrittenCount);
+        byte[] buffer = ProducerDataPool.BytePool.Rent(arrayWriter.WrittenCount);
         arrayWriter.WrittenSpan.CopyTo(buffer);
         new PooledMemory(buffer, arrayWriter.WrittenCount).Return();
     }

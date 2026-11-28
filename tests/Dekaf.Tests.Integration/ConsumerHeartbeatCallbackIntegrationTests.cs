@@ -14,9 +14,9 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
     public async Task RevocationLongerThanSessionTimeout_RetainsMembershipAndOwnership(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"slow-revoke-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"slow-revoke-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         var resource = new ConfigResource { Type = ConfigResourceType.Group, Name = groupId };
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -29,7 +29,7 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
         }, cancellationToken: cancellationToken);
         await Assert.That(async () =>
         {
-            var configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken))[resource];
+            IReadOnlyList<ConfigEntry> configs = (await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken))[resource];
             return configs.Single(entry => entry.Name == "consumer.session.timeout.ms").Value;
         }).Eventually(value => value.IsEqualTo("6000"), TimeSpan.FromSeconds(15));
 
@@ -58,18 +58,18 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
             await first.EnsureActiveGroupAsync(new HashSet<string> { topic }, cancellationToken);
             await Assert.That(() => first.Assignment.Count)
                 .Eventually(count => count.IsEqualTo(2), TimeSpan.FromSeconds(30));
-            var memberId = first.MemberId;
+            string? memberId = first.MemberId;
             await second.EnsureActiveGroupAsync(new HashSet<string> { topic }, cancellationToken);
             await listener.Entered.Task.WaitAsync(cancellationToken);
 
             // Deliberately span two broker session timeouts while the revocation is blocked.
             await Task.Delay(TimeSpan.FromSeconds(12), cancellationToken);
-            var group = (await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken))[groupId];
-            var member = group.Members.Single(member => member.MemberId == memberId);
+            GroupDescription group = (await admin.DescribeConsumerGroupsAsync([groupId], cancellationToken))[groupId];
+            MemberDescription member = group.Members.Single(member => member.MemberId == memberId);
             // Brokers before 4.3 omit partitions pending revocation from the described assignment,
             // so check that the member kept a broker assignment and that none of it moved yet.
             await Assert.That(member.Assignment).IsNotEmpty();
-            var joining = group.Members.Single(member => member.MemberId == second.MemberId);
+            MemberDescription joining = group.Members.Single(member => member.MemberId == second.MemberId);
             await Assert.That(joining.Assignment ?? []).IsEmpty();
             await Assert.That(first.State).IsEqualTo(CoordinatorState.Stable);
             await Assert.That(listener.LostCount).IsEqualTo(0);

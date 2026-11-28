@@ -23,7 +23,7 @@ public class OutboxNotificationBenchmarks
         _provider = services.BuildServiceProvider();
         _notifier = _provider.GetRequiredService<IOutboxNotifier>();
         _notifier.NotifyCommitted();
-        var ready = _notifier.WaitAsync(_timeout);
+        ValueTask ready = _notifier.WaitAsync(_timeout);
         if (!ready.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("A notification before waiting must complete synchronously.");

@@ -33,20 +33,20 @@ public class ConsumerSubscribedEnsureAssignmentBenchmarks
             Serializers.RawBytes);
         _consumer.Subscribe("benchmark-topic");
 
-        var consumerType = typeof(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>);
+        Type consumerType = typeof(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>);
         _coordinator = (ConsumerCoordinator)consumerType.GetField("_coordinator", Flags)!.GetValue(_consumer)!;
 
         // The coordinator already sends the consumer's subscription (the same set instance, as
         // after a join) and is a stable member; the consumer synchronized its current assignment.
-        var topics = consumerType.GetField("_subscriptionSnapshot", Flags)!.GetValue(_consumer)!;
+        object topics = consumerType.GetField("_subscriptionSnapshot", Flags)!.GetValue(_consumer)!;
         CoordinatorSubscription.Set(_coordinator, topics);
         typeof(ConsumerCoordinator).GetField("_state", Flags)!.SetValue(_coordinator, CoordinatorState.Stable);
         consumerType.GetField("_lastCoordinatorAssignmentVersion", Flags)!
             .SetValue(_consumer, _coordinator.AssignmentVersion);
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
-            var pending = EnsureAssignmentForPoll();
+            ValueTask pending = EnsureAssignmentForPoll();
             if (!pending.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("The steady assignment check did not complete synchronously.");
@@ -81,17 +81,17 @@ internal static class CoordinatorSubscription
 
     public static void Set(ConsumerCoordinator coordinator, object topics)
     {
-        var type = typeof(ConsumerCoordinator);
+        Type type = typeof(ConsumerCoordinator);
         if (type.GetField("_subscribedTopics", Flags) is { } topicsField)
         {
             topicsField.SetValue(coordinator, topics);
             return;
         }
 
-        var stateField = type.GetField("_subscriptionState", Flags)
+        FieldInfo stateField = type.GetField("_subscriptionState", Flags)
             ?? throw new InvalidOperationException("No coordinator subscription field found.");
-        var generation = (int)(type.GetProperty("SubscriptionGeneration", Flags)?.GetValue(coordinator) ?? 0);
-        var state = Activator.CreateInstance(
+        int generation = (int)(type.GetProperty("SubscriptionGeneration", Flags)?.GetValue(coordinator) ?? 0);
+        object state = Activator.CreateInstance(
             stateField.FieldType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             binder: null,

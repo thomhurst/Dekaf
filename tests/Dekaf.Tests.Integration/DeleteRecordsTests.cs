@@ -25,13 +25,13 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     /// </summary>
     private async Task ProduceMessagesAsync(string topic, int count, int partition = 0)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -49,14 +49,14 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     public async Task DeleteRecordsAsync_DeletesRecordsBeforeSpecifiedOffset()
     {
         // Arrange - produce 10 messages
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 10).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         var tp = new TopicPartition(topic, 0);
 
         // Verify initial low watermark is 0
-        var initialOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> initialOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec
             {
                 TopicPartition = tp,
@@ -66,7 +66,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(initialOffsets[tp].Offset).IsEqualTo(0);
 
         // Act - delete records before offset 5
-        var result = await admin.DeleteRecordsAsync(
+        IReadOnlyDictionary<TopicPartition, long> result = await admin.DeleteRecordsAsync(
             new Dictionary<TopicPartition, long>
             {
                 [tp] = 5
@@ -77,10 +77,10 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(result[tp]).IsGreaterThanOrEqualTo(5);
 
         // Verify low watermark moved via ListOffsets
-        var afterOffsets = await WaitForConditionAsync(
+        long afterOffsets = await WaitForConditionAsync(
             async () =>
             {
-                var offsets = await admin.ListOffsetsAsync([
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                     new TopicPartitionOffsetSpec
                     {
                         TopicPartition = tp,
@@ -102,14 +102,14 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     public async Task DeleteRecordsAsync_LowWatermarkMovesForward()
     {
         // Arrange - produce messages and check initial state
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 10).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         var tp = new TopicPartition(topic, 0);
 
         // Check initial low watermark is 0
-        var initialOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> initialOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec
             {
                 TopicPartition = tp,
@@ -119,7 +119,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(initialOffsets[tp].Offset).IsEqualTo(0);
 
         // Check initial high watermark is 10
-        var initialHighOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> initialHighOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec
             {
                 TopicPartition = tp,
@@ -136,10 +136,10 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             }).ConfigureAwait(false);
 
         // Assert - low watermark should have moved to 7
-        var newLowWatermark = await WaitForConditionAsync(
+        long newLowWatermark = await WaitForConditionAsync(
             async () =>
             {
-                var offsets = await admin.ListOffsetsAsync([
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                     new TopicPartitionOffsetSpec
                     {
                         TopicPartition = tp,
@@ -153,7 +153,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(newLowWatermark).IsGreaterThanOrEqualTo(7);
 
         // High watermark should remain at 10
-        var newHighOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> newHighOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec
             {
                 TopicPartition = tp,
@@ -171,10 +171,10 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     public async Task DeleteRecordsAsync_ConsumerWithEarliestStartsFromNewLowWatermark()
     {
         // Arrange - produce 10 messages then delete first 5
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 10).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         var tp = new TopicPartition(topic, 0);
 
         // Delete records before offset 5
@@ -188,7 +188,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await WaitForConditionAsync(
             async () =>
             {
-                var offsets = await admin.ListOffsetsAsync([
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                     new TopicPartitionOffsetSpec
                     {
                         TopicPartition = tp,
@@ -200,7 +200,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             offset => offset >= 5).ConfigureAwait(false);
 
         // Act - create a new consumer with Earliest and consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -211,7 +211,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -226,7 +226,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(messages[0].Value).IsEqualTo("value-5");
 
         // Verify we got all remaining messages in order
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i + 5}");
         }
@@ -240,13 +240,13 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     public async Task DeleteRecordsAsync_CommittedOffsetBeforeTruncation_ConsumerResetsToEarliest()
     {
         // Arrange - produce 10 messages
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 10).ConfigureAwait(false);
 
         var tp = new TopicPartition(topic, 0);
 
         // Delete records before offset 5
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         await admin.DeleteRecordsAsync(
             new Dictionary<TopicPartition, long>
             {
@@ -257,7 +257,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await WaitForConditionAsync(
             async () =>
             {
-                var offsets = await admin.ListOffsetsAsync([
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                     new TopicPartitionOffsetSpec
                     {
                         TopicPartition = tp,
@@ -271,7 +271,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         // Act - create a consumer and seek to offset 2 (simulating a committed offset
         // that is now before the low watermark of 5). This triggers OffsetOutOfRange,
         // which with AutoOffsetReset.Earliest should reset to the new low watermark.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -285,7 +285,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -309,20 +309,20 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
     public async Task DeleteRecordsAsync_MultiplePartitions_DeletesFromAllPartitions()
     {
         // Arrange - create a topic with 3 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
 
         // Produce messages to each partition
         await ProduceMessagesAsync(topic, 10, partition: 0).ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 8, partition: 1).ConfigureAwait(false);
         await ProduceMessagesAsync(topic, 6, partition: 2).ConfigureAwait(false);
 
-        await using var admin = CreateAdminClient();
+        await using IAdminClient admin = CreateAdminClient();
         var tp0 = new TopicPartition(topic, 0);
         var tp1 = new TopicPartition(topic, 1);
         var tp2 = new TopicPartition(topic, 2);
 
         // Verify initial offsets
-        var initialOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> initialOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec { TopicPartition = tp0, Spec = OffsetSpec.Latest },
             new TopicPartitionOffsetSpec { TopicPartition = tp1, Spec = OffsetSpec.Latest },
             new TopicPartitionOffsetSpec { TopicPartition = tp2, Spec = OffsetSpec.Latest }
@@ -333,7 +333,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(initialOffsets[tp2].Offset).IsEqualTo(6);
 
         // Act - delete records from all partitions simultaneously with different offsets
-        var result = await admin.DeleteRecordsAsync(
+        IReadOnlyDictionary<TopicPartition, long> result = await admin.DeleteRecordsAsync(
             new Dictionary<TopicPartition, long>
             {
                 [tp0] = 5,  // delete first 5 from partition 0
@@ -347,10 +347,10 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(result).ContainsKey(tp2);
 
         // Verify low watermarks moved for all partitions
-        var newEarliestOffsets = await WaitForConditionAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> newEarliestOffsets = await WaitForConditionAsync(
             async () =>
             {
-                var offsets = await admin.ListOffsetsAsync([
+                IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                     new TopicPartitionOffsetSpec { TopicPartition = tp0, Spec = OffsetSpec.Earliest },
                     new TopicPartitionOffsetSpec { TopicPartition = tp1, Spec = OffsetSpec.Earliest },
                     new TopicPartitionOffsetSpec { TopicPartition = tp2, Spec = OffsetSpec.Earliest }
@@ -367,7 +367,7 @@ public class DeleteRecordsTests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(newEarliestOffsets[tp2].Offset).IsGreaterThanOrEqualTo(4);
 
         // High watermarks should remain unchanged
-        var highOffsets = await admin.ListOffsetsAsync([
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> highOffsets = await admin.ListOffsetsAsync([
             new TopicPartitionOffsetSpec { TopicPartition = tp0, Spec = OffsetSpec.Latest },
             new TopicPartitionOffsetSpec { TopicPartition = tp1, Spec = OffsetSpec.Latest },
             new TopicPartitionOffsetSpec { TopicPartition = tp2, Spec = OffsetSpec.Latest }

@@ -25,7 +25,7 @@ public class ConsumerLagBenchmarks
         ]);
 
         var concrete = (KafkaConsumer<byte[], byte[]>)_consumer;
-        var fetchBufferEpoch = (int)typeof(KafkaConsumer<byte[], byte[]>)
+        int fetchBufferEpoch = (int)typeof(KafkaConsumer<byte[], byte[]>)
             .GetField("_fetchBufferEpoch", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(concrete)!;
         typeof(KafkaConsumer<byte[], byte[]>)

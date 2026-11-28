@@ -18,19 +18,19 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     [Test]
     public async Task ProtobufSerializer_ExplicitSchemaId_RoundTrips(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
         });
-        var schemaId = await registryClient.RegisterSchemaAsync($"{topic}-value", new Schema
+        int schemaId = await registryClient.RegisterSchemaAsync($"{topic}-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = TestPerson.Descriptor.File.SerializedData.ToBase64()
         }, cancellationToken);
         var person = new TestPerson { Id = 71, Name = "Explicit ID", Email = "id@example.com" };
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient, new ProtobufSerializerConfig
             {
@@ -40,7 +40,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "explicit", person, cancellationToken);
 
-        var consumed = await ConsumeOneAsync(topic, registryClient);
+        TestPerson consumed = await ConsumeOneAsync(topic, registryClient);
 
         await Assert.That(consumed.Id).IsEqualTo(person.Id);
         await Assert.That(consumed.Name).IsEqualTo(person.Name);
@@ -49,14 +49,14 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     [Test]
     public async Task ProtobufSerializer_GuidHeader_RoundTrips(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
         });
         var person = new TestPerson { Id = 72, Name = "GUID", Email = "guid@example.com" };
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient, new ProtobufSerializerConfig
             {
@@ -66,7 +66,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             .BuildAsync(cancellationToken);
         await producer.ProduceAsync(topic, "guid", person, cancellationToken);
 
-        var consumed = await ConsumeOneAsync(
+        TestPerson consumed = await ConsumeOneAsync(
             topic,
             registryClient,
             new ProtobufDeserializerConfig
@@ -83,7 +83,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     [Test]
     public async Task ProtobufSerializer_ProduceAndConsume_RoundTrips(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -97,7 +97,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Email = "test@example.com"
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -110,7 +110,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Value = person
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestPerson>()
+        await using IKafkaConsumer<string, TestPerson> consumer = await Kafka.CreateConsumer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"proto-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -122,7 +122,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestPerson? consumed = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestPerson> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed = msg.Value;
             break;
@@ -137,7 +137,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     [Test]
     public async Task ProtobufSerializer_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         const int messageCount = 10;
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -145,13 +145,13 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Url = testInfra.RegistryUrl
         });
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, TestPerson>
             {
@@ -168,7 +168,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestPerson>()
+        await using IKafkaConsumer<string, TestPerson> consumer = await Kafka.CreateConsumer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"proto-multi-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -180,7 +180,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         var consumedPersons = new List<TestPerson>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestPerson> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedPersons.Add(msg.Value!);
             if (consumedPersons.Count >= messageCount)
@@ -191,9 +191,9 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
 
         await Assert.That(consumedPersons).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var person = consumedPersons.First(p => p.Id == i);
+            TestPerson person = consumedPersons.First(p => p.Id == i);
             await Assert.That(person.Name).IsEqualTo($"Person {i}");
             await Assert.That(person.Email).IsEqualTo($"person{i}@example.com");
         }
@@ -202,7 +202,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
     [Test]
     public async Task ProtobufSerializer_RegistersSchemaInRegistry(CancellationToken cancellationToken)
     {
-        var topic = $"proto-schema-test-{Guid.NewGuid():N}";
+        string topic = $"proto-schema-test-{Guid.NewGuid():N}";
         await testInfra.CreateTopicAsync(topic);
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -210,7 +210,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Url = testInfra.RegistryUrl
         });
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -223,14 +223,14 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Value = new TestPerson { Id = 1, Name = "Schema Test", Email = "schema@test.com" }
         }, CancellationToken.None);
 
-        var subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
+        IReadOnlyList<string> subjects = await registryClient.GetAllSubjectsAsync(cancellationToken);
         await Assert.That(subjects).Contains($"{topic}-value");
     }
 
     [Test]
     public async Task ProtobufSerializer_DefaultFields_HandledCorrectly(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -245,7 +245,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Email = ""
         };
 
-        await using var producer = await Kafka.CreateProducer<string, TestPerson>()
+        await using IKafkaProducer<string, TestPerson> producer = await Kafka.CreateProducer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .UseProtobufSchemaRegistry(registryClient)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -258,7 +258,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
             Value = person
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, TestPerson>()
+        await using IKafkaConsumer<string, TestPerson> consumer = await Kafka.CreateConsumer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"proto-default-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -270,7 +270,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         TestPerson? consumed = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestPerson> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed = msg.Value;
             break;
@@ -287,7 +287,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         ISchemaRegistryClient registryClient,
         ProtobufDeserializerConfig? config = null)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, TestPerson>()
+        await using IKafkaConsumer<string, TestPerson> consumer = await Kafka.CreateConsumer<string, TestPerson>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"proto-identity-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -297,7 +297,7 @@ public sealed class ProtobufSerializerIntegrationTests(KafkaWithAssociationSchem
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, TestPerson> message in consumer.ConsumeAsync(cts.Token))
         {
             return message.Value!;
         }

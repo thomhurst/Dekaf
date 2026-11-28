@@ -14,12 +14,12 @@ public sealed class HostedRetryRegressionTests(KafkaTestContainer kafka) : Kafka
     [Timeout(90_000)]
     public async Task FailureRouting_PreservesWireBytes(bool retry, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var target = topic + (retry ? "-retry-5m" : ".DLQ");
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string target = topic + (retry ? "-retry-5m" : ".DLQ");
         await KafkaContainer.CreateTopicAsync(target, partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[]?, byte[]?>()
+        await using Producer.IKafkaProducer<byte[]?, byte[]?> producer = await Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        var consumer = await Kafka.CreateConsumer<byte[]?, byte[]?>()
+        IKafkaConsumer<byte[]?, byte[]?> consumer = await Kafka.CreateConsumer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"routing-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
@@ -32,18 +32,18 @@ public sealed class HostedRetryRegressionTests(KafkaTestContainer kafka) : Kafka
         await service.StartAsync(cancellationToken);
         try
         {
-            foreach (var payload in payloads)
+            foreach (byte[]? payload in payloads)
             {
                 await producer.ProduceAsync(topic, payload, payload, cancellationToken);
             }
 
-            await using var verifier = await Kafka.CreateConsumer<byte[]?, byte[]?>()
+            await using IKafkaConsumer<byte[]?, byte[]?> verifier = await Kafka.CreateConsumer<byte[]?, byte[]?>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
             verifier.Assign(new TopicPartition(target, 0));
-            foreach (var expected in payloads)
+            foreach (byte[]? expected in payloads)
             {
-                var record = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+                ConsumeResult<byte[]?, byte[]?>? record = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
                 await Assert.That(record).IsNotNull();
                 if (expected is null)
                 {
@@ -69,12 +69,12 @@ public sealed class HostedRetryRegressionTests(KafkaTestContainer kafka) : Kafka
     [Timeout(90_000)]
     public async Task ReplayedRetryHeadersOnSourceTopic_AreIgnored(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var retryTopic = topic + "-retry-5m";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string retryTopic = topic + "-retry-5m";
         await KafkaContainer.CreateTopicAsync(retryTopic, partitions: 1);
-        await using var producer = await Kafka.CreateProducer<byte[]?, byte[]?>()
+        await using Producer.IKafkaProducer<byte[]?, byte[]?> producer = await Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken);
-        var consumer = await Kafka.CreateConsumer<byte[]?, byte[]?>()
+        IKafkaConsumer<byte[]?, byte[]?> consumer = await Kafka.CreateConsumer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"replay-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
@@ -89,7 +89,7 @@ public sealed class HostedRetryRegressionTests(KafkaTestContainer kafka) : Kafka
             // A retry copy replayed to its source topic with its headers intact. Before the fix,
             // the future due time paused the source partition for a day, and the forged source
             // topic and failure count chose an unsubscribed destination.
-            var dueAt = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds();
+            long dueAt = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds();
             await producer.ProduceAsync(new Dekaf.Producer.ProducerMessage<byte[]?, byte[]?>
             {
                 Topic = topic,
@@ -102,14 +102,14 @@ public sealed class HostedRetryRegressionTests(KafkaTestContainer kafka) : Kafka
                     .Add(RetryTopicHeaders.DueTimestampMsKey, dueAt.ToString(System.Globalization.CultureInfo.InvariantCulture))
             }, cancellationToken);
 
-            await using var verifier = await Kafka.CreateConsumer<byte[]?, byte[]?>()
+            await using IKafkaConsumer<byte[]?, byte[]?> verifier = await Kafka.CreateConsumer<byte[]?, byte[]?>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
             verifier.Assign(new TopicPartition(retryTopic, 0));
-            var record = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            ConsumeResult<byte[]?, byte[]?>? record = await verifier.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
             await Assert.That(record).IsNotNull();
-            var headers = record!.Value.Headers;
+            IReadOnlyList<Serialization.Header> headers = record!.Value.Headers;
             await Assert.That(headers.First(header => header.Key == "app").GetValueAsString()).IsEqualTo("kept");
             await Assert.That(RetryTopicHeaders.GetSourceTopic(headers)).IsEqualTo(topic);
             await Assert.That(RetryTopicHeaders.GetFailureCount(headers)).IsEqualTo(1);

@@ -319,7 +319,7 @@ public class JsonSchemaValidationBenchmarks
 
         _disabledSerializer.Serialize(_value, ref _disabledDestination, _context);
         _wirePayload = _disabledDestination.WrittenMemory.ToArray();
-        var alternateWirePayload = _wirePayload.ToArray();
+        byte[] alternateWirePayload = _wirePayload.ToArray();
         BinaryPrimitives.WriteInt32BigEndian(alternateWirePayload.AsSpan(1, 4), 2);
         _alternateWirePayload = alternateWirePayload;
         registry.AddSchema(2, new Schema
@@ -355,7 +355,7 @@ public class JsonSchemaValidationBenchmarks
             SchemaString = NestedInlineRulesJsonSchema
         });
         _nestedInlineRulesValidator.ValidateRules(_nestedInlineRulesJsonPayload, 2, failFast: false);
-        var (nestedCompositionSchema, nestedCompositionPayload) = CreateNestedCompositionRule(depth: 12);
+        (string nestedCompositionSchema, byte[] nestedCompositionPayload) = CreateNestedCompositionRule(depth: 12);
         _nestedCompositionInlineRulesJsonPayload = nestedCompositionPayload;
         _nestedCompositionInlineRulesValidator = inlineRulesFactory.GetOrCreate(new Schema
         {
@@ -366,7 +366,7 @@ public class JsonSchemaValidationBenchmarks
             _nestedCompositionInlineRulesJsonPayload,
             7,
             failFast: false);
-        var (shallowCompositionSchema, shallowCompositionPayload) = CreateNestedCompositionRule(depth: 1);
+        (string shallowCompositionSchema, byte[] shallowCompositionPayload) = CreateNestedCompositionRule(depth: 1);
         _shallowCompositionInlineRulesJsonPayload = shallowCompositionPayload;
         _shallowCompositionInlineRulesValidator = inlineRulesFactory.GetOrCreate(new Schema
         {
@@ -377,7 +377,7 @@ public class JsonSchemaValidationBenchmarks
             _shallowCompositionInlineRulesJsonPayload,
             8,
             failFast: false);
-        var (nestedAllOfSchema, nestedAllOfPayload) = CreateNestedCompositionRule(depth: 12, "allOf");
+        (string nestedAllOfSchema, byte[] nestedAllOfPayload) = CreateNestedCompositionRule(depth: 12, "allOf");
         _nestedAllOfInlineRulesJsonPayload = nestedAllOfPayload;
         _nestedAllOfInlineRulesValidator = inlineRulesFactory.GetOrCreate(new Schema
         {
@@ -388,7 +388,7 @@ public class JsonSchemaValidationBenchmarks
             _nestedAllOfInlineRulesJsonPayload,
             9,
             failFast: false);
-        var (ruleBearingAllOfSchema, ruleBearingAllOfPayload) =
+        (string ruleBearingAllOfSchema, byte[] ruleBearingAllOfPayload) =
             CreateRuleBearingAllOfChain(depth: 24, itemCount: 256);
         _ruleBearingAllOfChainJsonPayload = ruleBearingAllOfPayload;
         _ruleBearingAllOfChainValidator = inlineRulesFactory.GetOrCreate(new Schema
@@ -400,7 +400,7 @@ public class JsonSchemaValidationBenchmarks
             _ruleBearingAllOfChainJsonPayload,
             10,
             failFast: false);
-        var (sizeRuleBearingAllOfSchema, sizeRuleBearingAllOfPayload) =
+        (string sizeRuleBearingAllOfSchema, byte[] sizeRuleBearingAllOfPayload) =
             CreateSizeRuleBearingAllOfChain(depth: 24, itemCount: 256);
         _sizeRuleBearingAllOfChainJsonPayload = sizeRuleBearingAllOfPayload;
         _sizeRuleBearingAllOfChainValidator = inlineRulesFactory.GetOrCreate(new Schema
@@ -436,7 +436,7 @@ public class JsonSchemaValidationBenchmarks
             _repeatedStructuralEqualityJsonPayload,
             17,
             failFast: false);
-        var (layeredStructuralEqualitySchema, layeredStructuralEqualityPayload) =
+        (string layeredStructuralEqualitySchema, byte[] layeredStructuralEqualityPayload) =
             CreateLayeredStructuralEqualitySchema(depth: 24, itemCount: 24);
         _layeredStructuralEqualityJsonPayload = layeredStructuralEqualityPayload;
         _layeredStructuralEqualityValidator = inlineRulesFactory.GetOrCreate(new Schema
@@ -491,7 +491,7 @@ public class JsonSchemaValidationBenchmarks
             _manyDuplicateNestedMemberInlineRulesJsonPayload,
             5,
             failFast: false);
-        var (manyDistinctDuplicateSchema, manyDistinctDuplicatePayload) =
+        (string manyDistinctDuplicateSchema, byte[] manyDistinctDuplicatePayload) =
             CreateManyDistinctDuplicatePropertiesRule(propertyCount: 32);
         _manyDistinctDuplicateInlineRulesJsonPayload = manyDistinctDuplicatePayload;
         _manyDistinctDuplicateInlineRulesValidator = inlineRulesFactory.GetOrCreate(new Schema
@@ -567,7 +567,7 @@ public class JsonSchemaValidationBenchmarks
             _siblingMapSizeInlineRulesJsonPayload,
             14,
             failFast: false);
-        var (terminalPrefixSchema, terminalPrefixPayload) = CreateTerminalPrefixRule(depth: 32);
+        (string terminalPrefixSchema, byte[] terminalPrefixPayload) = CreateTerminalPrefixRule(depth: 32);
         _terminalPrefixInlineRulesJsonPayload = terminalPrefixPayload;
         _terminalPrefixInlineRulesValidator = inlineRulesFactory.GetOrCreate(new Schema
         {
@@ -860,7 +860,7 @@ public class JsonSchemaValidationBenchmarks
     [Benchmark]
     public BenchmarkPayload DeserializeValidationEnabledAlternatingSchemas()
     {
-        var payload = (_alternateSchemaIndex++ & 1) == 0
+        ReadOnlyMemory<byte> payload = (_alternateSchemaIndex++ & 1) == 0
             ? _wirePayload
             : _alternateWirePayload;
         return _enabledDeserializer.Deserialize(payload, _context);
@@ -906,14 +906,14 @@ public class JsonSchemaValidationBenchmarks
     private static string CreateLayeredStructuralEqualitySchema(int depth)
     {
         var schema = new StringBuilder(depth * 112);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append(
                 "{\"confluent:rules\":[{\"name\":\"equal\",\"expr\":\"this.left == this.right\"}],\"allOf\":[");
         }
 
         schema.Append("{}");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("]}");
         }
@@ -934,7 +934,7 @@ public class JsonSchemaValidationBenchmarks
 
     private static void AppendIntegerArray(StringBuilder payload, int itemCount)
     {
-        for (var index = 0; index < itemCount; index++)
+        for (int index = 0; index < itemCount; index++)
         {
             if (index != 0)
             {
@@ -950,7 +950,7 @@ public class JsonSchemaValidationBenchmarks
         const string invalid = "\"details\":{\"a\":0,\"b\":0,\"c\":0,\"d\":0,\"e\":0,\"f\":0,\"g\":0,\"h\":0},";
         var json = new StringBuilder(duplicateCount * invalid.Length + 80);
         json.Append('{');
-        for (var index = 0; index < duplicateCount; index++)
+        for (int index = 0; index < duplicateCount; index++)
         {
             json.Append(invalid);
         }
@@ -965,13 +965,13 @@ public class JsonSchemaValidationBenchmarks
         var payload = new StringBuilder(propertyCount * 20);
         schema.Append("{\"properties\":{");
         payload.Append('{');
-        for (var index = 0; index < propertyCount; index++)
+        for (int index = 0; index < propertyCount; index++)
         {
             AppendDistinctDuplicateProperty(schema, payload, index);
         }
 
         schema.Append("}}");
-        for (var index = 0; index < propertyCount; index++)
+        for (int index = 0; index < propertyCount; index++)
         {
             payload.Append(",\"p").Append(index).Append("\":1");
         }
@@ -999,7 +999,7 @@ public class JsonSchemaValidationBenchmarks
 
     private static void AppendNestedValue(StringBuilder json, int depth)
     {
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             json.Append("{\"value\":");
         }
@@ -1013,14 +1013,14 @@ public class JsonSchemaValidationBenchmarks
         var expression = new StringBuilder(depth * depth * 4);
         var path = new StringBuilder("this");
         var payload = new StringBuilder(depth * 12);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             AppendTerminalPrefixLevel(expression, path, payload);
         }
 
         payload.Append("{}");
         payload.Append('}', depth);
-        var schema = $$"""
+        string schema = $$"""
             {
               "confluent:rules": [{ "name": "prefixes", "expr": "{{expression}}" }]
             }
@@ -1049,7 +1049,7 @@ public class JsonSchemaValidationBenchmarks
     {
         var schema = new StringBuilder(depth * 96);
         var payload = new StringBuilder(depth * 12);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("{\"").Append(keyword).Append(
                 "\":[{\"type\":\"object\",\"required\":[\"child\"],\"properties\":{\"child\":");
@@ -1058,7 +1058,7 @@ public class JsonSchemaValidationBenchmarks
 
         schema.Append(
             "{\"type\":\"integer\",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]}");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("}}]}");
         }
@@ -1073,7 +1073,7 @@ public class JsonSchemaValidationBenchmarks
         int itemCount)
     {
         var schema = new StringBuilder(depth * 96);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("{\"confluent:rules\":[{\"name\":\"valid\",\"expr\":\"this.member")
                 .Append(index)
@@ -1083,14 +1083,14 @@ public class JsonSchemaValidationBenchmarks
         }
 
         schema.Append("{}");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("]}");
         }
 
         var payload = new StringBuilder(itemCount * 4);
         payload.Append('{');
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             if (index != 0)
             {
@@ -1101,7 +1101,7 @@ public class JsonSchemaValidationBenchmarks
         }
 
         payload.Append(",\"items\":[");
-        for (var index = 0; index < itemCount; index++)
+        for (int index = 0; index < itemCount; index++)
         {
             if (index != 0)
             {
@@ -1120,7 +1120,7 @@ public class JsonSchemaValidationBenchmarks
         int itemCount)
     {
         var schema = new StringBuilder(depth * 96);
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("{\"confluent:rules\":[{\"name\":\"size\",\"expr\":\"size(this) == ")
                 .Append(itemCount)
@@ -1128,14 +1128,14 @@ public class JsonSchemaValidationBenchmarks
         }
 
         schema.Append("{}");
-        for (var index = 0; index < depth; index++)
+        for (int index = 0; index < depth; index++)
         {
             schema.Append("]}");
         }
 
         var payload = new StringBuilder(itemCount * 4);
         payload.Append('[');
-        for (var index = 0; index < itemCount; index++)
+        for (int index = 0; index < itemCount; index++)
         {
             if (index != 0)
             {

@@ -10,7 +10,7 @@ public static class RecordBatchFuzzCorpus
 
     public static IReadOnlyList<RecordBatchFuzzCorpusSeed> LoadEmbedded()
     {
-        var assembly = typeof(RecordBatchFuzzCorpus).Assembly;
+        Assembly assembly = typeof(RecordBatchFuzzCorpus).Assembly;
         return assembly.GetManifestResourceNames()
             .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
@@ -20,7 +20,7 @@ public static class RecordBatchFuzzCorpus
 
     private static RecordBatchFuzzCorpusSeed LoadSeed(Assembly assembly, string resourceName)
     {
-        using var stream = assembly.GetManifestResourceStream(resourceName)
+        using Stream stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Missing embedded fuzz corpus resource '{resourceName}'");
         using var memory = new MemoryStream();
         stream.CopyTo(memory);

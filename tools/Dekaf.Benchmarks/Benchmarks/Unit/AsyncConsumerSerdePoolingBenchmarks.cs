@@ -49,14 +49,14 @@ public class AsyncConsumerSerdePoolingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var value = new byte[100];
+        byte[] value = new byte[100];
         _batchRecords = new Record[10][];
         _headerBatchRecords = new Record[10][];
-        for (var b = 0; b < _batchRecords.Length; b++)
+        for (int b = 0; b < _batchRecords.Length; b++)
         {
             var records = new Record[RecordsPerBatch];
             var headerRecords = new Record[RecordsPerBatch];
-            for (var i = 0; i < records.Length; i++)
+            for (int i = 0; i < records.Length; i++)
             {
                 records[i] = new Record
                 {
@@ -159,7 +159,7 @@ public class AsyncConsumerSerdePoolingBenchmarks
     private static async ValueTask ConsumeAllAsync(
         KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer)
     {
-        for (var i = 0; i < PollsPerIteration; i++)
+        for (int i = 0; i < PollsPerIteration; i++)
         {
             if (await consumer.ConsumeOneAsync(PollTimeout).ConfigureAwait(false) is null)
             {

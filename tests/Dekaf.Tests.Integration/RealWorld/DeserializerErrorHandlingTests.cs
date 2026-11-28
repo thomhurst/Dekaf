@@ -16,9 +16,9 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task RawBytes_ConsumedAsBytes_AlwaysSucceeds()
     {
         // Arrange - produce with string serializer, consume as byte[]
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-raw-bytes")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -32,7 +32,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act - consume as raw bytes (universal escape hatch)
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-raw-bytes")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -41,7 +41,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<byte[], byte[]>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert - raw bytes consumption should always succeed
         await Assert.That(result).IsNotNull();
@@ -54,9 +54,9 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task NullValue_Tombstone_ConsumedSuccessfully()
     {
         // Arrange - produce a tombstone (null value)
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string?>()
+        await using IKafkaProducer<string, string?> producer = await Kafka.CreateProducer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-tombstone")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -70,9 +70,9 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act - consume with null-safe deserializer
-        var nullSerde = Serializers.Null<string>();
+        ISerde<string?> nullSerde = Serializers.Null<string>();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string?>()
+        await using IKafkaConsumer<string, string?> consumer = await Kafka.CreateConsumer<string, string?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-tombstone")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -82,7 +82,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string?>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -94,11 +94,11 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task NullKey_ConsumedSuccessfully()
     {
         // Arrange - produce with null key
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var nullSerde = Serializers.Null<string>();
+        ISerde<string?> nullSerde = Serializers.Null<string>();
 
-        await using var producer = await Kafka.CreateProducer<string?, string>()
+        await using IKafkaProducer<string?, string> producer = await Kafka.CreateProducer<string?, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-null-key")
             .WithKeySerializer(nullSerde)
@@ -113,7 +113,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string?, string>()
+        await using IKafkaConsumer<string?, string> consumer = await Kafka.CreateConsumer<string?, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-null-key")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -123,7 +123,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string?, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -135,10 +135,10 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task StringValue_ConsumedAsBytes_PreservesData()
     {
         // Arrange - produce string, consume as bytes and verify round-trip
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const string originalValue = "round-trip-test-value";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-string-to-bytes")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -152,7 +152,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act - consume as bytes
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-string-to-bytes")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -161,11 +161,11 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<byte[], byte[]>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert - bytes should decode back to original string
         await Assert.That(result).IsNotNull();
-        var decodedValue = System.Text.Encoding.UTF8.GetString(result!.Value.Value);
+        string decodedValue = System.Text.Encoding.UTF8.GetString(result!.Value.Value);
         await Assert.That(decodedValue).IsEqualTo(originalValue);
     }
 
@@ -173,10 +173,10 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task IntValue_ConsumedAsBytes_PreservesBigEndianEncoding()
     {
         // Arrange - produce int, consume as bytes
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int originalValue = 42;
 
-        await using var producer = await Kafka.CreateProducer<string, int>()
+        await using IKafkaProducer<string, int> producer = await Kafka.CreateProducer<string, int>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-int-to-bytes")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -190,7 +190,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act - consume as raw bytes
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-int-to-bytes")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -199,13 +199,13 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<byte[], byte[]>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert - should be 4 bytes (big-endian int32)
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value.Length).IsEqualTo(4);
 
-        var decodedValue = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(result.Value.Value);
+        int decodedValue = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(result.Value.Value);
         await Assert.That(decodedValue).IsEqualTo(originalValue);
     }
 
@@ -213,9 +213,9 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
     public async Task EmptyBytes_ConsumedSuccessfully()
     {
         // Arrange - produce empty byte array
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, byte[]>()
+        await using IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-empty-bytes")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -229,7 +229,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         }, CancellationToken.None);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, byte[]>()
+        await using IKafkaConsumer<string, byte[]> consumer = await Kafka.CreateConsumer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-empty-bytes")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -238,7 +238,7 @@ public sealed class DeserializerErrorHandlingTests(KafkaTestContainer kafka) : K
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, byte[]>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         // Assert - empty array round-trip
         await Assert.That(result).IsNotNull();

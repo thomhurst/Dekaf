@@ -15,11 +15,11 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
     public async Task Transaction_MultipleTopicsAndPartitions_CommitsAtomically()
     {
         // Arrange - create two topics with different partition counts
-        var topic1 = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var topic2 = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var txnId = $"txn-multi-topic-{Guid.NewGuid():N}";
+        string topic1 = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic2 = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string txnId = $"txn-multi-topic-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -29,10 +29,10 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         await producer.InitTransactionsAsync();
 
         // Act - produce to both topics in a single transaction
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             // Write 3 messages to topic1
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -43,7 +43,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
             }
 
             // Write 3 messages to topic2
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -57,14 +57,14 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Assert - all messages visible on both topics with ReadCommitted
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-multi-topic-c1-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithIsolationLevel(IsolationLevel.ReadCommitted)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-multi-topic-c2-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -76,7 +76,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
 
         var topic1Messages = new List<ConsumeResult<string, string>>();
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer1.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts1.Token))
         {
             topic1Messages.Add(msg);
             if (topic1Messages.Count >= 3)
@@ -87,7 +87,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
 
         var topic2Messages = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
         {
             topic2Messages.Add(msg);
             if (topic2Messages.Count >= 3)
@@ -114,10 +114,10 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
     public async Task ReadCommitted_DoesNotSee_TimedOutTransactionMessages()
     {
         // Arrange - use a very short transaction timeout so the coordinator aborts
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-timeout-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-timeout-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithTransactionTimeout(TimeSpan.FromSeconds(5))
@@ -131,7 +131,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         // Let the transaction timeout expire so the coordinator aborts it.
         try
         {
-            await using (var txn = producer.BeginTransaction())
+            await using (ITransaction<string, string> txn = producer.BeginTransaction())
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -154,8 +154,8 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Produce a committed message with a fresh producer to verify the consumer works
-        var txnId2 = $"txn-timeout-verify-{Guid.NewGuid():N}";
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        string txnId2 = $"txn-timeout-verify-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId2)
             .WithAcks(Acks.All)
@@ -164,7 +164,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
 
         await producer2.InitTransactionsAsync();
 
-        await using (var txn2 = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer2.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -176,7 +176,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Assert - ReadCommitted consumer should only see the committed message, not the timed-out one
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-timeout-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -186,7 +186,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("committed-value");
@@ -196,10 +196,10 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
     public async Task ReadUncommitted_SeesMessages_FromOpenTransactions()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-uncommitted-open-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-uncommitted-open-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -209,7 +209,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         await producer.InitTransactionsAsync();
 
         // Start a transaction and produce a message but do NOT commit or abort yet
-        var txn = producer.BeginTransaction();
+        ITransaction<string, string> txn = producer.BeginTransaction();
         try
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
@@ -223,7 +223,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
             await producer.FlushWithTimeoutAsync();
 
             // Act - ReadUncommitted consumer should see the uncommitted message
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId($"txn-open-verify-{Guid.NewGuid():N}")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -233,7 +233,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
             consumer.Subscribe(topic);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+            ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
             // Assert - ReadUncommitted sees the message even though transaction is still open
             await Assert.That(consumed).IsNotNull();
@@ -251,10 +251,10 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
     public async Task Transaction_ProduceAfterAbort_NewTransactionSucceeds()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-abort-then-new-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-abort-then-new-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -264,7 +264,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         await producer.InitTransactionsAsync();
 
         // Act - first transaction: produce and abort
-        await using (var txn1 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn1 = producer.BeginTransaction())
         {
             await txn1.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -284,7 +284,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Act - second transaction after abort: produce and commit
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -304,7 +304,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Assert - ReadCommitted consumer sees only the committed messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-abort-new-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -316,7 +316,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -341,11 +341,11 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
     public async Task Transaction_LargeMessageCount_CommitsSuccessfully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var txnId = $"txn-large-batch-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string txnId = $"txn-large-batch-{Guid.NewGuid():N}";
         const int messageCount = 150;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -355,9 +355,9 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         await producer.InitTransactionsAsync();
 
         // Act - produce 150 messages in a single transaction
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
-            for (var i = 0; i < messageCount; i++)
+            for (int i = 0; i < messageCount; i++)
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -371,7 +371,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         }
 
         // Assert - all 150 messages are visible to ReadCommitted consumer
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-large-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -383,7 +383,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : Transact
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)

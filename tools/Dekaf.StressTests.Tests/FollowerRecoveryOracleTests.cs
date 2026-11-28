@@ -8,7 +8,7 @@ public class FollowerRecoveryOracleTests
     public async Task MatchingLeaderResponseRequiresTheRecordedFaultOffset()
     {
         var oracle = new FollowerRecoveryOracle([100]);
-        for (var i = 1; i < FollowerRecoveryOracle.FaultInterval; i++)
+        for (int i = 1; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             await Assert.That(oracle.ObserveFollowerData(0, 10, oracle.Epoch)).IsFalse();
         }
@@ -49,7 +49,7 @@ public class FollowerRecoveryOracleTests
     public async Task FaultStateIsIndependentAcrossPartitions()
     {
         var oracle = new FollowerRecoveryOracle([100, 100]);
-        for (var i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
+        for (int i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             oracle.ObserveFollowerData(0, 10, oracle.Epoch);
             oracle.ObserveFollowerData(1, 20, oracle.Epoch);
@@ -65,14 +65,14 @@ public class FollowerRecoveryOracleTests
     public async Task ConcurrentProgressRequiresEveryInterveningRecord()
     {
         var oracle = new FollowerRecoveryOracle([100]);
-        for (var i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
+        for (int i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             oracle.ObserveFollowerData(0, 10, oracle.Epoch);
         }
 
         oracle.ObserveLeaderResponse(0, 11, oracle.Epoch);
         await Assert.That(oracle.Snapshot().LeaderResponsesAfterVerifiedProgress).IsEqualTo(0);
-        for (var i = 0; i <= 10; i++)
+        for (int i = 0; i <= 10; i++)
         {
             oracle.RecordConsumed(0, i);
         }
@@ -85,8 +85,8 @@ public class FollowerRecoveryOracleTests
     public async Task SeekInvalidatesOldFaultsAndInFlightResponses()
     {
         var oracle = new FollowerRecoveryOracle([1]);
-        var oldEpoch = oracle.Epoch;
-        for (var i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
+        int oldEpoch = oracle.Epoch;
+        for (int i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             oracle.ObserveFollowerData(0, 0, oldEpoch);
         }
@@ -96,7 +96,7 @@ public class FollowerRecoveryOracleTests
         await Assert.That(oracle.ObserveFollowerData(0, 0, oracle.Epoch)).IsFalse();
         oracle.CompleteRewind();
         oracle.ObserveLeaderResponse(0, 1, oldEpoch);
-        for (var i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
+        for (int i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             oracle.ObserveFollowerData(0, 0, oracle.Epoch);
         }
@@ -109,7 +109,7 @@ public class FollowerRecoveryOracleTests
     public async Task PhaseBoundaryDoesNotCarryCanceledFaultExpectations()
     {
         var oracle = new FollowerRecoveryOracle([100]);
-        for (var i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
+        for (int i = 0; i < FollowerRecoveryOracle.FaultInterval; i++)
         {
             oracle.ObserveFollowerData(0, 10, oracle.Epoch);
         }

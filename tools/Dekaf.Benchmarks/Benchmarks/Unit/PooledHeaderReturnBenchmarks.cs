@@ -27,7 +27,7 @@ public class PooledHeaderReturnBenchmarks
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         _activity.TraceStateString = "vendor=value";
-        var headers = Diagnostics.TraceContextPropagator.InjectTraceContext(
+        Headers headers = Diagnostics.TraceContextPropagator.InjectTraceContext(
             new Headers(2),
             _activity)!;
         _traceparent = headers[0];
@@ -43,7 +43,7 @@ public class PooledHeaderReturnBenchmarks
     [Benchmark]
     public void ReturnTracedHeaders()
     {
-        var headers = ProducerContainerPools.Headers.Rent(2);
+        Header[] headers = ProducerContainerPools.Headers.Rent(2);
         headers[0] = _traceparent;
         headers[1] = _tracestate;
         RecordAccumulator.ReturnPooledHeaders(headers, 2);
@@ -52,7 +52,7 @@ public class PooledHeaderReturnBenchmarks
     [Benchmark]
     public void ReturnTracedHeadersAfterAppend()
     {
-        var headers = ProducerContainerPools.Headers.Rent(4);
+        Header[] headers = ProducerContainerPools.Headers.Rent(4);
         headers[0] = _serializerHeader;
         headers[1] = _traceparent;
         headers[2] = _tracestate;
@@ -69,8 +69,8 @@ public class PooledHeaderReturnBenchmarks
 
         KafkaProducer<string, string>.RentAndFillHeaders(
             _headers,
-            out var headers,
-            out var headerCount);
+            out Header[] headers,
+            out int headerCount);
         RecordAccumulator.ReturnPooledHeaders(headers, headerCount);
         return headerCount;
     }
@@ -84,8 +84,8 @@ public class PooledHeaderReturnBenchmarks
 
         KafkaProducer<string, string>.RentAndFillHeaders(
             _headers,
-            out var headers,
-            out var headerCount);
+            out Header[] headers,
+            out int headerCount);
         RecordAccumulator.ReturnPooledHeaders(headers, headerCount);
         return headerCount;
     }

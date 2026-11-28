@@ -36,14 +36,14 @@ public class SchemaRegistrySubjectCacheBenchmarks
     [Benchmark]
     public Schema CachedSubjectIdentity()
     {
-        _client.TryGetCachedSchema(42, "events", out var schema);
+        _client.TryGetCachedSchema(42, "events", out Schema schema);
         return schema;
     }
 
     [Benchmark]
     public Schema CachedGlobalIdentity()
     {
-        _client.TryGetCachedSchema(42, out var schema);
+        _client.TryGetCachedSchema(42, out Schema schema);
         return schema;
     }
 

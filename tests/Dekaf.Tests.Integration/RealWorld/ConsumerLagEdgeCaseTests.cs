@@ -16,15 +16,15 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Lag_DuringPause_LagGrowsWhilePaused()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -34,7 +34,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -43,9 +43,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         consumer.Assign(tp);
 
         // Consume 3 messages
-        var count = 0;
+        int count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             count++;
             if (count >= 3)
@@ -55,14 +55,14 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // Position should be 3
-        var positionBefore = consumer.GetPosition(tp);
+        long? positionBefore = consumer.GetPosition(tp);
         await Assert.That(positionBefore).IsEqualTo(3);
 
         // Pause the partition
         consumer.Pause(tp);
 
         // Produce more messages while paused
-        for (var i = 5; i < 15; i++)
+        for (int i = 5; i < 15; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -73,10 +73,10 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // Query watermarks - should show lag growing
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
         await Assert.That(watermarks.High).IsEqualTo(15);
 
-        var lag = watermarks.High - positionBefore!.Value;
+        long lag = watermarks.High - positionBefore!.Value;
         await Assert.That(lag).IsEqualTo(12); // 15 total - 3 consumed = 12 lag
 
         // Resume and consume rest
@@ -84,7 +84,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
 
         var remaining = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts2.Token))
         {
             remaining.Add(msg);
             if (remaining.Count >= 12)
@@ -96,24 +96,24 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(remaining).Count().IsEqualTo(12);
 
         // Lag should now be zero
-        var finalPosition = consumer.GetPosition(tp);
-        var finalWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
-        var finalLag = finalWatermarks.High - finalPosition!.Value;
+        long? finalPosition = consumer.GetPosition(tp);
+        WatermarkOffsets finalWatermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        long finalLag = finalWatermarks.High - finalPosition!.Value;
         await Assert.That(finalLag).IsEqualTo(0);
     }
 
     [Test]
     public async Task Lag_ConcurrentProduction_WatermarkUpdates()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial batch
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -123,7 +123,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -132,9 +132,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         consumer.Assign(tp);
 
         // Consume 5 messages
-        var consumed = 0;
+        int consumed = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed++;
             if (consumed >= 5)
@@ -144,7 +144,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // Produce 10 more while consumer is running
-        for (var i = 10; i < 20; i++)
+        for (int i = 10; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -155,28 +155,28 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // Check lag reflects new messages
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
-        var position = consumer.GetPosition(tp);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        long? position = consumer.GetPosition(tp);
 
         await Assert.That(watermarks.High).IsEqualTo(20);
         await Assert.That(position).IsEqualTo(5);
 
-        var lag = watermarks.High - position!.Value;
+        long lag = watermarks.High - position!.Value;
         await Assert.That(lag).IsEqualTo(15);
     }
 
     [Test]
     public async Task Lag_CommittedVsPosition_DifferentValues()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"lag-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"lag-commit-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -186,7 +186,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -196,9 +196,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         consumer.Subscribe(topic);
 
         // Consume 15 messages but only commit 10
-        var count = 0;
+        int count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             count++;
             if (count == 10)
@@ -213,9 +213,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         var tp = new TopicPartition(topic, 0);
-        var position = consumer.GetPosition(tp);
-        var committed = await consumer.GetCommittedOffsetAsync(tp);
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
+        long? position = consumer.GetPosition(tp);
+        long? committed = await consumer.GetCommittedOffsetAsync(tp);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(tp);
 
         // Position reflects actual consumption (15)
         await Assert.That(position).IsEqualTo(15);
@@ -224,20 +224,20 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(committed).IsEqualTo(10);
 
         // Position-based lag: 20 - 15 = 5
-        var positionLag = watermarks.High - position!.Value;
+        long positionLag = watermarks.High - position!.Value;
         await Assert.That(positionLag).IsEqualTo(5);
 
         // Committed-based lag: 20 - 10 = 10
-        var committedLag = watermarks.High - committed!.Value;
+        long committedLag = watermarks.High - committed!.Value;
         await Assert.That(committedLag).IsEqualTo(10);
     }
 
     [Test]
     public async Task Lag_EmptyPartition_LagIsZero()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -248,7 +248,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         // Retry watermark query — NotLeaderOrFollower is transient after topic creation
         // while partition leader election completes on the broker.
         WatermarkOffsets watermarks = default;
-        for (var attempt = 0; attempt < 5; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
         {
             try
             {
@@ -265,22 +265,22 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(watermarks.High).IsEqualTo(0);
 
         // Lag on empty partition = 0
-        var lag = watermarks.High - watermarks.Low;
+        long lag = watermarks.High - watermarks.Low;
         await Assert.That(lag).IsEqualTo(0);
     }
 
     [Test]
     public async Task Lag_MultiPartitionUnevenLoad_PerPartitionLagTracking()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce uneven amounts: p0=20, p1=5, p2=10
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -291,7 +291,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -302,7 +302,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -313,7 +313,7 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -325,9 +325,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
             new TopicPartition(topic, 2));
 
         // Consume 10 messages from p0 (leaving 10 lag)
-        var p0Count = 0;
+        int p0Count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Partition == 0)
             {
@@ -341,9 +341,9 @@ public sealed class ConsumerLagEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // Check per-partition watermarks
-        var wm0 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0));
-        var wm1 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 1));
-        var wm2 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 2));
+        WatermarkOffsets wm0 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0));
+        WatermarkOffsets wm1 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 1));
+        WatermarkOffsets wm2 = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 2));
 
         await Assert.That(wm0.High).IsEqualTo(20);
         await Assert.That(wm1.High).IsEqualTo(5);

@@ -34,9 +34,9 @@ public class ObjectPoolMigrationBenchmarks
         _reservoir = new ObjectPool<PooledItem, PooledItemPolicy>(Capacity);
         _tracked = new TrackedPool(Capacity);
 
-        var concurrentStackItem = _concurrentStack.Rent();
+        PooledItem concurrentStackItem = _concurrentStack.Rent();
         _concurrentStack.Return(concurrentStackItem);
-        var item = _reservoir.Rent();
+        PooledItem item = _reservoir.Rent();
         _reservoir.Return(item);
         _tracked.PreWarm(1);
     }
@@ -44,7 +44,7 @@ public class ObjectPoolMigrationBenchmarks
     [Benchmark(Baseline = true)]
     public PooledItem ConcurrentStack()
     {
-        var item = _concurrentStack.Rent();
+        PooledItem item = _concurrentStack.Rent();
         _concurrentStack.Return(item);
         return item;
     }
@@ -52,7 +52,7 @@ public class ObjectPoolMigrationBenchmarks
     [Benchmark]
     public PooledItem Reservoir()
     {
-        var item = _reservoir.Rent();
+        PooledItem item = _reservoir.Rent();
         _reservoir.Return(item);
         return item;
     }
@@ -60,7 +60,7 @@ public class ObjectPoolMigrationBenchmarks
     [Benchmark]
     public PooledItem DekafTrackedPool()
     {
-        var item = _tracked.Rent();
+        PooledItem item = _tracked.Rent();
         _tracked.Return(item);
         return item;
     }
@@ -74,7 +74,7 @@ public class ObjectPoolMigrationBenchmarks
 
         public PooledItem Rent()
         {
-            if (!_items.TryPop(out var item))
+            if (!_items.TryPop(out PooledItem? item))
             {
                 return new PooledItem();
             }
@@ -145,11 +145,11 @@ public class PoolHotPathBenchmarks
         _requestTimeout = new CancellationTokenSource();
         _pipeMemory = new PipeMemoryPool();
 
-        var source = _valueTaskSources.Rent();
+        PooledValueTaskSource<int> source = _valueTaskSources.Rent();
         source.SetResult(0);
         _ = source.Task.GetAwaiter().GetResult();
 
-        var pendingRequest = _pendingRequests.Rent();
+        PooledPendingRequest pendingRequest = _pendingRequests.Rent();
         _pendingRequests.Return(pendingRequest);
 
         _pipeMemory.Rent(4096).Dispose();
@@ -163,7 +163,7 @@ public class PoolHotPathBenchmarks
     [Benchmark]
     public int ValueTaskSourceRentCompleteReturn()
     {
-        var source = _valueTaskSources.Rent();
+        PooledValueTaskSource<int> source = _valueTaskSources.Rent();
         source.SetResult(42);
         return source.Task.GetAwaiter().GetResult();
     }
@@ -172,7 +172,7 @@ public class PoolHotPathBenchmarks
     public int PendingFetchDataRentReturn()
     {
         var data = PendingFetchData.Create("benchmark", 0, EmptyBatches);
-        var partitionIndex = data.PartitionIndex;
+        int partitionIndex = data.PartitionIndex;
         data.Dispose();
         return partitionIndex;
     }
@@ -181,7 +181,7 @@ public class PoolHotPathBenchmarks
     public int BatchArenaRentReturn()
     {
         var arena = BatchArena.RentOrCreate(ArenaCapacity);
-        var capacity = arena.Capacity;
+        int capacity = arena.Capacity;
         BatchArena.ReturnToPool(arena);
         return capacity;
     }
@@ -189,7 +189,7 @@ public class PoolHotPathBenchmarks
     [Benchmark]
     public int PendingRequestRentReturn()
     {
-        var request = _pendingRequests.Rent();
+        PooledPendingRequest request = _pendingRequests.Rent();
         _pendingRequests.Return(request);
         return _pendingRequests.ApproximateCount;
     }
@@ -201,11 +201,11 @@ public class PoolHotPathBenchmarks
     [Benchmark]
     public int PendingRequestTimeoutLifecycle()
     {
-        var request = _pendingRequests.Rent();
+        PooledPendingRequest request = _pendingRequests.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
         request.RegisterCancellation(_requestTimeout.Token);
         request.TryComplete(new PooledResponseBuffer(ResponseFrame, ResponseFrame.Length, isPooled: false));
-        var length = request.AsValueTask().GetAwaiter().GetResult().Length;
+        int length = request.AsValueTask().GetAwaiter().GetResult().Length;
         request.DisposeRegistration();
         _pendingRequests.Return(request);
         return length;
@@ -214,8 +214,8 @@ public class PoolHotPathBenchmarks
     [Benchmark]
     public int PipeMemoryOwnerRentReturn()
     {
-        var owner = _pipeMemory.Rent(4096);
-        var length = owner.Memory.Length;
+        System.Buffers.IMemoryOwner<byte> owner = _pipeMemory.Rent(4096);
+        int length = owner.Memory.Length;
         owner.Dispose();
         return length;
     }

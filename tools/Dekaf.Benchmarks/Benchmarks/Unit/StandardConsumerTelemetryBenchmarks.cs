@@ -31,7 +31,7 @@ public class StandardConsumerTelemetryBenchmarks
         BufferedConsumerHarness.InitializeForBufferedFastPath(_consumer, "telemetry", 0);
         if (Subscribed)
         {
-            var collector = BufferedConsumerHarness.GetPrivateField(_consumer, "_telemetryMetricCollector")!;
+            object collector = BufferedConsumerHarness.GetPrivateField(_consumer, "_telemetryMetricCollector")!;
             // Enable the new subscription on the candidate; the baseline has no standard recorder.
             collector.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)?
                 .Invoke(collector, [MetricPrefixes]);

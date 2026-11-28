@@ -21,10 +21,10 @@ internal static class TestWait
         int pollIntervalMs = 100,
         string? description = null)
     {
-        var startedAt = Stopwatch.GetTimestamp();
+        long startedAt = Stopwatch.GetTimestamp();
         while (!condition())
         {
-            var remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
+            TimeSpan remaining = timeout - Stopwatch.GetElapsedTime(startedAt);
             if (remaining <= TimeSpan.Zero)
             {
                 throw new TimeoutException(
@@ -52,7 +52,7 @@ internal static class TestWait
         Func<T, string>? formatObserved = null)
     {
         T result = default!;
-        for (var i = 0; i < maxRetries; i++)
+        for (int i = 0; i < maxRetries; i++)
         {
             await Task.Delay(initialDelayMs * (i + 1));
             result = await check();
@@ -62,7 +62,7 @@ internal static class TestWait
             }
         }
 
-        var observed = formatObserved is null ? result?.ToString() : formatObserved(result);
+        string? observed = formatObserved is null ? result?.ToString() : formatObserved(result);
         throw new TimeoutException(
             $"Condition not met after {maxRetries} checks" +
             $"{(description is null ? "" : $": {description}")}; last observed: {observed ?? "<null>"}");

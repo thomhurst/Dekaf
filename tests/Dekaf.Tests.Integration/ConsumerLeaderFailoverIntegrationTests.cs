@@ -17,15 +17,15 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     public async Task Consumer_PartitionLeaderHandoff_ContinuesWithoutSkippedOrDuplicateRecords(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        await using var consumer = await CreateConsumerAsync(scenarioCancellation.Token).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(scenarioCancellation.Token).ConfigureAwait(false);
         consumer.Assign(new TopicPartition(topic, 0));
 
         var firstConsumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var consumeTask = ConsumeSequenceAsync(consumer, firstConsumed, scenarioCancellation.Token);
+        Task<IReadOnlyList<ConsumeResult<string, string>>> consumeTask = ConsumeSequenceAsync(consumer, firstConsumed, scenarioCancellation.Token);
 
         try
         {
@@ -50,7 +50,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             stoppedBrokerId = null;
 
             await ProduceRangeAsync(topic, start: 100, count: 100, scenarioCancellation.Token).ConfigureAwait(false);
-            var consumed = await consumeTask.ConfigureAwait(false);
+            IReadOnlyList<ConsumeResult<string, string>> consumed = await consumeTask.ConfigureAwait(false);
             AssertCompleteSequence(consumed);
         }
         finally
@@ -68,26 +68,26 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     public async Task Consumer_ThreeBrokerRollingRestart_ContinuesWithoutSkippedOrDuplicateRecords(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        await using var consumer = await CreateConsumerAsync(scenarioCancellation.Token).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(scenarioCancellation.Token).ConfigureAwait(false);
         consumer.Assign(new TopicPartition(topic, 0));
 
         var firstConsumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var consumeTask = ConsumeSequenceAsync(consumer, firstConsumed, scenarioCancellation.Token);
+        Task<IReadOnlyList<ConsumeResult<string, string>>> consumeTask = ConsumeSequenceAsync(consumer, firstConsumed, scenarioCancellation.Token);
 
         try
         {
             await ProduceRangeAsync(topic, start: 0, count: 25, scenarioCancellation.Token).ConfigureAwait(false);
             await firstConsumed.Task.WaitAsync(scenarioCancellation.Token).ConfigureAwait(false);
 
-            var nextValue = 25;
-            for (var nodeId = 1; nodeId <= 3; nodeId++)
+            int nextValue = 25;
+            for (int nodeId = 1; nodeId <= 3; nodeId++)
             {
                 stoppedBrokerId = nodeId;
-                var leaderId = await kafka.GetPartitionLeaderIdAsync(topic, scenarioCancellation.Token)
+                int leaderId = await kafka.GetPartitionLeaderIdAsync(topic, scenarioCancellation.Token)
                     .ConfigureAwait(false);
                 await kafka.StopBrokerAsync(nodeId, scenarioCancellation.Token).ConfigureAwait(false);
                 if (leaderId == nodeId)
@@ -114,7 +114,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                     scenarioCancellation.Token)
                 .ConfigureAwait(false);
 
-            var consumed = await consumeTask.ConfigureAwait(false);
+            IReadOnlyList<ConsumeResult<string, string>> consumed = await consumeTask.ConfigureAwait(false);
             AssertCompleteSequence(consumed);
         }
         finally
@@ -144,12 +144,12 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         const int afterLeaderChange = 75;
         const int total = beforeLeaderChange + afterLeaderChange + 1;
 
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
         int? stoppedBrokerId = null;
         using var scenarioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddProvider(logs);
@@ -157,7 +157,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
 
         await ProduceRangeAsync(topic, start: 0, count: beforeLeaderChange, scenarioCancellation.Token).ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"leader-failover-lagging-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(autoOffsetReset)
@@ -220,7 +220,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             }
         }
 
-        for (var index = 0; index < total; index++)
+        for (int index = 0; index < total; index++)
         {
             if (consumed[index].Offset != index || consumed[index].Value != index.ToString())
             {
@@ -230,7 +230,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             }
         }
 
-        var truncationReports = logs.Entries
+        string[] truncationReports = logs.Entries
             .Where(static entry => entry.Message.Contains("Log truncation detected", StringComparison.Ordinal))
             .Select(static entry => entry.Message)
             .ToArray();
@@ -249,7 +249,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     {
         while (consumed.Count < count)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cancellationToken)
                 .ConfigureAwait(false);
             if (result is not null)
             {
@@ -297,7 +297,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         int count,
         CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"leader-failover-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -308,7 +308,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        for (var value = start; value < start + count; value++)
+        for (int value = start; value < start + count; value++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -330,7 +330,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         var results = new List<ConsumeResult<string, string>>(MessageCount);
         while (results.Count < MessageCount)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cancellationToken)
                 .ConfigureAwait(false);
             if (result is null)
             {
@@ -351,9 +351,9 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             throw new InvalidOperationException($"Expected {MessageCount} records, actual {consumed.Count}.");
         }
 
-        for (var index = 0; index < MessageCount; index++)
+        for (int index = 0; index < MessageCount; index++)
         {
-            var result = consumed[index];
+            ConsumeResult<string, string> result = consumed[index];
             if (result.Offset != index)
             {
                 throw new InvalidOperationException(
@@ -361,7 +361,7 @@ public sealed class ConsumerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                     $"Actual offsets: [{string.Join(", ", consumed.Select(static item => item.Offset))}]");
             }
 
-            var expectedValue = index.ToString();
+            string expectedValue = index.ToString();
             if (result.Value != expectedValue)
             {
                 throw new InvalidOperationException(

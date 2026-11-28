@@ -22,16 +22,16 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
     public async Task Producer_AcksAll_IsrBelowMinInsync_RetriesUntilDeliveryTimeout(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
         await WarmUpReplicationAsync(topic, cancellationToken).ConfigureAwait(false);
         var stoppedBrokers = new List<int>(1);
         var logClock = Stopwatch.StartNew();
         var timeline = new ConcurrentQueue<string>();
         using var logs = new CapturingLoggerProvider(entry => timeline.Enqueue(
             $"{logClock.ElapsedMilliseconds,6} ms {entry.LogLevel} {entry.CategoryName}: {entry.Message}"));
-        using var loggerFactory = CreateLoggerFactory(logs);
+        using ILoggerFactory loggerFactory = CreateLoggerFactory(logs);
 
-        await using var producer = await CreateProducerAsync(
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(
                 Acks.All,
                 enableIdempotence: true,
                 deliveryTimeout: TimeSpan.FromSeconds(4),
@@ -63,12 +63,12 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
 
             ((IProducerDiagnostics)producer).ResetProduceRequestDiagnostics();
             var stopwatch = Stopwatch.StartNew();
-            var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
                 await ProduceAsync(producer, topic, 2, cancellationToken).ConfigureAwait(false));
             stopwatch.Stop();
 
-            var diagnostics = ((IProducerDiagnostics)producer).GetDeliveryDiagnosticsSnapshot();
-            var replicaError = GetReplicaError(logs);
+            ProducerDeliveryDiagnosticsSnapshot diagnostics = ((IProducerDiagnostics)producer).GetDeliveryDiagnosticsSnapshot();
+            ErrorCode? replicaError = GetReplicaError(logs);
             await Assert.That(initial.Offset).IsEqualTo(1);
             await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Delivery);
             await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromSeconds(4));
@@ -88,10 +88,10 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
     public async Task Producer_AcksAll_IsrRecovers_RetriesSucceedWithoutLossOrDuplicates(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
         var stoppedBrokers = new List<int>(1);
 
-        await using var producer = await CreateProducerAsync(
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(
                 Acks.All,
                 enableIdempotence: true,
                 deliveryTimeout: TimeSpan.FromSeconds(45),
@@ -101,7 +101,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         try
         {
             var acknowledgements = new List<RecordMetadata>(InitialMessageCount + RecoveryMessageCount);
-            for (var value = 0; value < InitialMessageCount; value++)
+            for (int value = 0; value < InitialMessageCount; value++)
             {
                 acknowledgements.Add(
                     await ProduceAsync(producer, topic, value, cancellationToken).ConfigureAwait(false));
@@ -112,7 +112,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
             diagnostics.ResetProduceRequestDiagnostics();
 
             var pending = new Task<RecordMetadata>[RecoveryMessageCount];
-            for (var index = 0; index < pending.Length; index++)
+            for (int index = 0; index < pending.Length; index++)
             {
                 pending[index] = ProduceAsync(
                         producer,
@@ -146,10 +146,10 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
     [Timeout(180_000)]
     public async Task Producer_AcksLeader_UnaffectedByIsrShrink(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync(minInSyncReplicas: 3).ConfigureAwait(false);
         var stoppedBrokers = new List<int>(1);
 
-        await using var producer = await CreateProducerAsync(
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(
                 Acks.Leader,
                 enableIdempotence: false,
                 deliveryTimeout: TimeSpan.FromSeconds(15),
@@ -158,9 +158,9 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
 
         try
         {
-            var initial = await ProduceAsync(producer, topic, 0, cancellationToken).ConfigureAwait(false);
+            RecordMetadata initial = await ProduceAsync(producer, topic, 0, cancellationToken).ConfigureAwait(false);
             await StopFollowerAsync(topic, stoppedBrokers, cancellationToken).ConfigureAwait(false);
-            var duringOutage = await ProduceAsync(producer, topic, 1, cancellationToken).ConfigureAwait(false);
+            RecordMetadata duringOutage = await ProduceAsync(producer, topic, 1, cancellationToken).ConfigureAwait(false);
 
             await Assert.That(initial.Offset).IsEqualTo(0);
             // The producer is non-idempotent with a 2s request timeout: a slow leader during
@@ -189,14 +189,14 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
     /// </remarks>
     private async Task WarmUpReplicationAsync(string topic, CancellationToken cancellationToken)
     {
-        await using var producer = await CreateProducerAsync(
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(
                 Acks.All,
                 enableIdempotence: true,
                 deliveryTimeout: TimeSpan.FromSeconds(60),
                 cancellationToken,
                 requestTimeout: TimeSpan.FromSeconds(30))
             .ConfigureAwait(false);
-        var warmUp = await ProduceAsync(producer, topic, 0, cancellationToken).ConfigureAwait(false);
+        RecordMetadata warmUp = await ProduceAsync(producer, topic, 0, cancellationToken).ConfigureAwait(false);
         if (warmUp.Offset != 0)
         {
             throw new InvalidOperationException($"Warm-up record landed at offset {warmUp.Offset}.");
@@ -232,7 +232,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         int value,
         CancellationToken cancellationToken)
     {
-        var payload = value.ToString();
+        string payload = value.ToString();
         return producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -260,7 +260,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
             return;
         }
 
-        var brokersToStart = stoppedBrokers.ToArray();
+        int[] brokersToStart = stoppedBrokers.ToArray();
         await kafka.StartBrokersAsync(brokersToStart, CancellationToken.None).ConfigureAwait(false);
         stoppedBrokers.Clear();
         await kafka.WaitForInSyncReplicasAsync(topic, 3, CancellationToken.None).ConfigureAwait(false);
@@ -271,7 +271,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
+        long deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
         while (!condition())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -286,9 +286,9 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
 
     private static ErrorCode? GetReplicaError(CapturingLoggerProvider logs)
     {
-        foreach (var entry in logs.Entries)
+        foreach (CapturedLogEntry entry in logs.Entries)
         {
-            if (entry.TryGetProperty<ErrorCode>("ErrorCode", out var errorCode)
+            if (entry.TryGetProperty<ErrorCode>("ErrorCode", out ErrorCode errorCode)
                 && errorCode is ErrorCode.NotEnoughReplicas or ErrorCode.NotEnoughReplicasAfterAppend)
             {
                 return errorCode;
@@ -307,7 +307,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
 
     private static void AssertAcknowledgementSequence(IReadOnlyList<RecordMetadata> acknowledgements)
     {
-        for (var index = 0; index < acknowledgements.Count; index++)
+        for (int index = 0; index < acknowledgements.Count; index++)
         {
             if (acknowledgements[index].Offset != index)
             {
@@ -322,7 +322,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
         int expectedCount,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"min-isr-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -330,9 +330,9 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
             .ConfigureAwait(false);
         consumer.Assign(new TopicPartition(topic, 0));
 
-        for (var index = 0; index < expectedCount; index++)
+        for (int index = 0; index < expectedCount; index++)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
             if (result is null || result.Value.Offset != index || result.Value.Value != index.ToString())
             {
@@ -341,7 +341,7 @@ public sealed class ProducerMinInSyncReplicasIntegrationTests(RackAwareKafkaCont
             }
         }
 
-        var extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+        ConsumeResult<string, string>? extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
             .ConfigureAwait(false);
         if (extra is not null)
         {

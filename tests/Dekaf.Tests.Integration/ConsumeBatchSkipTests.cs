@@ -19,12 +19,12 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task SkippingOnePartition_StillDeliversOtherPartition(
         bool raw, bool prefetch, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        await using var producer = await CreateProducerAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
         await ProduceAsync(producer, topic, partition: 0, start: 0, count: 3);
         await ProduceAsync(producer, topic, partition: 1, start: 0, count: 3);
 
-        await using var consumer = await CreateConsumerAsync(prefetch);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(prefetch);
         consumer.Assign(new TopicPartition(topic, 0), new TopicPartition(topic, 1));
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 1, 0));
@@ -32,9 +32,9 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cancellation.CancelAfter(TimeSpan.FromSeconds(60));
         var partition1Offsets = new List<long>();
-        var partition0Skips = 0;
-        var producedMore = false;
-        await foreach (var batch in Batches(consumer, raw, cancellation.Token))
+        int partition0Skips = 0;
+        bool producedMore = false;
+        await foreach (BatchView batch in Batches(consumer, raw, cancellation.Token))
         {
             if (batch.Partition == 0)
             {
@@ -69,19 +69,19 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task SkippedRecords_AreRedeliveredExactlyOnceInOrder(
         bool raw, bool prefetch, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await CreateProducerAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
         await ProduceAsync(producer, topic, partition: 0, start: 0, count: 6);
 
-        await using var consumer = await CreateConsumerAsync(prefetch, maxPollRecords: 2);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(prefetch, maxPollRecords: 2);
         consumer.Assign(new TopicPartition(topic, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cancellation.CancelAfter(TimeSpan.FromSeconds(60));
         var offsets = new List<long>();
-        var yields = 0;
-        await foreach (var batch in Batches(consumer, raw, cancellation.Token))
+        int yields = 0;
+        await foreach (BatchView batch in Batches(consumer, raw, cancellation.Token))
         {
             // Skip the first window, process the next one, then skip one more mid-stream.
             yields++;
@@ -107,13 +107,13 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task SkippingEveryBatch_DoesNotBlockRebalance(
         bool prefetch, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"skip-rebalance-{Guid.NewGuid():N}";
-        await using var producer = await CreateProducerAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"skip-rebalance-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync();
         await ProduceAsync(producer, topic, partition: 0, start: 0, count: 3);
         await ProduceAsync(producer, topic, partition: 1, start: 0, count: 3);
 
-        await using var skipper = await CreateGroupConsumerAsync(groupId, prefetch);
+        await using IKafkaConsumer<string, string> skipper = await CreateGroupConsumerAsync(groupId, prefetch);
         skipper.Subscribe(topic);
 
         using var skipperStop = new CancellationTokenSource();
@@ -124,7 +124,7 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
         {
             try
             {
-                await foreach (var batch in skipper.ConsumeBatchAsync(skipperStop.Token))
+                await foreach (ConsumeBatch<string, string> batch in skipper.ConsumeBatchAsync(skipperStop.Token))
                 {
                     // Never enumerate: every batch is skipped.
                     lock (skippedPartitions)
@@ -135,7 +135,7 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
                         }
                     }
 
-                    var assignment = skipper.Assignment;
+                    IReadOnlySet<TopicPartition> assignment = skipper.Assignment;
                     if (bothSkipped.Task.IsCompletedSuccessfully && assignment.Count == 1)
                     {
                         retainedPartition.TrySetResult(assignment.Single());
@@ -155,13 +155,13 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
 
             // A second member joins. The skipper must release a partition promptly rather than
             // only after being fenced at the rebalance timeout.
-            await using var joiner = await CreateGroupConsumerAsync(groupId, prefetch);
+            await using IKafkaConsumer<string, string> joiner = await CreateGroupConsumerAsync(groupId, prefetch);
             joiner.Subscribe(topic);
-            var received = await joiner.ConsumeOneAsync(TimeSpan.FromSeconds(45), timeout.Token);
+            ConsumeResult<string, string>? received = await joiner.ConsumeOneAsync(TimeSpan.FromSeconds(45), timeout.Token);
 
             await Assert.That(received).IsNotNull();
             // Compare the assignment observed by the skipper with the partition delivered to the joiner.
-            var retained = await retainedPartition.Task.WaitAsync(timeout.Token);
+            TopicPartition retained = await retainedPartition.Task.WaitAsync(timeout.Token);
             await Assert.That(retained).IsNotEqualTo(new TopicPartition(topic, received!.Value.Partition));
         }
         finally
@@ -192,14 +192,14 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
     {
         if (raw)
         {
-            await foreach (var batch in consumer.ConsumeRawBatchAsync(cancellationToken))
+            await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(cancellationToken))
             {
                 yield return new BatchView(batch.Partition, () => batch.Select(static r => r.Offset).ToArray());
             }
         }
         else
         {
-            await foreach (var batch in consumer.ConsumeBatchAsync(cancellationToken))
+            await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(cancellationToken))
             {
                 yield return new BatchView(batch.Partition, () => batch.Select(static r => r.Offset).ToArray());
             }
@@ -246,7 +246,7 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
         int start,
         int count)
     {
-        for (var i = start; i < start + count; i++)
+        for (int i = start; i < start + count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {

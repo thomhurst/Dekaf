@@ -13,10 +13,10 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
     [Test]
     public async Task DescribeTransactionsAsync_V0Broker_ReturnsDescriptionWithoutLastUpdateTimestamp()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"admin-describe-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"admin-describe-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -24,7 +24,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             .BuildAsync();
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -32,9 +32,9 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             Value = "describe-value"
         }, CancellationToken.None);
 
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var descriptions = await admin.DescribeTransactionsAsync([txnId]);
-        var description = descriptions[txnId];
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync([txnId]);
+        TransactionDescription description = descriptions[txnId];
 
         await Assert.That(description.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(description.TransactionState).IsEqualTo("Ongoing");
@@ -48,10 +48,10 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
     [Test]
     public async Task FenceProducersAsync_FencesActiveTransactionalProducer()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"admin-fence-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"admin-fence-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -59,7 +59,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             .BuildAsync();
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -68,23 +68,23 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             Value = "fenced-value"
         }, CancellationToken.None);
 
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var results = await admin.FenceProducersAsync([txnId]);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<string, FenceProducersResultInfo> results = await admin.FenceProducersAsync([txnId]);
 
         await Assert.That(results[txnId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[txnId].ProducerId).IsGreaterThanOrEqualTo(0);
 
-        var commit = () => transaction.CommitAsync().AsTask();
+        Func<Task> commit = () => transaction.CommitAsync().AsTask();
         await Assert.That(commit).Throws<FatalTransactionException>();
     }
 
     [Test]
     public async Task ForceTerminateTransactionAsync_TerminatesActiveTransactionalProducer()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"admin-force-terminate-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"admin-force-terminate-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -92,7 +92,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             .BuildAsync();
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -100,13 +100,13 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             Value = "terminated-value"
         }, CancellationToken.None);
 
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var result = await admin.ForceTerminateTransactionAsync(txnId);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        ForceTerminateTransactionResultInfo result = await admin.ForceTerminateTransactionAsync(txnId);
 
         await Assert.That(result.TransactionalId).IsEqualTo(txnId);
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result.ProducerId).IsGreaterThanOrEqualTo(0);
-        var commit = () => transaction.CommitAsync().AsTask();
+        Func<Task> commit = () => transaction.CommitAsync().AsTask();
         await Assert.That(commit).Throws<FatalTransactionException>();
     }
 
@@ -115,11 +115,11 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
     {
         // A replay after a lost response sends the same WriteTxnMarkers abort again. The broker
         // must answer it as it answered the first, or the retry would report a false failure.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var topicPartition = new TopicPartition(topic, 0);
-        var hungTxnId = $"admin-abort-replay-{Guid.NewGuid():N}";
+        string hungTxnId = $"admin-abort-replay-{Guid.NewGuid():N}";
 
-        await using var hungProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> hungProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(hungTxnId)
             .WithAcks(Acks.All)
@@ -127,7 +127,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             .BuildAsync();
 
         await hungProducer.InitTransactionsAsync();
-        var hungTransaction = hungProducer.BeginTransaction();
+        ITransaction<string, string> hungTransaction = hungProducer.BeginTransaction();
 
         try
         {
@@ -139,9 +139,9 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
                 Value = "aborted-value"
             }, CancellationToken.None);
 
-            await using var admin = KafkaContainer.CreateAdminClient();
-            var producerState = await admin.DescribeProducersAsync([topicPartition]);
-            var activeProducer = producerState[topicPartition].ActiveProducers
+            await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+            IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> producerState = await admin.DescribeProducersAsync([topicPartition]);
+            ActiveProducerDescription activeProducer = producerState[topicPartition].ActiveProducers
                 .Single(producer => producer.CurrentTransactionStartOffset >= 0);
             var spec = new AbortTransactionSpec
             {
@@ -151,8 +151,8 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
                 CoordinatorEpoch = activeProducer.CoordinatorEpoch
             };
 
-            var first = await admin.AbortTransactionAsync(spec);
-            var replay = await admin.AbortTransactionAsync(spec);
+            AbortTransactionResultInfo first = await admin.AbortTransactionAsync(spec);
+            AbortTransactionResultInfo replay = await admin.AbortTransactionAsync(spec);
 
             await Assert.That(first.ErrorCode).IsEqualTo(ErrorCode.None);
             await Assert.That(replay.ErrorCode).IsEqualTo(ErrorCode.None);
@@ -177,12 +177,12 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
     [Test]
     public async Task AbortTransactionAsync_WritesAbortMarkerForOpenTransaction()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var topicPartition = new TopicPartition(topic, 0);
-        var hungTxnId = $"admin-abort-hung-{Guid.NewGuid():N}";
-        var laterTxnId = $"admin-abort-later-{Guid.NewGuid():N}";
+        string hungTxnId = $"admin-abort-hung-{Guid.NewGuid():N}";
+        string laterTxnId = $"admin-abort-later-{Guid.NewGuid():N}";
 
-        await using var hungProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> hungProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(hungTxnId)
             .WithAcks(Acks.All)
@@ -190,7 +190,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             .BuildAsync();
 
         await hungProducer.InitTransactionsAsync();
-        var hungTransaction = hungProducer.BeginTransaction();
+        ITransaction<string, string> hungTransaction = hungProducer.BeginTransaction();
 
         try
         {
@@ -202,12 +202,12 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
                 Value = "aborted-value"
             }, CancellationToken.None);
 
-            await using var admin = KafkaContainer.CreateAdminClient();
-            var producerState = await admin.DescribeProducersAsync([topicPartition]);
-            var activeProducer = producerState[topicPartition].ActiveProducers
+            await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+            IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> producerState = await admin.DescribeProducersAsync([topicPartition]);
+            ActiveProducerDescription activeProducer = producerState[topicPartition].ActiveProducers
                 .Single(producer => producer.CurrentTransactionStartOffset >= 0);
 
-            var abortResult = await admin.AbortTransactionAsync(new AbortTransactionSpec
+            AbortTransactionResultInfo abortResult = await admin.AbortTransactionAsync(new AbortTransactionSpec
             {
                 TopicPartition = topicPartition,
                 ProducerId = activeProducer.ProducerId,
@@ -217,7 +217,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
 
             await Assert.That(abortResult.ErrorCode).IsEqualTo(ErrorCode.None);
 
-            await using var laterProducer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> laterProducer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithTransactionalId(laterTxnId)
                 .WithAcks(Acks.All)
@@ -225,7 +225,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
                 .BuildAsync();
 
             await laterProducer.InitTransactionsAsync();
-            await using (var laterTransaction = laterProducer.BeginTransaction())
+            await using (ITransaction<string, string> laterTransaction = laterProducer.BeginTransaction())
             {
                 await laterTransaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -237,7 +237,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
                 await laterTransaction.CommitAsync();
             }
 
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId($"admin-abort-verify-{Guid.NewGuid():N}")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -248,7 +248,7 @@ public sealed class AdminTransactionRemediationTests(KafkaTestContainer kafka) :
             consumer.Subscribe(topic);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
             await Assert.That(result).IsNotNull();
             await Assert.That(result!.Value.Key).IsEqualTo("later-key");

@@ -65,11 +65,12 @@ public static class Program
 
     private static string[] CreatePreAllocatedKeys(int count)
     {
-        var keys = new string[count];
-        for (var i = 0; i < count; i++)
+        string[] keys = new string[count];
+        for (int i = 0; i < count; i++)
         {
             keys[i] = $"key-{i}";
         }
+
         return keys;
     }
 
@@ -84,13 +85,13 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        var scenario = args.Length > 0 ? args[0].ToLowerInvariant() : "all";
-        var durationSeconds = args.Length > 1 ? int.Parse(args[1]) : 15;
-        var messageSize = args.Length > 2 ? int.Parse(args[2]) : 1000;
-        var defaultBatchSize = scenario == ProducerFnf3ConnGcScenario ? 1_048_576 : 100;
-        var batchSize = args.Length > 3 ? int.Parse(args[3]) : defaultBatchSize;
-        var defaultConnectionsPerBroker = scenario == ProducerFnf3ConnGcScenario ? 3 : 1;
-        var connectionsPerBroker = args.Length > 4 ? int.Parse(args[4]) : defaultConnectionsPerBroker;
+        string scenario = args.Length > 0 ? args[0].ToLowerInvariant() : "all";
+        int durationSeconds = args.Length > 1 ? int.Parse(args[1]) : 15;
+        int messageSize = args.Length > 2 ? int.Parse(args[2]) : 1000;
+        int defaultBatchSize = scenario == ProducerFnf3ConnGcScenario ? 1_048_576 : 100;
+        int batchSize = args.Length > 3 ? int.Parse(args[3]) : defaultBatchSize;
+        int defaultConnectionsPerBroker = scenario == ProducerFnf3ConnGcScenario ? 3 : 1;
+        int connectionsPerBroker = args.Length > 4 ? int.Parse(args[4]) : defaultConnectionsPerBroker;
 
         Console.WriteLine("Dekaf Profiling App (Real Kafka)");
         Console.WriteLine($"PID: {Environment.ProcessId}");
@@ -102,11 +103,11 @@ public static class Program
         Console.WriteLine(new string('-', 50));
 
         // Start Kafka
-        await using var kafka = await StartKafkaAsync();
+        await using KafkaEnvironment kafka = await StartKafkaAsync();
         Console.WriteLine($"Kafka ready at: {kafka.BootstrapServers}");
 
         // Create topic
-        var topicPartitions = scenario == ProducerFnf3ConnGcScenario ? ProducerFnf3ConnGcPartitions : 3;
+        int topicPartitions = scenario == ProducerFnf3ConnGcScenario ? ProducerFnf3ConnGcPartitions : 3;
         await kafka.CreateTopicAsync(Topic, topicPartitions).ConfigureAwait(false);
 
         // Give time to attach profiler
@@ -114,13 +115,13 @@ public static class Program
         PrintProfilerAttachHints();
         await Task.Delay(2000).ConfigureAwait(false);
 
-        var scenarios = scenario switch
+        string[] scenarios = scenario switch
         {
             "all" => new[] { "producer-fire-forget", "producer-acked", "producer-batch", "consumer", "roundtrip" },
             _ => new[] { scenario }
         };
 
-        foreach (var s in scenarios)
+        foreach (string s in scenarios)
         {
             Console.WriteLine($"\n=== Running: {s} ===");
 
@@ -173,9 +174,9 @@ public static class Program
         int batchSize,
         int connectionsPerBroker)
     {
-        var messageValue = new string('x', messageSize);
+        string messageValue = new string('x', messageSize);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-producer")
             .WithIdempotence(false)
@@ -189,10 +190,11 @@ public static class Program
 
         // Warmup
         await producer.ProduceAsync(Topic, "warmup", "warmup").ConfigureAwait(false);
-        for (var i = 0; i < 99; i++)
+        for (int i = 0; i < 99; i++)
         {
             await producer.FireAsync(Topic, "warmup", "warmup").ConfigureAwait(false);
         }
+
         await producer.FlushAsync().ConfigureAwait(false);
 
         // Force GC and capture baseline
@@ -202,12 +204,12 @@ public static class Program
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var count = 0L;
+        long count = 0L;
         var gcStats = new GcStats();
 
         while (!cts.Token.IsCancellationRequested)
         {
-            for (var i = 0; i < batchSize && !cts.Token.IsCancellationRequested; i++)
+            for (int i = 0; i < batchSize && !cts.Token.IsCancellationRequested; i++)
             {
                 // Use pre-allocated key to avoid string interpolation allocation
                 await producer.FireAsync(Topic, GetKey(count), messageValue).ConfigureAwait(false);
@@ -226,9 +228,9 @@ public static class Program
 
     private static async Task RunProducerAckedAsync(string bootstrapServers, int durationSeconds, int messageSize, int connectionsPerBroker)
     {
-        var messageValue = new string('x', messageSize);
+        string messageValue = new string('x', messageSize);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-producer-acked")
             .WithAcks(Acks.All)
@@ -239,7 +241,7 @@ public static class Program
             .ConfigureAwait(false);
 
         // Warmup
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -256,7 +258,7 @@ public static class Program
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var count = 0L;
+        long count = 0L;
         var gcStats = new GcStats();
 
         while (!cts.Token.IsCancellationRequested)
@@ -290,9 +292,9 @@ public static class Program
         int batchSize,
         int connectionsPerBroker)
     {
-        var messageValue = new string('x', messageSize);
+        string messageValue = new string('x', messageSize);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-producer-batch")
             .WithAcks(Acks.Leader)
@@ -303,10 +305,11 @@ public static class Program
             .ConfigureAwait(false);
 
         // Warmup
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             await producer.ProduceAsync(Topic, "warmup", "warmup");
         }
+
         await producer.FlushAsync().ConfigureAwait(false);
 
         // Force GC and capture baseline
@@ -319,13 +322,13 @@ public static class Program
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var count = 0L;
+        long count = 0L;
         var gcStats = new GcStats();
 
         while (!cts.Token.IsCancellationRequested)
         {
             // Fire batch of messages using pre-allocated keys
-            for (var i = 0; i < batchSize; i++)
+            for (int i = 0; i < batchSize; i++)
             {
                 tasks[i] = producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -365,7 +368,7 @@ public static class Program
         Console.WriteLine("  For the original 3-broker signal, set KAFKA_BOOTSTRAP_SERVERS to a 3-broker cluster.");
         Console.WriteLine();
 
-        var nonIdempotent = await RunProducerFnfVariantAsync(
+        ProducerProfileResult nonIdempotent = await RunProducerFnfVariantAsync(
             name: "non-idempotent acks=Leader",
             bootstrapServers,
             durationSeconds,
@@ -379,7 +382,7 @@ public static class Program
         ForceFullGc();
         await Task.Delay(1000).ConfigureAwait(false);
 
-        var idempotent = await RunProducerFnfVariantAsync(
+        ProducerProfileResult idempotent = await RunProducerFnfVariantAsync(
             name: "idempotent acks=All",
             bootstrapServers,
             durationSeconds,
@@ -404,13 +407,13 @@ public static class Program
         Acks acks,
         string clientId)
     {
-        var messageValue = new string('x', messageSize);
+        string messageValue = new string('x', messageSize);
 
         Console.WriteLine($"=== Variant: {name} ===");
         Console.WriteLine($"  Producer batch size: {producerBatchSize:N0} bytes");
         Console.WriteLine($"  Connections per broker: {connectionsPerBroker}");
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId(clientId)
             .WithIdempotence(idempotence)
@@ -423,17 +426,18 @@ public static class Program
             .ConfigureAwait(false);
 
         await producer.ProduceAsync(Topic, "warmup", "warmup").ConfigureAwait(false);
-        for (var i = 0; i < 999; i++)
+        for (int i = 0; i < 999; i++)
         {
             await producer.FireAsync(Topic, "warmup", "warmup").ConfigureAwait(false);
         }
+
         await producer.FlushAsync().ConfigureAwait(false);
 
         ForceFullGc();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var count = 0L;
+        long count = 0L;
         var gcStats = new GcStats();
 
         while (!cts.Token.IsCancellationRequested)
@@ -479,10 +483,10 @@ public static class Program
     {
         // First, seed some messages to consume
         Console.WriteLine("  Seeding messages for consumer test...");
-        var messageValue = new string('x', messageSize);
-        var messagesToSeed = batchSize * 100; // Seed plenty of messages
+        string messageValue = new string('x', messageSize);
+        int messagesToSeed = batchSize * 100; // Seed plenty of messages
 
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-seeder")
             .WithAcks(Acks.Leader)
@@ -490,16 +494,18 @@ public static class Program
             .BuildAsync()
             .ConfigureAwait(false))
         {
-            for (var i = 0; i < messagesToSeed; i++)
+            for (int i = 0; i < messagesToSeed; i++)
             {
                 await producer.ProduceAsync(Topic, GetKey(i), messageValue);
             }
+
             await producer.FlushAsync().ConfigureAwait(false);
         }
+
         Console.WriteLine($"  Seeded {messagesToSeed:N0} messages");
 
         // Now consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-consumer")
             .WithGroupId($"profiling-group-{Guid.NewGuid():N}")
@@ -516,12 +522,12 @@ public static class Program
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var count = 0L;
+        long count = 0L;
         var gcStats = new GcStats();
 
         try
         {
-            await foreach (var result in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
             {
                 count++;
             }
@@ -539,7 +545,7 @@ public static class Program
 
     private static async Task RunIdleConsumerAsync(string bootstrapServers, int durationSeconds)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("profiling-idle-consumer")
             .WithGroupId($"profiling-idle-group-{Guid.NewGuid():N}")
@@ -549,7 +555,7 @@ public static class Program
         consumer.Subscribe(Topic);
 
         using var cts = new CancellationTokenSource();
-        var consumeTask = ConsumeUntilCanceledAsync(consumer, cts.Token);
+        Task consumeTask = ConsumeUntilCanceledAsync(consumer, cts.Token);
         IdleProfileResult result;
         try
         {
@@ -581,9 +587,9 @@ public static class Program
         await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
         ForceFullGc();
 
-        var cpuStart = Environment.CpuUsage.TotalTime;
-        var allocatedStart = GC.GetTotalAllocatedBytes(precise: true);
-        var gen0Start = GC.CollectionCount(0);
+        TimeSpan cpuStart = Environment.CpuUsage.TotalTime;
+        long allocatedStart = GC.GetTotalAllocatedBytes(precise: true);
+        int gen0Start = GC.CollectionCount(0);
         var sw = Stopwatch.StartNew();
 
         await Task.Delay(TimeSpan.FromSeconds(durationSeconds)).ConfigureAwait(false);
@@ -612,7 +618,7 @@ public static class Program
     {
         try
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
             {
                 // Keep the consumer fetch loop active until cancellation.
             }
@@ -625,12 +631,12 @@ public static class Program
 
     private static async Task RunRoundtripAsync(KafkaEnvironment kafka, int durationSeconds, int messageSize, int batchSize)
     {
-        var messageValue = new string('x', messageSize);
-        var roundtripTopic = $"profiling-roundtrip-{Guid.NewGuid():N}";
+        string messageValue = new string('x', messageSize);
+        string roundtripTopic = $"profiling-roundtrip-{Guid.NewGuid():N}";
 
         await kafka.CreateTopicAsync(roundtripTopic, partitions: 1).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("profiling-roundtrip-producer")
             .WithAcks(Acks.Leader)
@@ -638,7 +644,7 @@ public static class Program
             .BuildAsync()
             .ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId("profiling-roundtrip-consumer")
             .WithGroupId($"profiling-roundtrip-{Guid.NewGuid():N}")
@@ -655,8 +661,8 @@ public static class Program
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(durationSeconds));
         var sw = Stopwatch.StartNew();
-        var produced = 0L;
-        var consumed = 0L;
+        long produced = 0L;
+        long consumed = 0L;
         var gcStats = new GcStats();
 
         // Start consumer in background
@@ -664,7 +670,7 @@ public static class Program
         {
             try
             {
-                await foreach (var result in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+                await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
                 {
                     Interlocked.Increment(ref consumed);
                 }
@@ -678,7 +684,7 @@ public static class Program
         // Produce messages using pre-allocated keys
         while (!cts.Token.IsCancellationRequested)
         {
-            for (var i = 0; i < batchSize && !cts.Token.IsCancellationRequested; i++)
+            for (int i = 0; i < batchSize && !cts.Token.IsCancellationRequested; i++)
             {
                 await producer.ProduceAsync(roundtripTopic, GetKey(produced), messageValue);
                 produced++;
@@ -716,7 +722,7 @@ public static class Program
     private static async Task<KafkaEnvironment> StartKafkaAsync()
     {
         // Check for external Kafka
-        var externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
+        string? externalBootstrap = Environment.GetEnvironmentVariable("KAFKA_BOOTSTRAP_SERVERS");
         if (!string.IsNullOrEmpty(externalBootstrap))
         {
             Console.WriteLine($"Using external Kafka at {externalBootstrap}");
@@ -724,7 +730,7 @@ public static class Program
         }
 
         Console.WriteLine("Starting Kafka container via Testcontainers...");
-        var container = new KafkaBuilder("apache/kafka:4.3.1")
+        KafkaContainer container = new KafkaBuilder("apache/kafka:4.3.1")
             .WithPortBinding(9092, true)
             .WithResourceMapping(
                 KafkaRunWrapperScript,
@@ -738,7 +744,7 @@ public static class Program
 
         await container.StartAsync().ConfigureAwait(false);
 
-        var bootstrapServers = container.GetBootstrapAddress();
+        string bootstrapServers = container.GetBootstrapAddress();
         Console.WriteLine($"Kafka started at {bootstrapServers}");
 
         // Wait for Kafka to be ready by attempting to connect with a producer
@@ -750,14 +756,14 @@ public static class Program
     private static async Task WaitForKafkaAsync(string bootstrapServers)
     {
         Console.WriteLine($"Waiting for Kafka to be ready at {bootstrapServers}...");
-        var maxAttempts = 30;
+        int maxAttempts = 30;
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             try
             {
                 // Try to create a producer and send a test message
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithBootstrapServers(bootstrapServers)
                     .WithClientId("kafka-ready-check")
                     .WithAcks(Acks.Leader)
@@ -834,10 +840,10 @@ public static class Program
         PrintProducerFnfComparisonRow(nonIdempotent);
         PrintProducerFnfComparisonRow(idempotent);
 
-        var allocRatio = idempotent.GcStats.AllocatedBytes > 0
+        double allocRatio = idempotent.GcStats.AllocatedBytes > 0
             ? nonIdempotent.GcStats.AllocatedBytes / (double)idempotent.GcStats.AllocatedBytes
             : double.NaN;
-        var gen2Delta = nonIdempotent.GcStats.Gen2 - idempotent.GcStats.Gen2;
+        int gen2Delta = nonIdempotent.GcStats.Gen2 - idempotent.GcStats.Gen2;
 
         Console.WriteLine($"  Allocation ratio: {allocRatio:F2}x");
         Console.WriteLine($"  Gen2 delta: {gen2Delta:+#;-#;0}");
@@ -854,7 +860,7 @@ public static class Program
 
     private static void PrintProducerFnfComparisonRow(ProducerProfileResult result)
     {
-        var allocatedPerMessage = result.MessageCount > 0
+        double allocatedPerMessage = result.MessageCount > 0
             ? result.GcStats.AllocatedBytes / (double)result.MessageCount
             : 0;
         Console.WriteLine(
@@ -964,9 +970,9 @@ public static class Program
 
         private static async Task AdminCreateTopicAsync(string bootstrapServers, string topic, int partitions)
         {
-            var replicationFactor = ParseTopicReplicationFactor();
+            short replicationFactor = ParseTopicReplicationFactor();
 
-            await using var adminClient = Kafka.CreateAdminClient()
+            await using IAdminClient adminClient = Kafka.CreateAdminClient()
                 .WithBootstrapServers(bootstrapServers)
                 .WithClientId("profiling-admin")
                 .Build();
@@ -992,13 +998,13 @@ public static class Program
 
         private static short ParseTopicReplicationFactor()
         {
-            var value = Environment.GetEnvironmentVariable("KAFKA_TOPIC_REPLICATION_FACTOR");
+            string? value = Environment.GetEnvironmentVariable("KAFKA_TOPIC_REPLICATION_FACTOR");
             if (string.IsNullOrWhiteSpace(value))
             {
                 return 1;
             }
 
-            if (!short.TryParse(value, out var replicationFactor) || replicationFactor < 1)
+            if (!short.TryParse(value, out short replicationFactor) || replicationFactor < 1)
             {
                 throw new InvalidOperationException("KAFKA_TOPIC_REPLICATION_FACTOR must be a positive short integer.");
             }

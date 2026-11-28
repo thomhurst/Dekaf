@@ -30,9 +30,9 @@ public class OutboxPendingDiscoveryBenchmarks
     {
         _connection = new SqliteConnection("Data Source=:memory:");
         _connection.Open();
-        var options = new DbContextOptionsBuilder<Context>().UseSqlite(_connection).Options;
+        DbContextOptions<Context> options = new DbContextOptionsBuilder<Context>().UseSqlite(_connection).Options;
         var factory = new PooledDbContextFactory<Context>(options);
-        using var context = factory.CreateDbContext();
+        using Context context = factory.CreateDbContext();
         context.Database.EnsureCreated();
         _store = new EfCoreOutboxStore<Context>(factory);
         await _store.AcquireBucketLeasesAsync(new OutboxLeaseRequest
@@ -41,15 +41,15 @@ public class OutboxPendingDiscoveryBenchmarks
             BucketCount = 8,
             LeaseDuration = TimeSpan.FromHours(1)
         });
-        using var transaction = _connection.BeginTransaction();
-        using var command = _connection.CreateCommand();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using SqliteCommand command = _connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO dekaf_outbox_messages (Id, MessageId, Bucket, Topic, CreatedAtUtc) VALUES ($id, $message, $bucket, 'benchmark', '2026-09-01 00:00:00+00:00')";
-        var id = command.Parameters.Add("$id", SqliteType.Integer);
+        SqliteParameter id = command.Parameters.Add("$id", SqliteType.Integer);
         command.Parameters.AddWithValue("$message", Guid.Empty);
-        var bucket = command.Parameters.Add("$bucket", SqliteType.Integer);
+        SqliteParameter bucket = command.Parameters.Add("$bucket", SqliteType.Integer);
         command.Prepare();
-        for (var index = 0; index < PendingRows; index++)
+        for (int index = 0; index < PendingRows; index++)
         {
             id.Value = index + 1;
             bucket.Value = index % 8;
@@ -57,7 +57,7 @@ public class OutboxPendingDiscoveryBenchmarks
         }
 
         transaction.Commit();
-        var pending = await Probe();
+        IReadOnlyList<int> pending = await Probe();
         if (pending.Count != (PendingRows == 0 ? 0 : 8))
         {
             throw new InvalidOperationException("Unexpected pending bucket count.");

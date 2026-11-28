@@ -10,7 +10,7 @@ public static class ProtocolReaderCorpus
 
     public static IReadOnlyList<ProtocolReaderCorpusSeed> LoadEmbedded()
     {
-        var assembly = typeof(ProtocolReaderCorpus).Assembly;
+        Assembly assembly = typeof(ProtocolReaderCorpus).Assembly;
         return assembly.GetManifestResourceNames()
             .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
@@ -20,7 +20,7 @@ public static class ProtocolReaderCorpus
 
     private static ProtocolReaderCorpusSeed LoadSeed(Assembly assembly, string resourceName)
     {
-        using var stream = assembly.GetManifestResourceStream(resourceName)
+        using Stream stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Missing embedded fuzz corpus resource '{resourceName}'");
         using var memory = new MemoryStream();
         stream.CopyTo(memory);

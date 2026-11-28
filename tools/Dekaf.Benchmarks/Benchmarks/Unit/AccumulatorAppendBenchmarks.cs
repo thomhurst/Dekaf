@@ -50,15 +50,15 @@ public class AccumulatorAppendBenchmarks
         // BatchArena static pool, PartitionBatchPool, ReadyBatchPool, and BatchArrayReuseQueue.
         // Each batch holds ~BatchSize/EstimatedRecordSize messages. We need to seal batches
         // (not just append) for arenas and arrays to cycle through the pool pipeline.
-        var msgsPerBatch = options.BatchSize / (MessageSize + 20); // +20 for record overhead
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        int msgsPerBatch = options.BatchSize / (MessageSize + 20); // +20 for record overhead
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Warm single-partition pools by filling and draining 4 complete batches
         FillAndDrain(_accumulator, partition: 0, batchCount: 4, msgsPerBatch, ts);
         FillAndDrain(_secondAccumulator, partition: 0, batchCount: 4, msgsPerBatch, ts);
 
         // Warm multi-partition deques used by AppendMultiPartition
-        for (var p = 0; p < 10; p++)
+        for (int p = 0; p < 10; p++)
         {
             FillAndDrain(_accumulator, partition: p, batchCount: 1, msgsPerBatch, ts);
             FillAndDrain(_secondAccumulator, partition: p, batchCount: 1, msgsPerBatch, ts);
@@ -73,7 +73,7 @@ public class AccumulatorAppendBenchmarks
             BufferMemory = 256L * 1024 * 1024,
             LingerMs = 0,
         });
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             AppendAndRecycleOneBatch(ts);
         }
@@ -105,8 +105,8 @@ public class AccumulatorAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendHotPath()
     {
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
             AwaitSync(_accumulator.AppendFromSpansAsync(
                 "bench-topic", 0, ts,
@@ -122,8 +122,8 @@ public class AccumulatorAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendMultiPartition()
     {
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
             AwaitSync(_accumulator.AppendFromSpansAsync(
                 "bench-topic", i % 10, ts,
@@ -139,10 +139,10 @@ public class AccumulatorAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendAlternatingAccumulators()
     {
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
-            var accumulator = (i & 1) == 0 ? _accumulator : _secondAccumulator;
+            RecordAccumulator accumulator = (i & 1) == 0 ? _accumulator : _secondAccumulator;
             AwaitSync(accumulator.AppendFromSpansAsync(
                 "bench-topic", i % 10, ts,
                 _keyBytes, false, _valueBytes, false,
@@ -159,8 +159,8 @@ public class AccumulatorAppendBenchmarks
     [Benchmark(OperationsPerInvoke = 100)]
     public void AppendRotatingBatches()
     {
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 100; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
         {
             AppendAndRecycleOneBatch(ts);
         }
@@ -175,7 +175,7 @@ public class AccumulatorAppendBenchmarks
 
         // Consume publication notifications too: deque-only drains leave an unbounded
         // queue whose segment allocations depend on the diagnostic iteration boundary.
-        while (_rotationAccumulator.TryDrainPublishedBatch(out var batch))
+        while (_rotationAccumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             _rotationAccumulator.ReleaseBatchMemory(batch);
             batch.CompleteSend(0, DateTimeOffset.UnixEpoch);
@@ -209,8 +209,8 @@ public class AccumulatorAppendBenchmarks
         int msgsPerBatch,
         long ts)
     {
-        var totalMessages = msgsPerBatch * batchCount;
-        for (var i = 0; i < totalMessages; i++)
+        int totalMessages = msgsPerBatch * batchCount;
+        for (int i = 0; i < totalMessages; i++)
         {
             AwaitSync(accumulator.AppendFromSpansAsync(
                 "bench-topic", partition, ts,
@@ -229,7 +229,7 @@ public class AccumulatorAppendBenchmarks
 
     private static void DrainAll(RecordAccumulator accumulator)
     {
-        while (accumulator.TryDrainPublishedBatch(out var batch))
+        while (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             accumulator.ReleaseMemory(batch.DataSize);
             accumulator.ReturnReadyBatch(batch);
@@ -243,7 +243,7 @@ public class AccumulatorAppendBenchmarks
         var sw = new SpinWait();
         while (!ct.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainPublishedBatch(out var batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 _accumulator.ReleaseMemory(batch.DataSize);
                 _accumulator.ReturnReadyBatch(batch);

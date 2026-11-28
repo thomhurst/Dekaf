@@ -168,6 +168,6 @@ dotnet_diagnostic.IDE1006.severity = warning
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
 
-# Dekaf: tests/ and tools/ do not yet follow IDE0008 (#4233, #4234); src/ and samples/ do.
-[{tests,tools}/**.cs]
+# Dekaf: tests/Dekaf.Tests.Unit does not yet follow IDE0008 (#4233); everything else does.
+[tests/Dekaf.Tests.Unit/**.cs]
 dotnet_diagnostic.IDE0008.severity = suggestion

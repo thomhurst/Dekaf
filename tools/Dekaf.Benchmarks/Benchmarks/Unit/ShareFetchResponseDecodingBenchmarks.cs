@@ -38,7 +38,7 @@ public class ShareFetchResponseDecodingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var payload = new byte[PayloadBytes];
+        byte[] payload = new byte[PayloadBytes];
         payload.AsSpan().Fill(0x5a);
         _encoded = Encode(payload).WrittenSpan.ToArray();
         _pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
@@ -53,7 +53,7 @@ public class ShareFetchResponseDecodingBenchmarks
         {
         });
 
-        var response = _parse(new PooledResponseBuffer(_encoded, _encoded.Length, false), 1, false, null);
+        ShareFetchResponse response = _parse(new PooledResponseBuffer(_encoded, _encoded.Length, false), 1, false, null);
         try
         {
             Validate(response);
@@ -92,18 +92,18 @@ public class ShareFetchResponseDecodingBenchmarks
         else if (_encoded.Length >= ResponseBufferPool.NativeMemoryThresholdBytes)
         {
             // Match ResponseFrameReader's native-storage selection for large frames.
-            var native = _pool.RentNative(_encoded.Length);
+            NativeResponseBuffer native = _pool.RentNative(_encoded.Length);
             _encoded.AsSpan().CopyTo(native.GetSpan());
             frame = new PooledResponseBuffer(native, _encoded.Length);
         }
         else
         {
-            var bytes = _pool.Pool.Rent(_encoded.Length);
+            byte[] bytes = _pool.Pool.Rent(_encoded.Length);
             _encoded.CopyTo(bytes, 0);
             frame = new PooledResponseBuffer(bytes, _encoded.Length, true, pool: _pool);
         }
 
-        var response = _parse(frame, 1, false, null);
+        ShareFetchResponse response = _parse(frame, 1, false, null);
         try
         {
             return Validate(response);
@@ -122,13 +122,13 @@ public class ShareFetchResponseDecodingBenchmarks
             throw new InvalidOperationException("ShareFetch response metadata changed.");
         }
 
-        var topic = response.Responses[0];
+        ShareFetchResponseTopic topic = response.Responses[0];
         if (topic.TopicId != TopicId || topic.Partitions.Count != 1)
         {
             throw new InvalidOperationException("ShareFetch topic metadata changed.");
         }
 
-        var partition = topic.Partitions[0];
+        ShareFetchResponsePartition partition = topic.Partitions[0];
         if (partition.PartitionIndex != 0 || partition.ErrorCode != ErrorCode.None
             || partition.RecordBytes.Length != PayloadBytes || partition.AcquiredRecords.Count != (PayloadBytes == 0 ? 0 : 1)
             || PayloadBytes != 0 && (partition.AcquiredRecords[0].FirstOffset != 0

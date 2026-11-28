@@ -8,7 +8,7 @@ public class FixedWorkerPoolTests
     [Test]
     public async Task ConfiguredWorkers_SurviveIdleRetirementInterval()
     {
-        var result = await RunCheckAsync("2", "0x2", "0x2", "-1");
+        CheckResult result = await RunCheckAsync("2", "0x2", "0x2", "-1");
 
         await Assert.That(result.ExitCode).IsEqualTo(0);
         await Assert.That(result.Output).Contains("retained 2 workers after 25 seconds idle");
@@ -30,7 +30,7 @@ public class FixedWorkerPoolTests
     public async Task InvalidConfiguration_FailsBeforeWorkload(
         string? requested, string minimum, string maximum, string idleTimeout, string expected)
     {
-        var result = await RunCheckAsync(requested, minimum, maximum, idleTimeout);
+        CheckResult result = await RunCheckAsync(requested, minimum, maximum, idleTimeout);
 
         await Assert.That(result.ExitCode).IsEqualTo(1);
         await Assert.That(result.Output).Contains(expected);
@@ -40,11 +40,11 @@ public class FixedWorkerPoolTests
     private static async Task<CheckResult> RunCheckAsync(
         string? requested, string minimum, string maximum, string idleTimeout)
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"Dekaf-fixed-workers-{Guid.NewGuid():N}");
+        string directory = Path.Combine(Path.GetTempPath(), $"Dekaf-fixed-workers-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            var testAssembly = typeof(FixedWorkerPoolTests).Assembly.Location;
+            string testAssembly = typeof(FixedWorkerPoolTests).Assembly.Location;
             var start = new ProcessStartInfo("dotnet")
             {
                 UseShellExecute = false,
@@ -54,7 +54,7 @@ public class FixedWorkerPoolTests
             };
             // Run the maintained entry point in its own process. Never change the
             // shared TUnit process's worker limits or idle-retirement behavior.
-            foreach (var argument in new[]
+            foreach (string argument in new[]
             {
                 "exec", "--runtimeconfig", Path.ChangeExtension(testAssembly, "runtimeconfig.json"),
                 "--depsfile", Path.ChangeExtension(testAssembly, "deps.json"),
@@ -74,9 +74,9 @@ public class FixedWorkerPoolTests
             start.Environment["DOTNET_ThreadPool_ForceMaxWorkerThreads"] = maximum;
             start.Environment["DOTNET_ThreadPool_ThreadTimeoutMs"] = idleTimeout;
 
-            using var process = Process.Start(start)!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
+            using Process process = Process.Start(start)!;
+            Task<string> output = process.StandardOutput.ReadToEndAsync();
+            Task<string> errors = process.StandardError.ReadToEndAsync();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(75));
             try
             {
@@ -94,7 +94,7 @@ public class FixedWorkerPoolTests
                 throw;
             }
 
-            var snapshots = Directory.GetFiles(directory, "fixed-worker-pool-*.json");
+            string[] snapshots = Directory.GetFiles(directory, "fixed-worker-pool-*.json");
             return new CheckResult(process.ExitCode, await output + await errors,
                 snapshots.Length == 1 ? await File.ReadAllTextAsync(snapshots[0]) : null);
         }

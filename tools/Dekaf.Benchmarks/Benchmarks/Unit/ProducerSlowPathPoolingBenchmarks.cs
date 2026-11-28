@@ -35,7 +35,7 @@ public class ProducerSlowPathPoolingBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var producerType = typeof(KafkaProducer<string, string>);
+        Type producerType = typeof(KafkaProducer<string, string>);
         var producer = (KafkaProducer<string, string>)RuntimeHelpers.GetUninitializedObject(producerType);
 
         _finish = producerType

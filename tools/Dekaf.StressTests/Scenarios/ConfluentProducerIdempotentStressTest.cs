@@ -12,8 +12,8 @@ internal sealed class ConfluentProducerIdempotentStressTest : IStressTestScenari
     public async Task<StressTestResult> RunAsync(StressTestOptions options, CancellationToken cancellationToken)
     {
         var throughput = new ThroughputTracker();
-        var latency = StressTestHelpers.CreateDeliveryLatencyTracker();
-        var startedAt = DateTime.UtcNow;
+        LatencyTracker latency = StressTestHelpers.CreateDeliveryLatencyTracker();
+        DateTime startedAt = DateTime.UtcNow;
 
         var config = new ConfluentKafka.ProducerConfig
         {
@@ -34,9 +34,9 @@ internal sealed class ConfluentProducerIdempotentStressTest : IStressTestScenari
             }
         };
 
-        using var producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
+        using ConfluentKafka.IProducer<string, string> producer = new ConfluentKafka.ProducerBuilder<string, string>(config).Build();
 
-        var startOffset = await ConfluentStressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
+        long? startOffset = await ConfluentStressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
             producer,
             options,
             this,
@@ -44,17 +44,17 @@ internal sealed class ConfluentProducerIdempotentStressTest : IStressTestScenari
             latency,
             cancellationToken);
 
-        var workload = await ProducerWorkload.RunAsync(
+        ProducerWorkloadResult workload = await ProducerWorkload.RunAsync(
             producer, options, Client, Name, throughput, latency, TimeSpan.FromMinutes(options.DurationMinutes),
             awaitDelivery: false, cancellationToken).ConfigureAwait(false);
 
-        var completedAt = DateTime.UtcNow;
+        DateTime completedAt = DateTime.UtcNow;
         Console.WriteLine($"  Completed: {throughput.MessageCount:N0} messages, {throughput.GetAverageMessagesPerSecond():N0} msg/sec");
         StressTestHelpers.LogResourceUsage("Final");
 
-        var endOffset = await ConfluentStressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
+        long? endOffset = await ConfluentStressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
             options, startOffset, throughput.MessageCount, throughput, "Post-run drain").ConfigureAwait(false);
-        var delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
+        long delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
 
         return new StressTestResult
         {

@@ -101,16 +101,16 @@ public class FlushCheckpointBenchmarks
     [Benchmark(OperationsPerInvoke = AppendsPerInvoke)]
     public void BatchLifecycle()
     {
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < AppendsPerInvoke; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < AppendsPerInvoke; i++)
         {
             Append(ts);
-            while (_accumulator.TryDrainPublishedBatch(out var batch))
+            while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 _inFlight.Enqueue(batch);
                 if (_inFlight.Count > InFlightWindow)
                 {
-                    var oldest = _inFlight.Dequeue();
+                    ReadyBatch oldest = _inFlight.Dequeue();
                     // A non-head exit first, then the head exit.
                     if ((++_retirements & 1) == 0)
                     {
@@ -132,10 +132,10 @@ public class FlushCheckpointBenchmarks
             Retire(_inFlight.Dequeue());
         }
 
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var flush = 0; flush < FlushesPerInvoke; flush++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int flush = 0; flush < FlushesPerInvoke; flush++)
         {
-            for (var i = 0; i < RecordsPerFlush; i++)
+            for (int i = 0; i < RecordsPerFlush; i++)
             {
                 Append(ts);
             }
@@ -152,10 +152,10 @@ public class FlushCheckpointBenchmarks
             Retire(_inFlight.Dequeue());
         }
 
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < HandoffsPerInvoke; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < HandoffsPerInvoke; i++)
         {
-            var completion = _completionPool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = _completionPool.Rent();
             _handoffs[i] = completion.Task;
             _accumulator.EnqueueAppend(
                 Topic, 0, ts, PooledMemory.Null, PooledMemory.Null,
@@ -167,7 +167,7 @@ public class FlushCheckpointBenchmarks
         // One flush covers every handoff. Before #3386 a flush could return while the workers
         // were still appending, leaving records in an open batch, so the baseline flushes again
         // until they complete. The loop does not run when the first flush covered them.
-        for (var i = 0; i < HandoffsPerInvoke; i++)
+        for (int i = 0; i < HandoffsPerInvoke; i++)
         {
             while (!_handoffs[i].IsCompleted)
             {
@@ -186,10 +186,10 @@ public class FlushCheckpointBenchmarks
             Retire(_inFlight.Dequeue());
         }
 
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < HandoffsPerInvoke; i++)
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < HandoffsPerInvoke; i++)
         {
-            var completion = _completionPool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = _completionPool.Rent();
             _handoffs[i] = completion.Task;
             _accumulator.EnqueueAppend(
                 Topic, 0, ts, PooledMemory.Null, PooledMemory.Null,
@@ -202,7 +202,7 @@ public class FlushCheckpointBenchmarks
 
         FlushAndDeliver();
 
-        for (var i = 0; i < HandoffsPerInvoke; i++)
+        for (int i = 0; i < HandoffsPerInvoke; i++)
         {
             while (!_spanAppends[i].IsCompleted || !_handoffs[i].IsCompleted)
             {
@@ -216,10 +216,10 @@ public class FlushCheckpointBenchmarks
 
     private void FlushAndDeliver()
     {
-        var pending = _accumulator.FlushAsync(CancellationToken.None);
+        ValueTask pending = _accumulator.FlushAsync(CancellationToken.None);
         while (!pending.IsCompleted)
         {
-            if (_accumulator.TryDrainPublishedBatch(out var batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 Retire(batch);
             }
@@ -234,7 +234,7 @@ public class FlushCheckpointBenchmarks
 
     private void Append(long ts)
     {
-        var task = _accumulator.AppendFromSpansAsync(
+        ValueTask<bool> task = _accumulator.AppendFromSpansAsync(
             Topic, 0, ts,
             ReadOnlySpan<byte>.Empty, true, _valueBytes, false,
             null, 0, null, CancellationToken.None);

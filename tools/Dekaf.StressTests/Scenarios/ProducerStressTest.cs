@@ -15,10 +15,10 @@ internal sealed class ProducerStressTest : IStressTestScenario
     public async Task<StressTestResult> RunAsync(StressTestOptions options, CancellationToken cancellationToken)
     {
         var throughput = new ThroughputTracker();
-        var latency = StressTestHelpers.CreateDeliveryLatencyTracker();
-        var startedAt = DateTime.UtcNow;
+        LatencyTracker latency = StressTestHelpers.CreateDeliveryLatencyTracker();
+        DateTime startedAt = DateTime.UtcNow;
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithClientId("stress-producer-dekaf")
@@ -44,9 +44,9 @@ internal sealed class ProducerStressTest : IStressTestScenario
         };
 
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(builder, options);
-        var producer = await builder.BuildAsync(cancellationToken);
+        IKafkaProducer<string, string> producer = await builder.BuildAsync(cancellationToken);
 
-        var startOffset = await StressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
+        long? startOffset = await StressTestHelpers.WarmUpProducerAndQueryStartOffsetAsync(
             producer,
             options,
             this,
@@ -56,21 +56,21 @@ internal sealed class ProducerStressTest : IStressTestScenario
 
         // Warmup cycles own their error counters. Observe measurement through disposal.
         using var deliveryErrorListener = new DekafDeliveryErrorListener(throughput, options.Topic);
-        var workload = await ProducerWorkload.RunAsync(
+        ProducerWorkloadResult workload = await ProducerWorkload.RunAsync(
             producer, options, Client, Name, throughput, latency, TimeSpan.FromMinutes(options.DurationMinutes),
             awaitDelivery: false, cancellationToken).ConfigureAwait(false);
 
-        var completedAt = DateTime.UtcNow;
+        DateTime completedAt = DateTime.UtcNow;
         Console.WriteLine($"  Completed: {throughput.MessageCount:N0} messages, {throughput.GetAverageMessagesPerSecond():N0} msg/sec");
         StressTestHelpers.LogResourceUsage("Final");
-        var producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+        ProducerDeliveryDiagnosticsSnapshot? producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
 
         Console.WriteLine($"  Disposing producer...");
         await StressTestHelpers.DisposeWithTimeoutAsync(producer, throughput);
 
         // Queried after dispose so all delivery attempts (including the final flush)
         // have finished — the delta is what the broker actually accepted.
-        var endOffset = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
+        long? endOffset = await StressTestHelpers.QueryTotalEndOffsetAfterProducerDrainAsync(
             options.BootstrapServers,
             options.Topic,
             options.Partitions,
@@ -78,7 +78,7 @@ internal sealed class ProducerStressTest : IStressTestScenario
             throughput.MessageCount,
             throughput,
             "Post-run drain");
-        var delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
+        long delivered = StressTestHelpers.ComputeDelivered(startOffset, endOffset, throughput);
 
         return new StressTestResult
         {

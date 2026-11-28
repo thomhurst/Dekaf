@@ -22,11 +22,11 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
     public async Task InitTransactions_CoordinatorResponseBeyondMaxBlock_TimesOutAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         await WarmTransactionCoordinatorAsync(cancellationToken);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId($"transaction-init-deadline-{Guid.NewGuid():N}")
             .WithMaxBlock(TimeSpan.FromSeconds(2))
@@ -39,7 +39,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             await kafka.AddCoordinatorLatencyAsync(cancellationToken, latencyMs: 8_000);
             var stopwatch = Stopwatch.StartNew();
 
-            var exception = await Assert.That(() => producer.InitTransactionsAsync(
+            KafkaTimeoutException? exception = await Assert.That(() => producer.InitTransactionsAsync(
                     cancellationToken).AsTask())
                 .Throws<KafkaTimeoutException>();
 
@@ -52,7 +52,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
         }
 
         await producer.InitTransactionsAsync(cancellationToken);
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         _ = await transaction.ProduceAsync(topic, "recovered-key", "recovered-value", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -61,11 +61,11 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
     public async Task SendOffsets_CoordinatorResponseBeyondMaxBlock_TimesOutAndRecovers()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
         await WarmTransactionCoordinatorAsync(cancellationToken);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId($"transaction-offset-deadline-{Guid.NewGuid():N}")
             .WithMaxBlock(TimeSpan.FromSeconds(2))
@@ -73,16 +73,16 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
-        await using var transaction = producer.BeginTransaction();
-        var offsets = new[] { new TopicPartitionOffset(topic, 0, 0) };
-        var consumerGroupId = $"transaction-offset-deadline-group-{Guid.NewGuid():N}";
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        TopicPartitionOffset[] offsets = new[] { new TopicPartitionOffset(topic, 0, 0) };
+        string consumerGroupId = $"transaction-offset-deadline-group-{Guid.NewGuid():N}";
 
         try
         {
             await kafka.AddCoordinatorLatencyAsync(cancellationToken, latencyMs: 8_000);
             var stopwatch = Stopwatch.StartNew();
 
-            var exception = await Assert.That(() => transaction.SendOffsetsToTransactionAsync(
+            KafkaTimeoutException? exception = await Assert.That(() => transaction.SendOffsetsToTransactionAsync(
                     offsets,
                     consumerGroupId,
                     cancellationToken).AsTask())
@@ -104,10 +104,10 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
     public async Task Abort_CoordinatorResponseDelayed_RecoversWithoutVisibility()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync();
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
 
-        await using (var seedProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> seedProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -116,7 +116,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             _ = await seedProducer.ProduceAsync(topic, "seed-key", "seed-value", cancellationToken);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"transaction-fault-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -125,20 +125,20 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             .BuildAsync(cancellationToken);
         consumer.Subscribe(topic);
 
-        var seed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        ConsumeResult<string, string>? seed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(seed).IsNotNull();
         await Assert.That(seed!.Value.Value).IsEqualTo("seed-value");
 
         var endTxnObserver = new EndTxnRequestObserver();
         using var capturedLogs = new CapturingLoggerProvider(endTxnObserver.Observe);
-        using var producerLoggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory producerLoggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddTUnit(TestContext.Current!);
             builder.AddProvider(capturedLogs);
         });
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId($"transaction-fault-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -146,7 +146,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
 
-        var transaction = producer.BeginTransaction();
+        ITransaction<string, string> transaction = producer.BeginTransaction();
         using var backgroundCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<ConsumeResult<string, string>?>? visibilityTask = null;
         Task? abortTask = null;
@@ -167,7 +167,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             await kafka.AddCoordinatorLatencyAsync(cancellationToken);
             abortTask = transaction.AbortAsync(backgroundCancellation.Token).AsTask();
 
-            var endTxnEndpoint = await endTxnObserver.WaitForEndTxnAsync(cancellationToken);
+            string endTxnEndpoint = await endTxnObserver.WaitForEndTxnAsync(cancellationToken);
             await Assert.That(endTxnEndpoint).IsEqualTo(kafka.ProducerBootstrapServers);
 
             await Assert.That(abortTask.IsCompleted).IsFalse();
@@ -176,7 +176,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             await kafka.HealCoordinatorAsync(cancellationToken);
             await abortTask.WaitAsync(cancellationToken);
 
-            await using (var recoveryTransaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> recoveryTransaction = producer.BeginTransaction())
             {
                 _ = await recoveryTransaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -187,7 +187,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
                 await recoveryTransaction.CommitAsync(cancellationToken);
             }
 
-            var visible = await visibilityTask.WaitAsync(cancellationToken);
+            ConsumeResult<string, string>? visible = await visibilityTask.WaitAsync(cancellationToken);
             await Assert.That(visible).IsNotNull();
             await Assert.That(visible!.Value.Key).IsEqualTo("recovery-key");
             await Assert.That(visible.Value.Value).IsEqualTo("recovery-value");
@@ -240,7 +240,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
 
     private async Task WarmTransactionCoordinatorAsync(CancellationToken cancellationToken)
     {
-        await using var warmupProducer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> warmupProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithTransactionalId($"transaction-warmup-{Guid.NewGuid():N}")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -265,7 +265,7 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
         {
             if (entry.CategoryName != typeof(KafkaConnection).FullName
                 || entry.LogLevel != LogLevel.Debug
-                || !entry.TryGetProperty<int>("CorrelationId", out var correlationId))
+                || !entry.TryGetProperty<int>("CorrelationId", out int correlationId))
             {
                 return;
             }
@@ -273,11 +273,11 @@ public sealed class TransactionCoordinatorFaultTests(TransactionFaultKafkaContai
             lock (_sync)
             {
                 if (entry.EventId.Id == KafkaConnection.SendingRequestEventId
-                    && entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey)
+                    && entry.TryGetProperty<ApiKey>("ApiKey", out ApiKey apiKey)
                     && apiKey == ApiKey.EndTxn
-                    && entry.TryGetProperty<string>("Host", out var host)
+                    && entry.TryGetProperty<string>("Host", out string? host)
                     && host is not null
-                    && entry.TryGetProperty<int>("Port", out var port))
+                    && entry.TryGetProperty<int>("Port", out int port))
                 {
                     _endTxnCorrelationId = correlationId;
                     _endTxnEndpoint = $"{host}:{port}";

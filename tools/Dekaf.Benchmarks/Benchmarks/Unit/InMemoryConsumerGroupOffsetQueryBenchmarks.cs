@@ -29,7 +29,7 @@ public class InMemoryConsumerGroupOffsetQueryBenchmarks
         _producer = new(cluster);
         _producer.InitTransactionsAsync().GetAwaiter().GetResult();
         _offsets = new TopicPartitionOffset[Partitions];
-        for (var i = 0; i < _offsets.Length; i++)
+        for (int i = 0; i < _offsets.Length; i++)
         {
             _offsets[i] = new("orders", i, 42, 3) { Metadata = "checkpoint" };
         }
@@ -60,7 +60,7 @@ public class InMemoryConsumerGroupOffsetQueryBenchmarks
     [Benchmark]
     public async ValueTask CommitOffsets()
     {
-        await using var transaction = _producer.BeginTransaction();
+        await using Producer.ITransaction<string, string> transaction = _producer.BeginTransaction();
         await transaction.SendOffsetsToTransactionAsync(_offsets, "group");
         await transaction.CommitAsync();
     }

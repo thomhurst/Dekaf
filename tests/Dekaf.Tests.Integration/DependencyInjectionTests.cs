@@ -18,7 +18,7 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
     [Arguments(true)]
     public async Task ReusedServiceCollection_DeliversWithOnlyCurrentProviderInterceptors(bool keyed)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var services = new ServiceCollection();
         services.AddSingleton<ProviderInterceptor>();
         services.AddDekaf(builder =>
@@ -51,7 +51,7 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
         });
 
         ProviderInterceptor disposedInterceptor;
-        await using (var first = services.BuildServiceProvider())
+        await using (ServiceProvider first = services.BuildServiceProvider())
         {
             ResolveProducer(first);
             ResolveConsumer(first);
@@ -60,16 +60,16 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
 
         await Assert.That(disposedInterceptor.Disposed).IsTrue();
 
-        await using var second = services.BuildServiceProvider();
-        var producer = ResolveProducer(second);
-        var consumer = ResolveConsumer(second);
+        await using ServiceProvider second = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = ResolveProducer(second);
+        IKafkaConsumer<string, string> consumer = ResolveConsumer(second);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await producer.InitializeAsync(timeout.Token);
         await consumer.InitializeAsync(timeout.Token);
         await producer.ProduceAsync(topic, "key", "value", timeout.Token);
         consumer.Subscribe(topic);
-        var message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
-        var interceptor = second.GetRequiredService<ProviderInterceptor>();
+        ConsumeResult<string, string>? message = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ProviderInterceptor interceptor = second.GetRequiredService<ProviderInterceptor>();
 
         await Assert.That(message).IsNotNull();
         await Assert.That(message!.Value.Value).IsEqualTo("value");
@@ -131,9 +131,9 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task ProducerResolvesFromDI_ProduceSucceeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        var host = Host.CreateDefaultBuilder()
+        IHost host = Host.CreateDefaultBuilder()
             .ConfigureServices(services =>
             {
                 services.AddDekaf(dekaf =>
@@ -146,13 +146,13 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
 
         await host.StartAsync();
 
-        var producer = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
 
         // Warm up to ensure broker has initialized partition state
         await producer.FireAsync(new ProducerMessage<string, string>
         { Topic = topic, Key = "warmup", Value = "warmup" });
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "di-key",
@@ -168,11 +168,11 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task ConsumerResolvesFromDI_ConsumeSucceeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"di-consumer-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"di-consumer-{Guid.NewGuid():N}";
 
         // Produce a message first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -188,7 +188,7 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
             Value = "di-value"
         }, CancellationToken.None);
 
-        var host = Host.CreateDefaultBuilder()
+        IHost host = Host.CreateDefaultBuilder()
             .ConfigureServices(services =>
             {
                 services.AddDekaf(dekaf =>
@@ -203,13 +203,13 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
 
         await host.StartAsync();
 
-        var consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
 
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ConsumeResult<string, string>? result = null;
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Key != "warmup")
             {
@@ -235,10 +235,10 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
                 a.WithBootstrapServers(KafkaContainer.BootstrapServers));
         });
 
-        await using var sp = services.BuildServiceProvider();
-        var adminClient = sp.GetRequiredService<IAdminClient>();
+        await using ServiceProvider sp = services.BuildServiceProvider();
+        IAdminClient adminClient = sp.GetRequiredService<IAdminClient>();
 
-        var cluster = await adminClient.DescribeClusterAsync();
+        ClusterDescription cluster = await adminClient.DescribeClusterAsync();
 
         await Assert.That(cluster).IsNotNull();
         await Assert.That(cluster.Nodes.Count).IsGreaterThan(0);
@@ -249,10 +249,10 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task RoundTripViaDI_ProduceAndConsumeViaDIResolvedClients()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"di-roundtrip-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"di-roundtrip-{Guid.NewGuid():N}";
 
-        var host = Host.CreateDefaultBuilder()
+        IHost host = Host.CreateDefaultBuilder()
             .ConfigureServices(services =>
             {
                 services.AddDekaf(dekaf =>
@@ -269,8 +269,8 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
 
         await host.StartAsync();
 
-        var producerFromDi = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
-        var consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaProducer<string, string> producerFromDi = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
 
         // Warm up to ensure broker has initialized partition state
         await producerFromDi.FireAsync(new ProducerMessage<string, string>
@@ -289,7 +289,7 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ConsumeResult<string, string>? result = null;
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Key != "warmup")
             {

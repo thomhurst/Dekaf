@@ -27,10 +27,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task RemoteCommit_WakesBucketOwnerAcrossServiceProviders_WithoutPolling()
     {
-        var topic = $"outbox-remote-{Guid.NewGuid():N}";
+        string topic = $"outbox-remote-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-remote-{Guid.NewGuid():N}.db");
-        var connection = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false, DefaultTimeout = 30 }.ToString();
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-remote-{Guid.NewGuid():N}.db");
+        string connection = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false, DefaultTimeout = 30 }.ToString();
         var ownerTime = new FrozenPollingTimeProvider();
         var writerTime = new FrozenPollingTimeProvider();
         var ownerInbox = Channel.CreateUnbounded<int>();
@@ -39,26 +39,26 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         var writerTransport = new BroadcastTransport(writerInbox, ownerInbox);
         try
         {
-            await using var owner = BuildPod("a-owner", ownerTime, ownerTransport);
-            await using var writer = BuildPod("z-writer", writerTime, writerTransport);
-            var factory = writer.GetRequiredService<IDbContextFactory<OutboxContext>>();
-            await using (var context = await factory.CreateDbContextAsync())
+            await using ServiceProvider owner = BuildPod("a-owner", ownerTime, ownerTransport);
+            await using ServiceProvider writer = BuildPod("z-writer", writerTime, writerTransport);
+            IDbContextFactory<OutboxContext> factory = writer.GetRequiredService<IDbContextFactory<OutboxContext>>();
+            await using (OutboxContext context = await factory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
             }
 
-            var ownerServices = owner.GetServices<IHostedService>().ToArray();
-            var writerServices = writer.GetServices<IHostedService>().ToArray();
+            IHostedService[] ownerServices = owner.GetServices<IHostedService>().ToArray();
+            IHostedService[] writerServices = writer.GetServices<IHostedService>().ToArray();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             try
             {
-                foreach (var service in ownerServices)
+                foreach (IHostedService service in ownerServices)
                 {
                     await service.StartAsync(deadline.Token);
                 }
 
                 await ownerTime.Scheduled.Reader.ReadAsync(deadline.Token);
-                foreach (var service in writerServices)
+                foreach (IHostedService service in writerServices)
                 {
                     await service.StartAsync(deadline.Token);
                 }
@@ -66,9 +66,9 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await writerTime.Scheduled.Reader.ReadAsync(deadline.Token);
                 await ownerTransport.Listening.Task.WaitAsync(deadline.Token);
                 await writerTransport.Listening.Task.WaitAsync(deadline.Token);
-                await using (var context = await factory.CreateDbContextAsync())
+                await using (OutboxContext context = await factory.CreateDbContextAsync())
                 {
-                    var lease = await context.Set<OutboxLease>().SingleAsync(deadline.Token);
+                    OutboxLease lease = await context.Set<OutboxLease>().SingleAsync(deadline.Token);
                     await Assert.That(lease.Owner).IsEqualTo("a-owner");
                     // This process owns no buckets. Only the broadcast can wake the owner;
                     // neither frozen timer can trigger fallback polling.
@@ -76,16 +76,16 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     await context.SaveChangesAsync(deadline.Token);
                 }
 
-                await using var consumer = await Kafka.CreateConsumer<string, string>()
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId($"outbox-remote-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
                 consumer.Subscribe(topic);
-                await using var records = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
+                await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
                 await Assert.That(await records.MoveNextAsync()).IsTrue();
                 await Assert.That(records.Current.Value).IsEqualTo("committed");
                 await WaitForConditionAsync(() =>
                 {
-                    using var context = factory.CreateDbContext();
+                    using OutboxContext context = factory.CreateDbContext();
                     return !context.Set<OutboxMessage>().Any();
                 }, TimeSpan.FromSeconds(30));
                 await Assert.That(ownerTransport.Sends).IsEqualTo(0);
@@ -93,12 +93,12 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             }
             finally
             {
-                for (var index = writerServices.Length - 1; index >= 0; index--)
+                for (int index = writerServices.Length - 1; index >= 0; index--)
                 {
                     await writerServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
 
-                for (var index = ownerServices.Length - 1; index >= 0; index--)
+                for (int index = ownerServices.Length - 1; index >= 0; index--)
                 {
                     await ownerServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
@@ -134,7 +134,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         public ValueTask PublishAsync(ReadOnlyMemory<int> buckets, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Sends);
-            foreach (var bucket in buckets.Span)
+            foreach (int bucket in buckets.Span)
             {
                 incoming.Writer.TryWrite(bucket);
                 peer.Writer.TryWrite(bucket);
@@ -145,7 +145,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         public async Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default)
         {
             Listening.TrySetResult();
-            await foreach (var bucket in incoming.Reader.ReadAllAsync(cancellationToken))
+            await foreach (int bucket in incoming.Reader.ReadAllAsync(cancellationToken))
             {
                 notifyCommitted(bucket);
             }
@@ -155,9 +155,9 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task Commit_WakesIdleRelay_WhileRollbackNeverPublishes()
     {
-        var topic = $"outbox-commit-{Guid.NewGuid():N}";
+        string topic = $"outbox-commit-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-commit-{Guid.NewGuid():N}.db");
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-commit-{Guid.NewGuid():N}.db");
         var time = new FrozenPollingTimeProvider();
         var options = new OutboxRelayOptions { BucketCount = 1, PollInterval = TimeSpan.FromSeconds(1) };
         try
@@ -173,29 +173,29 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     DefaultTimeout = 30
                 }.ToString()));
             services.AddDekafOutboxRelay(producer => producer.WithBootstrapServers(KafkaContainer.BootstrapServers), options);
-            await using var provider = services.BuildServiceProvider();
-            var factory = provider.GetRequiredService<IDbContextFactory<OutboxContext>>();
-            await using (var context = await factory.CreateDbContextAsync())
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<OutboxContext> factory = provider.GetRequiredService<IDbContextFactory<OutboxContext>>();
+            await using (OutboxContext context = await factory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
             }
 
-            var relay = provider.GetServices<IHostedService>().OfType<OutboxRelayService>().Single();
+            OutboxRelayService relay = provider.GetServices<IHostedService>().OfType<OutboxRelayService>().Single();
             await relay.StartAsync(CancellationToken.None);
             try
             {
                 await time.Scheduled.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-                await using (var context = await factory.CreateDbContextAsync())
+                await using (OutboxContext context = await factory.CreateDbContextAsync())
                 {
-                    await using var transaction = await context.Database.BeginTransactionAsync();
+                    await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
                     context.AddOutboxMessage(topic, "key", "rolled-back", Serializers.String, Serializers.String, bucketCount: 1);
                     await context.SaveChangesAsync();
                     await transaction.RollbackAsync();
                 }
 
-                await using (var context = await factory.CreateDbContextAsync())
+                await using (OutboxContext context = await factory.CreateDbContextAsync())
                 {
-                    await using var transaction = await context.Database.BeginTransactionAsync();
+                    await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
                     context.AddOutboxMessage(topic, "key", "committed", Serializers.String, Serializers.String, bucketCount: 1);
                     await context.SaveChangesAsync();
                     // The fallback clock never fires. Delivery below requires the actual
@@ -203,18 +203,18 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     await transaction.CommitAsync();
                 }
 
-                await using var consumer = await Kafka.CreateConsumer<string, string>()
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers)
                     .WithGroupId($"outbox-commit-group-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
                 consumer.Subscribe(topic);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                await using var delivered = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
+                await using IAsyncEnumerator<ConsumeResult<string, string>> delivered = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
                 await Assert.That(await delivered.MoveNextAsync()).IsTrue();
                 await Assert.That(delivered.Current.Value).IsEqualTo("committed");
                 await Assert.That(delivered.Current.Offset).IsEqualTo(0);
                 await time.Scheduled.Reader.ReadAsync(deadline.Token);
-                await using var verification = await factory.CreateDbContextAsync();
+                await using OutboxContext verification = await factory.CreateDbContextAsync();
                 await Assert.That(await verification.Set<OutboxMessage>().CountAsync()).IsEqualTo(0);
             }
             finally
@@ -231,39 +231,39 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task GracefulStop_HandsBucketsToPeer_WithoutWaitingForLeaseExpiry()
     {
-        var topic = $"outbox-handover-{Guid.NewGuid():N}";
+        string topic = $"outbox-handover-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-handover-{Guid.NewGuid():N}.db");
-        var connection = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false, DefaultTimeout = 30 }.ToString();
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-handover-{Guid.NewGuid():N}.db");
+        string connection = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false, DefaultTimeout = 30 }.ToString();
         try
         {
-            await using var leaving = BuildPod("a-leaving");
-            await using var survivor = BuildPod("b-survivor");
-            var factory = survivor.GetRequiredService<IDbContextFactory<OutboxContext>>();
-            await using (var context = await factory.CreateDbContextAsync())
+            await using ServiceProvider leaving = BuildPod("a-leaving");
+            await using ServiceProvider survivor = BuildPod("b-survivor");
+            IDbContextFactory<OutboxContext> factory = survivor.GetRequiredService<IDbContextFactory<OutboxContext>>();
+            await using (OutboxContext context = await factory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
             }
 
-            var leavingServices = leaving.GetServices<IHostedService>().ToArray();
-            var survivorServices = survivor.GetServices<IHostedService>().ToArray();
-            var leavingStopped = false;
+            IHostedService[] leavingServices = leaving.GetServices<IHostedService>().ToArray();
+            IHostedService[] survivorServices = survivor.GetServices<IHostedService>().ToArray();
+            bool leavingStopped = false;
             try
             {
-                foreach (var service in leavingServices)
+                foreach (IHostedService service in leavingServices)
                 {
                     await service.StartAsync(CancellationToken.None);
                 }
 
                 await WaitForConditionAsync(() => OwnedBy("a-leaving") == BucketCount, TimeSpan.FromSeconds(30));
-                foreach (var service in survivorServices)
+                foreach (IHostedService service in survivorServices)
                 {
                     await service.StartAsync(CancellationToken.None);
                 }
 
                 await WaitForConditionAsync(() => OwnedBy("b-survivor") == BucketCount / 2, TimeSpan.FromSeconds(30));
 
-                for (var index = leavingServices.Length - 1; index >= 0; index--)
+                for (int index = leavingServices.Length - 1; index >= 0; index--)
                 {
                     await leavingServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
@@ -273,12 +273,12 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 // The lease lasts far longer than this wait, so only the release can free
                 // the buckets, and only the stopped heartbeat can raise the survivor's share.
                 await WaitForConditionAsync(() => OwnedBy("b-survivor") == BucketCount, TimeSpan.FromSeconds(30));
-                await using (var context = await factory.CreateDbContextAsync())
+                await using (OutboxContext context = await factory.CreateDbContextAsync())
                 {
                     await Assert.That(await context.Set<OutboxRelayInstance>()
                             .AnyAsync(relay => relay.RelayId == "a-leaving" && relay.StoppedAtUtc == null))
                         .IsFalse();
-                    for (var bucket = 0; bucket < BucketCount; bucket++)
+                    for (int bucket = 0; bucket < BucketCount; bucket++)
                     {
                         context.AddOutboxMessage(new OutboxMessage
                         {
@@ -293,14 +293,14 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                     await context.SaveChangesAsync();
                 }
 
-                await using var consumer = await Kafka.CreateConsumer<string, string>()
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers)
                     .WithGroupId($"outbox-handover-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
                 consumer.Subscribe(topic);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 var delivered = new HashSet<string>();
-                await foreach (var record in consumer.ConsumeAsync(deadline.Token))
+                await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(deadline.Token))
                 {
                     delivered.Add(record.Value);
                     if (delivered.Count == BucketCount)
@@ -313,14 +313,14 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             }
             finally
             {
-                for (var index = survivorServices.Length - 1; index >= 0; index--)
+                for (int index = survivorServices.Length - 1; index >= 0; index--)
                 {
                     await survivorServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                 }
 
                 if (!leavingStopped)
                 {
-                    for (var index = leavingServices.Length - 1; index >= 0; index--)
+                    for (int index = leavingServices.Length - 1; index >= 0; index--)
                     {
                         await leavingServices[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
                     }
@@ -329,7 +329,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
             int OwnedBy(string relayId)
             {
-                using var context = factory.CreateDbContext();
+                using OutboxContext context = factory.CreateDbContext();
                 return context.Set<OutboxLease>().Count(lease => lease.Owner == relayId);
             }
         }
@@ -359,18 +359,18 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task Backlog_DrainsFairlyAcrossBuckets_WithoutDiscoveryPerBatch()
     {
         const int hotRows = 1024;
-        var topic = $"outbox-fair-{Guid.NewGuid():N}";
+        string topic = $"outbox-fair-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 2);
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-fair-{Guid.NewGuid():N}.db");
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-fair-{Guid.NewGuid():N}.db");
         try
         {
-            var contextOptions = new DbContextOptionsBuilder<OutboxContext>()
+            DbContextOptions<OutboxContext> contextOptions = new DbContextOptionsBuilder<OutboxContext>()
                 .UseSqlite(new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString()).Options;
             IDbContextFactory<OutboxContext> factory = new ContextFactory(contextOptions);
-            await using (var context = await factory.CreateDbContextAsync())
+            await using (OutboxContext context = await factory.CreateDbContextAsync())
             {
                 await context.Database.EnsureCreatedAsync();
-                for (var index = 0; index < hotRows; index++)
+                for (int index = 0; index < hotRows; index++)
                 {
                     context.AddOutboxMessage(topic, "hot", index.ToString(), Serializers.String, Serializers.String,
                         bucketCount: 2, partition: 0);
@@ -396,17 +396,17 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await Assert.That(store.Batches[0]).IsEqualTo(0);
                 await Assert.That(store.Batches[1]).IsEqualTo(1);
                 await Assert.That(store.ProbesAtCompletion).IsEqualTo(1);
-                await using var context = await factory.CreateDbContextAsync();
+                await using OutboxContext context = await factory.CreateDbContextAsync();
                 await Assert.That(await context.Set<OutboxMessage>().CountAsync()).IsEqualTo(0);
 
-                await using var consumer = await Kafka.CreateConsumer<string, string>()
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId($"outbox-fair-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
                 consumer.Subscribe(topic);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-                var hotReceived = 0;
-                var quietReceived = 0;
-                await foreach (var message in consumer.ConsumeAsync(deadline.Token))
+                int hotReceived = 0;
+                int quietReceived = 0;
+                await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(deadline.Token))
                 {
                     if (message.Key == "hot")
                     {
@@ -535,7 +535,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Arguments(true)]
     public async Task Relay_PublishesEnqueuedRowsInOrder_AndEmptiesTable(bool holdForRenewal)
     {
-        var topic = $"outbox-relay-{Guid.NewGuid():N}";
+        string topic = $"outbox-relay-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 2);
 
         // A file database, not one shared in-memory SqliteConnection. The relay's background
@@ -545,8 +545,8 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         // SqliteCommand.Dispose (relay cycle) and SqliteConnection.Close (test teardown).
         // One connection per context leaves the concurrency to SQLite's own file locking,
         // and DefaultTimeout makes a contended lock wait rather than fail.
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-{Guid.NewGuid():N}.db");
-        var connectionString = new SqliteConnectionStringBuilder
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-{Guid.NewGuid():N}.db");
+        string connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
             DefaultTimeout = 30,
@@ -554,7 +554,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             // handle open, which blocks the cleanup delete on Windows.
             Pooling = false
         }.ToString();
-        var contextOptions = new DbContextOptionsBuilder<OutboxContext>()
+        DbContextOptions<OutboxContext> contextOptions = new DbContextOptionsBuilder<OutboxContext>()
             .UseSqlite(connectionString)
             .Options;
         try
@@ -588,7 +588,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 return;
             }
 
-            foreach (var tag in tags)
+            foreach (KeyValuePair<string, object?> tag in tags)
             {
                 if (tag.Key == "outbox.name" && Equals(tag.Value, "outbox-integration"))
                 {
@@ -605,7 +605,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             await context.Database.EnsureCreatedAsync();
 
             // Same key for all rows: they land in one bucket and must arrive in enqueue order.
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 context.AddOutboxMessage(
                     topic, "order-1", $"payload-{i}",
@@ -619,7 +619,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
         var store = new ObservedRenewalStore(
             new EfCoreOutboxStore<OutboxContext>(new ContextFactory(contextOptions)));
-        var producer = Kafka.CreateProducer<byte[]?, byte[]?>()
+        IKafkaProducer<byte[]?, byte[]?> producer = Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("outbox-relay-integration")
             .WithAcks(Acks.All)
@@ -645,7 +645,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithClientId("outbox-relay-consumer")
                 .WithGroupId($"outbox-relay-group-{Guid.NewGuid():N}")
@@ -657,7 +657,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             // Headers reference pooled fetch buffers, so copy them out during enumeration.
             var messages = new List<(string? Key, string? Value, string? Origin, string? MessageId)>();
             using var consumeCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer.ConsumeAsync(consumeCts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(consumeCts.Token))
             {
                 messages.Add((
                     msg.Key,
@@ -677,7 +677,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await Assert.That(store.PeerBuckets).IsEmpty();
             }
 
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 await Assert.That(messages[i].Key).IsEqualTo("order-1");
                 await Assert.That(messages[i].Value).IsEqualTo($"payload-{i}");
@@ -695,7 +695,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 TimeSpan.FromSeconds(30));
             await store.MetricsObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await Assert.That(Interlocked.Read(ref acknowledged)).IsEqualTo(5);
-            var pending = await store.GetPendingMetricsAsync();
+            OutboxPendingMetrics? pending = await store.GetPendingMetricsAsync();
             await Assert.That(pending!.PendingCount).IsEqualTo(0);
         }
         finally
@@ -707,10 +707,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task Relay_PublishesRecordInEnqueuingTrace()
     {
-        var topic = $"outbox-trace-{Guid.NewGuid():N}";
+        string topic = $"outbox-trace-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        var databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-trace-{Guid.NewGuid():N}.db");
-        var contextOptions = new DbContextOptionsBuilder<OutboxContext>()
+        string databasePath = Path.Combine(Path.GetTempPath(), $"dekaf-outbox-trace-{Guid.NewGuid():N}.db");
+        DbContextOptions<OutboxContext> contextOptions = new DbContextOptionsBuilder<OutboxContext>()
             .UseSqlite(new SqliteConnectionStringBuilder
             {
                 DataSource = databasePath,
@@ -733,9 +733,9 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
                 // A root request activity: the relay starts under the test's own activity, so
                 // sharing that trace would let the record pass without the stored context.
-                var testActivity = Activity.Current;
+                Activity? testActivity = Activity.Current;
                 Activity.Current = null;
-                using (var request = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start())
+                using (Activity request = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start())
                 {
                     requestTraceId = request.TraceId;
                     context.AddOutboxMessage(topic, "key", "traced", Serializers.String, Serializers.String, bucketCount: 1);
@@ -745,7 +745,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
                 await context.SaveChangesAsync();
             }
 
-            var producer = Kafka.CreateProducer<byte[]?, byte[]?>()
+            IKafkaProducer<byte[]?, byte[]?> producer = Kafka.CreateProducer<byte[]?, byte[]?>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .Build();
@@ -758,23 +758,23 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             await relay.StartAsync(CancellationToken.None);
             try
             {
-                await using var consumer = await Kafka.CreateConsumer<string, string>()
+                await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers)
                     .WithGroupId($"outbox-trace-group-{Guid.NewGuid():N}")
                     .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                     .BuildAsync();
                 consumer.Subscribe(topic);
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                await using var records = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
+                await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(deadline.Token).GetAsyncEnumerator();
                 await Assert.That(await records.MoveNextAsync()).IsTrue();
 
                 // Headers reference pooled fetch buffers, so read them before the next MoveNextAsync.
-                var traceparentCount = records.Current.Headers.Count(header => header.Key == "traceparent");
-                var traceparent = ReadHeader(records.Current.Headers, "traceparent");
+                int traceparentCount = records.Current.Headers.Count(header => header.Key == "traceparent");
+                string? traceparent = ReadHeader(records.Current.Headers, "traceparent");
 
                 // The stored context is replaced by the send span, never published alongside it.
                 await Assert.That(traceparentCount).IsEqualTo(1);
-                await Assert.That(ActivityContext.TryParse(traceparent, null, out var published)).IsTrue();
+                await Assert.That(ActivityContext.TryParse(traceparent, null, out ActivityContext published)).IsTrue();
                 await Assert.That(published.TraceId).IsEqualTo(requestTraceId);
             }
             finally
@@ -797,7 +797,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         public async ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
-            var result = await inner.PublishAsync(messages, messageIdHeaderName, cancellationToken);
+            OutboxPublishResult result = await inner.PublishAsync(messages, messageIdHeaderName, cancellationToken);
             // Hold the complete publish call open until a real database renewal and peer probe finish.
             await release.WaitAsync(cancellationToken);
             return result;
@@ -818,7 +818,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async ValueTask<OutboxPendingMetrics?> GetPendingMetricsAsync(CancellationToken cancellationToken = default)
         {
-            var result = await inner.GetPendingMetricsAsync(cancellationToken);
+            OutboxPendingMetrics? result = await inner.GetPendingMetricsAsync(cancellationToken);
             MetricsObserved.TrySetResult();
             return result;
         }
@@ -854,7 +854,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         public async ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
-            var renewed = await inner.RenewBucketLeasesAsync(request, buckets, cancellationToken);
+            bool renewed = await inner.RenewBucketLeasesAsync(request, buckets, cancellationToken);
             if (renewed && !RenewalObserved.Task.IsCompleted)
             {
                 PeerBuckets = await inner.AcquireBucketLeasesAsync(new OutboxLeaseRequest
@@ -877,7 +877,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
     /// </summary>
     private static void DeleteDatabaseFiles(string databasePath)
     {
-        foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
+        foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
         {
             try
             {
@@ -894,7 +894,7 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
     private static string? ReadHeader(IReadOnlyList<Header> headers, string key)
     {
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
             if (headers[i].Key == key)
             {

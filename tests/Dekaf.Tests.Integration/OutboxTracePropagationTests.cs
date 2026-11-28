@@ -25,9 +25,9 @@ public sealed class OutboxTracePropagationTests(KafkaTestContainer kafka) : Kafk
         bool listen, bool sampleRelay, bool sampleSend, bool removeListener, CancellationToken cancellationToken)
     {
         using var isolation = new ActivityListenerIsolation();
-        var topic = $"outbox-propagation-{Guid.NewGuid():N}";
+        string topic = $"outbox-propagation-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        var producer = Kafka.CreateProducer<byte[]?, byte[]?>()
+        IKafkaProducer<byte[]?, byte[]?> producer = Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await using var publisher = new DekafOutboxPublisher(producer);
         await publisher.InitializeAsync(cancellationToken);
@@ -59,7 +59,7 @@ public sealed class OutboxTracePropagationTests(KafkaTestContainer kafka) : Kafk
             }
         };
         ActivitySource.AddActivityListener(listener);
-        var callerHeaders = new Headers().Add("traceparent", StoredTraceparent)
+        Headers callerHeaders = new Headers().Add("traceparent", StoredTraceparent)
             .Add("tracestate", "vendor=value").Add("tenant", "a");
         var row = new OutboxMessage
         {
@@ -72,28 +72,28 @@ public sealed class OutboxTracePropagationTests(KafkaTestContainer kafka) : Kafk
             Headers = OutboxHeaderCodec.Encode(callerHeaders),
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
-        var originalBlob = row.Headers!.ToArray();
+        byte[] originalBlob = row.Headers!.ToArray();
 
-        var result = await publisher.PublishAsync([row], OutboxRelayOptions.DefaultMessageIdHeaderName, cancellationToken);
+        OutboxPublishResult result = await publisher.PublishAsync([row], OutboxRelayOptions.DefaultMessageIdHeaderName, cancellationToken);
 
         await Assert.That(result.FirstError).IsNull();
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(row.Headers!.SequenceEqual(originalBlob)).IsTrue();
         await Assert.That(callerHeaders.Count).IsEqualTo(3);
         await Assert.That(callerHeaders.GetFirstAsString("traceparent")).IsEqualTo(StoredTraceparent);
-        await using var consumer = await Kafka.CreateConsumer<byte[], byte[]>()
+        await using IKafkaConsumer<byte[], byte[]> consumer = await Kafka.CreateConsumer<byte[], byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"outbox-propagation-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(cancellationToken);
         consumer.Assign(new TopicPartition(topic, 0));
-        await using var records = consumer.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+        await using IAsyncEnumerator<ConsumeResult<byte[], byte[]>> records = consumer.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
         await Assert.That(await records.MoveNextAsync()).IsTrue();
-        var headers = records.Current.Headers;
+        IReadOnlyList<Header> headers = records.Current.Headers;
         await Assert.That(headers.Count(header => header.Key == "traceparent")).IsEqualTo(1);
         await Assert.That(headers.Count(header => header.Key == "tracestate")).IsEqualTo(1);
         await Assert.That(headers.Single(header => header.Key == "tracestate").GetValueAsString()).IsEqualTo("vendor=value");
         await Assert.That(headers.Single(header => header.Key == "tenant").GetValueAsString()).IsEqualTo("a");
-        var traceparent = headers.Single(header => header.Key == "traceparent").GetValueAsString();
+        string? traceparent = headers.Single(header => header.Key == "traceparent").GetValueAsString();
         if (listen && sampleSend && !removeListener)
         {
             await Assert.That(send).IsNotNull();

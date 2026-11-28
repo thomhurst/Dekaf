@@ -21,13 +21,13 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     public async Task ConnectionReset_WithAcknowledgementsPending_OpensANewSessionAndKeepsConsuming()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
 
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
 
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-share-{Guid.NewGuid():N}")
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -48,7 +48,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
 
         try
         {
-            var handshakesBeforeFault = handshakes.Handshakes;
+            int handshakesBeforeFault = handshakes.Handshakes;
             await kafka.AddResetPeerAsync(ToxiproxyLane.Consumer, cancellationToken);
 
             // The commit writes its ShareAcknowledge into the reset. Whether it reports a
@@ -87,20 +87,20 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     public async Task ConnectionReset_WhileRecordsAreBuffered_DeliversThemAndAcknowledgesOnTheNewSession()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
 
         using var handshakes = new ConnectionHandshakeObserver();
-        using var loggerFactory = handshakes.CreateLoggerFactory();
+        using Microsoft.Extensions.Logging.ILoggerFactory loggerFactory = handshakes.CreateLoggerFactory();
         var acknowledged = new HashSet<long>();
 
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId($"network-fault-share-buffered-{Guid.NewGuid():N}")
             .WithAcknowledgementMode(ShareAcknowledgementMode.Implicit)
             .WithAcknowledgementCommitCallback(results =>
             {
-                foreach (ref readonly var result in results)
+                foreach (ref readonly ShareAcknowledgementCommitResult result in results)
                 {
                     if (result.Exception is not null)
                     {
@@ -109,7 +109,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
 
                     lock (acknowledged)
                     {
-                        for (var i = 0; i < result.Offsets.Length; i++)
+                        for (int i = 0; i < result.Offsets.Length; i++)
                         {
                             acknowledged.Add(result.Offsets[i]);
                         }
@@ -132,7 +132,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
 
         try
         {
-            var handshakesBeforeFault = handshakes.Handshakes;
+            int handshakesBeforeFault = handshakes.Handshakes;
             await kafka.AddResetPeerAsync(ToxiproxyLane.Consumer, cancellationToken);
 
             // The reset fails the drain, and the broker drops the session with the connection.
@@ -141,7 +141,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
                 pollTimeout.CancelAfter(TimeSpan.FromSeconds(10));
                 try
                 {
-                    await foreach (var record in consumer.PollAsync(pollTimeout.Token))
+                    await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(pollTimeout.Token))
                     {
                         delivered.TryAdd(record.Value, record);
                     }
@@ -162,7 +162,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
         // redeliveries on the new session. A ShareAcknowledge cannot open that session: a client
         // that keeps sending one before it fetches is rejected on every poll and never fetches them.
         await PollBufferedAsync(consumer, delivered, 3, cancellationToken);
-        var offsets = delivered.Values.Select(static record => record.Offset).ToArray();
+        long[] offsets = delivered.Values.Select(static record => record.Offset).ToArray();
 
         // Every record ends acknowledged on the new session, the redelivered ones included.
         using (var acknowledgeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -174,7 +174,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
                 window.CancelAfter(TimeSpan.FromSeconds(1));
                 try
                 {
-                    await foreach (var _ in consumer.PollAsync(window.Token))
+                    await foreach (ShareConsumeResult<string, string> _ in consumer.PollAsync(window.Token))
                     {
                     }
                 }
@@ -200,12 +200,12 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     public async Task MemberExpired_WithAcknowledgementsPending_RejoinsAndKeepsConsuming()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"network-fault-share-expiry-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"network-fault-share-expiry-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken, shareGroup: true);
 
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -238,12 +238,12 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     public async Task GroupDeletedWhileMemberExpired_RejoinsAndKeepsConsuming()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"network-fault-share-deleted-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"network-fault-share-deleted-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken, shareGroup: true);
 
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -264,7 +264,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
 
             // The admin client uses the producer lane. DeleteGroups is refused with NON_EMPTY_GROUP
             // until the coordinator expires the unreachable member.
-            await using var admin = kafka.CreateAdminClient();
+            await using IAdminClient admin = kafka.CreateAdminClient();
             using var deleteTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deleteTimeout.CancelAfter(TimeSpan.FromSeconds(60));
             while (true)
@@ -300,12 +300,12 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     public async Task MemberExpired_WhilePolling_RejoinsAndKeepsConsuming()
     {
         using var testTimeout = new CancellationTokenSource(TestTimeout);
-        var cancellationToken = testTimeout.Token;
-        var topic = await kafka.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"network-fault-share-expiry-polling-{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"network-fault-share-expiry-polling-{Guid.NewGuid():N}";
         await kafka.UseShortGroupSessionAsync(groupId, cancellationToken, shareGroup: true);
 
-        await using var consumer = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(kafka.ConsumerBootstrapServers)
             .WithGroupId(groupId)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
@@ -328,7 +328,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
             {
                 try
                 {
-                    await foreach (var record in consumer.PollAsync(stopPolling.Token))
+                    await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(stopPolling.Token))
                     {
                         consumer.Acknowledge(record);
                         if (record.Value == "first-0")
@@ -387,7 +387,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         try
         {
-            await foreach (var record in consumer.PollAsync(timeout.Token))
+            await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
             {
                 consumer.Acknowledge(record);
                 if (record.Value.StartsWith(prefix, StringComparison.Ordinal)
@@ -433,7 +433,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
             {
                 try
                 {
-                    await foreach (var record in consumer.PollAsync(timeout.Token))
+                    await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
                     {
                         delivered.TryAdd(record.Value, record);
                         if (delivered.Count >= count)
@@ -472,9 +472,9 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
             [resource] = [ConfigAlter.Set(offsetReset, "earliest")]
         }, cancellationToken: cancellationToken);
 
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
-            var configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken);
+            IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([resource], cancellationToken: cancellationToken);
             if (configs[resource].Any(entry => entry.Name == offsetReset && entry.Value == "earliest"))
             {
                 return;
@@ -492,7 +492,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
     /// <summary>Produces <paramref name="count"/> records as one batch.</summary>
     private async Task SeedBatchAsync(string topic, string label, int count, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLinger(TimeSpan.FromMilliseconds(200))
@@ -500,7 +500,7 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
             .BuildAsync(cancellationToken);
 
         var deliveries = new Task[count];
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             deliveries[i] = producer.ProduceAsync(topic, "key", $"{label}-{i}", cancellationToken).AsTask();
         }
@@ -510,13 +510,13 @@ public sealed class ShareConsumerNetworkFaultTests(ShareFaultKafkaContainer kafk
 
     private async Task SeedAsync(string topic, string label, int count, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.ProducerBootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             _ = await producer.ProduceAsync(topic, "key", $"{label}-{i}", cancellationToken);
         }

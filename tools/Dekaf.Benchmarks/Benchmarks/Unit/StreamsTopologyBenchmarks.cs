@@ -23,10 +23,10 @@ public class StreamsTopologyBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        for (var i = 0; i < RecordCount; i++)
+        for (int i = 0; i < RecordCount; i++)
         {
-            var key = new byte[sizeof(long)];
-            var value = new byte[sizeof(long)];
+            byte[] key = new byte[sizeof(long)];
+            byte[] value = new byte[sizeof(long)];
             BinaryPrimitives.WriteInt64BigEndian(key, i % 8);
             BinaryPrimitives.WriteInt64BigEndian(value, i);
             _records[i] = new RawRecord(key, false, value, false, timestamp: i, offset: i, headers: null);

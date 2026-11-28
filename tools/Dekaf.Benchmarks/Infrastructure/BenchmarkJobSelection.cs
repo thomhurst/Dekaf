@@ -18,7 +18,7 @@ internal static class BenchmarkJobSelection
     {
         var expanded = new List<string>(arguments.Length);
 
-        foreach (var argument in arguments)
+        foreach (string argument in arguments)
         {
             if (argument is not ['@', .. var path] || !File.Exists(path))
             {
@@ -26,7 +26,7 @@ internal static class BenchmarkJobSelection
                 continue;
             }
 
-            foreach (var line in File.ReadAllLines(path))
+            foreach (string line in File.ReadAllLines(path))
             {
                 expanded.AddRange(ConsumeTokens(line));
             }
@@ -37,9 +37,9 @@ internal static class BenchmarkJobSelection
 
     internal static BenchmarkJob? GetExplicitJob(string[] arguments)
     {
-        for (var i = 0; i < arguments.Length; i++)
+        for (int i = 0; i < arguments.Length; i++)
         {
-            var argument = arguments[i];
+            string argument = arguments[i];
             if (argument is "-j" or "--job")
             {
                 return i + 1 < arguments.Length ? Resolve(arguments[i + 1]) : null;
@@ -78,12 +78,12 @@ internal static class BenchmarkJobSelection
     // Mirrors BenchmarkDotNet's ConfigParser response-file tokenization.
     private static IEnumerable<string> ConsumeTokens(string line)
     {
-        var insideQuotes = false;
+        bool insideQuotes = false;
         var token = new StringBuilder();
 
-        for (var i = 0; i < line.Length; i++)
+        for (int i = 0; i < line.Length; i++)
         {
-            var character = line[i];
+            char character = line[i];
             if (character == ' ' && !insideQuotes)
             {
                 if (token.Length > 0)
@@ -128,7 +128,7 @@ internal static class BenchmarkJobSelection
 
         static string GetToken(StringBuilder tokenBuilder)
         {
-            var value = tokenBuilder.ToString();
+            string value = tokenBuilder.ToString();
             return value.Contains(' ') ? $" {value}" : value;
         }
     }

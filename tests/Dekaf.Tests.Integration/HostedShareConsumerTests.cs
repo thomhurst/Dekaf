@@ -20,13 +20,13 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task RepeatedKeyedWorkers_ProcessAndAcknowledgeAllRecords()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-share-{Guid.NewGuid():N}";
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-share-{Guid.NewGuid():N}";
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 1);
         var state = new WorkerState(topic, 20);
-        var hostBuilder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder hostBuilder = Host.CreateApplicationBuilder();
         hostBuilder.Services.AddSingleton(state);
         hostBuilder.Services.AddDekaf(builder => builder
             .AddShareConsumerService<Worker, string, string>("first", c => c
@@ -37,12 +37,12 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                 .WithAcknowledgementCommitCallback(state.ObserveAcknowledgements)));
-        using var host = hostBuilder.Build();
+        using IHost host = hostBuilder.Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await host.StartAsync(timeout.Token);
-        var workers = host.Services.GetServices<IHostedService>().OfType<Worker>().ToArray();
+        Worker[] workers = host.Services.GetServices<IHostedService>().OfType<Worker>().ToArray();
         await state.FirstWorkerEntered.Task.WaitAsync(timeout.Token);
-        for (var index = 1; index < 20; index++)
+        for (int index = 1; index < 20; index++)
         {
             await producer.ProduceAsync(topic, $"key-{index}", $"value-{index}", timeout.Token);
         }
@@ -70,11 +70,11 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
 
         // A sentinel proves a replacement consumer has joined and fetched beyond accepted work.
         await producer.ProduceAsync(topic, "sentinel", "sentinel", timeout.Token);
-        await using var replacement = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> replacement = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync(timeout.Token);
         replacement.Subscribe(topic);
-        await foreach (var record in replacement.PollAsync(timeout.Token))
+        await foreach (ShareConsumeResult<string, string> record in replacement.PollAsync(timeout.Token))
         {
             replacement.Acknowledge(record);
             await Assert.That(record.Value).IsEqualTo("sentinel");
@@ -89,14 +89,14 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Arguments(true)]
     public async Task InterruptedOrFailedProcessing_RedeliversUnfinishedAcquisitions(bool throwProcessingError)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"hosted-share-release-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"hosted-share-release-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await ShareConsumerTestHelper.ProduceAsync(producer, topic, count: 3);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).Build();
         await using (var interrupted = new InterruptedWorker(consumer, topic, throwProcessingError))
@@ -111,13 +111,13 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
             await interrupted.StopAsync(timeout.Token);
         }
 
-        await using var replacement = await Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> replacement = await Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).BuildAsync(timeout.Token);
         replacement.Subscribe(topic);
         var values = new HashSet<string>();
-        var redelivered = false;
-        await foreach (var record in replacement.PollAsync(timeout.Token))
+        bool redelivered = false;
+        await foreach (ShareConsumeResult<string, string> record in replacement.PollAsync(timeout.Token))
         {
             values.Add(record.Value);
             redelivered |= record.DeliveryCount > 1;
@@ -136,21 +136,21 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Test]
     public async Task RenewedProcessing_DoesNotReplayCompletedRecordBeforeNextFetch()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var group = $"hosted-share-renewal-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string group = $"hosted-share-renewal-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await producer.ProduceAsync(topic, "key", "slow");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit)
             .WithAcknowledgementCommitCallback(results =>
             {
                 // No terminal acknowledgement exists yet: the first submitted offset is Renew.
-                foreach (ref readonly var result in results)
+                foreach (ref readonly ShareAcknowledgementCommitResult result in results)
                 {
                     if (result.Succeeded && result.Offsets.Length > 0)
                     {
@@ -174,11 +174,11 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
     [Arguments(true)]
     public async Task DurableDeadLetterRouting_PreservesOriginalBytes(bool spoofRetryControls)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         await KafkaContainer.CreateTopicAsync(topic + ".DLQ");
-        var group = $"hosted-share-dlq-{Guid.NewGuid():N}";
+        string group = $"hosted-share-dlq-{Guid.NewGuid():N}";
         await ConfigureEarliestAsync(group);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using Producer.IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
         await producer.ProduceAsync(new Dekaf.Producer.ProducerMessage<string, string>
         {
@@ -190,16 +190,16 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 .Add(RetryTopicHeaders.FailureCountKey, "2147483647") : null
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var consumer = Kafka.CreateShareConsumer<string, string>()
+        IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId(group)
             .WithAcknowledgementMode(ShareAcknowledgementMode.Explicit).Build();
         await using var service = new DeadLetterWorker(consumer, topic, KafkaContainer.BootstrapServers);
         await service.StartAsync(timeout.Token);
-        await using var deadLetters = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> deadLetters = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId($"dlq-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Dekaf.Consumer.AutoOffsetReset.Earliest).BuildAsync(timeout.Token);
         deadLetters.Subscribe(topic + ".DLQ");
-        await foreach (var record in deadLetters.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, string> record in deadLetters.ConsumeAsync(timeout.Token))
         {
             await Assert.That(record.Key).IsEqualTo("original-key");
             await Assert.That(record.Value).IsEqualTo("original-value");
@@ -214,7 +214,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
 
     private async Task ConfigureEarliestAsync(string group)
     {
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
         {
             [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
@@ -233,7 +233,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
         public readonly ConcurrentQueue<Exception> AcknowledgementFailures = new();
         public void ObserveAcknowledgements(ReadOnlySpan<ShareAcknowledgementCommitResult> results)
         {
-            foreach (ref readonly var result in results)
+            foreach (ref readonly ShareAcknowledgementCommitResult result in results)
             {
                 if (result.Exception is { } failure)
                 {
@@ -241,7 +241,7 @@ public class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrati
                 }
                 else
                 {
-                    foreach (var offset in result.Offsets)
+                    foreach (long offset in result.Offsets)
                     {
                         Acknowledged.TryAdd(new TopicPartitionOffset(
                             result.TopicPartition.Topic, result.TopicPartition.Partition, offset), 0);

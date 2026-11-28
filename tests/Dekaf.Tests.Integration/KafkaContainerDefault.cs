@@ -34,17 +34,17 @@ public class KafkaContainerDefault : KafkaTestContainer
     /// </summary>
     internal static int ParseVersion(string tag)
     {
-        var (major, minor, patch) = ParseVersionParts(tag);
+        (int major, int minor, int patch) = ParseVersionParts(tag);
 
         return major * 100 + minor * 10 + patch;
     }
 
     internal static bool SupportsVersion(string tag, int supportedKafkaVersion)
     {
-        var (major, minor, patch) = ParseVersionParts(tag);
-        var supportedMajor = supportedKafkaVersion / 100;
-        var supportedMinor = supportedKafkaVersion / 10 % 10;
-        var supportedPatch = supportedKafkaVersion % 10;
+        (int major, int minor, int patch) = ParseVersionParts(tag);
+        int supportedMajor = supportedKafkaVersion / 100;
+        int supportedMinor = supportedKafkaVersion / 10 % 10;
+        int supportedPatch = supportedKafkaVersion % 10;
 
         return major > supportedMajor
             || major == supportedMajor && minor > supportedMinor
@@ -53,11 +53,11 @@ public class KafkaContainerDefault : KafkaTestContainer
 
     private static (int Major, int Minor, int Patch) ParseVersionParts(string tag)
     {
-        var parts = tag.Split('.');
+        string[] parts = tag.Split('.');
         if (parts.Length == 3
-            && int.TryParse(parts[0], out var major)
-            && int.TryParse(parts[1], out var minor)
-            && int.TryParse(parts[2], out var patch))
+            && int.TryParse(parts[0], out int major)
+            && int.TryParse(parts[1], out int minor)
+            && int.TryParse(parts[2], out int patch))
         {
             return (major, minor, patch);
         }

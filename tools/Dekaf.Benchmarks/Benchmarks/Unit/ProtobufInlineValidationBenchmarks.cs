@@ -139,7 +139,7 @@ public class ProtobufInlineValidationBenchmarks
             failFast: false);
         _alternatingSchemaExecutor.Validate(_payload, schemaId: 2, _serializedSchema, failFast: false);
         _alternatingSchemaExecutor.Validate(_payload, schemaId: 3, _serializedSchema, failFast: false);
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(_message, ref destination, _context);
         _destination.Clear();
         destination = _destination;
@@ -270,7 +270,7 @@ public class ProtobufInlineValidationBenchmarks
     public void SerializeValidated()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _serializer.Serialize(_message, ref destination, _context);
     }
 
@@ -278,7 +278,7 @@ public class ProtobufInlineValidationBenchmarks
     public void SerializeWithoutValidation()
     {
         _destination.Clear();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _unvalidatedSerializer.Serialize(_message, ref destination, _context);
     }
 
@@ -428,8 +428,8 @@ public class ProtobufInlineValidationBenchmarks
     {
         do
         {
-            var span = writer.GetSpan(1);
-            var current = (byte)(value & 0x7f);
+            Span<byte> span = writer.GetSpan(1);
+            byte current = (byte)(value & 0x7f);
             value >>= 7;
             span[0] = value == 0 ? current : (byte)(current | 0x80);
             writer.Advance(1);
@@ -439,7 +439,7 @@ public class ProtobufInlineValidationBenchmarks
     private static void WriteFixed32(IBufferWriter<byte> writer, int fieldNumber, uint value)
     {
         WriteVarint(writer, (uint)(fieldNumber << 3 | 5));
-        var span = writer.GetSpan(sizeof(uint));
+        Span<byte> span = writer.GetSpan(sizeof(uint));
         BinaryPrimitives.WriteUInt32LittleEndian(span, value);
         writer.Advance(sizeof(uint));
     }
@@ -447,7 +447,7 @@ public class ProtobufInlineValidationBenchmarks
     private static void WriteFixed64(IBufferWriter<byte> writer, int fieldNumber, ulong value)
     {
         WriteVarint(writer, (uint)(fieldNumber << 3 | 1));
-        var span = writer.GetSpan(sizeof(ulong));
+        Span<byte> span = writer.GetSpan(sizeof(ulong));
         BinaryPrimitives.WriteUInt64LittleEndian(span, value);
         writer.Advance(sizeof(ulong));
     }

@@ -106,9 +106,9 @@ public class KafkaFaultPlanBenchmarks
     public void SetupShareOneShotPlan()
     {
         _shareOneShotPlan = new KafkaFaultPlan();
-        for (var index = 0; index < ShareFaultCount; index++)
+        for (int index = 0; index < ShareFaultCount; index++)
         {
-            var barrier = _shareOneShotPlan.PauseNext(_shareScope);
+            KafkaFaultBarrier barrier = _shareOneShotPlan.PauseNext(_shareScope);
             barrier.Release();
         }
     }
@@ -181,7 +181,7 @@ public class KafkaFaultPlanBenchmarks
     [InvocationCount(1)]
     public void ConsumeShareOneShotPlan()
     {
-        for (var index = 0; index < ShareFaultCount; index++)
+        for (int index = 0; index < ShareFaultCount; index++)
         {
             _shareOneShotPlan.ApplyAsync(_shareScope).GetAwaiter().GetResult();
         }

@@ -31,9 +31,9 @@ public class ParsedRecordSlabLifecycleBenchmarks
     public void Setup()
     {
         var records = new Record[RecordCount];
-        for (var i = 0; i < records.Length; i++)
+        for (int i = 0; i < records.Length; i++)
         {
-            var value = new byte[ValueSize];
+            byte[] value = new byte[ValueSize];
             value.AsSpan().Fill((byte)i);
             records[i] = new Record
             {
@@ -62,7 +62,7 @@ public class ParsedRecordSlabLifecycleBenchmarks
     {
         // Same zero-copy parsing context as KafkaConnection.ParseFetchResponse: records slice the
         // pooled frame instead of copying into a rented byte[].
-        using var scope = ResponseParsingContext.SetPooledMemory(_wire);
+        using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(_wire);
         var reader = new KafkaProtocolReader(_wire.Memory);
         _batches[0] = RecordBatch.Read(ref reader);
 

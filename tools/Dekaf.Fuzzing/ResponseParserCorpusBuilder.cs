@@ -6,17 +6,17 @@ internal static class ResponseParserCorpusBuilder
 {
     public static void Build(string fixturesDirectory, string outputDirectory)
     {
-        var fixtures = Directory.GetFiles(fixturesDirectory, "*.bin")
+        ResponseFixture[] fixtures = Directory.GetFiles(fixturesDirectory, "*.bin")
             .Order(StringComparer.Ordinal)
             .Select(ReadFixture)
             .ToArray();
-        var expectedNames = ResponseParserRegistry.Registrations
+        string[] expectedNames = ResponseParserRegistry.Registrations
             .SelectMany(static registration => registration.SupportedVersions
                 .Select(version => $"{registration.ResponseType.Name}.v{version}"))
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        var fixtureNames = fixtures
+        string[] fixtureNames = fixtures
             .Select(static fixture => fixture.Name)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -29,10 +29,10 @@ internal static class ResponseParserCorpusBuilder
         var registrationsByName = ResponseParserRegistry.Registrations
             .ToDictionary(static registration => registration.ResponseType.Name, StringComparer.Ordinal);
         Directory.CreateDirectory(outputDirectory);
-        foreach (var fixture in fixtures)
+        foreach (ResponseFixture fixture in fixtures)
         {
-            var registration = registrationsByName[fixture.ResponseTypeName];
-            var input = ResponseParserFuzzTarget.CreateInput(
+            ResponseParserRegistration registration = registrationsByName[fixture.ResponseTypeName];
+            byte[] input = ResponseParserFuzzTarget.CreateInput(
                 registration.ApiKey,
                 fixture.Version,
                 fixture.Payload);
@@ -42,14 +42,14 @@ internal static class ResponseParserCorpusBuilder
 
     private static ResponseFixture ReadFixture(string path)
     {
-        var name = Path.GetFileNameWithoutExtension(path);
-        var versionSeparator = name.LastIndexOf(".v", StringComparison.Ordinal);
+        string name = Path.GetFileNameWithoutExtension(path);
+        int versionSeparator = name.LastIndexOf(".v", StringComparison.Ordinal);
         if (versionSeparator <= 0 ||
             !short.TryParse(
                 name.AsSpan(versionSeparator + 2),
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
-                out var version))
+                out short version))
         {
             throw new InvalidOperationException($"Invalid response fixture name '{name}'.");
         }

@@ -21,7 +21,7 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     [NotInParallel]
     public async Task Producer_AutoTuned_RebalancesOnSecondBuild()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
 
         // Pin the budget so rebalance is deterministic. BufferMemory = share / 6 (overhead
         // divisor), so 512 MiB gives about 85 MiB for one producer, 42 MiB for two. Both are above
@@ -36,7 +36,7 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
 
-            var initialLimit = producer1.RecordAccumulator.MaxBufferMemory;
+            ulong initialLimit = producer1.RecordAccumulator.MaxBufferMemory;
             Console.WriteLine($"[MemoryBudgetTests] producer1 initial limit: {initialLimit / (1024 * 1024)} MiB");
 
             // Build a second auto-tuned producer - this should trigger rebalance.
@@ -48,8 +48,8 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
             try
             {
-                var rebalancedLimit1 = producer1.RecordAccumulator.MaxBufferMemory;
-                var limit2 = producer2.RecordAccumulator.MaxBufferMemory;
+                ulong rebalancedLimit1 = producer1.RecordAccumulator.MaxBufferMemory;
+                ulong limit2 = producer2.RecordAccumulator.MaxBufferMemory;
                 Console.WriteLine($"[MemoryBudgetTests] after 2nd build - p1: {rebalancedLimit1 / (1024 * 1024)} MiB, p2: {limit2 / (1024 * 1024)} MiB");
 
                 // producer1's limit should have shrunk (unless it was already at the floor).
@@ -63,8 +63,8 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 await Assert.That(rebalancedLimit1).IsGreaterThanOrEqualTo(ProducerFloorBytes);
 
                 // Verify both producers still function end-to-end.
-                var result1 = await producer1.ProduceAsync(topic, "k1", "v1");
-                var result2 = await producer2.ProduceAsync(topic, "k2", "v2");
+                RecordMetadata result1 = await producer1.ProduceAsync(topic, "k1", "v1");
+                RecordMetadata result2 = await producer2.ProduceAsync(topic, "k2", "v2");
                 await Assert.That(result1.Offset).IsGreaterThanOrEqualTo(0);
                 await Assert.That(result2.Offset).IsGreaterThanOrEqualTo(0);
             }
@@ -78,7 +78,7 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 () => producer1.RecordAccumulator.MaxBufferMemory >= initialLimit,
                 TimeSpan.FromSeconds(5));
 
-            var finalLimit = producer1.RecordAccumulator.MaxBufferMemory;
+            ulong finalLimit = producer1.RecordAccumulator.MaxBufferMemory;
             Console.WriteLine($"[MemoryBudgetTests] producer1 final limit: {finalLimit / (1024 * 1024)} MiB");
             await Assert.That(finalLimit).IsGreaterThanOrEqualTo(initialLimit);
         }
@@ -95,16 +95,16 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
     public async Task ConcurrentProducers_RebalanceAfterBuildAndDisposal(bool useClientBudget)
     {
         const ulong budget = 1200UL * 1024 * 1024;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(budget);
-        await using var client = useClientBudget
+        await using KafkaClient? client = useClientBudget
             ? Kafka.Connect(KafkaContainer.BootstrapServers, builder => builder.WithMemoryBudget(budget))
             : null;
 
         async Task<KafkaProducer<string, string>> BuildProducerAsync(int index)
         {
-            var builder = client is null
+            ProducerBuilder<string, string> builder = client is null
                 ? Kafka.CreateProducer<string, string>().WithBootstrapServers(KafkaContainer.BootstrapServers)
                 : client.CreateProducer<string, string>();
             return (KafkaProducer<string, string>)await builder
@@ -115,9 +115,9 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
 
         var buildStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var builds = new Task<KafkaProducer<string, string>>[3];
-        for (var i = 0; i < builds.Length; i++)
+        for (int i = 0; i < builds.Length; i++)
         {
-            var index = i + 1;
+            int index = i + 1;
             builds[i] = Task.Run(async () =>
             {
                 await buildStart.Task;
@@ -128,23 +128,23 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         buildStart.SetResult();
         try
         {
-            var producers = await Task.WhenAll(builds);
-            var sharedLimit = budget / 3 / DekafMemoryBudget.ProducerOverheadDivisor;
-            foreach (var producer in producers)
+            KafkaProducer<string, string>[] producers = await Task.WhenAll(builds);
+            ulong sharedLimit = budget / 3 / DekafMemoryBudget.ProducerOverheadDivisor;
+            foreach (KafkaProducer<string, string> producer in producers)
             {
                 await WaitForConditionAsync(
                     () => producer.RecordAccumulator.MaxBufferMemory == sharedLimit,
                     TimeSpan.FromSeconds(5));
                 await Assert.That(producer.RecordAccumulator.MaxBufferMemory).IsEqualTo(sharedLimit);
-                var result = await producer.ProduceAsync(topic, "shared", "value");
+                RecordMetadata result = await producer.ProduceAsync(topic, "shared", "value");
                 await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
             }
 
             var disposeStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var disposals = new Task[2];
-            for (var i = 0; i < disposals.Length; i++)
+            for (int i = 0; i < disposals.Length; i++)
             {
-                var producer = producers[i + 1];
+                KafkaProducer<string, string> producer = producers[i + 1];
                 disposals[i] = Task.Run(async () =>
                 {
                     await disposeStart.Task;
@@ -160,12 +160,12 @@ public class MemoryBudgetTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
                 TimeSpan.FromSeconds(5));
             await Assert.That(producers[0].RecordAccumulator.MaxBufferMemory)
                 .IsEqualTo(budget / DekafMemoryBudget.ProducerOverheadDivisor);
-            var finalResult = await producers[0].ProduceAsync(topic, "survivor", "value");
+            RecordMetadata finalResult = await producers[0].ProduceAsync(topic, "survivor", "value");
             await Assert.That(finalResult.Offset).IsGreaterThanOrEqualTo(0);
         }
         finally
         {
-            foreach (var build in builds)
+            foreach (Task<KafkaProducer<string, string>> build in builds)
             {
                 if (build.IsCompletedSuccessfully)
                 {

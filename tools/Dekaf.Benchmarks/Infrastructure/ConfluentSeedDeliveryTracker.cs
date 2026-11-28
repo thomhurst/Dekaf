@@ -25,8 +25,8 @@ internal sealed class ConfluentSeedDeliveryTracker
 
     public void EnsureComplete(int expectedCount, int undeliveredCount)
     {
-        var completedCount = Volatile.Read(ref _completedCount);
-        var failedCount = Volatile.Read(ref _failedCount);
+        int completedCount = Volatile.Read(ref _completedCount);
+        int failedCount = Volatile.Read(ref _failedCount);
         if (undeliveredCount == 0 && completedCount == expectedCount && failedCount == 0)
         {
             return;

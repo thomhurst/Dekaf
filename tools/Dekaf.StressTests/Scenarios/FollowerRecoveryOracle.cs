@@ -23,7 +23,7 @@ internal sealed class FollowerRecoveryOracle
     {
         get
         {
-            var epoch = Volatile.Read(ref _epoch);
+            int epoch = Volatile.Read(ref _epoch);
             return Volatile.Read(ref _rewinding) == 0 ? epoch : -1;
         }
     }
@@ -69,13 +69,13 @@ internal sealed class FollowerRecoveryOracle
         }
         // The finite seeded interval fits in 32 bits. Pack the replay/phase generation
         // with its offset so a response racing a seek cannot leave a live stale fault.
-        var expected = Volatile.Read(ref _pendingRetries[partition]);
+        long expected = Volatile.Read(ref _pendingRetries[partition]);
         if (expected != -1 && (int)(expected >> 32) == epoch)
         {
             return false;
         }
 
-        var pending = ((long)epoch << 32) | (uint)requestedOffset;
+        long pending = ((long)epoch << 32) | (uint)requestedOffset;
         if (Interlocked.CompareExchange(ref _pendingRetries[partition], pending, expected) != expected)
         {
             return false;
@@ -87,13 +87,13 @@ internal sealed class FollowerRecoveryOracle
 
     public void ObserveLeaderResponse(int partition, long requestedOffset, int epoch)
     {
-        var expected = Volatile.Read(ref _pendingRetries[partition]);
+        long expected = Volatile.Read(ref _pendingRetries[partition]);
         if (epoch < 0 || epoch != Epoch || expected == -1 || (int)(expected >> 32) != epoch)
         {
             return;
         }
 
-        var faultOffset = (long)(uint)expected;
+        long faultOffset = (long)(uint)expected;
         // A response alone cannot establish request causality across overlapping
         // fetches and replay seeks. Count exact matches and advances already proven
         // by record delivery; leave other responses unmatched. The strict sequence

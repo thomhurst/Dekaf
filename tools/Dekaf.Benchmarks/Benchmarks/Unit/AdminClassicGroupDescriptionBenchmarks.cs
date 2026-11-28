@@ -38,13 +38,13 @@ public class AdminClassicGroupDescriptionBenchmarks
         writer.WriteInt32(1);
         writer.WriteInt32(0);
         writer.WriteBytes([]);
-        var assignment = buffer.WrittenMemory.ToArray();
+        byte[] assignment = buffer.WrittenMemory.ToArray();
         var groups = new DescribeGroupsResponseGroup[Groups];
         _groups = new string[Groups];
         var coordinators = new Dictionary<string, FindCoordinatorResponse>(Groups, StringComparer.Ordinal);
-        for (var i = 0; i < Groups; i++)
+        for (int i = 0; i < Groups; i++)
         {
-            var id = $"group-{i}";
+            string id = $"group-{i}";
             _groups[i] = id;
             coordinators.Add(id, new() { Coordinators = [new Coordinator { Key = id, NodeId = 1, Host = "localhost", Port = 9092 }] });
             groups[i] = new()
@@ -78,16 +78,16 @@ public class AdminClassicGroupDescriptionBenchmarks
         _metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 4);
         _metadata.SetApiVersion(ApiKey.DescribeGroups, 5, 5);
         _admin = new AdminClient(new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
-        var results = await Describe();
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await Describe();
         if (results.Count != Groups)
         {
             throw new InvalidOperationException("A result is required for every group.");
         }
 
-        for (var i = 0; i < Groups; i++)
+        for (int i = 0; i < Groups; i++)
         {
-            var result = results[_groups[i]];
-            var denied = MixedOutcomes && i == Groups - 1;
+            ClassicGroupDescriptionResult result = results[_groups[i]];
+            bool denied = MixedOutcomes && i == Groups - 1;
             if (result.ErrorCode != (denied ? ErrorCode.GroupAuthorizationFailed : ErrorCode.None) ||
                 (!denied && (result.Description?.Members.Count != 1 ||
                     (result.Description.Members[0].Assignment is not null) == MixedOutcomes)))

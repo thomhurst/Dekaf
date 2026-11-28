@@ -28,8 +28,8 @@ public class ShareBatchOversizedHeaderBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var name = new string('r', ConfiguredNameBytes);
-        var unrelatedName = new string('u', UnrelatedNameBytes);
+        string name = new string('r', ConfiguredNameBytes);
+        string unrelatedName = new string('u', UnrelatedNameBytes);
         var router = new HeaderRoutingDeserializer<int>(name, Serializers.Int32,
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), Serializers.Int32));
         _keys = new ShareBatchHeaderKeys(RecordHeaderRoutingPlan.Create(Serializers.Int32, router)!);

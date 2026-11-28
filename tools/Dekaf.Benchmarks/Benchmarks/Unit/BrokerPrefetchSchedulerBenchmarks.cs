@@ -33,7 +33,7 @@ public class BrokerPrefetchSchedulerBenchmarks
     [Benchmark(Baseline = true)]
     public ValueTask TaskWhenAny_PendingCancellable()
     {
-        var wait = WaitWithTaskWhenAnyAsync(_completion.Task, _cancellation.Token);
+        ValueTask wait = WaitWithTaskWhenAnyAsync(_completion.Task, _cancellation.Token);
         _completion.SetResult();
         return wait;
     }
@@ -41,7 +41,7 @@ public class BrokerPrefetchSchedulerBenchmarks
     [Benchmark]
     public ValueTask SingleTask_PendingCancellable()
     {
-        var wait = _scheduler.WaitForAnyAsync(_cancellation.Token);
+        ValueTask wait = _scheduler.WaitForAnyAsync(_cancellation.Token);
         _completion.SetResult();
         return wait;
     }
@@ -71,7 +71,7 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
         _baselineInFlight = new Dictionary<(int BrokerId, int ConnectionIndex), Task>[OperationsPerInvoke];
         _baselineCompleted = new List<KeyValuePair<(int BrokerId, int ConnectionIndex), Task>>[OperationsPerInvoke];
 
-        for (var operation = 0; operation < OperationsPerInvoke; operation++)
+        for (int operation = 0; operation < OperationsPerInvoke; operation++)
         {
             var scheduler = new BrokerPrefetchScheduler();
             scheduler.TryStart((BrokerId: 0, ConnectionIndex: 0), static () => Task.CompletedTask);
@@ -81,9 +81,9 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
                 [(BrokerId: 0, ConnectionIndex: 0)] = Task.CompletedTask
             };
 
-            for (var pending = 1; pending <= PendingTasksPerScheduler; pending++)
+            for (int pending = 1; pending <= PendingTasksPerScheduler; pending++)
             {
-                var key = (BrokerId: pending, ConnectionIndex: 0);
+                (int BrokerId, int ConnectionIndex) key = (BrokerId: pending, ConnectionIndex: 0);
                 scheduler.TryStart(key, static () => PendingTask);
                 baselineInFlight.Add(key, PendingTask);
             }
@@ -97,8 +97,8 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = OperationsPerInvoke)]
     public async ValueTask<int> Original_MultiBrokerDrain()
     {
-        var drained = 0;
-        for (var operation = 0; operation < OperationsPerInvoke; operation++)
+        int drained = 0;
+        for (int operation = 0; operation < OperationsPerInvoke; operation++)
         {
             drained += await DrainCompletedOriginalAsync(
                 _baselineInFlight[operation],
@@ -111,8 +111,8 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public async ValueTask<int> Current_MultiBrokerDrain()
     {
-        var drained = 0;
-        for (var operation = 0; operation < OperationsPerInvoke; operation++)
+        int drained = 0;
+        for (int operation = 0; operation < OperationsPerInvoke; operation++)
         {
             drained += await _schedulers[operation].DrainCompletedAsync().ConfigureAwait(false);
         }
@@ -124,7 +124,7 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
         Dictionary<(int BrokerId, int ConnectionIndex), Task> inFlight,
         List<KeyValuePair<(int BrokerId, int ConnectionIndex), Task>> completed)
     {
-        foreach (var entry in inFlight)
+        foreach (KeyValuePair<(int BrokerId, int ConnectionIndex), Task> entry in inFlight)
         {
             if (entry.Value.IsCompleted)
             {
@@ -134,9 +134,9 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
 
         try
         {
-            for (var i = 0; i < completed.Count; i++)
+            for (int i = 0; i < completed.Count; i++)
             {
-                var (key, task) = completed[i];
+                ((int BrokerId, int ConnectionIndex) key, Task task) = completed[i];
                 if (inFlight.Remove(key))
                 {
                     await task.ConfigureAwait(false);

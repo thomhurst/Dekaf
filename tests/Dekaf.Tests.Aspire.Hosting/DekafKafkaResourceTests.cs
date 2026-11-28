@@ -14,11 +14,11 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task AddDekafKafka_AddsBrokerContainerAndEndpoints()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging", port: 19092);
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging", port: 19092);
 
         var endpoints = kafka.Resource.Annotations.OfType<EndpointAnnotation>().ToDictionary(e => e.Name);
-        var image = kafka.Resource.Annotations.OfType<ContainerImageAnnotation>().Single();
+        ContainerImageAnnotation image = kafka.Resource.Annotations.OfType<ContainerImageAnnotation>().Single();
 
         await Assert.That(endpoints.Keys).IsEquivalentTo(["tcp", "internal"]);
         await Assert.That(endpoints["tcp"].TargetPort).IsEqualTo(9092);
@@ -31,10 +31,10 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task ConnectionString_IsTheHostBootstrapServer()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
 
-        var connectionString = await kafka.Resource.ConnectionStringExpression.GetValueAsync(default);
+        string? connectionString = await kafka.Resource.ConnectionStringExpression.GetValueAsync(default);
         var properties = ((IResourceWithConnectionString)kafka.Resource).GetConnectionProperties().ToDictionary(p => p.Key, p => p.Value);
 
         await Assert.That(connectionString).IsEqualTo("localhost:19092");
@@ -46,10 +46,10 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task RunMode_ConfiguresSingleNodeKRaftWithShareGroups()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var kafka = builder.AddDekafKafka("messaging").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
 
-        var environment = await ResourceEnvironment.GetAsync(kafka.Resource, DistributedApplicationOperation.Run);
+        Dictionary<string, string> environment = await ResourceEnvironment.GetAsync(kafka.Resource, DistributedApplicationOperation.Run);
 
         await Assert.That(environment["KAFKA_PROCESS_ROLES"]).IsEqualTo("broker,controller");
         await Assert.That(environment["KAFKA_ADVERTISED_LISTENERS"])
@@ -64,10 +64,10 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task PublishMode_AdvertisesDeferredEndpoints()
     {
-        var builder = DistributedApplication.CreateBuilder(["--operation", "publish"]);
-        var kafka = builder.AddDekafKafka("messaging");
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(["--operation", "publish"]);
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("messaging");
 
-        var environment = await ResourceEnvironment.GetAsync(kafka.Resource, DistributedApplicationOperation.Publish);
+        Dictionary<string, string> environment = await ResourceEnvironment.GetAsync(kafka.Resource, DistributedApplicationOperation.Publish);
 
         await Assert.That(environment["KAFKA_ADVERTISED_LISTENERS"]).IsEqualTo(
             "PLAINTEXT://localhost:29092,PLAINTEXT_HOST://{messaging.bindings.tcp.host}:{messaging.bindings.tcp.port},PLAINTEXT_INTERNAL://{messaging.bindings.internal.host}:{messaging.bindings.internal.port}");
@@ -76,13 +76,13 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task WithDataVolumeAndBindMount_PersistTheLogDirectory()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var volume = builder.AddDekafKafka("volume").WithDataVolume("kafka-data");
-        var bind = builder.AddDekafKafka("bind").WithDataBindMount("data");
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> volume = builder.AddDekafKafka("volume").WithDataVolume("kafka-data");
+        IResourceBuilder<DekafKafkaServerResource> bind = builder.AddDekafKafka("bind").WithDataBindMount("data");
 
-        var volumeMount = volume.Resource.Annotations.OfType<ContainerMountAnnotation>().Single();
-        var bindMount = bind.Resource.Annotations.OfType<ContainerMountAnnotation>().Single();
-        var environment = await ResourceEnvironment.GetAsync(volume.Resource, DistributedApplicationOperation.Publish);
+        ContainerMountAnnotation volumeMount = volume.Resource.Annotations.OfType<ContainerMountAnnotation>().Single();
+        ContainerMountAnnotation bindMount = bind.Resource.Annotations.OfType<ContainerMountAnnotation>().Single();
+        Dictionary<string, string> environment = await ResourceEnvironment.GetAsync(volume.Resource, DistributedApplicationOperation.Publish);
 
         await Assert.That(volumeMount.Source).IsEqualTo("kafka-data");
         await Assert.That(volumeMount.Target).IsEqualTo("/var/lib/kafka/data");
@@ -96,12 +96,12 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task WithKafkaUI_AddsOneContainerForAllBrokers()
     {
-        var builder = DistributedApplication.CreateBuilder();
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
         builder.AddDekafKafka("first").WithKafkaUI(ui => ui.WithHostPort(18080));
         builder.AddDekafKafka("second").WithKafkaUI();
 
-        var ui = builder.Resources.OfType<DekafKafkaUIContainerResource>().Single();
-        var endpoint = ui.Annotations.OfType<EndpointAnnotation>().Single();
+        DekafKafkaUIContainerResource ui = builder.Resources.OfType<DekafKafkaUIContainerResource>().Single();
+        EndpointAnnotation endpoint = ui.Annotations.OfType<EndpointAnnotation>().Single();
 
         await Assert.That(ui.Name).IsEqualTo("kafka-ui");
         await Assert.That(endpoint.TargetPort).IsEqualTo(8080);
@@ -114,15 +114,15 @@ public class DekafKafkaResourceTests
     public async Task WithKafkaUI_LinksBrokersOnlyWhileTheUIIsInTheModel(bool removeUI)
     {
         // Placeholder orchestrator paths satisfy the options validation of Aspire's own BeforeStartEvent handlers.
-        var builder = DistributedApplication.CreateBuilder(["--DcpPublisher:CliPath=dcp", "--DcpPublisher:DashboardPath=dashboard"]);
-        var kafka = builder.AddDekafKafka("kafka").WithKafkaUI();
-        var ui = builder.Resources.OfType<DekafKafkaUIContainerResource>().Single();
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(["--DcpPublisher:CliPath=dcp", "--DcpPublisher:DashboardPath=dashboard"]);
+        IResourceBuilder<DekafKafkaServerResource> kafka = builder.AddDekafKafka("kafka").WithKafkaUI();
+        DekafKafkaUIContainerResource ui = builder.Resources.OfType<DekafKafkaUIContainerResource>().Single();
         if (removeUI)
         {
             builder.Resources.Remove(ui);
         }
 
-        using var app = builder.Build();
+        using DistributedApplication app = builder.Build();
         await builder.Eventing.PublishAsync(new BeforeStartEvent(app.Services, app.Services.GetRequiredService<DistributedApplicationModel>()));
 
         await Assert.That(kafka.Resource.Annotations.OfType<ResourceUrlsCallbackAnnotation>().Any()).IsEqualTo(!removeUI);
@@ -131,12 +131,12 @@ public class DekafKafkaResourceTests
     [Test]
     public async Task HealthCheck_UsesADekafAdminClientPerBroker()
     {
-        var builder = DistributedApplication.CreateBuilder();
-        var first = builder.AddDekafKafka("first").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
-        var second = builder.AddDekafKafka("second").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19093));
+        IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder();
+        IResourceBuilder<DekafKafkaServerResource> first = builder.AddDekafKafka("first").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19092));
+        IResourceBuilder<DekafKafkaServerResource> second = builder.AddDekafKafka("second").WithEndpoint("tcp", e => e.AllocatedEndpoint = new(e, "localhost", 19093));
 
-        using var app = builder.Build();
-        var registrations = app.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+        using DistributedApplication app = builder.Build();
+        HealthCheckRegistration[] registrations = app.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
             .Where(r => r.Name.EndsWith("_check", StringComparison.Ordinal)).ToArray();
         await builder.Eventing.PublishAsync(new ConnectionStringAvailableEvent(first.Resource, app.Services));
         await builder.Eventing.PublishAsync(new ConnectionStringAvailableEvent(second.Resource, app.Services));

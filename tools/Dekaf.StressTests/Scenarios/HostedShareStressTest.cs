@@ -33,8 +33,8 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             throw new ArgumentException("Hosted-share requires one broker, one producer connection and no compression.");
         }
 
-        var group = $"stress-hosted-share-{Guid.NewGuid():N}";
-        await using (var admin = Kafka.CreateAdminClient().WithBootstrapServers(options.BootstrapServers).Build())
+        string group = $"stress-hosted-share-{Guid.NewGuid():N}";
+        await using (IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(options.BootstrapServers).Build())
         {
             await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
             {
@@ -43,7 +43,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             }, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        using var telemetry = telemetryEnabled ? new ShareTelemetryObserver(options.TelemetryReceiverEndpoint
+        using ShareTelemetryObserver? telemetry = telemetryEnabled ? new ShareTelemetryObserver(options.TelemetryReceiverEndpoint
             ?? throw new ArgumentException("Subscribed stress requires a broker telemetry receiver.")) : null;
         if (telemetry is not null)
         {
@@ -51,14 +51,14 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
         }
 
         var state = new HostedShareWorkloadState(options.Topic, options.MessageSizeBytes);
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(state);
         builder.Services.AddDekaf(dekaf => dekaf
             .AddShareConsumerService<Worker, string, byte[]>("first", consumer => Configure(consumer, 0))
             .AddShareConsumerService<Worker, string, byte[]>("second", consumer => Configure(consumer, 1)));
-        using var host = builder.Build();
-        var producerBuilder = Kafka.CreateProducer<string, byte[]>()
+        using IHost host = builder.Build();
+        ProducerBuilder<string, byte[]> producerBuilder = Kafka.CreateProducer<string, byte[]>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(options.BootstrapServers)
             .WithIdempotence(true).WithAcks(Acks.All)
@@ -66,8 +66,8 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             .WithLinger(TimeSpan.FromMilliseconds(options.LingerMs)).WithBatchSize(options.BatchSize)
             .WithConnectionsPerBroker(1).WithoutAdaptiveConnections();
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(producerBuilder, options);
-        await using var producer = await producerBuilder.BuildAsync(cancellationToken).ConfigureAwait(false);
-        var workers = host.Services.GetServices<IHostedService>().OfType<Worker>().ToArray();
+        await using IKafkaProducer<string, byte[]> producer = await producerBuilder.BuildAsync(cancellationToken).ConfigureAwait(false);
+        Worker[] workers = host.Services.GetServices<IHostedService>().OfType<Worker>().ToArray();
         if (workers.Length != 2 || ReferenceEquals(workers[0].Consumer, workers[1].Consumer))
         {
             throw new InvalidOperationException("The two keyed registrations did not create independent workers.");
@@ -75,7 +75,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
 
         var measured = new ThroughputTracker();
         StressTestResult result;
-        var workloadComplete = false;
+        bool workloadComplete = false;
         try
         {
             await host.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -84,7 +84,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                 RunCycleAsync, cancellationToken).ConfigureAwait(false);
             if (telemetry is not null)
             {
-                for (var i = 0; i < workers.Length; i++)
+                for (int i = 0; i < workers.Length; i++)
                 {
                     telemetry.ObserveIdentity(i, workers[i].Consumer);
                 }
@@ -92,15 +92,15 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                 await telemetry.VerifyAsync(false, options.OutputDirectory, cancellationToken).ConfigureAwait(false);
             }
 
-            var warmupProcessed = new[] { workers[0].Processed, workers[1].Processed };
-            var started = DateTime.UtcNow;
-            var run = await RunCycleAsync(TimeSpan.FromMinutes(options.DurationMinutes), measured, cancellationToken).ConfigureAwait(false);
+            long[] warmupProcessed = new[] { workers[0].Processed, workers[1].Processed };
+            DateTime started = DateTime.UtcNow;
+            ProducerWorkloadResult run = await RunCycleAsync(TimeSpan.FromMinutes(options.DurationMinutes), measured, cancellationToken).ConfigureAwait(false);
             using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             shutdown.CancelAfter(StressTestHelpers.OperationTimeout);
             await host.StopAsync(shutdown.Token).ConfigureAwait(false);
-            for (var i = 0; i < workers.Length; i++)
+            for (int i = 0; i < workers.Length; i++)
             {
-                var worker = workers[i];
+                Worker worker = workers[i];
                 if (worker.ExecuteTask is { } execution)
                 {
                     await execution.WaitAsync(shutdown.Token).ConfigureAwait(false);
@@ -162,7 +162,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
         {
             state.BeginCycle(tracker);
             StressTestHelpers.ResetProducerDeliveryDiagnostics(producer);
-            var payload = new byte[options.MessageSizeBytes];
+            byte[] payload = new byte[options.MessageSizeBytes];
             if (tracker.Warmup is not null)
             {
                 Console.WriteLine($"  Running {Client} {Name} stress test for {options.DurationMinutes} minutes...");
@@ -173,10 +173,10 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             using var ingress = CancellationTokenSource.CreateLinkedTokenSource(token);
             using var sampling = new CancellationTokenSource();
             tracker.Start();
-            var stop = ProducerWorkload.StopIngressAsync(ingress, duration, TimeProvider.System);
-            using var watchdog = options.ProgressWatchdog.Track(tracker, Client, Name);
-            var sampler = StressTestHelpers.RunSamplerAsync(tracker, sampling.Token);
-            var resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
+            Task stop = ProducerWorkload.StopIngressAsync(ingress, duration, TimeProvider.System);
+            using IDisposable watchdog = options.ProgressWatchdog.Track(tracker, Client, Name);
+            Task sampler = StressTestHelpers.RunSamplerAsync(tracker, sampling.Token);
+            Task resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
             double workloadSeconds;
             try
             {
@@ -189,7 +189,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
                         continue;
                     }
 
-                    var sequence = state.Produced;
+                    long sequence = state.Produced;
                     BinaryPrimitives.WriteInt64LittleEndian(payload, sequence);
                     BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(8), Stopwatch.GetTimestamp());
                     // FireAsync copies the reusable payload before completing. This path has
@@ -322,7 +322,7 @@ internal sealed class HostedShareWorkloadState
     {
         Topic = topic;
         _messageSize = messageSize;
-        for (var i = 0; i < WindowSize; i++)
+        for (int i = 0; i < WindowSize; i++)
         {
             _completedSequences[i] = i - WindowSize;
         }
@@ -352,21 +352,21 @@ internal sealed class HostedShareWorkloadState
             throw new InvalidOperationException("Hosted-share payload size does not match the workload.");
         }
 
-        var sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
+        long sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
         if (sequence < 0)
         {
             throw new InvalidOperationException("Hosted-share sequence is negative.");
         }
 
-        var timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
-        var ticks = Stopwatch.GetTimestamp() - timestamp;
+        long timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
+        long ticks = Stopwatch.GetTimestamp() - timestamp;
         if (timestamp <= 0 || ticks < 0)
         {
             throw new InvalidOperationException("Hosted-share timestamp is invalid.");
         }
 
-        ref var slot = ref _completedSequences[sequence % WindowSize];
-        var previous = Interlocked.CompareExchange(ref slot, sequence, sequence - WindowSize);
+        ref long slot = ref _completedSequences[sequence % WindowSize];
+        long previous = Interlocked.CompareExchange(ref slot, sequence, sequence - WindowSize);
         if (previous >= sequence)
         {
             Interlocked.Increment(ref _duplicates);
@@ -386,7 +386,7 @@ internal sealed class HostedShareWorkloadState
 
     public void ObserveAcknowledgements(ReadOnlySpan<ShareAcknowledgementCommitResult> results)
     {
-        foreach (var result in results)
+        foreach (ShareAcknowledgementCommitResult result in results)
         {
             if (result.Exception is { } failure)
             {

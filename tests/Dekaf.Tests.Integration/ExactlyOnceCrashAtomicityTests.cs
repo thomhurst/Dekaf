@@ -21,12 +21,12 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         TransactionalEosCrashPoint crashPoint,
         CancellationToken cancellationToken)
     {
-        var inputTopic = await KafkaContainer.CreateTestTopicAsync();
-        var outputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string inputTopic = await KafkaContainer.CreateTestTopicAsync();
+        string outputTopic = await KafkaContainer.CreateTestTopicAsync();
         // The shared broker deletes logs after 30 seconds. Crash/recovery and
         // coordinator startup can exceed that, so preserve both sides of the
         // atomicity assertion for longer than this test's maximum lifetime.
-        await using (var admin = KafkaContainer.CreateAdminClient())
+        await using (IAdminClient admin = KafkaContainer.CreateAdminClient())
         {
             await admin.IncrementalAlterConfigsAsync(
                 new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
@@ -37,12 +37,12 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
                 cancellationToken: cancellationToken);
         }
 
-        var runId = Guid.NewGuid().ToString("N");
-        var consumerGroupId = $"eos-crash-group-{runId}";
-        var transactionId = $"eos-crash-txn-{runId}";
+        string runId = Guid.NewGuid().ToString("N");
+        string consumerGroupId = $"eos-crash-group-{runId}";
+        string transactionId = $"eos-crash-txn-{runId}";
 
         await SeedInputAsync(inputTopic, cancellationToken);
-        await using (var consumerGroupAnchor = await CreateConsumerGroupAnchorAsync(
+        await using (IKafkaConsumer<string, string> consumerGroupAnchor = await CreateConsumerGroupAnchorAsync(
                          inputTopic,
                          consumerGroupId,
                          cancellationToken))
@@ -69,11 +69,11 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
                 transactionId);
         }
 
-        var committedOffset = await ReadBrokerCommittedOffsetAsync(
+        long? committedOffset = await ReadBrokerCommittedOffsetAsync(
             inputTopic,
             consumerGroupId,
             cancellationToken);
-        var output = await ReadCommittedOutputAsync(outputTopic, cancellationToken);
+        List<ConsumeResult<string, string>> output = await ReadCommittedOutputAsync(outputTopic, cancellationToken);
 
         ThrowIfAtomicityViolated(crashPoint, committedOffset, output);
     }
@@ -83,7 +83,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         string consumerGroupId,
         CancellationToken cancellationToken)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(consumerGroupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -95,7 +95,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         try
         {
             consumer.Subscribe(inputTopic);
-            var firstMessage = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            ConsumeResult<string, string>? firstMessage = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
             if (firstMessage is null)
             {
                 throw new TimeoutException("Could not establish the EOS consumer group before the crash run.");
@@ -104,7 +104,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
             await consumer.CommitAsync(
                 [new TopicPartitionOffset(inputTopic, 0, 0)],
                 cancellationToken);
-            var committedOffset = await consumer.GetCommittedOffsetAsync(
+            long? committedOffset = await consumer.GetCommittedOffsetAsync(
                 new TopicPartition(inputTopic, 0),
                 cancellationToken);
             if (committedOffset != 0)
@@ -124,13 +124,13 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
 
     private async Task SeedInputAsync(string inputTopic, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        for (var index = 0; index < MessageCount; index++)
+        for (int index = 0; index < MessageCount; index++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -164,12 +164,12 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         string consumerGroupId,
         CancellationToken cancellationToken)
     {
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
-        var offsets = await admin.ListConsumerGroupOffsetsAsync(consumerGroupId, cancellationToken);
-        return offsets.TryGetValue(new TopicPartition(inputTopic, 0), out var offset)
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(consumerGroupId, cancellationToken);
+        return offsets.TryGetValue(new TopicPartition(inputTopic, 0), out long offset)
             ? offset
             : null;
     }
@@ -178,7 +178,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         string outputTopic,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"eos-crash-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -186,7 +186,7 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(
             new TopicPartition(outputTopic, 0), cancellationToken: cancellationToken);
         if (watermarks.Low != 0)
         {
@@ -200,10 +200,10 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
 
         while (messages.Count <= MessageCount)
         {
-            var timeout = messages.Count == 0
+            TimeSpan timeout = messages.Count == 0
                 ? TimeSpan.FromSeconds(30)
                 : TimeSpan.FromSeconds(3);
-            var message = await consumer.ConsumeOneAsync(timeout, cancellationToken);
+            ConsumeResult<string, string>? message = await consumer.ConsumeOneAsync(timeout, cancellationToken);
             if (message is null)
             {
                 break;
@@ -225,14 +225,14 @@ public sealed class ExactlyOnceCrashAtomicityTests(KafkaTestContainer kafka) : T
         var actualGroups = output
             .GroupBy(message => message.Key ?? "<null>", StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-        var missingKeys = expected.Keys.Where(key => !actualGroups.ContainsKey(key)).ToArray();
-        var duplicateKeys = actualGroups
+        string[] missingKeys = expected.Keys.Where(key => !actualGroups.ContainsKey(key)).ToArray();
+        string[] duplicateKeys = actualGroups
             .Where(pair => pair.Value.Length > 1)
             .Select(pair => $"{pair.Key} x{pair.Value.Length}")
             .ToArray();
-        var unexpectedKeys = actualGroups.Keys.Where(key => !expected.ContainsKey(key)).ToArray();
-        var invalidValues = actualGroups
-            .Where(pair => expected.TryGetValue(pair.Key, out var inputValue)
+        string[] unexpectedKeys = actualGroups.Keys.Where(key => !expected.ContainsKey(key)).ToArray();
+        string[] invalidValues = actualGroups
+            .Where(pair => expected.TryGetValue(pair.Key, out string? inputValue)
                            && pair.Value.Any(message => message.Value != Transform(inputValue)))
             .Select(pair => pair.Key)
             .ToArray();

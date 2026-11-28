@@ -16,12 +16,12 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     [Test]
     public async Task LegacyListener_SeekInAssigned_WinsOverCommittedOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"callback-seek-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"callback-seek-{Guid.NewGuid():N}";
         await ProduceAsync(topic, partitions: 1, perPartition: 4);
         var partition = new TopicPartition(topic, 0);
 
-        await using (var committer = await CreateConsumerAsync(groupId, listener: null))
+        await using (IKafkaConsumer<string, string> committer = await CreateConsumerAsync(groupId, listener: null))
         {
             committer.Subscribe(topic);
             await ConsumeMessagesAsync(committer, count: 1);
@@ -29,7 +29,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         }
 
         var listener = new LegacyListener();
-        await using var consumer = await CreateConsumerAsync(groupId, listener);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener);
         listener.OnAssigned = (c, partitions) =>
         {
             if (partitions.Contains(partition))
@@ -40,7 +40,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         listener.Consumer = consumer;
         consumer.Subscribe(topic);
 
-        var first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
+        ConsumeResult<string, string> first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
 
         await Assert.That(first.Offset).IsEqualTo(3L);
     }
@@ -48,12 +48,12 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     [Test]
     public async Task LegacyListener_SeekThenUnsubscribeBeforeSync_DoesNotLeakIntoNextSubscription()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"callback-seek-abandon-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"callback-seek-abandon-{Guid.NewGuid():N}";
         await ProduceAsync(topic, partitions: 1, perPartition: 4);
         var partition = new TopicPartition(topic, 0);
 
-        await using (var committer = await CreateConsumerAsync(groupId, listener: null))
+        await using (IKafkaConsumer<string, string> committer = await CreateConsumerAsync(groupId, listener: null))
         {
             committer.Subscribe(topic);
             await ConsumeMessagesAsync(committer, count: 1);
@@ -61,8 +61,8 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         }
 
         var listener = new LegacyListener();
-        await using var consumer = await CreateConsumerAsync(groupId, listener);
-        var seeked = false;
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(groupId, listener);
+        bool seeked = false;
         listener.OnAssigned = (c, partitions) =>
         {
             if (seeked || !partitions.Contains(partition))
@@ -85,7 +85,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         await WaitForConditionAsync(() => seeked, TimeSpan.FromSeconds(60), description: "assigned callback");
 
         consumer.Subscribe(topic);
-        var first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
+        ConsumeResult<string, string> first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
 
         await Assert.That(first.Offset).IsEqualTo(1L);
     }
@@ -93,8 +93,8 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     [Test]
     public async Task TwoListeners_SeekAndPauseInAssigned_BothSurviveSync()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"callback-two-listeners-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"callback-two-listeners-{Guid.NewGuid():N}";
         await ProduceAsync(topic, partitions: 1, perPartition: 4);
         var partition = new TopicPartition(topic, 0);
 
@@ -110,7 +110,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
                 c.Seek(new TopicPartitionOffset(topic, 0, 2));
             }
         };
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -129,7 +129,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(2L);
 
         consumer.Resume(partition);
-        var first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
+        ConsumeResult<string, string> first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
 
         await Assert.That(first.Offset).IsEqualTo(2L);
     }
@@ -137,23 +137,23 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     [Test]
     public async Task LegacyListener_SeekInAssignedForReturnedPartition_WinsOverResetOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"callback-handoff-seek-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"callback-handoff-seek-{Guid.NewGuid():N}";
         await ProduceAsync(topic, partitions: 2, perPartition: 4);
 
         var listener = new LegacyListener();
-        await using var consumer1 = await CreateConsumerAsync(groupId, listener);
+        await using IKafkaConsumer<string, string> consumer1 = await CreateConsumerAsync(groupId, listener);
         listener.Consumer = consumer1;
         consumer1.Subscribe(topic);
         await ConsumeMessagesAsync(consumer1, count: 8);
 
-        var handedOff = await HandOffAndReturnAsync(
+        TopicPartition handedOff = await HandOffAndReturnAsync(
             topic,
             groupId,
             listener,
             onReturn: (c, partition) => c.Seek(new TopicPartitionOffset(partition.Topic, partition.Partition, 2)));
 
-        var records = await ConsumeUntilPartitionAsync(consumer1, handedOff);
+        List<ConsumeResult<string, string>> records = await ConsumeUntilPartitionAsync(consumer1, handedOff);
 
         await Assert.That(records.First(r => r.Partition == handedOff.Partition).Offset).IsEqualTo(2L);
     }
@@ -161,12 +161,12 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     [Test]
     public async Task ConsumerAwareListener_PauseInAssignedAfterHandOffAndReturn_SurvivesSync()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"callback-handoff-pause-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"callback-handoff-pause-{Guid.NewGuid():N}";
         await ProduceAsync(topic, partitions: 2, perPartition: 4);
 
         var listener = new ConsumerAwareListener();
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -176,7 +176,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         consumer1.Subscribe(topic);
         await ConsumeMessagesAsync(consumer1, count: 8);
 
-        var handedOff = await HandOffAndReturnAsync(
+        TopicPartition handedOff = await HandOffAndReturnAsync(
             topic,
             groupId,
             listener,
@@ -186,7 +186,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         // Records arrive for the other partition only; the returned one stays paused.
         await ProduceAsync(topic, partitions: 2, perPartition: 2);
         var other = new TopicPartition(topic, 1 - handedOff.Partition);
-        var records = await ConsumeMessagesAsync(consumer1, count: 2);
+        List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer1, count: 2);
 
         await Assert.That(consumer1.Paused).Contains(handedOff);
         await Assert.That(records.All(r => r.Partition == other.Partition)).IsTrue();
@@ -206,8 +206,8 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         KafkaConsumer<string, string>? holdAssignmentSyncOf = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-        var revoked = listener.NextRevocation();
-        var assignmentLock = holdAssignmentSyncOf is null ? null : GetAssignmentLock(holdAssignmentSyncOf);
+        Task<IReadOnlyList<TopicPartition>> revoked = listener.NextRevocation();
+        SemaphoreSlim? assignmentLock = holdAssignmentSyncOf is null ? null : GetAssignmentLock(holdAssignmentSyncOf);
         if (assignmentLock is not null)
         {
             await assignmentLock.WaitAsync(timeout.Token);
@@ -232,11 +232,11 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         CancellationToken cancellationToken)
     {
 
-        await using (var consumer2 = await CreateConsumerAsync(groupId, listener: null))
+        await using (IKafkaConsumer<string, string> consumer2 = await CreateConsumerAsync(groupId, listener: null))
         {
             consumer2.Subscribe(topic);
-            var consumer2Poll = ConsumeMessagesAsync(consumer2, count: 1);
-            var handedOff = (await revoked.WaitAsync(cancellationToken)).Single();
+            Task<List<ConsumeResult<string, string>>> consumer2Poll = ConsumeMessagesAsync(consumer2, count: 1);
+            TopicPartition handedOff = (await revoked.WaitAsync(cancellationToken)).Single();
             await consumer2Poll.WaitAsync(cancellationToken);
 
             listener.OnReturn = (target, partitions) =>
@@ -246,9 +246,9 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
                     onReturn(target, handedOff);
                 }
             };
-            var returned = listener.NextAssignment();
+            Task<IReadOnlyList<TopicPartition>> returned = listener.NextAssignment();
             await consumer2.CloseAsync(cancellationToken);
-            var reassigned = await returned.WaitAsync(cancellationToken);
+            IReadOnlyList<TopicPartition> reassigned = await returned.WaitAsync(cancellationToken);
             await Assert.That(reassigned).Contains(handedOff);
             return handedOff;
         }
@@ -269,7 +269,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     {
         var records = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var record in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
             records.Add(record);
             if (record.Partition == partition.Partition)
@@ -283,12 +283,12 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
 
     private async Task ProduceAsync(string topic, int partitions, int perPartition)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
-        for (var partition = 0; partition < partitions; partition++)
+        for (int partition = 0; partition < partitions; partition++)
         {
-            for (var i = 0; i < perPartition; i++)
+            for (int i = 0; i < perPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -303,7 +303,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
 
     private Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string groupId, IRebalanceListener? listener)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -360,7 +360,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         {
             var list = partitions.ToList();
             OnReturn?.Invoke(target, list);
-            if (_assignments.TryDequeue(out var waiter))
+            if (_assignments.TryDequeue(out TaskCompletionSource<IReadOnlyList<TopicPartition>>? waiter))
             {
                 waiter.TrySetResult(list);
             }
@@ -369,7 +369,7 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         protected void Revoked(IEnumerable<TopicPartition> partitions)
         {
             var list = partitions.ToList();
-            if (list.Count != 0 && _revocations.TryDequeue(out var waiter))
+            if (list.Count != 0 && _revocations.TryDequeue(out TaskCompletionSource<IReadOnlyList<TopicPartition>>? waiter))
             {
                 waiter.TrySetResult(list);
             }

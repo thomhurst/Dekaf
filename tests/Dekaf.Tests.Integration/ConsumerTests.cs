@@ -27,8 +27,8 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            var value = Serializers.String.Deserialize(data, context);
-            var callback = Interlocked.Exchange(ref _callback, null);
+            string value = Serializers.String.Deserialize(data, context);
+            Action? callback = Interlocked.Exchange(ref _callback, null);
             if (callback is not null)
             {
                 CallbackCount++;
@@ -43,11 +43,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SubscribeAndConsume_ReceivesMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce a message first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -61,7 +61,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act - consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -71,11 +71,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Topic).IsEqualTo(topic);
         await Assert.That(r.Key).IsEqualTo("test-key");
         await Assert.That(r.Value).IsEqualTo("test-value");
@@ -85,17 +85,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_AutoOffsetResetEarliest_ConsumesFromBeginning()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce messages first
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -106,7 +106,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act - new consumer with earliest should see all messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -118,7 +118,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 3)
@@ -137,10 +137,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_ManualAssignment_ConsumesFromAssignedPartition()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
         // Produce messages to specific partitions
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -155,7 +155,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act - manually assign only partition 1
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -164,11 +164,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Assign(new TopicPartition(topic, 1));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Partition).IsEqualTo(1);
         await Assert.That(r.Value).IsEqualTo("partition-1-message");
     }
@@ -177,17 +177,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SeekToOffset_ConsumesFromSpecifiedOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce multiple messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -198,7 +198,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act - seek to offset 3
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -209,11 +209,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Seek(new TopicPartitionOffset(topic, 0, 3));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert - should get message at offset 3
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Offset).IsEqualTo(3);
         await Assert.That(r.Value).IsEqualTo("value-3");
     }
@@ -221,16 +221,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_SeekDuringDeserialization_DropsStaleRecordAndResumesAtOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("seek-during-deserialization-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -242,7 +242,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         var deserializer = new CallbackOnceStringDeserializer();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("seek-during-deserialization-consumer")
             .WithValueDeserializer(deserializer)
@@ -256,7 +256,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         var consumed = new List<ConsumeResult<string, string>>(2);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var result in consumer.ConsumeAsync(cancellation.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cancellation.Token))
         {
             consumed.Add(result);
             if (consumed.Count == 2)
@@ -276,16 +276,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_ConsumeOneSeekDuringDeserialization_ResumesAtRequestedOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("consume-one-reentrant-seek-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -297,7 +297,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         var deserializer = new CallbackOnceStringDeserializer();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("consume-one-reentrant-seek-consumer")
             .WithValueDeserializer(deserializer)
@@ -310,7 +310,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             () => consumer.Seek(new TopicPartitionOffset(topic, partition.Partition, 3)));
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
 
         await Assert.That(deserializer.CallbackCount).IsEqualTo(1);
         await Assert.That(consumed).IsNotNull();
@@ -321,16 +321,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_SeekDuringFailedDeserialization_PreservesRequestedOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("seek-during-failed-deserialization-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -342,7 +342,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         var deserializer = new CallbackOnceStringDeserializer();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("seek-during-failed-deserialization-consumer")
             .WithValueDeserializer(deserializer)
@@ -360,13 +360,13 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cancellation.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cancellation.Token))
             {
             }
         }).Throws<RecordDeserializationException>();
 
         ConsumeResult<string, string>? consumed = null;
-        await foreach (var result in consumer.ConsumeAsync(cancellation.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cancellation.Token))
         {
             consumed = result;
             break;
@@ -382,16 +382,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SeekToBeginning_ConsumesFromStart()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Produce messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -402,7 +402,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -412,7 +412,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.SeekToBeginning(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -422,15 +422,15 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_SeekToBeginningAfterDeleteRecords_ConsumesFromLogStartOffset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var tp = new TopicPartition(topic, 0);
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .WithAcks(Acks.All)
                          .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                          .BuildAsync())
         {
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -441,12 +441,12 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }
         }
 
-        await using (var admin = Kafka.CreateAdminClient()
+        await using (Admin.IAdminClient admin = Kafka.CreateAdminClient()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers)
                          .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                          .Build())
         {
-            var deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
+            IReadOnlyDictionary<TopicPartition, long> deleted = await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long>
             {
                 [tp] = 2
             });
@@ -455,7 +455,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // AutoOffsetReset.Latest: a seek to offset 0 (below the log start offset) would be reset to
         // the end of the partition and skip the retained records.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -464,7 +464,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.SeekToBeginning(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(2);
@@ -475,11 +475,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_ManualCommit_CommitsOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce message
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -493,7 +493,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act - consume and commit
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -505,7 +505,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer1.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(result).IsNotNull();
 
         // Commit the offset
@@ -523,7 +523,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act - new consumer should start after committed offset
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -535,7 +535,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? result2 = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         // Assert - should get second message (first was committed)
         await Assert.That(result2).IsNotNull();
@@ -546,17 +546,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_CommitSpecificOffsets_CommitsCorrectly()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce messages
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -567,7 +567,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act - consume some and commit specific offset
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -580,7 +580,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Consume 3 messages
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 3)
@@ -593,7 +593,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 3)]);
 
         // Get committed offset
-        var committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
+        long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
 
         // Assert
         await Assert.That(committed).IsEqualTo(3);
@@ -603,11 +603,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_ConsumeWithHeaders_ReceivesHeaders()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
         // Produce message with headers
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -628,7 +628,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -638,15 +638,15 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         // >= 2 because TUnit's ActivityListener may inject a traceparent header
         await Assert.That(r.Headers.Count).IsGreaterThanOrEqualTo(2);
 
-        var header1 = r.Headers.FirstOrDefault(h => h.Key == "header1");
+        Header header1 = r.Headers.FirstOrDefault(h => h.Key == "header1");
         await Assert.That(header1.Key).IsNotNull();
         await Assert.That(System.Text.Encoding.UTF8.GetString(header1.Value.Span)).IsEqualTo("headerValue1");
     }
@@ -654,8 +654,8 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeBatchAsync_TryGetHeader_ReadsBorrowedHeadersDuringBatch()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -671,21 +671,21 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
         consumer.Assign(new TopicPartition(topic, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var record = batches.Current.Single();
-        var hasId = record.TryGetHeader("ce_id", out var id);
-        var idValue = id.GetValueAsString();
-        var hasNull = record.TryGetHeader("ce_null", out var nullHeader);
-        var hasMissing = record.TryGetHeader("attempts", out _);
+        ConsumeResult<string, string> record = batches.Current.Single();
+        bool hasId = record.TryGetHeader("ce_id", out Header id);
+        string? idValue = id.GetValueAsString();
+        bool hasNull = record.TryGetHeader("ce_null", out Header nullHeader);
+        bool hasMissing = record.TryGetHeader("attempts", out _);
 
         await Assert.That(hasId).IsTrue();
         await Assert.That(idValue).IsEqualTo("benchmark");
@@ -698,9 +698,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_PauseAndResume_WorksCorrectly()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -713,7 +713,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             Value = "value1"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -737,17 +737,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeAsync_PauseSuppressesPrefetchedRecordsUntilResume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var pausedPartition = new TopicPartition(topic, 0);
         var activePartition = new TopicPartition(topic, 1);
-        await using var producer = await CreatePauseTestProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreatePauseTestProducerAsync();
         await ProducePauseTestRecordsAsync(producer, topic, partition: 0, start: 0, count: 3);
-        await using var consumer = await CreatePauseTestConsumerAsync();
+        await using IKafkaConsumer<string, string> consumer = await CreatePauseTestConsumerAsync();
         consumer.Assign(pausedPartition, activePartition);
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 1, 0));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Partition).IsEqualTo(0);
@@ -770,18 +770,18 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeOneAsync_PauseSuppressesPrefetchedRecordsUntilResume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var pausedPartition = new TopicPartition(topic, 0);
         var activePartition = new TopicPartition(topic, 1);
-        await using var producer = await CreatePauseTestProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreatePauseTestProducerAsync();
         await ProducePauseTestRecordsAsync(producer, topic, partition: 0, start: 0, count: 3);
-        await using var consumer = await CreatePauseTestConsumerAsync();
+        await using IKafkaConsumer<string, string> consumer = await CreatePauseTestConsumerAsync();
         consumer.Assign(pausedPartition, activePartition);
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 1, 0));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Partition).IsEqualTo(0);
         await Assert.That(first.Value.Offset).IsEqualTo(0);
@@ -789,14 +789,14 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Pause(pausedPartition);
         await ProducePauseTestRecordsAsync(producer, topic, partition: 1, start: 100, count: 1);
 
-        var active = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+        ConsumeResult<string, string>? active = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
         await Assert.That(active).IsNotNull();
         await Assert.That(active!.Value.Partition).IsEqualTo(1);
         await Assert.That(active.Value.Offset).IsEqualTo(0);
 
         consumer.Resume(pausedPartition);
 
-        var resumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+        ConsumeResult<string, string>? resumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
         await Assert.That(resumed).IsNotNull();
         await Assert.That(resumed!.Value.Partition).IsEqualTo(0);
         await Assert.That(resumed.Value.Offset).IsEqualTo(1);
@@ -805,20 +805,20 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeBatchAsync_PauseSuppressesPrefetchedRecordsUntilResume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var pausedPartition = new TopicPartition(topic, 0);
         var activePartition = new TopicPartition(topic, 1);
-        await using var producer = await CreatePauseTestProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreatePauseTestProducerAsync();
         await ProducePauseTestRecordsAsync(producer, topic, partition: 0, start: 0, count: 3);
-        await using var consumer = await CreatePauseTestConsumerAsync(maxPollRecords: 1);
+        await using IKafkaConsumer<string, string> consumer = await CreatePauseTestConsumerAsync(maxPollRecords: 1);
         consumer.Assign(pausedPartition, activePartition);
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 1, 0));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var first = batches.Current.Single();
+        ConsumeResult<string, string> first = batches.Current.Single();
         await Assert.That(batches.Current.Partition).IsEqualTo(0);
         await Assert.That(first.Offset).IsEqualTo(0);
 
@@ -839,12 +839,12 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeBatchAsync_PauseDuringDeserialization_RedeliversAfterResume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var partition = new TopicPartition(topic, 0);
-        await using var producer = await CreatePauseTestProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreatePauseTestProducerAsync();
         await ProducePauseTestRecordsAsync(producer, topic, partition: 0, start: 0, count: 2);
         var deserializer = new CallbackOnceStringDeserializer();
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("pause-during-batch-deserialization-consumer")
             .WithQueuedMinMessages(100)
@@ -855,10 +855,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         deserializer.SetCallback(() => consumer.Pause(partition));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using (var interrupted = batches.Current.GetEnumerator())
+        using (ConsumeBatch<string, string>.Enumerator interrupted = batches.Current.GetEnumerator())
         {
             await Assert.That(interrupted.MoveNext()).IsFalse();
         }
@@ -867,7 +867,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Resume(partition);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using var redelivered = batches.Current.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator redelivered = batches.Current.GetEnumerator();
         await Assert.That(redelivered.MoveNext()).IsTrue();
         await Assert.That(redelivered.Current.Offset).IsEqualTo(0L);
         await Assert.That(redelivered.Current.Value).IsEqualTo("value-0");
@@ -876,20 +876,20 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task ConsumeRawBatchAsync_PauseSuppressesPrefetchedRecordsUntilResume()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
         var pausedPartition = new TopicPartition(topic, 0);
         var activePartition = new TopicPartition(topic, 1);
-        await using var producer = await CreatePauseTestProducerAsync();
+        await using IKafkaProducer<string, string> producer = await CreatePauseTestProducerAsync();
         await ProducePauseTestRecordsAsync(producer, topic, partition: 0, start: 0, count: 3);
-        await using var consumer = await CreatePauseTestConsumerAsync(maxPollRecords: 1);
+        await using IKafkaConsumer<string, string> consumer = await CreatePauseTestConsumerAsync(maxPollRecords: 1);
         consumer.Assign(pausedPartition, activePartition);
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
         consumer.Seek(new TopicPartitionOffset(topic, 1, 0));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = consumer.ConsumeRawBatchAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeRawBatch> batches = consumer.ConsumeRawBatchAsync(cancellation.Token).GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var first = batches.Current.Single();
+        ConsumeRawRecord first = batches.Current.Single();
         await Assert.That(batches.Current.Partition).IsEqualTo(0);
         await Assert.That(first.Offset).IsEqualTo(0);
 
@@ -935,7 +935,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         int start,
         int count)
     {
-        for (var i = start; i < start + count; i++)
+        for (int i = start; i < start + count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -951,10 +951,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_Unsubscribe_ClearsSubscription()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -974,11 +974,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_MultipleTopicSubscription_ConsumesFromAll()
     {
         // Arrange
-        var topic1 = await KafkaContainer.CreateTestTopicAsync();
-        var topic2 = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic1 = await KafkaContainer.CreateTestTopicAsync();
+        string topic2 = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -999,7 +999,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1011,7 +1011,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 2)
@@ -1031,10 +1031,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_GetPosition_ReturnsCurrentPosition()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1048,7 +1048,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1058,10 +1058,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // After consuming, position should be 1 (next offset to consume)
-        var position = consumer.GetPosition(new TopicPartition(topic, 0));
+        long? position = consumer.GetPosition(new TopicPartition(topic, 0));
 
         // Assert
         await Assert.That(position).IsEqualTo(1);
@@ -1072,15 +1072,15 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // Arrange - produce messages first
         const int existingMessageCount = 5;
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < existingMessageCount; i++)
+        for (int i = 0; i < existingMessageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1091,7 +1091,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act - create consumer, assign, and seek past the existing messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithPartitionEof()
@@ -1102,7 +1102,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.SeekToEnd(tp);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var results = consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> results = consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator();
 
         // EOF confirms the broker resolved SeekToEnd and fetched at that boundary.
         await Assert.That(await results.MoveNextAsync()).IsTrue();
@@ -1132,17 +1132,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // consumes messages, then seeks back to replay them
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 5 messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1152,7 +1152,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1166,7 +1166,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Act - consume all 5 messages
         var firstPassMessages = new List<string>();
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts1.Token))
         {
             firstPassMessages.Add(msg.Value);
             if (firstPassMessages.Count >= 5)
@@ -1184,7 +1184,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Consume again - should get same 5 messages
         var replayMessages = new List<string>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts2.Token))
         {
             replayMessages.Add(msg.Value);
             if (replayMessages.Count >= 5)
@@ -1195,7 +1195,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Assert - replay should match first pass
         await Assert.That(replayMessages.Count).IsEqualTo(5);
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await Assert.That(replayMessages[i]).IsEqualTo(firstPassMessages[i]);
         }
@@ -1210,16 +1210,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // not crash on disposed pooled buffers.
 
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 10;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1231,7 +1231,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // ForHighThroughput enables prefetching, which exercises the same
         // fetch-buffer path the stress tests hit.
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -1245,7 +1245,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Act - consume one full pass, seek without leaving the loop, consume a second pass
         var offsets = new List<long>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await foreach (var record in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
             offsets.Add(record.Offset);
 
@@ -1261,7 +1261,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Assert - both passes read offsets 0..9 in order
         await Assert.That(offsets.Count).IsEqualTo(messageCount * 2);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(offsets[i]).IsEqualTo(i);
             await Assert.That(offsets[messageCount + i]).IsEqualTo(i);
@@ -1272,16 +1272,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SeekToSpecificOffset_ReplaysFromThatPoint()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 10 messages
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1291,7 +1291,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -1304,7 +1304,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Seek(new TopicPartitionOffset(topic, 0, 0));
 
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts1.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= 5)
@@ -1314,7 +1314,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Verify position is now 5
-        var position = consumer.GetPosition(tp);
+        long? position = consumer.GetPosition(tp);
         await Assert.That(position).IsEqualTo(5);
 
         // Seek back to offset 2
@@ -1323,7 +1323,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Consume 3 messages starting from offset 2
         var replayed = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts2.Token))
         {
             replayed.Add(msg);
             if (replayed.Count >= 3)
@@ -1344,17 +1344,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_AutoOffsetResetLatest_OnlyGetsNewMessages()
     {
         // Arrange - produce messages before consumer starts
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce old messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1365,7 +1365,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Act - create consumer with Latest offset reset
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1382,7 +1382,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     receivedMessages.Add(msg);
                     if (receivedMessages.Count >= 1)
@@ -1409,7 +1409,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             throw new InvalidOperationException("Consumer did not receive assignment within timeout");
         }
 
-        var assignedPartitions = consumer.Assignment.ToArray();
+        TopicPartition[] assignedPartitions = consumer.Assignment.ToArray();
         var positionTimeout = TimeSpan.FromSeconds(15);
         sw.Restart();
 
@@ -1419,10 +1419,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             long? pendingPosition = null;
             long pendingHigh = 0;
 
-            foreach (var partition in assignedPartitions)
+            foreach (TopicPartition partition in assignedPartitions)
             {
-                var position = consumer.GetPosition(partition);
-                var watermarks = await consumer.QueryWatermarkOffsetsAsync(partition, cts.Token);
+                long? position = consumer.GetPosition(partition);
+                WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(partition, cts.Token);
                 if (position == watermarks.High)
                 {
                     continue;
@@ -1467,17 +1467,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_SeekAfterCommit_OverridesCommittedOffset()
     {
         // Tests that seek takes precedence over committed offset
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 5 messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1488,7 +1488,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // First consumer: consume all and commit
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -1499,9 +1499,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             consumer1.Subscribe(topic);
 
-            var count = 0;
+            int count = 0;
             using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await foreach (var msg in consumer1.ConsumeAsync(cts1.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts1.Token))
             {
                 count++;
                 if (count >= 5)
@@ -1515,7 +1515,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Second consumer: same group, but seek back to offset 1
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -1530,11 +1530,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer2.Seek(new TopicPartitionOffset(topic, 0, 1));
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts2.Token);
 
         // Assert - should get message at offset 1, not offset 5
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Offset).IsEqualTo(1);
         await Assert.That(r.Value).IsEqualTo("value-1");
     }
@@ -1543,15 +1543,15 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_MultipleSeeks_LastSeekWins()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1561,7 +1561,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -1575,11 +1575,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Seek(new TopicPartitionOffset(topic, 0, 7));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert - should get message at offset 7 (last seek)
         await Assert.That(result).IsNotNull();
-        var r = result!.Value;
+        ConsumeResult<string, string> r = result!.Value;
         await Assert.That(r.Offset).IsEqualTo(7);
         await Assert.That(r.Value).IsEqualTo("value-7");
     }
@@ -1591,10 +1591,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // This test verifies that parallel fetches work correctly across multiple partitions
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1602,9 +1602,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Produce messages to all 6 partitions
         const int messagesPerPartition = 100;
-        for (var partition = 0; partition < 6; partition++)
+        for (int partition = 0; partition < 6; partition++)
         {
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -1619,7 +1619,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await producer.FlushWithTimeoutAsync();
 
         // Act - consume with prefetching enabled (default)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1632,7 +1632,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         var partitionCounts = new Dictionary<int, int>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             receivedMessages.Add(msg);
             partitionCounts[msg.Partition] = partitionCounts.GetValueOrDefault(msg.Partition) + 1;
@@ -1645,7 +1645,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         // Assert - should receive all messages from all partitions
         await Assert.That(receivedMessages.Count).IsEqualTo(6 * messagesPerPartition);
         await Assert.That(partitionCounts.Count).IsEqualTo(6);
-        foreach (var (partition, count) in partitionCounts)
+        foreach ((int partition, int count) in partitionCounts)
         {
             await Assert.That(count).IsEqualTo(messagesPerPartition);
         }
@@ -1656,10 +1656,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // This test verifies that prefetching (enabled by default) works correctly
         // by consuming a large number of messages and checking timing
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLinger(TimeSpan.FromMilliseconds(5))
@@ -1669,7 +1669,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Produce a batch of messages
         const int totalMessages = 1000;
-        for (var i = 0; i < totalMessages; i++)
+        for (int i = 0; i < totalMessages; i++)
         {
             await producer.FireAsync(topic, $"key-{i}", $"value-{i}");
         }
@@ -1677,7 +1677,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await producer.FlushWithTimeoutAsync();
 
         // Act - consume with prefetching (default QueuedMinMessages = 100000)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithGroupId(groupId)
@@ -1686,11 +1686,11 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         consumer.Subscribe(topic);
 
-        var receivedCount = 0;
+        int receivedCount = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             receivedCount++;
             if (receivedCount >= totalMessages)
@@ -1714,16 +1714,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // This tests that when a consumer seeks to an invalid offset (beyond high watermark),
         // it recovers by resetting to earliest when AutoOffsetReset.Earliest is configured
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 messages (offsets 0, 1, 2)
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1733,7 +1733,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -1748,7 +1748,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // With AutoOffsetReset.Earliest, should recover and get messages from beginning
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert - should reset to earliest and get first message
         await Assert.That(result).IsNotNull();
@@ -1759,9 +1759,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_StaleLeaderEpochOffsetOutOfRange_ConsumeAsyncResetsToBeginning()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1775,7 +1775,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
         await producer.FlushAsync(CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -1790,7 +1790,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ConsumeResult<string, string>? recovered = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             recovered = msg;
             break;
@@ -1806,16 +1806,16 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // This tests that when AutoOffsetReset.Latest is configured and OffsetOutOfRange occurs,
         // the consumer resets to the end and only receives new messages
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 3 old messages
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1825,7 +1825,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Latest)
@@ -1845,7 +1845,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         {
             try
             {
-                await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
                 {
                     receivedMessages.Add(msg);
                     if (receivedMessages.Count >= 1)
@@ -1879,9 +1879,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetByDuration_StartsFromMatchingTimestamp()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1905,7 +1905,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
         await producer.FlushAsync(CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetResetByDuration(TimeSpan.FromMinutes(30))
@@ -1915,7 +1915,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("recent-key");
@@ -1925,9 +1925,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetByDuration_OlderThanLogStart_StartsFromBeginning()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1951,7 +1951,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
         await producer.FlushAsync(CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetResetByDuration(TimeSpan.FromDays(7))
@@ -1961,7 +1961,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("first-key");
@@ -1971,9 +1971,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetByDuration_AfterNewestMessage_StartsFromEnd()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -1988,7 +1988,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
         await producer.FlushAsync(CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetResetByDuration(TimeSpan.Zero)
@@ -1998,7 +1998,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).AsTask();
 
         await Task.Delay(2000, cts.Token);
 
@@ -2010,7 +2010,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }, CancellationToken.None);
         await producer.FlushAsync(CancellationToken.None);
 
-        var result = await consumeTask;
+        ConsumeResult<string, string>? result = await consumeTask;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("new-key");
@@ -2020,9 +2020,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     [Test]
     public async Task Consumer_AutoOffsetResetNone_NoCommittedOffset_ThrowsException()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.None)
@@ -2035,7 +2035,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // Should throw before yielding
             }
@@ -2048,9 +2048,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     {
         // This tests that when AutoOffsetReset.None is configured and OffsetOutOfRange occurs,
         // the consumer throws a KafkaException
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -2064,7 +2064,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.None)
@@ -2081,7 +2081,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // Should never get here
             }
@@ -2092,9 +2092,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
     public async Task Consumer_ManualAssignMultiplePartitions_FetchesInParallel()
     {
         // This test verifies parallel fetching with manual partition assignment
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -2102,9 +2102,9 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         // Produce messages to each partition
         const int messagesPerPartition = 50;
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -2119,7 +2119,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await producer.FlushWithTimeoutAsync();
 
         // Act - manually assign all 4 partitions
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -2133,17 +2133,17 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             new TopicPartition(topic, 3));
 
         var receivedByPartition = new Dictionary<int, List<string>>();
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             receivedByPartition[i] = [];
         }
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             receivedByPartition[msg.Partition].Add(msg.Value);
-            var totalReceived = receivedByPartition.Values.Sum(l => l.Count);
+            int totalReceived = receivedByPartition.Values.Sum(l => l.Count);
             if (totalReceived >= 4 * messagesPerPartition)
             {
                 break;
@@ -2151,7 +2151,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         }
 
         // Assert - should have received all messages from all partitions
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
             await Assert.That(receivedByPartition[partition].Count).IsEqualTo(messagesPerPartition);
         }

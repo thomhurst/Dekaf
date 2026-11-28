@@ -13,15 +13,15 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
     public async Task HandlerFailure_CloseCommitsOnlySuccessfulBatches_AndRestartsFailedBatch(
         bool completeFirstBatch, CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var group = $"buffered-batch-{Guid.NewGuid():N}";
-        var perPartition = completeFirstBatch ? 4 : 2;
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string group = $"buffered-batch-{Guid.NewGuid():N}";
+        int perPartition = completeFirstBatch ? 4 : 2;
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken))
         {
-            for (var partition = 0; partition < 2; partition++)
+            for (int partition = 0; partition < 2; partition++)
             {
-                for (var i = 0; i < perPartition; i++)
+                for (int i = 0; i < perPartition; i++)
                 {
                     await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -36,17 +36,17 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
 
         var proven = new Dictionary<TopicPartition, long>();
         var failed = new HashSet<(int Partition, long Offset)>();
-        await using (var consumer = await CreateConsumerAsync(group, cancellationToken))
+        await using (IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(group, cancellationToken))
         {
             consumer.Subscribe(topic);
-            var batchIndex = 0;
+            int batchIndex = 0;
             await Assert.That(async () =>
             {
-                await foreach (var batch in consumer.ConsumeAsync(cancellationToken).Batch(4, cancellationToken))
+                await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in consumer.ConsumeAsync(cancellationToken).Batch(4, cancellationToken))
                 {
                     if (completeFirstBatch && batchIndex++ == 0)
                     {
-                        foreach (var record in batch)
+                        foreach (ConsumeResult<string, string> record in batch)
                         {
                             proven[new TopicPartition(topic, record.Partition)] = record.Offset + 1;
                         }
@@ -54,7 +54,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
                         continue;
                     }
 
-                    foreach (var record in batch)
+                    foreach (ConsumeResult<string, string> record in batch)
                     {
                         failed.Add((record.Partition, record.Offset));
                     }
@@ -65,12 +65,12 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
             await consumer.CloseAsync(cancellationToken);
         }
 
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var committed = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
-        for (var partition = 0; partition < 2; partition++)
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
+        for (int partition = 0; partition < 2; partition++)
         {
             var key = new TopicPartition(topic, partition);
-            if (proven.TryGetValue(key, out var offset))
+            if (proven.TryGetValue(key, out long offset))
             {
                 await Assert.That(committed[key]).IsEqualTo(offset);
             }
@@ -81,9 +81,9 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
         }
 
         var replayed = new HashSet<(int Partition, long Offset)>();
-        await using var restart = await CreateConsumerAsync(group, cancellationToken);
+        await using IKafkaConsumer<string, string> restart = await CreateConsumerAsync(group, cancellationToken);
         restart.Subscribe(topic);
-        await foreach (var record in restart.ConsumeAsync(cancellationToken).Take(4, cancellationToken))
+        await foreach (ConsumeResult<string, string> record in restart.ConsumeAsync(cancellationToken).Take(4, cancellationToken))
         {
             replayed.Add((record.Partition, record.Offset));
         }
@@ -95,18 +95,18 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
     [Timeout(120_000)]
     public async Task RejectAllFilter_CommitsWithoutYieldingApplicationBatch(CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var group = $"buffered-batch-filter-{Guid.NewGuid():N}";
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string group = $"buffered-batch-filter-{Guid.NewGuid():N}";
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                          .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync(cancellationToken))
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await producer.ProduceAsync(topic, "key", "value", cancellationToken);
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -117,7 +117,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
         consumer.Subscribe(topic);
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var batches = DrainBatchesAsync();
+        Task batches = DrainBatchesAsync();
         try
         {
             var partition = new TopicPartition(topic, 0);
@@ -138,7 +138,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
 
         async Task DrainBatchesAsync()
         {
-            await foreach (var _ in consumer.ConsumeAsync(stop.Token).Batch(8, stop.Token))
+            await foreach (IReadOnlyList<ConsumeResult<string, string>> _ in consumer.ConsumeAsync(stop.Token).Batch(8, stop.Token))
             {
                 throw new InvalidOperationException("An all-rejecting filter must not yield a batch.");
             }

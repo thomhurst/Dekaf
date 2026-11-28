@@ -13,12 +13,12 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
         await using var kafka = new RackAwareKafkaContainer();
         await kafka.InitializeAsync();
         // Keep discovery on a surviving broker when broker 3 stops.
-        await using var admin = Kafka.CreateAdminClient()
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(kafka.BootstrapServers.Split(',')[0])
             .WithMetadataMaxAge(TimeSpan.FromMilliseconds(100))
             .Build();
         var options = new DescribeClusterOptions { IncludeFencedBrokers = true };
-        var initial = await admin.DescribeClusterAsync(options, cancellationToken);
+        ClusterDescriptionSnapshot initial = await admin.DescribeClusterAsync(options, cancellationToken);
         await Assert.That(initial.EndpointType).IsEqualTo(DescribeClusterEndpointType.Broker);
         await Assert.That(initial.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2, 3]);
         await Assert.That(initial.Nodes.All(node => node.IsFenced == false)).IsTrue();
@@ -28,7 +28,7 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
         observation.CancelAfter(TimeSpan.FromSeconds(60));
         while (true)
         {
-            var snapshot = await admin.DescribeClusterAsync(options, observation.Token);
+            ClusterDescriptionSnapshot snapshot = await admin.DescribeClusterAsync(options, observation.Token);
             if (snapshot.Nodes.Any(node => node.NodeId == 3 && node.IsFenced == true))
             {
                 break;
@@ -37,15 +37,15 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
             await Task.Delay(TimeSpan.FromMilliseconds(100), observation.Token);
         }
 
-        var ordinary = await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken);
+        ClusterDescriptionSnapshot ordinary = await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken);
         await Assert.That(ordinary.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2]);
-        var included = await admin.DescribeClusterAsync(options, cancellationToken);
+        ClusterDescriptionSnapshot included = await admin.DescribeClusterAsync(options, cancellationToken);
         await Assert.That(included.Nodes.Single(node => node.NodeId == 3).IsFenced).IsTrue();
 
         // Discovery must not reintroduce fenced registrations into ordinary metadata routing.
         while (true)
         {
-            var cached = await admin.DescribeClusterAsync(observation.Token);
+            ClusterDescription cached = await admin.DescribeClusterAsync(observation.Token);
             if (!cached.Nodes.Any(node => node.NodeId == 3))
             {
                 break;

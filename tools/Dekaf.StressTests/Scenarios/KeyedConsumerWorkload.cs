@@ -34,11 +34,11 @@ internal static class KeyedConsumerWorkload
 
     internal static byte[] CreateBinaryKey(string shape, int id)
     {
-        var key = new byte[KeySize(shape)];
+        byte[] key = new byte[KeySize(shape)];
         key.AsSpan().Fill(0x5a);
         // Keep all four sampled windows identical for the collision shape. The ID
         // precedes the final 16-byte sample and remains part of content equality.
-        var position = shape == "large-colliding" ? key.Length - 32 : 0;
+        int position = shape == "large-colliding" ? key.Length - 32 : 0;
         BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(position), id);
         return key;
     }
@@ -76,7 +76,7 @@ internal sealed class KeyedConsumerPass
         _stop = stop;
         Expected = (long)partitions * recordsPerPartition;
         _slots = new Slot[partitions * KeyedConsumerWorkload.KeyCount];
-        for (var i = 0; i < _slots.Length; i++)
+        for (int i = 0; i < _slots.Length; i++)
         {
             _slots[i].Next = i % KeyedConsumerWorkload.KeyCount;
         }
@@ -91,8 +91,8 @@ internal sealed class KeyedConsumerPass
             throw new InvalidOperationException("Unexpected keyed replay record or payload sequence.");
         }
 
-        var index = partition * KeyedConsumerWorkload.KeyCount + key;
-        ref var slot = ref _slots[index];
+        int index = partition * KeyedConsumerWorkload.KeyCount + key;
+        ref Slot slot = ref _slots[index];
         if (Interlocked.CompareExchange(ref slot.Active, 1, 0) != 0)
         {
             throw new InvalidOperationException("Equal-key handlers overlapped within one partition.");
@@ -109,7 +109,7 @@ internal sealed class KeyedConsumerPass
 
     internal void Complete(int index, int valueBytes)
     {
-        ref var slot = ref _slots[index];
+        ref Slot slot = ref _slots[index];
         slot.Next += KeyedConsumerWorkload.KeyCount;
         _throughput.RecordMessage(valueBytes);
         Volatile.Write(ref slot.Active, 0);
@@ -126,7 +126,7 @@ internal sealed class KeyedConsumerPass
             throw new InvalidOperationException($"Keyed replay incomplete: {Completed}/{Expected} records completed.");
         }
 
-        for (var i = 0; i < _slots.Length; i++)
+        for (int i = 0; i < _slots.Length; i++)
         {
             if (_slots[i].Active != 0 || _slots[i].Next != _recordsPerPartition + i % KeyedConsumerWorkload.KeyCount)
             {

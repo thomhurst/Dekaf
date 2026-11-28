@@ -30,10 +30,10 @@ public class FetchRequestBuildBenchmarks
     {
         _templates.Add("fetch-ordering", CreatePartitions("fetch-ordering", PartitionCount));
 
-        var partitionsPerTopic = PartitionCount / TopicCount;
-        for (var topicIndex = 0; topicIndex < TopicCount; topicIndex++)
+        int partitionsPerTopic = PartitionCount / TopicCount;
+        for (int topicIndex = 0; topicIndex < TopicCount; topicIndex++)
         {
-            var topic = $"fetch-ordering-{topicIndex}";
+            string topic = $"fetch-ordering-{topicIndex}";
             _multiTopicOrder.Add(topic);
             _multiTopicTemplates.Add(topic, CreatePartitions(topic, partitionsPerTopic));
         }
@@ -44,7 +44,7 @@ public class FetchRequestBuildBenchmarks
         int count)
     {
         var partitions = new List<(FetchRequestPartition, TopicPartition)>(count);
-        for (var partition = 0; partition < count; partition++)
+        for (int partition = 0; partition < count; partition++)
         {
             var topicPartition = new TopicPartition(topic, partition);
             _fetchPositions[topicPartition] = partition;
@@ -65,7 +65,7 @@ public class FetchRequestBuildBenchmarks
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildCachedFetchRequest()
     {
-        var topics = KafkaConsumer<string, string>.BuildFetchResult(_templates, _fetchPositions);
+        List<FetchRequestTopic> topics = KafkaConsumer<string, string>.BuildFetchResult(_templates, _fetchPositions);
         try
         {
             return topics[0].Partitions.Count;
@@ -83,7 +83,7 @@ public class FetchRequestBuildBenchmarks
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildCachedFetchRequestWithLeaderEpochs()
     {
-        var topics = KafkaConsumer<string, string>.BuildFetchResult(
+        List<FetchRequestTopic> topics = KafkaConsumer<string, string>.BuildFetchResult(
             _templates,
             _fetchPositions,
             lastConsumedLeaderEpochs: _lastConsumedLeaderEpochs);
@@ -100,7 +100,7 @@ public class FetchRequestBuildBenchmarks
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildRotatedCachedFetchRequest()
     {
-        var topics = KafkaConsumer<string, string>.BuildRotatedFetchResult(
+        List<FetchRequestTopic> topics = KafkaConsumer<string, string>.BuildRotatedFetchResult(
             _templates,
             _fetchPositions,
             _topicOrder,
@@ -119,7 +119,7 @@ public class FetchRequestBuildBenchmarks
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildMultiTopicRotatedCachedFetchRequest()
     {
-        var topics = KafkaConsumer<string, string>.BuildRotatedFetchResult(
+        List<FetchRequestTopic> topics = KafkaConsumer<string, string>.BuildRotatedFetchResult(
             _multiTopicTemplates,
             _fetchPositions,
             _multiTopicOrder,

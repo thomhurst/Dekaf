@@ -31,7 +31,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
     public async Task SchemaRegistry_ConnectionFailure_ProducesMeaningfulError(CancellationToken cancellationToken)
     {
         // Arrange - use an invalid registry URL that will fail to connect
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var badRegistryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -46,7 +46,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         record.Add("id", 1);
         record.Add("name", "error-test");
 
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("error-test-producer")
             .WithValueSerializer(serializer)
@@ -75,7 +75,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
             RequestTimeoutMs = 2000
         });
 
-        var subject = $"timeout-test-{Guid.NewGuid():N}-value";
+        string subject = $"timeout-test-{Guid.NewGuid():N}-value";
         var testSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -93,7 +93,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
     public async Task SchemaRegistry_CacheBehavior_CachedVsUncached(CancellationToken cancellationToken)
     {
         // Arrange - register a schema and verify caching behavior
-        var subject = $"cache-test-{Guid.NewGuid():N}-value";
+        string subject = $"cache-test-{Guid.NewGuid():N}-value";
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -107,14 +107,14 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         };
 
         // Act - First call goes to registry
-        var firstId = await registryClient.RegisterSchemaAsync(subject, testSchema, cancellationToken);
+        int firstId = await registryClient.RegisterSchemaAsync(subject, testSchema, cancellationToken);
 
         // Second call should use cache (same subject + schema = same cache key)
-        var secondId = await registryClient.RegisterSchemaAsync(subject, testSchema, cancellationToken);
+        int secondId = await registryClient.RegisterSchemaAsync(subject, testSchema, cancellationToken);
 
         // Also verify GetSchemaAsync uses cache: first call fetches, second uses cache
-        var fetchedSchema1 = await registryClient.GetSchemaAsync(firstId, cancellationToken);
-        var fetchedSchema2 = await registryClient.GetSchemaAsync(firstId, cancellationToken);
+        Schema fetchedSchema1 = await registryClient.GetSchemaAsync(firstId, cancellationToken);
+        Schema fetchedSchema2 = await registryClient.GetSchemaAsync(firstId, cancellationToken);
 
         // Assert - both calls return the same ID
         await Assert.That(firstId).IsGreaterThan(0);
@@ -130,7 +130,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
     {
         // Arrange - produce with a v2 schema (has extra optional field),
         // consume using a reader that only knows v1 schema
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
 
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -138,7 +138,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         });
 
         // v2 schema: adds an optional "email" field with default null
-        var v2SchemaString = """
+        string v2SchemaString = """
             {
                 "type": "record",
                 "name": "EvolutionUser",
@@ -161,7 +161,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         v2Record.Add("name", "evolved-user");
         v2Record.Add("email", "user@example.com");
 
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("evolution-producer")
             .WithValueSerializer(serializer)
@@ -180,7 +180,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         // Consume with v1 reader schema (no email field)
         // The Avro reader should still be able to read the message,
         // ignoring the extra "email" field from the writer
-        var v1SchemaString = """
+        string v1SchemaString = """
             {
                 "type": "record",
                 "name": "EvolutionUser",
@@ -199,7 +199,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
                 ReaderSchema = v1SchemaString
             });
 
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithClientId("evolution-consumer")
             .WithGroupId($"evolution-group-{Guid.NewGuid():N}")
@@ -212,7 +212,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         GenericRecord? consumedRecord = null;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumedRecord = msg.Value;
             break;
@@ -226,7 +226,7 @@ public sealed class SchemaRegistryErrorTests(KafkaWithSchemaRegistryContainer te
         // The v1 reader schema does not include "email", so trying to access it should
         // either return null or throw (depending on Avro library behavior).
         // With GenericRecord using a v1 reader schema, the email field should not be present.
-        var hasEmailField = consumedRecord.Schema.Fields.Any(f => f.Name == "email");
+        bool hasEmailField = consumedRecord.Schema.Fields.Any(f => f.Name == "email");
         await Assert.That(hasEmailField).IsFalse();
     }
 }

@@ -27,9 +27,9 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithTlsConnection_SuccessfullyProducesMessage()
     {
         // Arrange
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-producer")
             .UseTls(tlsKafka.DefaultTlsConfig)
@@ -38,7 +38,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "tls-key",
@@ -55,10 +55,10 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithTlsMultipleMessages_AllDelivered()
     {
         // Arrange
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
         const int messageCount = 10;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-producer-multi")
             .UseTls(tlsKafka.DefaultTlsConfig)
@@ -67,7 +67,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
 
         // Act
         var tasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -78,7 +78,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in tasks)
+        foreach (ValueTask<RecordMetadata> task in tasks)
         {
             results.Add(await task);
         }
@@ -86,7 +86,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         // Assert
         await Assert.That(results).Count().IsEqualTo(messageCount);
         await Assert.That(results.Select(r => r.Offset).Distinct().Count()).IsEqualTo(messageCount);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
@@ -101,11 +101,11 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Consumer_WithTlsConnection_SuccessfullyConsumesMessages()
     {
         // Arrange
-        var topic = await tlsKafka.CreateTestTopicAsync();
-        var groupId = $"test-tls-group-{Guid.NewGuid():N}";
+        string topic = await tlsKafka.CreateTestTopicAsync();
+        string groupId = $"test-tls-group-{Guid.NewGuid():N}";
 
         // Produce a message first over TLS
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-consumer-producer")
             .UseTls(tlsKafka.DefaultTlsConfig)
@@ -120,7 +120,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         }, CancellationToken.None);
 
         // Act - consume over TLS
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-consumer")
             .WithGroupId(groupId)
@@ -131,11 +131,11 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var record = result!.Value;
+        ConsumeResult<string, string> record = result!.Value;
         await Assert.That(record.Topic).IsEqualTo(topic);
         await Assert.That(record.Key).IsEqualTo("consume-tls-key");
         await Assert.That(record.Value).IsEqualTo("consume-tls-value");
@@ -149,9 +149,9 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task AdminClient_WithTlsConnection_CanCreateAndListTopics()
     {
         // Arrange
-        var topicName = $"test-tls-admin-{Guid.NewGuid():N}";
+        string topicName = $"test-tls-admin-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-admin")
             .UseTls(tlsKafka.DefaultTlsConfig)
@@ -172,7 +172,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         await TlsKafkaContainer.WaitForTopicAsync(adminClient, topicName);
 
         // Act - describe cluster
-        var cluster = await adminClient.DescribeClusterAsync();
+        Admin.ClusterDescription cluster = await adminClient.DescribeClusterAsync();
 
         // Assert
         await Assert.That(cluster.Nodes).Count().IsGreaterThan(0);
@@ -187,7 +187,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithUntrustedCaCertificate_ThrowsOnConnection()
     {
         // Arrange - use an untrusted CA certificate that did NOT sign the server cert
-        using var untrustedCert = TestCertificateGenerator.GenerateUntrustedCertificate();
+        using X509Certificate2 untrustedCert = TestCertificateGenerator.GenerateUntrustedCertificate();
 
         var tlsConfig = new TlsConfig
         {
@@ -198,9 +198,9 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
 
         // Act & Assert - certificate validation fails during TLS handshake, which happens when
         // the connection is first established (build or first produce), so both are inside the act.
-        var act = async () =>
+        Func<Task> act = async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(tlsKafka.BootstrapServers)
                 .WithClientId("test-tls-untrusted")
                 .UseTls(tlsConfig)
@@ -237,9 +237,9 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         // Act & Assert - should fail because the server cert is signed by our test CA, not a
         // system-trusted CA. The handshake fails when the connection is established (build or
         // first produce), so both are inside the act.
-        var act = async () =>
+        Func<Task> act = async () =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(tlsKafka.BootstrapServers)
                 .WithClientId("test-tls-no-ca")
                 .UseTls(tlsConfig)
@@ -270,7 +270,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithSelfSignedCertAndCustomTrustStore_Succeeds()
     {
         // Arrange - our test CA is self-signed, providing it as the trust anchor should work
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         // Use CA certificate collection as trust store
         var caCertCollection = new X509Certificate2Collection
@@ -285,7 +285,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             TargetHost = "localhost"
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-self-signed-trust")
             .UseTls(tlsConfig)
@@ -294,7 +294,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "trust-key",
@@ -310,7 +310,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithSelfSignedCertViaCaCertPath_Succeeds()
     {
         // Arrange - use CA certificate PEM file path as trust store
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
@@ -319,7 +319,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             TargetHost = "localhost"
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-ca-path")
             .UseTls(tlsConfig)
@@ -328,7 +328,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "ca-path-key",
@@ -344,14 +344,14 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithValidationDisabled_SucceedsWithoutCaCert()
     {
         // Arrange - disable certificate validation entirely
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
             ValidateServerCertificate = false
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-no-validation")
             .UseTls(tlsConfig)
@@ -360,7 +360,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "no-val-key",
@@ -380,7 +380,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithMutualTlsInMemoryCerts_SuccessfullyProduces()
     {
         // Arrange - use mTLS with in-memory certificates
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
@@ -390,7 +390,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             TargetHost = "localhost"
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-mtls-producer-inmemory")
             .UseTls(tlsConfig)
@@ -399,7 +399,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "mtls-key",
@@ -415,7 +415,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithMutualTlsFilePaths_SuccessfullyProduces()
     {
         // Arrange - use mTLS with PEM file paths
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
@@ -426,7 +426,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             TargetHost = "localhost"
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-mtls-producer-files")
             .UseTls(tlsConfig)
@@ -435,7 +435,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "mtls-file-key",
@@ -451,9 +451,9 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithMutualTlsFactoryMethod_SuccessfullyProduces()
     {
         // Arrange - use the builder's UseMutualTls convenience method
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-mtls-producer-factory")
             .UseMutualTls(
@@ -465,7 +465,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "mtls-factory-key",
@@ -481,8 +481,8 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Consumer_WithMutualTls_SuccessfullyConsumes()
     {
         // Arrange - produce and consume with mTLS
-        var topic = await tlsKafka.CreateTestTopicAsync();
-        var groupId = $"test-mtls-group-{Guid.NewGuid():N}";
+        string topic = await tlsKafka.CreateTestTopicAsync();
+        string groupId = $"test-mtls-group-{Guid.NewGuid():N}";
 
         var tlsConfig = new TlsConfig
         {
@@ -493,7 +493,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         };
 
         // Produce a message with mTLS
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-mtls-consumer-producer")
             .UseTls(tlsConfig)
@@ -508,7 +508,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         }, CancellationToken.None);
 
         // Act - consume with mTLS
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-mtls-consumer")
             .WithGroupId(groupId)
@@ -519,11 +519,11 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(result).IsNotNull();
-        var record = result!.Value;
+        ConsumeResult<string, string> record = result!.Value;
         await Assert.That(record.Key).IsEqualTo("mtls-consume-key");
         await Assert.That(record.Value).IsEqualTo("mtls-consume-value");
     }
@@ -536,7 +536,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithExplicitTls12Protocol_SuccessfullyProduces()
     {
         // Arrange - explicitly request TLS 1.2
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
@@ -546,7 +546,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             EnabledSslProtocols = SslProtocols.Tls12
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls12-producer")
             .UseTls(tlsConfig)
@@ -555,7 +555,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "tls12-key",
@@ -573,7 +573,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task Producer_WithExplicitTls13Protocol_SuccessfullyProduces()
     {
         // Arrange - explicitly request TLS 1.3
-        var topic = await tlsKafka.CreateTestTopicAsync();
+        string topic = await tlsKafka.CreateTestTopicAsync();
 
         var tlsConfig = new TlsConfig
         {
@@ -583,7 +583,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             EnabledSslProtocols = SslProtocols.Tls13
         };
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls13-producer")
             .UseTls(tlsConfig)
@@ -592,7 +592,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .BuildAsync();
 
         // Act
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "tls13-key",
@@ -612,13 +612,13 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     public async Task ProduceAndConsume_OverTls_MessageRoundTripsSuccessfully()
     {
         // Arrange
-        var topic = await tlsKafka.CreateTestTopicAsync();
-        var groupId = $"test-tls-roundtrip-{Guid.NewGuid():N}";
+        string topic = await tlsKafka.CreateTestTopicAsync();
+        string groupId = $"test-tls-roundtrip-{Guid.NewGuid():N}";
         const string expectedKey = "roundtrip-key";
         const string expectedValue = "roundtrip-value-over-tls";
 
         // Act - produce
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-roundtrip-producer")
             .UseTls(tlsKafka.DefaultTlsConfig)
@@ -626,7 +626,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata produceResult = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = expectedKey,
@@ -634,7 +634,7 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         }, CancellationToken.None);
 
         // Act - consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(tlsKafka.BootstrapServers)
             .WithClientId("test-tls-roundtrip-consumer")
             .WithGroupId(groupId)
@@ -645,14 +645,14 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumeResult = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? consumeResult = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         // Assert
         await Assert.That(produceResult.Topic).IsEqualTo(topic);
         await Assert.That(produceResult.Offset).IsGreaterThanOrEqualTo(0);
 
         await Assert.That(consumeResult).IsNotNull();
-        var record = consumeResult!.Value;
+        ConsumeResult<string, string> record = consumeResult!.Value;
         await Assert.That(record.Key).IsEqualTo(expectedKey);
         await Assert.That(record.Value).IsEqualTo(expectedValue);
     }

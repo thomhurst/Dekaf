@@ -13,10 +13,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task NonIdempotentMultiInflight_SinglePartition_OrderingPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 10_000;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-non-idempotent-multi-inflight-single-partition")
             .WithIdempotence(false)
@@ -27,7 +27,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         var deliveries = new Task<RecordMetadata>[messageCount];
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             deliveries[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -40,7 +40,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await Task.WhenAll(deliveries);
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -50,7 +50,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -61,13 +61,13 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"msg-{i:D4}");
         }
 
         // Verify monotonically increasing offsets
-        for (var i = 1; i < messages.Count; i++)
+        for (int i = 1; i < messages.Count; i++)
         {
             await Assert.That(messages[i].Offset).IsGreaterThan(messages[i - 1].Offset);
         }
@@ -79,10 +79,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     public async Task MultiInflight_MultiPartition_PerPartitionOrderingPreserved()
     {
         const int partitionCount = 8;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
         const int messagesPerPartition = 500;
 
-        await using var producer = await Kafka.CreateProducer<int, string>()
+        await using IKafkaProducer<int, string> producer = await Kafka.CreateProducer<int, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-inflight-multi-partition")
             .WithAcks(Acks.All)
@@ -91,7 +91,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Warm up all partitions to ensure the broker has fully initialized partition state.
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<int, string>
             {
@@ -103,9 +103,9 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Produce messages keyed by partition index
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
                 await producer.FireAsync(new ProducerMessage<int, string>
                 {
@@ -120,12 +120,12 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await producer.FlushWithTimeoutAsync();
 
         // Consume each partition and verify ordering
-        await using var consumer = await Kafka.CreateConsumer<int, string>()
+        await using IKafkaConsumer<int, string> consumer = await Kafka.CreateConsumer<int, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        var totalExpected = partitionCount * messagesPerPartition + partitionCount; // +warmup
+        int totalExpected = partitionCount * messagesPerPartition + partitionCount; // +warmup
         var partitions = Enumerable.Range(0, partitionCount)
             .Select(p => new TopicPartition(topic, p))
             .ToList();
@@ -133,11 +133,11 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         var byPartition = new Dictionary<int, List<ConsumeResult<int, string>>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var totalConsumed = 0;
+        int totalConsumed = 0;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<int, string> msg in consumer.ConsumeAsync(cts.Token))
         {
-            if (!byPartition.TryGetValue(msg.Partition, out var list))
+            if (!byPartition.TryGetValue(msg.Partition, out List<ConsumeResult<int, string>>? list))
             {
                 list = [];
                 byPartition[msg.Partition] = list;
@@ -154,13 +154,13 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(totalConsumed).IsEqualTo(totalExpected);
 
         // Verify per-partition ordering (filter out warmup messages)
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
             var partitionMessages = byPartition[p]
                 .Where(m => m.Value != "warmup").ToList();
             await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
 
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"p{p}-msg-{i:D4}");
             }
@@ -170,11 +170,11 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task MultiInflight_ConcurrentProduction_AllMessagesDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int threadCount = 5;
         const int messagesPerThread = 200;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-inflight-concurrent")
             .WithAcks(Acks.All)
@@ -183,9 +183,9 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .BuildAsync();
 
         // Multiple threads producing concurrently to the same partition
-        var tasks = Enumerable.Range(0, threadCount).Select(async threadId =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(async threadId =>
         {
-            for (var i = 0; i < messagesPerThread; i++)
+            for (int i = 0; i < messagesPerThread; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -199,7 +199,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await Task.WhenAll(tasks);
 
         // Consume and verify all messages delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -207,10 +207,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(new TopicPartition(topic, 0));
 
         var messages = new List<ConsumeResult<string, string>>();
-        var totalExpected = threadCount * messagesPerThread;
+        int totalExpected = threadCount * messagesPerThread;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= totalExpected)
@@ -222,7 +222,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(messages).Count().IsEqualTo(totalExpected);
 
         // Verify monotonically increasing offsets (per-partition ordering)
-        for (var i = 1; i < messages.Count; i++)
+        for (int i = 1; i < messages.Count; i++)
         {
             await Assert.That(messages[i].Offset).IsGreaterThan(messages[i - 1].Offset);
         }
@@ -231,10 +231,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task MultiInflight_HighVolume_SmallBatches_NoDataLoss()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 2000;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-inflight-high-volume")
             .WithAcks(Acks.All)
@@ -243,7 +243,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -255,7 +255,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -265,7 +265,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -278,7 +278,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         // Verify no data loss — all expected values are present
         var receivedValues = messages.Select(m => m.Value).ToHashSet();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(receivedValues.Contains($"vol-{i:D4}")).IsTrue();
         }
@@ -287,10 +287,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task MultiInflight_FireAndForget_OrderingPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 1000;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-inflight-fire-and-forget")
             .WithAcks(Acks.All)
@@ -298,7 +298,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -310,7 +310,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -320,7 +320,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -331,7 +331,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"faf-{i:D4}");
         }
@@ -340,17 +340,17 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task SingleInflight_DefaultConfig_DeliversAllMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         const int messageCount = 100;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-non-idempotent-single-inflight")
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -360,7 +360,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -370,7 +370,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -381,7 +381,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"ni-{i:D3}");
         }
@@ -393,10 +393,10 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
     public async Task MultiInflight_WithCoalescing_OrderingPreserved()
     {
         const int partitionCount = 8;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
         const int messagesPerPartition = 500;
 
-        await using var producer = await Kafka.CreateProducer<int, string>()
+        await using IKafkaProducer<int, string> producer = await Kafka.CreateProducer<int, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-multi-inflight-coalescing")
             .WithAcks(Acks.All)
@@ -406,7 +406,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         // Warm up all partitions so this test covers coalescing rather than initial
         // partition metadata recovery.
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<int, string>
             {
@@ -418,9 +418,9 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Produce to all partitions to trigger coalescing
-        for (var i = 0; i < messagesPerPartition; i++)
+        for (int i = 0; i < messagesPerPartition; i++)
         {
-            for (var p = 0; p < partitionCount; p++)
+            for (int p = 0; p < partitionCount; p++)
             {
                 await producer.FireAsync(new ProducerMessage<int, string>
                 {
@@ -434,7 +434,7 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
 
         await producer.FlushWithTimeoutAsync();
 
-        await using var consumer = await Kafka.CreateConsumer<int, string>()
+        await using IKafkaConsumer<int, string> consumer = await Kafka.CreateConsumer<int, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -444,14 +444,14 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
             .ToList();
         consumer.Assign(partitions.ToArray());
 
-        var totalExpected = partitionCount * messagesPerPartition + partitionCount; // +warmup
+        int totalExpected = partitionCount * messagesPerPartition + partitionCount; // +warmup
         var byPartition = new Dictionary<int, List<ConsumeResult<int, string>>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var totalConsumed = 0;
+        int totalConsumed = 0;
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<int, string> msg in consumer.ConsumeAsync(cts.Token))
         {
-            if (!byPartition.TryGetValue(msg.Partition, out var list))
+            if (!byPartition.TryGetValue(msg.Partition, out List<ConsumeResult<int, string>>? list))
             {
                 list = [];
                 byPartition[msg.Partition] = list;
@@ -468,13 +468,13 @@ public sealed class MultiInflightProducerTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(totalConsumed).IsEqualTo(totalExpected);
 
         // Verify per-partition ordering (filter out warmup messages)
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
             var partitionMessages = byPartition[p]
                 .Where(m => m.Value != "warmup").ToList();
             await Assert.That(partitionMessages).Count().IsEqualTo(messagesPerPartition);
 
-            for (var i = 0; i < messagesPerPartition; i++)
+            for (int i = 0; i < messagesPerPartition; i++)
             {
                 await Assert.That(partitionMessages[i].Value).IsEqualTo($"coal-p{p}-{i:D4}");
             }

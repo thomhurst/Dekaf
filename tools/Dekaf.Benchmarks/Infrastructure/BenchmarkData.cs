@@ -12,8 +12,8 @@ public static class BenchmarkData
     /// </summary>
     public static string[] CreateKeys(int count)
     {
-        var keys = new string[count];
-        for (var i = 0; i < count; i++)
+        string[] keys = new string[count];
+        for (int i = 0; i < count; i++)
         {
             keys[i] = $"key-{i}";
         }

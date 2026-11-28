@@ -17,17 +17,17 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task ThreeConsumers_SixPartitions_EvenDistribution()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-multi-group")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce one message per partition so consumers have data to fetch
-        for (var p = 0; p < 6; p++)
+        for (int p = 0; p < 6; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -42,9 +42,9 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         var consumers = new List<IKafkaConsumer<string, string>>();
         try
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
-                var consumer = await Kafka.CreateConsumer<string, string>()
+                IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                     .WithBootstrapServers(KafkaContainer.BootstrapServers)
                     .WithClientId($"test-consumer-{i}")
                     .WithGroupId(groupId)
@@ -61,7 +61,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             }
 
             // Wait for cooperative rebalance to settle (may require multiple rounds)
-            foreach (var consumer in consumers)
+            foreach (IKafkaConsumer<string, string> consumer in consumers)
             {
                 await Assert.That(() => consumer.Assignment.ToArray().Count(tp => tp.Topic == topic))
                     .Eventually(x => x.IsEqualTo(2), TimeSpan.FromSeconds(30));
@@ -69,9 +69,9 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
 
             // Assert - all 6 partitions should be covered with no overlap
             var allAssignedPartitions = new HashSet<int>();
-            foreach (var consumer in consumers)
+            foreach (IKafkaConsumer<string, string> consumer in consumers)
             {
-                foreach (var tp in consumer.Assignment.ToArray().Where(tp => tp.Topic == topic))
+                foreach (TopicPartition tp in consumer.Assignment.ToArray().Where(tp => tp.Topic == topic))
                 {
                     allAssignedPartitions.Add(tp.Partition);
                 }
@@ -81,7 +81,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
         finally
         {
-            foreach (var consumer in consumers)
+            foreach (IKafkaConsumer<string, string> consumer in consumers)
             {
                 await consumer.DisposeAsync().ConfigureAwait(false);
             }
@@ -92,16 +92,16 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task ConsumerJoinsMidStream_PartitionsRedistributed()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-join-midstream")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -113,7 +113,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // Start first consumer - should get all 4 partitions
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-1")
             .WithGroupId(groupId)
@@ -129,7 +129,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer1.ConsumeAsync(cts1.Token))
                 {
                 }
             }
@@ -141,7 +141,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             .Eventually(x => x.IsEqualTo(4), TimeSpan.FromSeconds(30));
 
         // Act - start second consumer, triggering rebalance
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-2")
             .WithGroupId(groupId)
@@ -157,7 +157,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer2.ConsumeAsync(cts2.Token))
                 {
                 }
             }
@@ -191,16 +191,16 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task ConsumerLeaves_RemainingPicksUpPartitions()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-leave")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -212,7 +212,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // Start two consumers
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-stay")
             .WithGroupId(groupId)
@@ -228,14 +228,14 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer1.ConsumeAsync(cts1.Token))
                 {
                 }
             }
             catch (OperationCanceledException) { }
         });
 
-        var consumer2 = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-leave")
             .WithGroupId(groupId)
@@ -250,7 +250,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer2.ConsumeAsync(cts2.Token))
                 {
                 }
             }
@@ -289,17 +289,17 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task RebalanceListener_ReceivesAssignedPartitions()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-rebalance-listener")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -311,7 +311,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // Act
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-rebalance-listener")
             .WithGroupId(groupId)
@@ -344,17 +344,17 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task RebalanceListener_ReceivesRevokedOnRebalance()
     {
         // Arrange - use 4 partitions so the second consumer forces revocation of some
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-revoke-listener")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -366,7 +366,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // Consumer1 with rebalance listener - gets all 4 partitions initially
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-revoke-listener-1")
             .WithGroupId(groupId)
@@ -383,7 +383,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer1.ConsumeAsync(cts1.Token))
                 {
                 }
             }
@@ -395,7 +395,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             .Eventually(x => x.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
 
         // Act - second consumer joins, forcing a rebalance that revokes partitions from consumer1
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-revoke-listener-2")
             .WithGroupId(groupId)
@@ -411,7 +411,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         {
             try
             {
-                await foreach (var _ in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer2.ConsumeAsync(cts2.Token))
                 {
                 }
             }
@@ -436,16 +436,16 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task AllConsumersLeave_NewConsumerResumesFromCommitted()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-resume-committed")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -456,7 +456,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         }
 
         // First consumer: consume 5 messages and commit
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-first")
             .WithGroupId(groupId)
@@ -470,7 +470,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             var consumed = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
                 if (consumed.Count >= 5)
@@ -485,7 +485,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         // All consumers have left - group is empty
 
         // Act - new consumer joins with same group ID
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-resume")
             .WithGroupId(groupId)
@@ -497,7 +497,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
 
         // Assert - should resume from committed offset 5 (not from beginning)
         await Assert.That(result).IsNotNull();
@@ -509,17 +509,17 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     public async Task MultipleConsumers_ConsumeAllMessages_NoLoss()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         const int messageCount = 100;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-loss")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -533,7 +533,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
         var allMessages = new ConcurrentBag<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        var consumer1 = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-loss-1")
             .WithGroupId(groupId)
@@ -541,7 +541,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
-        var consumer2 = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-loss-2")
             .WithGroupId(groupId)
@@ -594,7 +594,7 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
     {
         try
         {
-            await foreach (var msg in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cancellationToken).ConfigureAwait(false))
             {
                 results.Add(msg);
                 if (results.Count >= targetCount)

@@ -124,8 +124,8 @@ public class AvroSchemaRegistryMigrationBenchmarks
         var record = new MigrationSpecificBenchmarkRecord { Name = "Ada", Age = 36 };
         var writer = new SpecificDefaultWriter(record.Schema);
         writer.Write(record.Schema, record, new BinaryEncoder(stream));
-        var payload = stream.ToArray();
-        var wire = new byte[payload.Length + 5];
+        byte[] payload = stream.ToArray();
+        byte[] wire = new byte[payload.Length + 5];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), 1);
         payload.CopyTo(wire.AsSpan(5));
         return wire;

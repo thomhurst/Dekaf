@@ -35,7 +35,7 @@ public class SchemaIdentityFramingBenchmarks
 
         var multiHeaders = new Header[33];
         var noiseHeaders = new Header[32];
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             var noiseHeader = new Header($"noise-{index}", ReadOnlyMemory<byte>.Empty);
             multiHeaders[index] = noiseHeader;
@@ -53,7 +53,7 @@ public class SchemaIdentityFramingBenchmarks
         _restoredHeaders = new Headers(noiseHeaders);
         _truncatedHeaders = new Headers(noiseHeaders);
 
-        var routingPlan = RecordHeaderRoutingPlan.Create<byte, byte>(
+        RecordHeaderRoutingPlan routingPlan = RecordHeaderRoutingPlan.Create<byte, byte>(
             null,
             IdentityRoutingDeserializer.Instance)!;
         _routingLookup = new RecordHeaderRoutingLookup(
@@ -68,7 +68,7 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark(Baseline = true)]
     public SchemaIdentity ExistingValidatedInlinePrefixRead()
     {
-        var span = _idPrefix.AsSpan();
+        Span<byte> span = _idPrefix.AsSpan();
         if (span.Length < SchemaIdentityFraming.SchemaIdFrameSize)
         {
             throw new InvalidOperationException("Message too short to contain Schema Registry wire format");
@@ -110,12 +110,12 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark]
     public SchemaIdentity RoutedProtobufHeaderReadWith32NoiseHeaders()
     {
-        if (!_routingLookup.TryGetLast(SchemaIdentityHeaderNames.Value, out var identityHeader))
+        if (!_routingLookup.TryGetLast(SchemaIdentityHeaderNames.Value, out Header identityHeader))
         {
             throw new InvalidOperationException("The routed schema identity header was not found.");
         }
 
-        var identity = SchemaIdentityFraming.ReadHeader(in identityHeader, out var messageIndexes);
+        SchemaIdentity identity = SchemaIdentityFraming.ReadHeader(in identityHeader, out ReadOnlyMemory<byte> messageIndexes);
         if (messageIndexes.Length != 1 || messageIndexes.Span[0] != 0)
         {
             throw new InvalidDataException("The Protobuf message-index vector is invalid.");
@@ -127,12 +127,12 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark]
     public SchemaIdentity CallerOwnedProtobufHeaderReadWith32NoiseHeaders()
     {
-        if (!_callerOwnedHeaders.TryGetLastSchemaIdentity(SerializationComponent.Value, out var identityHeader))
+        if (!_callerOwnedHeaders.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header identityHeader))
         {
             throw new InvalidOperationException("The caller-owned schema identity header was not found.");
         }
 
-        var identity = SchemaIdentityFraming.ReadHeader(in identityHeader, out var messageIndexes);
+        SchemaIdentity identity = SchemaIdentityFraming.ReadHeader(in identityHeader, out ReadOnlyMemory<byte> messageIndexes);
         if (messageIndexes.Length != 1 || messageIndexes.Span[0] != 0)
         {
             throw new InvalidDataException("The Protobuf message-index vector is invalid.");
@@ -144,10 +144,10 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark]
     public SchemaIdentity CallerOwnedAvroLinearScanWith32TrailingHeaders()
     {
-        var headerName = SchemaIdentityHeaderNames.Value;
-        for (var index = _callerOwnedAvroHeaders.Count - 1; index >= 0; index--)
+        string headerName = SchemaIdentityHeaderNames.Value;
+        for (int index = _callerOwnedAvroHeaders.Count - 1; index >= 0; index--)
         {
-            var header = _callerOwnedAvroHeaders[index];
+            Header header = _callerOwnedAvroHeaders[index];
             if (string.Equals(header.Key, headerName, StringComparison.Ordinal))
             {
                 return SchemaIdentityFraming.ReadHeader(in header, out _);
@@ -162,7 +162,7 @@ public class SchemaIdentityFramingBenchmarks
     {
         if (!_callerOwnedAvroHeaders.TryGetLastSchemaIdentity(
                 SerializationComponent.Value,
-                out var identityHeader))
+                out Header identityHeader))
         {
             throw new InvalidOperationException("The caller-owned schema identity header was not found.");
         }
@@ -189,7 +189,7 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark]
     public int AddAndRestoreIdentityHeaderWith32NoiseHeaders()
     {
-        var checkpoint = _restoredHeaders.CaptureCheckpoint();
+        Headers.Checkpoint checkpoint = _restoredHeaders.CaptureCheckpoint();
         _restoredHeaders.Add(_identityHeader);
         _restoredHeaders.Restore(in checkpoint);
         return _restoredHeaders.Count;
@@ -198,7 +198,7 @@ public class SchemaIdentityFramingBenchmarks
     [Benchmark]
     public int AddAndTruncateIdentityHeaderWith32NoiseHeaders()
     {
-        var count = _truncatedHeaders.CountWithoutDeferredTraceContext;
+        int count = _truncatedHeaders.CountWithoutDeferredTraceContext;
         _truncatedHeaders.Add(_identityHeader);
         _truncatedHeaders.Truncate(count);
         return _truncatedHeaders.Count;

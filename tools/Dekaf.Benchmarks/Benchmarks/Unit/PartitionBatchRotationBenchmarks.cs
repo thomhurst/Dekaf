@@ -65,7 +65,7 @@ public class PartitionBatchRotationBenchmarks
         _readyBatchPool.PreWarm(16);
         _batchPool.PreWarm(16);
 
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             RotateOne();
         }
@@ -74,8 +74,8 @@ public class PartitionBatchRotationBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public int Rotate()
     {
-        var records = 0;
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        int records = 0;
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             records += RotateOne();
         }
@@ -85,7 +85,7 @@ public class PartitionBatchRotationBenchmarks
 
     private int RotateOne()
     {
-        var batch = _batchPool.Rent(_topicPartition, partitionCount: 1);
+        PartitionBatch batch = _batchPool.Rent(_topicPartition, partitionCount: 1);
         if (!batch.TryAppendFromSpans(
                 _timestamp++,
                 ReadOnlySpan<byte>.Empty,
@@ -101,8 +101,8 @@ public class PartitionBatchRotationBenchmarks
             throw new InvalidOperationException("Record did not fit in an empty benchmark batch.");
         }
 
-        var records = batch.RecordCount;
-        var ready = batch.Complete() ?? throw new InvalidOperationException("Batch did not complete.");
+        int records = batch.RecordCount;
+        ReadyBatch ready = batch.Complete() ?? throw new InvalidOperationException("Batch did not complete.");
         ready.CompleteSend(0, DateTimeOffset.UnixEpoch);
         _readyBatchPool.Return(ready);
         _batchPool.Return(batch);

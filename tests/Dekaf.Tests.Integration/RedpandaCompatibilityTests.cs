@@ -11,9 +11,9 @@ public sealed class RedpandaCompatibilityTests(RedpandaTestContainer redpanda)
     [Test]
     public async Task ListConsumerGroups_BeforeListGroupsV5_ReturnsGroupsByProtocol()
     {
-        var topic = $"redpanda-listing-{Guid.NewGuid():N}";
-        var group = $"redpanda-simple-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string topic = $"redpanda-listing-{Guid.NewGuid():N}";
+        string group = $"redpanda-simple-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(redpanda.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -23,14 +23,14 @@ public sealed class RedpandaCompatibilityTests(RedpandaTestContainer redpanda)
 
         // Pins the precondition: this broker cannot filter by group type, so the listing
         // below takes the pre-v5 path.
-        var typeFilter = await Assert.That(async () =>
+        KafkaException? typeFilter = await Assert.That(async () =>
                 await admin.ListGroupsAsync(new ListGroupsOptions { Types = ["classic"] }))
             .Throws<KafkaException>();
         await Assert.That(typeFilter!.ErrorCode).IsEqualTo(ErrorCode.UnsupportedVersion);
 
-        var groups = await admin.ListConsumerGroupsAsync();
+        IReadOnlyList<GroupListing> groups = await admin.ListConsumerGroupsAsync();
 
-        var listed = groups.Single(listing => listing.GroupId == group);
+        GroupListing listed = groups.Single(listing => listing.GroupId == group);
         await Assert.That(listed.ProtocolType).IsEqualTo(string.Empty);
         await Assert.That(listed.GroupType).IsNull();
     }

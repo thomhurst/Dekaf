@@ -17,10 +17,10 @@ public sealed class SchemaStoreReadinessTests
     {
         await using var fixture = new PausableSchemaRegistryContainer();
         await fixture.InitializeAsync();
-        using var docker = TestcontainersSettings.OS.DockerEndpointAuthConfig
+        using Docker.DotNet.DockerClient docker = TestcontainersSettings.OS.DockerEndpointAuthConfig
             .GetDockerClientBuilder(Guid.NewGuid()).Build();
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig { Url = fixture.RegistryUrl });
-        var subject = $"paused-store-{Guid.NewGuid():N}";
+        string subject = $"paused-store-{Guid.NewGuid():N}";
 
         await docker.Containers.PauseContainerAsync(fixture.Kafka.Id, cancellationToken);
         Task<int>? registration = null;
@@ -34,7 +34,7 @@ public sealed class SchemaStoreReadinessTests
             // Observe the request at the server before holding the broker beyond its 500 ms default.
             while (true)
             {
-                var (stdout, _) = await fixture.Registry.GetLogsAsync(ct: requestDeadline.Token);
+                (string? stdout, _) = await fixture.Registry.GetLogsAsync(ct: requestDeadline.Token);
                 if (stdout.Contains(subject, StringComparison.Ordinal))
                 {
                     break;
@@ -57,7 +57,7 @@ public sealed class SchemaStoreReadinessTests
         }
 
         await Assert.That(completedWhilePaused).IsFalse();
-        var registered = await client.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
+        RegisteredSchema registered = await client.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
         await Assert.That(registered.Schema.SchemaString).IsEqualTo("\"int\"");
     }
 
@@ -66,8 +66,8 @@ public sealed class SchemaStoreReadinessTests
     [Arguments(true)]
     public async Task PrepareSchemaStore_ProvidesCompactedPartitionBeforeRegistryStartup(bool currentBroker)
     {
-        var tag = currentBroker ? KafkaContainerDefault.DefaultTag : "4.0.2";
-        await using var kafka = KafkaContainerDefault.ConfigureBuilderForVersion(
+        string tag = currentBroker ? KafkaContainerDefault.DefaultTag : "4.0.2";
+        await using KafkaContainer kafka = KafkaContainerDefault.ConfigureBuilderForVersion(
                 new KafkaBuilder($"apache/kafka:{tag}")
                     .WithVendor(KafkaVendor.ApacheSoftwareFoundation) // see KafkaTestContainer
                     .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx512m -Xms512m"), tag)
@@ -79,17 +79,17 @@ public sealed class SchemaStoreReadinessTests
         await KafkaWithSchemaRegistryContainer.PrepareSchemaStoreAsync(kafka.GetBootstrapAddress(), timeout.Token);
 
         // No Schema Registry process has started: the fixture itself must establish this state.
-        await using var admin = Kafka.CreateAdminClient().WithBootstrapServers(kafka.GetBootstrapAddress()).Build();
-        var descriptions = await admin.DescribeTopicsAsync(["_schemas"], timeout.Token);
-        var partitions = descriptions["_schemas"].Partitions;
+        await using IAdminClient admin = Kafka.CreateAdminClient().WithBootstrapServers(kafka.GetBootstrapAddress()).Build();
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync(["_schemas"], timeout.Token);
+        IReadOnlyList<Metadata.PartitionInfo> partitions = descriptions["_schemas"].Partitions;
         await Assert.That(partitions.Count).IsEqualTo(1);
         await Assert.That(partitions[0].LeaderId).IsGreaterThanOrEqualTo(0);
         await Assert.That(partitions[0].IsrNodes.Count).IsEqualTo(1);
         var resource = ConfigResource.Topic("_schemas");
-        var configs = await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([resource], cancellationToken: timeout.Token);
         await Assert.That(configs[resource].Single(config => config.Name == "cleanup.policy").Value).IsEqualTo("compact");
         var partition = new TopicPartition("_schemas", 0);
-        var offsets = await admin.ListOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
             [new TopicPartitionOffsetSpec { TopicPartition = partition, Spec = OffsetSpec.Latest }],
             cancellationToken: timeout.Token);
         await Assert.That(offsets[partition].Offset).IsEqualTo(0);

@@ -43,13 +43,13 @@ public class ShareConsumerTelemetryPollBenchmarks
             return;
         }
 
-        foreach (var name in new[] { "_compatibility", "_borrowed" })
+        foreach (string name in new[] { "_compatibility", "_borrowed" })
         {
-            var consumer = typeof(ShareConsumerPollBenchmarks)
+            object consumer = typeof(ShareConsumerPollBenchmarks)
                 .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_poll)!;
-            var collector = consumer.GetType().GetField("_telemetryMetricCollector",
+            object collector = consumer.GetType().GetField("_telemetryMetricCollector",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
-            var metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
+            object? metrics = collector.GetType().GetProperty("ShareConsumerMetrics",
                 BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(collector);
             // The pre-feature baseline has no built-in share recorder.
             metrics?.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)!

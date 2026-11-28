@@ -40,7 +40,7 @@ public abstract class RunIntegrationTestsModule : Module<IReadOnlyList<CommandRe
 
         var results = new List<CommandResult>();
 
-        var project = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.Tests.Integration.csproj");
+        ModularPipelines.FileSystem.FilePath? project = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == "Dekaf.Tests.Integration.csproj");
 
         if (project is null)
         {
@@ -61,11 +61,11 @@ public abstract class RunIntegrationTestsModule : Module<IReadOnlyList<CommandRe
         // Process-level timeout as safety fallback (matches TestBaseModule pattern)
         using var timeoutCts = new CancellationTokenSource(ProcessTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-        var framework = TestBaseModule.GetTargetFramework();
+        string framework = TestBaseModule.GetTargetFramework();
 
         try
         {
-            var testResult = await context.Tools.DotNet.RunAsync(
+            CommandResult testResult = await context.Tools.DotNet.RunAsync(
                 new DotNetRunOptions
                 {
                     NoBuild = true,

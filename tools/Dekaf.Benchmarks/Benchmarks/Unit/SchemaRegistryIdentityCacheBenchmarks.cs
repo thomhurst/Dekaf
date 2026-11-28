@@ -36,21 +36,21 @@ public class SchemaRegistryIdentityCacheBenchmarks
     [Benchmark(Baseline = true)]
     public Schema LookupByIntegerId()
     {
-        _client.TryGetCachedSchema(_id, out var schema);
+        _client.TryGetCachedSchema(_id, out Schema schema);
         return schema;
     }
 
     [Benchmark]
     public Schema LookupByGuid()
     {
-        _client.TryGetCachedSchema(_guid, _format, out var schema);
+        _client.TryGetCachedSchema(_guid, _format, out Schema schema);
         return schema;
     }
 
     [Benchmark]
     public Schema LookupByGuidWithEmptyFormat()
     {
-        _client.TryGetCachedSchema(_guid, string.Empty, out var schema);
+        _client.TryGetCachedSchema(_guid, string.Empty, out Schema schema);
         return schema;
     }
 }

@@ -160,8 +160,8 @@ public class SchemaRegistryTombstoneDeserializerBenchmarks
 
     private static byte[] CreateProtobufWireData()
     {
-        var payload = new StringValue { Value = "benchmark" }.ToByteArray();
-        var wireData = new byte[6 + payload.Length];
+        byte[] payload = new StringValue { Value = "benchmark" }.ToByteArray();
+        byte[] wireData = new byte[6 + payload.Length];
         wireData[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireData.AsSpan(1, 4), SchemaId);
         wireData[5] = 0;
@@ -171,7 +171,7 @@ public class SchemaRegistryTombstoneDeserializerBenchmarks
 
     private static byte[] CreateWireData(ReadOnlySpan<byte> payload)
     {
-        var wireData = new byte[5 + payload.Length];
+        byte[] wireData = new byte[5 + payload.Length];
         wireData[0] = 0;
         BinaryPrimitives.WriteInt32BigEndian(wireData.AsSpan(1, 4), SchemaId);
         payload.CopyTo(wireData.AsSpan(5));

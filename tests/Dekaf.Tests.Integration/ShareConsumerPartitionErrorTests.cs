@@ -32,21 +32,21 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
             Skip.Test($"Share groups need Kafka 4.2 or later; this run uses {KafkaContainerDefault.ImageTag}.");
         }
 
-        var topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
-        var group = $"share-leader-move-{Guid.NewGuid():N}";
-        await using var admin = kafka.CreateAdminClient();
+        string group = $"share-leader-move-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await ShareConsumerPartitionErrorHelper.ConsumeFromEarliestAsync(admin, group, cancellationToken)
             .ConfigureAwait(false);
-        await using var producer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaProducer<string, string> producer = await ShareConsumerPartitionErrorHelper
             .CreateProducerAsync(kafka.BootstrapServers, cancellationToken).ConfigureAwait(false);
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder =>
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddProvider(logs);
         });
-        await using var consumer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaShareConsumer<string, string> consumer = await ShareConsumerPartitionErrorHelper
             .CreateConsumerAsync(kafka.BootstrapServers, group, cancellationToken, loggerFactory).ConfigureAwait(false);
         consumer.Subscribe(topic);
 
@@ -56,10 +56,10 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
         await ShareConsumerPartitionErrorHelper.ConsumeAsync(consumer, received, 10, TimeSpan.FromSeconds(60),
             cancellationToken).ConfigureAwait(false);
 
-        var firstFetch = logs.Entries.First(static entry =>
+        CapturedLogEntry firstFetch = logs.Entries.First(static entry =>
             entry.EventId.Id == KafkaConnection.SendingRequestEventId
-            && entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey) && apiKey == ApiKey.ShareFetch);
-        await Assert.That(firstFetch.TryGetProperty<int>("Port", out var oldLeaderPort)).IsTrue();
+            && entry.TryGetProperty<ApiKey>("ApiKey", out ApiKey apiKey) && apiKey == ApiKey.ShareFetch);
+        await Assert.That(firstFetch.TryGetProperty<int>("Port", out int oldLeaderPort)).IsTrue();
 
         // Move leadership from broker 1 to broker 2 while the consumer's metadata still names broker 1.
         await kafka.WaitForInSyncReplicasAsync(topic, expectedCount: 2, cancellationToken).ConfigureAwait(false);
@@ -81,8 +81,8 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
             .IsEqualTo(10);
 
         // Broker 1 no longer leads any assigned partition, but its share session still exists.
-        var closeApi = unsubscribe ? ApiKey.ShareAcknowledge : ApiKey.ShareFetch;
-        var beforeClose = CountOldLeaderRequests(closeApi);
+        ApiKey closeApi = unsubscribe ? ApiKey.ShareAcknowledge : ApiKey.ShareFetch;
+        int beforeClose = CountOldLeaderRequests(closeApi);
         if (unsubscribe)
         {
             consumer.Unsubscribe();
@@ -99,8 +99,8 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
         {
             return logs.Entries.Count(entry =>
                 entry.EventId.Id == KafkaConnection.SendingRequestEventId
-                && entry.TryGetProperty<ApiKey>("ApiKey", out var apiKey) && apiKey == expectedApi
-                && entry.TryGetProperty<int>("Port", out var port) && port == oldLeaderPort);
+                && entry.TryGetProperty<ApiKey>("ApiKey", out ApiKey apiKey) && apiKey == expectedApi
+                && entry.TryGetProperty<int>("Port", out int port) && port == oldLeaderPort);
         }
     }
 
@@ -116,15 +116,15 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
 
         // Both partitions start on broker 1. After partition 0 moves, the next request to broker 1
         // still fetches partition 1 and forgets partition 0 in the same share session.
-        var topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(partitionCount: 2)
+        string topic = await kafka.CreateTopicWithRemoteLeaderAndLocalFollowerAsync(partitionCount: 2)
             .ConfigureAwait(false);
-        var group = $"share-leader-move-forget-{Guid.NewGuid():N}";
-        await using var admin = kafka.CreateAdminClient();
+        string group = $"share-leader-move-forget-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await ShareConsumerPartitionErrorHelper.ConsumeFromEarliestAsync(admin, group, cancellationToken)
             .ConfigureAwait(false);
-        await using var producer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaProducer<string, string> producer = await ShareConsumerPartitionErrorHelper
             .CreateProducerAsync(kafka.BootstrapServers, cancellationToken).ConfigureAwait(false);
-        await using var consumer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaShareConsumer<string, string> consumer = await ShareConsumerPartitionErrorHelper
             .CreateConsumerAsync(kafka.BootstrapServers, group, cancellationToken).ConfigureAwait(false);
         consumer.Subscribe(topic);
 
@@ -148,7 +148,7 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
 
         // Three rounds after the move, so broker 1 handles several incremental requests after the
         // one that forgets partition 0, and each round needs both brokers.
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
             await ShareConsumerPartitionErrorHelper.ProduceAsync(producer, topic, $"after-{round}-0", 5,
                 cancellationToken, partition: 0).ConfigureAwait(false);
@@ -171,13 +171,13 @@ public sealed class ShareConsumerLeadershipTests(RackAwareKafkaContainer kafka)
         {
             while (true)
             {
-                var active = await admin.ListPartitionReassignmentsAsync(
+                IReadOnlyDictionary<TopicPartition, PartitionReassignment> active = await admin.ListPartitionReassignmentsAsync(
                         [new TopicPartition(topic, 0)], cancellationToken: timeout.Token)
                     .ConfigureAwait(false);
                 if (active.Count == 0)
                 {
-                    var descriptions = await admin.DescribeTopicsAsync([topic], timeout.Token).ConfigureAwait(false);
-                    var description = descriptions[topic].Partitions.Single(static partition => partition.PartitionIndex == 0);
+                    IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], timeout.Token).ConfigureAwait(false);
+                    Metadata.PartitionInfo description = descriptions[topic].Partitions.Single(static partition => partition.PartitionIndex == 0);
                     if (description.LeaderId == expectedLeader)
                     {
                         return;
@@ -210,15 +210,15 @@ public sealed class ShareConsumerTopicDeletionTests(KafkaTestContainer kafka) : 
     public async Task DeletedTopic_DuringConsumption_OtherTopicKeepsConsuming()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        var deleted = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var kept = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var group = $"share-topic-deletion-{Guid.NewGuid():N}";
-        await using var admin = Kafka.CreateAdminClient()
+        string deleted = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string kept = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string group = $"share-topic-deletion-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).Build();
         await ShareConsumerPartitionErrorHelper.ConsumeFromEarliestAsync(admin, group, timeout.Token);
-        await using var producer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaProducer<string, string> producer = await ShareConsumerPartitionErrorHelper
             .CreateProducerAsync(KafkaContainer.BootstrapServers, timeout.Token);
-        await using var consumer = await ShareConsumerPartitionErrorHelper
+        await using IKafkaShareConsumer<string, string> consumer = await ShareConsumerPartitionErrorHelper
             .CreateConsumerAsync(KafkaContainer.BootstrapServers, group, timeout.Token);
         consumer.Subscribe(deleted, kept);
 
@@ -276,7 +276,7 @@ internal static class ShareConsumerPartitionErrorHelper
         IKafkaProducer<string, string> producer, string topic, string prefix, int count,
         CancellationToken cancellationToken, int? partition = null)
     {
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -297,7 +297,7 @@ internal static class ShareConsumerPartitionErrorHelper
         deadline.CancelAfter(timeout);
         try
         {
-            await foreach (var record in consumer.PollAsync(deadline.Token).ConfigureAwait(false))
+            await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(deadline.Token).ConfigureAwait(false))
             {
                 received.Add(record.Key!);
                 if (received.Count >= expectedCount)

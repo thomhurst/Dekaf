@@ -35,14 +35,14 @@ public class ProduceResponseParsingBenchmarks
     {
         var reader = new KafkaProtocolReader(payload.AsSpan());
         var response = (ProduceResponse)ProduceResponse.Read(ref reader, version);
-        var offset = response.Responses[0].PartitionResponses[0].BaseOffset;
+        long offset = response.Responses[0].PartitionResponses[0].BaseOffset;
         response.Return();
         return offset;
     }
 
     private static byte[] CreateResponse(short version)
     {
-        var flexible = ProduceRequest.IsFlexibleVersion(version);
+        bool flexible = ProduceRequest.IsFlexibleVersion(version);
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 

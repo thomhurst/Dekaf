@@ -8,7 +8,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Test]
     public async Task NonIdempotent_AdjacentRetryCopies_MatchAcknowledgedOffsets()
     {
-        var oracle = CreateOracle(false, 1, 2, 4);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(false, 1, 2, 4);
 
         oracle.Observe(0, 0, "0", "0");
         oracle.Observe(0, 1, "0", "0");
@@ -25,7 +25,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Arguments(false)]
     public async Task OrderedRecordsWithoutRetries_Complete(bool enableIdempotence)
     {
-        var oracle = CreateOracle(enableIdempotence, 0, 1);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(enableIdempotence, 0, 1);
         oracle.Observe(0, 0, "0", "0");
         oracle.Observe(0, 1, "1", "1");
         oracle.EnsureComplete();
@@ -51,7 +51,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Test]
     public async Task MissingAcknowledgement_Throws()
     {
-        var acknowledgements = new[] { CreateMetadata(0) };
+        RecordMetadata[] acknowledgements = new[] { CreateMetadata(0) };
         await Assert.That(() => new LeaderHandoffSequenceOracle(acknowledgements, 2, false))
             .Throws<InvalidOperationException>();
     }
@@ -66,7 +66,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     public async Task NonIdempotent_CorruptOrReorderedRecord_Throws(
         int partition, long offset, string? key, string? value)
     {
-        var oracle = CreateOracle(false, 1, 2);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(false, 1, 2);
         await Assert.That(() => oracle.Observe(partition, offset, key, value))
             .Throws<InvalidOperationException>();
     }
@@ -74,7 +74,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Test]
     public async Task NonIdempotent_NextInputBeforeAcknowledgedCopy_Throws()
     {
-        var oracle = CreateOracle(false, 1, 2);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(false, 1, 2);
         oracle.Observe(0, 0, "0", "0");
         await Assert.That(() => oracle.Observe(0, 1, "1", "1"))
             .Throws<InvalidOperationException>();
@@ -85,7 +85,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Arguments(false)]
     public async Task DuplicateAfterAcknowledgedCopy_Throws(bool enableIdempotence)
     {
-        var oracle = CreateOracle(enableIdempotence, 0, 1);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(enableIdempotence, 0, 1);
         oracle.Observe(0, 0, "0", "0");
         await Assert.That(() => oracle.Observe(0, 1, "0", "0"))
             .Throws<InvalidOperationException>();
@@ -94,7 +94,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Test]
     public async Task NonIdempotent_MissingAcknowledgedCopy_Throws()
     {
-        var oracle = CreateOracle(false, 1);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(false, 1);
         oracle.Observe(0, 0, "0", "0");
 
         await Assert.That(oracle.IsComplete).IsFalse();
@@ -106,7 +106,7 @@ public sealed class LeaderHandoffSequenceOracleTests
     [Arguments(false)]
     public async Task ExtraRecordAfterCompletion_Throws(bool enableIdempotence)
     {
-        var oracle = CreateOracle(enableIdempotence, 0);
+        LeaderHandoffSequenceOracle oracle = CreateOracle(enableIdempotence, 0);
         oracle.Observe(0, 0, "0", "0");
         await Assert.That(() => oracle.Observe(0, 1, "0", "0"))
             .Throws<InvalidOperationException>();
@@ -114,7 +114,7 @@ public sealed class LeaderHandoffSequenceOracleTests
 
     private static LeaderHandoffSequenceOracle CreateOracle(bool enableIdempotence, params long[] offsets)
     {
-        var acknowledgements = offsets.Select(CreateMetadata).ToArray();
+        RecordMetadata[] acknowledgements = offsets.Select(CreateMetadata).ToArray();
         return new LeaderHandoffSequenceOracle(acknowledgements, offsets.Length, enableIdempotence);
     }
 

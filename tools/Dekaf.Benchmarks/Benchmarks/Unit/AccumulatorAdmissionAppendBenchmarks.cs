@@ -116,11 +116,11 @@ public class AccumulatorAdmissionAppendBenchmarks
 
         // Warm the pools (arena, PartitionBatch, ReadyBatch, delivery arrays) by sealing and
         // retiring complete batches on every partition the shape touches.
-        var msgsPerBatch = options.BatchSize / (MessageSize + 20);
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var partition = 0; partition < PartitionCount; partition++)
+        int msgsPerBatch = options.BatchSize / (MessageSize + 20);
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
-            for (var i = 0; i < msgsPerBatch * 4; i++)
+            for (int i = 0; i < msgsPerBatch * 4; i++)
             {
                 Append(partition, ts);
                 if (i % msgsPerBatch == msgsPerBatch - 1)
@@ -145,9 +145,9 @@ public class AccumulatorAdmissionAppendBenchmarks
         {
             _barrier = new Barrier(ThreadCount + 1);
             _workers = new AppendWorker[ThreadCount];
-            for (var i = 0; i < ThreadCount; i++)
+            for (int i = 0; i < ThreadCount; i++)
             {
-                var partition = PartitionCount == 1 ? 0 : i;
+                int partition = PartitionCount == 1 ? 0 : i;
                 _workers[i] = new AppendWorker(this, partition, AppendsPerInvoke / ThreadCount, _barrier);
                 _workers[i].Start();
             }
@@ -159,7 +159,7 @@ public class AccumulatorAdmissionAppendBenchmarks
     [GlobalCleanup]
     public void Cleanup()
     {
-        foreach (var worker in _workers)
+        foreach (AppendWorker worker in _workers)
         {
             worker.Stop();
         }
@@ -168,7 +168,7 @@ public class AccumulatorAdmissionAppendBenchmarks
         {
             // Release workers parked on the start phase so they observe the stop flag.
             _barrier.SignalAndWait();
-            foreach (var worker in _workers)
+            foreach (AppendWorker worker in _workers)
             {
                 worker.Join();
             }
@@ -176,8 +176,8 @@ public class AccumulatorAdmissionAppendBenchmarks
             _barrier.Dispose();
         }
 
-        var appends = Volatile.Read(ref _appendThreadAppends);
-        var allocated = Volatile.Read(ref _appendThreadAllocatedBytes);
+        long appends = Volatile.Read(ref _appendThreadAppends);
+        long allocated = Volatile.Read(ref _appendThreadAllocatedBytes);
         Console.WriteLine(
             $"[alloc] Shape={Shape} AdmissionEnabled={AdmissionEnabled} appendThreads={ThreadCount} " +
             $"appends={appends} appendThreadAllocatedBytes={allocated} " +
@@ -213,9 +213,9 @@ public class AccumulatorAdmissionAppendBenchmarks
     /// </summary>
     private void AppendLoop(int partition, int appends)
     {
-        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < appends; i++)
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < appends; i++)
         {
             Append(partition, ts);
         }
@@ -226,7 +226,7 @@ public class AccumulatorAdmissionAppendBenchmarks
 
     private void Append(int partition, long ts)
     {
-        var task = _accumulator.AppendFromSpansAsync(
+        ValueTask<bool> task = _accumulator.AppendFromSpansAsync(
             Topic, partition, ts,
             _keyBytes, false, _valueBytes, false,
             null, 0, null, CancellationToken.None);
@@ -244,7 +244,7 @@ public class AccumulatorAdmissionAppendBenchmarks
 
     private void DrainAll()
     {
-        while (_accumulator.TryDrainPublishedBatch(out var batch))
+        while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             Retire(batch);
         }
@@ -262,7 +262,7 @@ public class AccumulatorAdmissionAppendBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainPublishedBatch(out var batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 Retire(batch);
                 spinner.Reset();

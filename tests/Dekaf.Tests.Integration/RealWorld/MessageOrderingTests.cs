@@ -15,18 +15,18 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task KeyBasedPartitioning_SameKey_AlwaysRoutesToSamePartition()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce 50 messages with the same key - all should go to the same partition
         var results = new List<RecordMetadata>();
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = "consistent-key",
@@ -43,9 +43,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task WithinPartition_MessagesDeliveredInOrder()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -53,7 +53,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         // Produce 100 ordered messages
         const int messageCount = 100;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -64,7 +64,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Consume and verify order
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -75,7 +75,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -87,13 +87,13 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         // Verify strict ordering: offsets should be monotonically increasing
-        for (var i = 1; i < messages.Count; i++)
+        for (int i = 1; i < messages.Count; i++)
         {
             await Assert.That(messages[i].Offset).IsGreaterThan(messages[i - 1].Offset);
         }
 
         // Verify values are in the order they were produced
-        for (var i = 0; i < messages.Count; i++)
+        for (int i = 0; i < messages.Count; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"value-{i}");
         }
@@ -102,9 +102,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task MultipleKeys_EachKeyOrderedWithinItsPartition()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -114,9 +114,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         const int messagesPerKey = 20;
         string[] keys = ["order-A", "order-B", "order-C"];
 
-        for (var i = 0; i < messagesPerKey; i++)
+        for (int i = 0; i < messagesPerKey; i++)
         {
-            foreach (var key in keys)
+            foreach (string key in keys)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -128,7 +128,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Consume all messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"ordering-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -137,18 +137,18 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         consumer.Subscribe(topic);
 
         var messagesByKey = new Dictionary<string, List<string>>();
-        foreach (var key in keys)
+        foreach (string key in keys)
         {
             messagesByKey[key] = [];
         }
 
-        var totalExpected = keys.Length * messagesPerKey;
+        int totalExpected = keys.Length * messagesPerKey;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messagesByKey[msg.Key!].Add(msg.Value);
-            var total = messagesByKey.Values.Sum(l => l.Count);
+            int total = messagesByKey.Values.Sum(l => l.Count);
             if (total >= totalExpected)
             {
                 break;
@@ -156,12 +156,12 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Verify per-key ordering is preserved
-        foreach (var key in keys)
+        foreach (string key in keys)
         {
-            var values = messagesByKey[key];
+            List<string> values = messagesByKey[key];
             await Assert.That(values).Count().IsEqualTo(messagesPerKey);
 
-            for (var i = 0; i < messagesPerKey; i++)
+            for (int i = 0; i < messagesPerKey; i++)
             {
                 await Assert.That(values[i]).IsEqualTo($"{key}-seq-{i}");
             }
@@ -172,22 +172,22 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task ConcurrentProducers_SameKey_PartitionConsistent()
     {
         // Multiple producers sending with the same key should all route to the same partition
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
         const int producerCount = 3;
         const int messagesPerProducer = 20;
 
         var allResults = new ConcurrentBag<RecordMetadata>();
 
-        var tasks = Enumerable.Range(0, producerCount).Select(async p =>
+        Task[] tasks = Enumerable.Range(0, producerCount).Select(async p =>
         {
-            await using var producer = await Kafka.CreateProducer<string, string>()
+            await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
 
-            for (var i = 0; i < messagesPerProducer; i++)
+            for (int i = 0; i < messagesPerProducer; i++)
             {
-                var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+                RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
                     Key = "shared-key",
@@ -208,16 +208,16 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task FireAndForget_WithFlush_MaintainsWithinPartitionOrder()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Use fire-and-forget Send() then flush
         const int messageCount = 200;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -230,7 +230,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Consume and verify order
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -241,7 +241,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -253,7 +253,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
         // Values should be strictly ordered
-        for (var i = 0; i < messages.Count; i++)
+        for (int i = 0; i < messages.Count; i++)
         {
             await Assert.That(messages[i].Value).IsEqualTo($"seq-{i}");
         }
@@ -262,18 +262,18 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     [Test]
     public async Task DifferentKeys_DistributeAcrossPartitions()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 6);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce with many different keys - should distribute across partitions
         var partitionsSeen = new HashSet<int>();
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"unique-key-{i}",
@@ -290,9 +290,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     public async Task SequentialBatches_MaintainOrderAcrossBatches()
     {
         // Verify ordering is preserved even when messages span multiple batches
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithBatchSize(1024) // Small batch size to force multiple batches
@@ -301,7 +301,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         const int messageCount = 50;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -311,7 +311,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -322,7 +322,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg.Value);
             if (messages.Count >= messageCount)
@@ -333,7 +333,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i]).IsEqualTo($"batch-msg-{i:D4}");
         }
@@ -345,9 +345,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         // Tests the race condition where multiple tasks call ProduceAsync concurrently
         // on the same producer targeting the same partition. The channel-based pipeline
         // must serialize appends and preserve the order messages enter the channel.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -359,12 +359,12 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         const int messagesPerTask = 20;
         var allMetadata = new ConcurrentDictionary<int, List<RecordMetadata>>();
 
-        var tasks = Enumerable.Range(0, tasksCount).Select(async taskId =>
+        Task[] tasks = Enumerable.Range(0, tasksCount).Select(async taskId =>
         {
             var results = new List<RecordMetadata>();
-            for (var i = 0; i < messagesPerTask; i++)
+            for (int i = 0; i < messagesPerTask; i++)
             {
-                var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+                RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
                     Key = $"task-{taskId}",
@@ -381,9 +381,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         // Verify: within each task, offsets must be monotonically increasing
         // (i.e., the per-task sequential order is preserved in the partition log)
-        foreach (var (taskId, results) in allMetadata)
+        foreach ((int taskId, List<RecordMetadata> results) in allMetadata)
         {
-            for (var i = 1; i < results.Count; i++)
+            for (int i = 1; i < results.Count; i++)
             {
                 await Assert.That(results[i].Offset)
                     .IsGreaterThan(results[i - 1].Offset);
@@ -391,7 +391,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Consume and verify per-task ordering is preserved
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -399,23 +399,23 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         consumer.Assign(new TopicPartition(topic, 0));
 
         var messagesByTask = new Dictionary<int, List<string>>();
-        for (var t = 0; t < tasksCount; t++)
+        for (int t = 0; t < tasksCount; t++)
         {
             messagesByTask[t] = [];
         }
 
-        var totalExpected = tasksCount * messagesPerTask;
+        int totalExpected = tasksCount * messagesPerTask;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             if (msg.Key?.StartsWith("task-", StringComparison.Ordinal) == true)
             {
-                var taskId = int.Parse(msg.Key.Split('-')[1]);
+                int taskId = int.Parse(msg.Key.Split('-')[1]);
                 messagesByTask[taskId].Add(msg.Value);
             }
 
-            var total = messagesByTask.Values.Sum(l => l.Count);
+            int total = messagesByTask.Values.Sum(l => l.Count);
             if (total >= totalExpected)
             {
                 break;
@@ -423,12 +423,12 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Per-task messages must be in sequential order
-        for (var t = 0; t < tasksCount; t++)
+        for (int t = 0; t < tasksCount; t++)
         {
-            var values = messagesByTask[t];
+            List<string> values = messagesByTask[t];
             await Assert.That(values).Count().IsEqualTo(messagesPerTask);
 
-            for (var i = 0; i < messagesPerTask; i++)
+            for (int i = 0; i < messagesPerTask; i++)
             {
                 await Assert.That(values[i]).IsEqualTo($"task-{t}-seq-{i:D3}");
             }
@@ -440,9 +440,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Verify ordering is preserved across flush boundaries — the flush drains
         // all in-flight batches, but subsequent produces must continue the sequence.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -451,11 +451,11 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         const int messagesPerBatch = 25;
         const int flushCount = 4;
 
-        for (var batch = 0; batch < flushCount; batch++)
+        for (int batch = 0; batch < flushCount; batch++)
         {
-            for (var i = 0; i < messagesPerBatch; i++)
+            for (int i = 0; i < messagesPerBatch; i++)
             {
-                var seq = batch * messagesPerBatch + i;
+                int seq = batch * messagesPerBatch + i;
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
@@ -468,7 +468,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Consume and verify the full sequence is intact
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -476,10 +476,10 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         consumer.Assign(new TopicPartition(topic, 0));
 
         var messages = new List<string>();
-        var totalExpected = messagesPerBatch * flushCount;
+        int totalExpected = messagesPerBatch * flushCount;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg.Value);
             if (messages.Count >= totalExpected)
@@ -490,7 +490,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         await Assert.That(messages).Count().IsEqualTo(totalExpected);
 
-        for (var i = 0; i < totalExpected; i++)
+        for (int i = 0; i < totalExpected; i++)
         {
             await Assert.That(messages[i]).IsEqualTo($"seq-{i:D4}");
         }
@@ -502,16 +502,16 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         // Tests the race between fire-and-forget Send() and awaited ProduceAsync()
         // on the same producer/partition. Both go through the same channel, so
         // call order must be preserved.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 50;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             if (i % 2 == 0)
             {
@@ -538,7 +538,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Consume and verify
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -548,7 +548,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg.Value);
             if (messages.Count >= messageCount)
@@ -559,7 +559,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i]).IsEqualTo($"seq-{i:D4}");
         }
@@ -570,9 +570,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
     {
         // Produces enough messages to force many batch boundaries and drain cycles,
         // stressing the RecordAccumulator → BrokerSender pipeline for ordering bugs.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithBatchSize(16384) // 16KB batches — forces many batches for 1000 messages
@@ -581,7 +581,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
             .BuildAsync();
 
         const int messageCount = 1000;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             // Use Send() for maximum throughput pressure on the pipeline
             await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -595,7 +595,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await producer.FlushWithTimeoutAsync();
 
         // Consume all and verify strict ordering
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -605,7 +605,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg.Value);
             if (messages.Count >= messageCount)
@@ -616,7 +616,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
 
         await Assert.That(messages).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(messages[i]).IsEqualTo($"msg-{i:D5}");
         }
@@ -628,9 +628,9 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         // Multiple tasks producing with different keys concurrently.
         // Each key routes to its own partition via hashing, but within each key
         // the sequential ordering from each task must be preserved.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -639,10 +639,10 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         const int keysCount = 4;
         const int messagesPerKey = 30;
 
-        var tasks = Enumerable.Range(0, keysCount).Select(async keyIdx =>
+        Task[] tasks = Enumerable.Range(0, keysCount).Select(async keyIdx =>
         {
-            var key = $"ordering-key-{keyIdx}";
-            for (var i = 0; i < messagesPerKey; i++)
+            string key = $"ordering-key-{keyIdx}";
+            for (int i = 0; i < messagesPerKey; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -656,7 +656,7 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         await Task.WhenAll(tasks);
 
         // Consume all
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"ordering-concurrent-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -665,22 +665,22 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         consumer.Subscribe(topic);
 
         var messagesByKey = new Dictionary<string, List<string>>();
-        for (var k = 0; k < keysCount; k++)
+        for (int k = 0; k < keysCount; k++)
         {
             messagesByKey[$"ordering-key-{k}"] = [];
         }
 
-        var totalExpected = keysCount * messagesPerKey;
+        int totalExpected = keysCount * messagesPerKey;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
-            if (msg.Key is not null && messagesByKey.TryGetValue(msg.Key, out var list))
+            if (msg.Key is not null && messagesByKey.TryGetValue(msg.Key, out List<string>? list))
             {
                 list.Add(msg.Value);
             }
 
-            var total = messagesByKey.Values.Sum(l => l.Count);
+            int total = messagesByKey.Values.Sum(l => l.Count);
             if (total >= totalExpected)
             {
                 break;
@@ -688,13 +688,13 @@ public sealed class MessageOrderingTests(KafkaTestContainer kafka) : KafkaIntegr
         }
 
         // Per-key ordering must be preserved
-        for (var k = 0; k < keysCount; k++)
+        for (int k = 0; k < keysCount; k++)
         {
-            var key = $"ordering-key-{k}";
-            var values = messagesByKey[key];
+            string key = $"ordering-key-{k}";
+            List<string> values = messagesByKey[key];
             await Assert.That(values).Count().IsEqualTo(messagesPerKey);
 
-            for (var i = 0; i < messagesPerKey; i++)
+            for (int i = 0; i < messagesPerKey; i++)
             {
                 await Assert.That(values[i]).IsEqualTo($"{key}-seq-{i:D3}");
             }

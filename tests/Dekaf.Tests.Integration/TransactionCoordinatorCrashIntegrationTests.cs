@@ -27,28 +27,28 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_CommitRetriesThroughStaleMetadataAndNextTransactionSucceeds(
         CancellationToken cancellationToken)
     {
-        var transactionalId = $"coordinator-crash-{Guid.NewGuid():N}";
-        var coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
+        string transactionalId = $"coordinator-crash-{Guid.NewGuid():N}";
+        int coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(
                 PartitionCount,
                 excludedLeaderId: coordinatorId)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using var producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
+        await using IKafkaProducer<string, string> producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
 
         try
         {
             await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: 0, cancellationToken).ConfigureAwait(false);
                 await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
 
-                var currentCoordinatorId = await kafka.FindTransactionCoordinatorIdAsync(
+                int currentCoordinatorId = await kafka.FindTransactionCoordinatorIdAsync(
                         transactionalId,
                         cancellationToken)
                     .ConfigureAwait(false);
@@ -71,14 +71,14 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: RecordsPerTransaction, cancellationToken)
                     .ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction * 2, cancellationToken)
+            List<string> committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction * 2, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
                 Enumerable.Range(0, RecordsPerTransaction * 2).Select(static offset => $"value-{offset}"));
@@ -102,23 +102,23 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorCrash_AbortRetriesThroughStaleMetadataAndNextTransactionCommits(
         CancellationToken cancellationToken)
     {
-        var transactionalId = $"coordinator-crash-abort-{Guid.NewGuid():N}";
-        var coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
+        string transactionalId = $"coordinator-crash-abort-{Guid.NewGuid():N}";
+        int coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(
                 PartitionCount,
                 excludedLeaderId: coordinatorId)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using var producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
+        await using IKafkaProducer<string, string> producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
 
         try
         {
             await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: 0, cancellationToken).ConfigureAwait(false);
                 await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -135,7 +135,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: RecordsPerTransaction, cancellationToken)
                     .ConfigureAwait(false);
@@ -143,7 +143,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             }
 
             // The aborted records sit at lower offsets, so a leak would surface first.
-            var committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
+            List<string> committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
                 Enumerable.Range(RecordsPerTransaction, RecordsPerTransaction)
@@ -168,10 +168,10 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
     public async Task CoordinatorOutage_InitTransactionsRetriesUntilTheCoordinatorMoves(
         CancellationToken cancellationToken)
     {
-        var transactionalId = $"coordinator-outage-init-{Guid.NewGuid():N}";
-        var coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
+        string transactionalId = $"coordinator-outage-init-{Guid.NewGuid():N}";
+        int coordinatorId = await kafka.FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(
                 PartitionCount,
                 excludedLeaderId: coordinatorId)
             .ConfigureAwait(false);
@@ -182,17 +182,17 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             crashedBrokerId = coordinatorId;
             await kafka.KillBrokerAsync(coordinatorId, cancellationToken).ConfigureAwait(false);
 
-            await using var producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
+            await using IKafkaProducer<string, string> producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
                 .ConfigureAwait(false);
             await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: 0, cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
+            List<string> committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
                 Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"));
@@ -218,28 +218,28 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
         CancellationToken cancellationToken)
     {
         const long committedOffset = 10;
-        var transactionalId = $"group-coordinator-crash-{Guid.NewGuid():N}";
-        var transactionCoordinatorId = await kafka
+        string transactionalId = $"group-coordinator-crash-{Guid.NewGuid():N}";
+        int transactionCoordinatorId = await kafka
             .FindTransactionCoordinatorIdAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
-        var (groupId, groupCoordinatorId) = await FindGroupOnAnotherBrokerAsync(
+        (string groupId, int groupCoordinatorId) = await FindGroupOnAnotherBrokerAsync(
                 transactionCoordinatorId,
                 cancellationToken)
             .ConfigureAwait(false);
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(
                 PartitionCount,
                 excludedLeaderId: groupCoordinatorId)
             .ConfigureAwait(false);
         int? crashedBrokerId = null;
 
-        await using var producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
+        await using IKafkaProducer<string, string> producer = await BuildTransactionalProducerAsync(transactionalId, cancellationToken)
             .ConfigureAwait(false);
 
         try
         {
             await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
 
-            await using (var transaction = producer.BeginTransaction())
+            await using (ITransaction<string, string> transaction = producer.BeginTransaction())
             {
                 await ProduceRangeAsync(transaction, topic, start: 0, cancellationToken).ConfigureAwait(false);
                 await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -247,7 +247,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                 crashedBrokerId = groupCoordinatorId;
                 await kafka.KillBrokerAsync(groupCoordinatorId, cancellationToken).ConfigureAwait(false);
 
-                var offsets = Enumerable.Range(0, PartitionCount)
+                TopicPartitionOffset[] offsets = Enumerable.Range(0, PartitionCount)
                     .Select(partition => new TopicPartitionOffset(topic, partition, committedOffset))
                     .ToArray();
                 await transaction.SendOffsetsToTransactionAsync(offsets, groupId, cancellationToken)
@@ -259,11 +259,11 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             // __consumer_offsets afterwards, and later still when that partition's leader has just
             // moved. Until it lands the offsets are pending and a plain OffsetFetch omits them, so
             // ask the broker for stable offsets on the exact partitions instead of racing the marker.
-            var topicPartitions = Enumerable.Range(0, PartitionCount)
+            TopicPartition[] topicPartitions = Enumerable.Range(0, PartitionCount)
                 .Select(partition => new TopicPartition(topic, partition))
                 .ToArray();
-            await using var admin = kafka.CreateAdminClient();
-            var committed = await admin.ListConsumerGroupOffsetsAsync(
+            await using IAdminClient admin = kafka.CreateAdminClient();
+            IReadOnlyDictionary<string, ConsumerGroupOffsetsResult> committed = await admin.ListConsumerGroupOffsetsAsync(
                     new Dictionary<string, ListConsumerGroupOffsetsSpec>
                     {
                         [groupId] = new() { TopicPartitions = topicPartitions }
@@ -271,13 +271,13 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                     new ListConsumerGroupOffsetsOptions { RequireStable = true, TimeoutMs = 60_000 },
                     cancellationToken)
                 .ConfigureAwait(false);
-            foreach (var topicPartition in topicPartitions)
+            foreach (TopicPartition topicPartition in topicPartitions)
             {
                 await Assert.That(committed[groupId].Offsets[topicPartition].Offset?.Offset ?? -1)
                     .IsEqualTo(committedOffset);
             }
 
-            var records = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
+            List<string> records = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(records).IsEquivalentTo(
                 Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"));
@@ -306,14 +306,14 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
         // avoided broker can be the one a sibling has just restarted, and an election right
         // away finds nothing to move: every pass that finds no group asks again. Only
         // __consumer_offsets is elected, which leaves the transaction coordinator where it is.
-        await using var admin = kafka.CreateAdminClient();
-        var offsetsTopicState = "not described";
-        for (var pass = 0; pass < 60; pass++)
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        string offsetsTopicState = "not described";
+        for (int pass = 0; pass < 60; pass++)
         {
-            for (var candidate = 0; candidate < 50; candidate++)
+            for (int candidate = 0; candidate < 50; candidate++)
             {
-                var groupId = $"group-coordinator-crash-{Guid.NewGuid():N}";
-                var coordinatorId = await kafka.FindGroupCoordinatorIdAsync(groupId, cancellationToken)
+                string groupId = $"group-coordinator-crash-{Guid.NewGuid():N}";
+                int coordinatorId = await kafka.FindGroupCoordinatorIdAsync(groupId, cancellationToken)
                     .ConfigureAwait(false);
                 if (coordinatorId != excludedBrokerId)
                 {
@@ -321,17 +321,17 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                 }
             }
 
-            var descriptions = await admin.DescribeTopicsAsync([OffsetsTopic], cancellationToken)
+            IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([OffsetsTopic], cancellationToken)
                 .ConfigureAwait(false);
-            var partitions = descriptions[OffsetsTopic].Partitions;
-            var election = await admin.ElectLeadersAsync(
+            IReadOnlyList<Metadata.PartitionInfo> partitions = descriptions[OffsetsTopic].Partitions;
+            IReadOnlyDictionary<TopicPartition, ElectLeadersResultInfo> election = await admin.ElectLeadersAsync(
                     ElectionType.Preferred,
                     partitions.Select(static partition => new TopicPartition(OffsetsTopic, partition.PartitionIndex)),
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             offsetsTopicState = string.Join("; ", partitions.Select(partition =>
             {
-                var elected = election.GetValueOrDefault(new TopicPartition(OffsetsTopic, partition.PartitionIndex));
+                ElectLeadersResultInfo? elected = election.GetValueOrDefault(new TopicPartition(OffsetsTopic, partition.PartitionIndex));
                 return $"partition {partition.PartitionIndex}: leader {partition.LeaderId}, " +
                     $"replicas [{string.Join(',', partition.ReplicaNodes)}], " +
                     $"isr [{string.Join(',', partition.IsrNodes)}], " +
@@ -367,7 +367,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
         int start,
         CancellationToken cancellationToken)
     {
-        for (var offset = start; offset < start + RecordsPerTransaction; offset++)
+        for (int offset = start; offset < start + RecordsPerTransaction; offset++)
         {
             await transaction.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -384,7 +384,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
         int expectedCount,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithGroupId($"coordinator-crash-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -398,7 +398,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
         readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
         try
         {
-            await foreach (var record in consumer.ConsumeAsync(readTimeout.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(readTimeout.Token).ConfigureAwait(false))
             {
                 values.Add(record.Value!);
                 if (values.Count == expectedCount)

@@ -16,16 +16,16 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task CommitLaterOffset_ThenEarlierOffset_LastCommitWins()
     {
         // Kafka stores the last committed offset — committing an earlier offset overwrites the later one
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-offset-order")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,7 +36,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Consume all messages and commit offset 7
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-offset-order-1")
             .WithGroupId(groupId)
@@ -50,7 +50,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             var consumed = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 consumed.Add(msg);
                 if (consumed.Count >= 10)
@@ -67,7 +67,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Act - new consumer should start from offset 3 (last committed)
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-offset-order-2")
             .WithGroupId(groupId)
@@ -79,7 +79,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
 
         // Assert - should resume from offset 3
         await Assert.That(result).IsNotNull();
@@ -91,16 +91,16 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task CommitAheadOfConsumed_SkipsMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-commit-ahead")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -111,7 +111,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Commit offset 5 without consuming any messages
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-commit-ahead-1")
             .WithGroupId(groupId)
@@ -131,7 +131,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Act - new consumer should start from committed offset 5
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-commit-ahead-2")
             .WithGroupId(groupId)
@@ -143,7 +143,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         consumer2.Subscribe(topic);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
 
         // Assert - messages 0-4 skipped
         await Assert.That(result).IsNotNull();
@@ -155,9 +155,9 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task AutoOffsetResetNone_InvalidOffset_Throws()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-reset-none")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -171,7 +171,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }, CancellationToken.None);
 
         // Act - manual assignment with AutoOffsetReset.None and invalid offset
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-reset-none")
             .WithAutoOffsetReset(AutoOffsetReset.None)
@@ -186,7 +186,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
             {
                 // Should throw before yielding
             }
@@ -201,17 +201,17 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     {
         // Issue #3791: a manually assigned partition without an explicit position must start from
         // the group's committed offset, not from AutoOffsetReset.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var tp = new TopicPartition(topic, 0);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-manual-resume")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -222,7 +222,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Consume offsets 0..3 under manual assignment and commit position 4
-        await using (var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using (IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-manual-resume-1")
             .WithGroupId(groupId)
@@ -233,8 +233,8 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             consumer1.Assign(tp);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var consumed = 0;
-            await foreach (var msg in consumer1.ConsumeAsync(cts.Token))
+            int consumed = 0;
+            await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts.Token))
             {
                 await Assert.That(msg.Offset).IsEqualTo(consumed);
                 if (++consumed >= 4)
@@ -247,7 +247,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // A new consumer of the same group, manually assigned without a position, resumes at 4
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-manual-resume-2")
             .WithGroupId(groupId)
@@ -259,7 +259,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         consumer2.IncrementalAssign([new TopicPartitionOffset(topic, 0, -1001)]);
 
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
+        ConsumeResult<string, string>? result = await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts2.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(4);
@@ -269,10 +269,10 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task ManualAssignment_WithGroup_NoCommittedOffset_UsesAutoOffsetReset()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-manual-no-commit")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -285,7 +285,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             Value = "value-0"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-manual-no-commit")
             .WithGroupId(groupId)
@@ -296,7 +296,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         consumer.Assign(new TopicPartition(topic, 0));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
@@ -306,10 +306,10 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task GetCommittedOffset_Uncommitted_ReturnsNull()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-uncommitted-offset")
             .WithGroupId(groupId)
@@ -325,7 +325,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
 
         // Act - get committed offset without ever committing
-        var committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
+        long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
 
         // Assert - should be null (no committed offset)
         await Assert.That(committed).IsNull();
@@ -335,16 +335,16 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task CommitSpecificOffset_ThenGetCommitted_ReturnsExact()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-commit-get")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -354,7 +354,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-commit-get")
             .WithGroupId(groupId)
@@ -369,7 +369,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= 3)
@@ -381,7 +381,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         // Act - commit specific offset
         await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 3)]);
 
-        var committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
+        long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0));
 
         // Assert
         await Assert.That(committed).IsEqualTo(3);
@@ -391,16 +391,16 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task CommitAsync_InvalidExplicitOffset_ThrowsAndLeavesCommittedOffsetUnchanged()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-commit-invalid")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -410,7 +410,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-commit-invalid")
             .WithGroupId(groupId)
@@ -440,7 +440,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
 
         // Assert - the group's committed offset is still the last valid commit. Fetch it from the
         // broker: GetCommittedOffsetAsync would answer from the cache the valid commit populated.
-        var committed = await consumer.GetCommittedOffsetsAsync([tp]);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> committed = await consumer.GetCommittedOffsetsAsync([tp]);
         await Assert.That(committed[tp].Offset).IsEqualTo(3);
     }
 
@@ -450,15 +450,15 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task GetPosition_AfterSeekToBeginningOrEnd_NeverReturnsSentinel(bool seekToEnd)
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-position-sentinel")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -468,7 +468,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-position-sentinel")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -477,9 +477,9 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         var tp = new TopicPartition(topic, 0);
         consumer.Assign(tp);
 
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             if (++consumedCount >= 5)
             {
@@ -501,19 +501,19 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
 
         // Assert - before a fetch resolves the seek the position is unknown (null); a background
         // prefetch may already have resolved it, but the -1/-2 sentinel is never returned
-        var expectedResolved = seekToEnd ? 5L : 0L;
-        var unresolved = consumer.GetPosition(tp);
+        long expectedResolved = seekToEnd ? 5L : 0L;
+        long? unresolved = consumer.GetPosition(tp);
         await Assert.That(unresolved is null || unresolved == expectedResolved).IsTrue();
 
         if (seekToEnd)
         {
             // Nothing past the end: the poll times out, but its fetch resolves the seek
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
             await Assert.That(result).IsNull();
         }
         else
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
             await Assert.That(result).IsNotNull();
             await Assert.That(result!.Value.Offset).IsEqualTo(0);
             expectedResolved = 1;
@@ -526,15 +526,15 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task Position_TracksConsumedOffset()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-position")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -544,7 +544,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-position")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -553,10 +553,10 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         consumer.Assign(new TopicPartition(topic, 0));
 
         // Act - consume 3 messages
-        var count = 0;
+        int count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var _ in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(cts.Token))
         {
             count++;
             if (count >= 3)
@@ -565,7 +565,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }
         }
 
-        var position = consumer.GetPosition(new TopicPartition(topic, 0));
+        long? position = consumer.GetPosition(new TopicPartition(topic, 0));
 
         // Assert - position should be 3 (next offset to consume)
         await Assert.That(position).IsEqualTo(3);
@@ -575,15 +575,15 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task SeekToBeginning_AfterConsuming_Replays()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-seek-replay")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -593,7 +593,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-seek-replay")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -606,7 +606,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         var firstPass = new List<ConsumeResult<string, string>>();
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts1.Token))
         {
             firstPass.Add(msg);
             if (firstPass.Count >= 5)
@@ -624,7 +624,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         var secondPass = new List<ConsumeResult<string, string>>();
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts2.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts2.Token))
         {
             secondPass.Add(msg);
             if (secondPass.Count >= 5)
@@ -643,16 +643,16 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
     public async Task SeekToEnd_ConsumesOnlyNewMessages()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-seek-end")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce initial messages that should NOT be seen by a Latest consumer
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -663,7 +663,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
         }
 
         // Consumer with AutoOffsetReset.Latest — skips existing messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-seek-end")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -678,7 +678,7 @@ public sealed class OffsetManagementEdgeCaseTests(KafkaTestContainer kafka) : Ka
 
         var consumeTask = Task.Run(async () =>
         {
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
             {
                 received = msg;
                 return;

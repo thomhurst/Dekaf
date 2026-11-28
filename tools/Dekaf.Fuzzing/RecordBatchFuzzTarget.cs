@@ -75,13 +75,13 @@ public static class RecordBatchFuzzTarget
 
     internal static RecordBatchFuzzOperation? GetOperation(byte selector)
     {
-        var value = selector & ~SegmentedInputMask;
+        int value = selector & ~SegmentedInputMask;
         return value < OperationCount ? (RecordBatchFuzzOperation)value : null;
     }
 
     internal static byte GetSelector(RecordBatchFuzzOperation operation, bool segmented = false)
     {
-        var value = (int)operation;
+        int value = (int)operation;
         if ((uint)value >= (uint)OperationCount)
         {
             throw new ArgumentOutOfRangeException(nameof(operation));
@@ -92,7 +92,7 @@ public static class RecordBatchFuzzTarget
 
     internal static CompressionType? GetCompressionType(RecordBatchFuzzOperation operation)
     {
-        return Codecs.TryGetValue(operation, out var codec) ? codec.Type : null;
+        return Codecs.TryGetValue(operation, out ICompressionCodec? codec) ? codec.Type : null;
     }
 
     private static void Execute(RecordBatchFuzzOperation operation, bool segmented, ReadOnlySpan<byte> payload)
@@ -118,7 +118,7 @@ public static class RecordBatchFuzzTarget
         var reader = new KafkaProtocolReader(input);
         using var batch = RecordBatch.Read(ref reader, BatchCodecs, checked((int)input.Length));
 
-        foreach (var record in batch.Records)
+        foreach (Record record in batch.Records)
         {
             _ = record.Key.Length;
             _ = record.Value.Length;
@@ -135,15 +135,15 @@ public static class RecordBatchFuzzTarget
 
         Span<byte> header = stackalloc byte[RecordBatch.CrcContentOffset];
         input.Slice(0, header.Length).CopyTo(header);
-        var batchLength = BinaryPrimitives.ReadInt32BigEndian(header[RecordBatch.BatchLengthOffset..]);
-        var totalLength = RecordBatch.BatchBodyOffset + (long)batchLength;
+        int batchLength = BinaryPrimitives.ReadInt32BigEndian(header[RecordBatch.BatchLengthOffset..]);
+        long totalLength = RecordBatch.BatchBodyOffset + (long)batchLength;
         if (batchLength < RecordBatch.BatchHeaderSize || totalLength > input.Length)
         {
             throw new MalformedProtocolDataException($"Invalid RecordBatch length {batchLength}");
         }
 
-        var storedCrc = BinaryPrimitives.ReadUInt32BigEndian(header[RecordBatch.CrcOffset..]);
-        var computedCrc = Crc32C.Compute(input.Slice(
+        uint storedCrc = BinaryPrimitives.ReadUInt32BigEndian(header[RecordBatch.CrcOffset..]);
+        uint computedCrc = Crc32C.Compute(input.Slice(
             RecordBatch.CrcContentOffset,
             totalLength - RecordBatch.CrcContentOffset));
         if (storedCrc != computedCrc)
@@ -179,7 +179,7 @@ public static class RecordBatchFuzzTarget
     private static CompressionCodecRegistry CreateBatchCodecs()
     {
         var registry = new CompressionCodecRegistry();
-        foreach (var codec in Codecs.Values)
+        foreach (ICompressionCodec codec in Codecs.Values)
         {
             registry.Register(new OutputLimitedCompressionCodec(codec));
         }
@@ -236,17 +236,17 @@ internal sealed class OutputLimitedBufferWriter(IBufferWriter<byte> inner, int l
 
     public Memory<byte> GetMemory(int sizeHint = 0)
     {
-        var normalizedSizeHint = NormalizeSizeHint(sizeHint);
+        int normalizedSizeHint = NormalizeSizeHint(sizeHint);
         EnsureAvailable(normalizedSizeHint);
-        var memory = inner.GetMemory(normalizedSizeHint);
+        Memory<byte> memory = inner.GetMemory(normalizedSizeHint);
         return memory[..Math.Min(memory.Length, limit - _written)];
     }
 
     public Span<byte> GetSpan(int sizeHint = 0)
     {
-        var normalizedSizeHint = NormalizeSizeHint(sizeHint);
+        int normalizedSizeHint = NormalizeSizeHint(sizeHint);
         EnsureAvailable(normalizedSizeHint);
-        var span = inner.GetSpan(normalizedSizeHint);
+        Span<byte> span = inner.GetSpan(normalizedSizeHint);
         return span[..Math.Min(span.Length, limit - _written)];
     }
 

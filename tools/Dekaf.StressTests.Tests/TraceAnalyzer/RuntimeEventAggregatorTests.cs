@@ -12,10 +12,10 @@ public class RuntimeEventAggregatorTests
         aggregator.AddAllocationTick("System.String", 300_000, isLargeObject: false);
         aggregator.AddAllocationTick("System.String", 300_000, isLargeObject: false);
 
-        var markdown = aggregator.RenderMarkdown();
+        string markdown = aggregator.RenderMarkdown();
 
-        var stringIndex = markdown.IndexOf("System.String", StringComparison.Ordinal);
-        var byteIndex = markdown.IndexOf("System.Byte[]", StringComparison.Ordinal);
+        int stringIndex = markdown.IndexOf("System.String", StringComparison.Ordinal);
+        int byteIndex = markdown.IndexOf("System.Byte[]", StringComparison.Ordinal);
         await Assert.That(stringIndex).IsGreaterThanOrEqualTo(0);
         await Assert.That(stringIndex).IsLessThan(byteIndex);
         await Assert.That(markdown).Contains("585.94 KB");
@@ -39,7 +39,7 @@ public class RuntimeEventAggregatorTests
         aggregator.AddContention(1.5);
         aggregator.AddContention(4.5);
 
-        var markdown = aggregator.RenderMarkdown();
+        string markdown = aggregator.RenderMarkdown();
 
         await Assert.That(markdown).Contains("2 events (0.2/s)");
         await Assert.That(markdown).Contains("total wait 6.0ms");
@@ -55,7 +55,7 @@ public class RuntimeEventAggregatorTests
         aggregator.AddGcPause(3.0);
         aggregator.AddGcPause(7.0);
 
-        var markdown = aggregator.RenderMarkdown();
+        string markdown = aggregator.RenderMarkdown();
 
         await Assert.That(markdown).Contains("Gen0: 1");
         await Assert.That(markdown).Contains("Gen2: 1");
@@ -71,7 +71,7 @@ public class RuntimeEventAggregatorTests
         aggregator.AddThreadPoolAdjustment("Starvation");
         aggregator.AddException("System.TimeoutException");
 
-        var markdown = aggregator.RenderMarkdown();
+        string markdown = aggregator.RenderMarkdown();
 
         await Assert.That(markdown).Contains("Starvation: 2");
         await Assert.That(markdown).Contains("`System.TimeoutException`: 1");
@@ -80,7 +80,7 @@ public class RuntimeEventAggregatorTests
     [Test]
     public async Task EmptyTrace_RendersExplicitNoDataNotes()
     {
-        var markdown = new RuntimeEventAggregator().RenderMarkdown();
+        string markdown = new RuntimeEventAggregator().RenderMarkdown();
 
         await Assert.That(markdown).Contains("No allocation tick events");
         await Assert.That(markdown).Contains("No contention events");

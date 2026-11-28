@@ -43,9 +43,9 @@ public class AdminDetailedConfigBenchmarks
             Topics = []
         };
         var connections = new Dictionary<int, Connection>();
-        foreach (var id in new[] { 1, 2, 3 })
+        foreach (int id in new[] { 1, 2, 3 })
         {
-            var scoped = id == 1 ? resources : System.Array.Empty<ConfigResource>();
+            ConfigResource[] scoped = id == 1 ? resources : System.Array.Empty<ConfigResource>();
             if (Scenario == "routed-3")
             {
                 scoped = [resources[id - 1]];
@@ -79,7 +79,7 @@ public class AdminDetailedConfigBenchmarks
         manager.SetApiVersion(ApiKey.AlterConfigs, 0, 2);
         manager.SetApiVersion(ApiKey.IncrementalAlterConfigs, 0, 1);
         _admin = new AdminClient(new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, manager, ownsResources: true);
-        var result = await Alter();
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Alter();
         if (result.Count != resources.Length || result[resources[^1]].IsSuccess == (Scenario == "mixed-32"))
         {
             throw new InvalidOperationException("Incorrect configuration benchmark outcomes.");

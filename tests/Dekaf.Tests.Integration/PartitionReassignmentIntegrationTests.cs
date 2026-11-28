@@ -25,19 +25,19 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         bool idempotent,
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
-        var brokerStopped = false;
+        string topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
+        bool brokerStopped = false;
 
         try
         {
             await kafka.StopBrokerAsync(nodeId: 3, cancellationToken).ConfigureAwait(false);
             brokerStopped = true;
 
-            await using var admin = kafka.CreateAdminClient();
+            await using IAdminClient admin = kafka.CreateAdminClient();
             await StartReassignmentAsync(admin, topic, cancellationToken).ConfigureAwait(false);
             await WaitForReassignmentAsync(admin, topic, cancellationToken).ConfigureAwait(false);
 
-            await using var producer = await CreateProducerAsync(idempotent, cancellationToken)
+            await using IKafkaProducer<string, string> producer = await CreateProducerAsync(idempotent, cancellationToken)
                 .ConfigureAwait(false);
             await ProduceRangeAsync(
                     producer,
@@ -49,7 +49,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
             var productionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resumeProduction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var production = ProduceRangeAsync(
+            Task production = ProduceRangeAsync(
                 producer,
                 topic,
                 start: InitialMessagesPerPartition,
@@ -59,7 +59,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                 resumeProduction.Task);
 
             await productionStarted.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            var brokerStartup = kafka.StartBrokerAsync(nodeId: 3, cancellationToken);
+            Task brokerStartup = kafka.StartBrokerAsync(nodeId: 3, cancellationToken);
             resumeProduction.TrySetResult();
 
             await Task.WhenAll(production, brokerStartup).ConfigureAwait(false);
@@ -91,17 +91,17 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
     public async Task Consumer_PartitionReassignment_ContinuesWithoutSkippedOrDuplicateRecords(
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
-        var groupId = $"reassignment-consumer-{Guid.NewGuid():N}";
-        var brokerStopped = false;
+        string topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
+        string groupId = $"reassignment-consumer-{Guid.NewGuid():N}";
+        bool brokerStopped = false;
 
         try
         {
             await kafka.StopBrokerAsync(nodeId: 3, cancellationToken).ConfigureAwait(false);
             brokerStopped = true;
 
-            await using var admin = kafka.CreateAdminClient();
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IAdminClient admin = kafka.CreateAdminClient();
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(kafka.BootstrapServers)
                 .WithGroupId(groupId)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -110,10 +110,10 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                 .SubscribeTo(topic)
                 .BuildAsync(cancellationToken)
                 .ConfigureAwait(false);
-            await using var producer = await CreateProducerAsync(idempotent: true, cancellationToken)
+            await using IKafkaProducer<string, string> producer = await CreateProducerAsync(idempotent: true, cancellationToken)
                 .ConfigureAwait(false);
 
-            var consumption = ConsumeAndCommitSequenceAsync(
+            Task consumption = ConsumeAndCommitSequenceAsync(
                 consumer,
                 topic,
                 MessagesPerPartition,
@@ -131,7 +131,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
             var productionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resumeProduction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var production = ProduceRangeAsync(
+            Task production = ProduceRangeAsync(
                 producer,
                 topic,
                 start: InitialMessagesPerPartition,
@@ -141,7 +141,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                 resumeProduction.Task);
 
             await productionStarted.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            var brokerStartup = kafka.StartBrokerAsync(nodeId: 3, cancellationToken);
+            Task brokerStartup = kafka.StartBrokerAsync(nodeId: 3, cancellationToken);
             resumeProduction.TrySetResult();
 
             await Task.WhenAll(production, brokerStartup).ConfigureAwait(false);
@@ -157,12 +157,12 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                 .ConfigureAwait(false);
             await consumption.ConfigureAwait(false);
 
-            var committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
+            IReadOnlyDictionary<TopicPartition, long> committedOffsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
                 .ConfigureAwait(false);
-            for (var partition = 0; partition < PartitionCount; partition++)
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
                 var topicPartition = new TopicPartition(topic, partition);
-                var found = committedOffsets.TryGetValue(topicPartition, out var committed);
+                bool found = committedOffsets.TryGetValue(topicPartition, out long committed);
                 if (!found || committed != MessagesPerPartition)
                 {
                     throw new InvalidOperationException(
@@ -185,19 +185,19 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
     public async Task Producer_ReassignmentCancellation_RecoversCleanly(
         CancellationToken cancellationToken)
     {
-        var topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
-        var brokerStopped = false;
+        string topic = await CreateTopicAsync(cancellationToken).ConfigureAwait(false);
+        bool brokerStopped = false;
 
         try
         {
             await kafka.StopBrokerAsync(nodeId: 3, cancellationToken).ConfigureAwait(false);
             brokerStopped = true;
 
-            await using var admin = kafka.CreateAdminClient();
+            await using IAdminClient admin = kafka.CreateAdminClient();
             await StartReassignmentAsync(admin, topic, cancellationToken).ConfigureAwait(false);
             await WaitForReassignmentAsync(admin, topic, cancellationToken).ConfigureAwait(false);
 
-            await using var producer = await CreateProducerAsync(idempotent: true, cancellationToken)
+            await using IKafkaProducer<string, string> producer = await CreateProducerAsync(idempotent: true, cancellationToken)
                 .ConfigureAwait(false);
             await ProduceRangeAsync(
                     producer,
@@ -233,10 +233,10 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
     private async Task<string> CreateTopicAsync(CancellationToken cancellationToken)
     {
-        var topic = $"reassignment-{Guid.NewGuid():N}";
-        await using var admin = kafka.CreateAdminClient();
+        string topic = $"reassignment-{Guid.NewGuid():N}";
+        await using IAdminClient admin = kafka.CreateAdminClient();
         var assignments = new Dictionary<int, IReadOnlyList<int>>(PartitionCount);
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             assignments.Add(partition, InitialReplicas);
         }
@@ -286,11 +286,11 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         TaskCompletionSource? productionStarted = null,
         Task? resumeProduction = null)
     {
-        for (var sequence = start; sequence < start + count; sequence++)
+        for (int sequence = start; sequence < start + count; sequence++)
         {
-            for (var partition = 0; partition < PartitionCount; partition++)
+            for (int partition = 0; partition < PartitionCount; partition++)
             {
-                var value = $"{partition}:{sequence}";
+                string value = $"{partition}:{sequence}";
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
                     Topic = topic,
@@ -317,20 +317,20 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         int messagesPerPartition,
         CancellationToken cancellationToken)
     {
-        var nextOffsets = new long[PartitionCount];
-        var remaining = PartitionCount * messagesPerPartition;
+        long[] nextOffsets = new long[PartitionCount];
+        int remaining = PartitionCount * messagesPerPartition;
 
         while (remaining > 0)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
             if (result is null)
             {
                 continue;
             }
 
-            var record = result.Value;
-            var expectedOffset = nextOffsets[record.Partition];
+            ConsumeResult<string, string> record = result.Value;
+            long expectedOffset = nextOffsets[record.Partition];
             AssertRecord(topic, record, expectedOffset);
 
             nextOffsets[record.Partition]++;
@@ -346,7 +346,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         bool idempotent,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"reassignment-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -362,7 +362,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
             allowDuplicates: !idempotent);
         while (!oracle.IsComplete)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
             if (result is not { } record)
             {
@@ -375,14 +375,14 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
 
         while (true)
         {
-            var trailing = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+            ConsumeResult<string, string>? trailing = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
                 .ConfigureAwait(false);
             if (trailing is null)
             {
                 break;
             }
 
-            var record = trailing.Value;
+            ConsumeResult<string, string> record = trailing.Value;
             oracle.Observe(topic, record.Partition, record.Offset, record.Key, record.Value);
         }
 
@@ -394,7 +394,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         ConsumeResult<string, string> record,
         long expectedOffset)
     {
-        var expectedValue = $"{record.Partition}:{expectedOffset}";
+        string expectedValue = $"{record.Partition}:{expectedOffset}";
         if (record.Offset != expectedOffset || record.Key != expectedValue || record.Value != expectedValue)
         {
             throw new InvalidOperationException(
@@ -409,7 +409,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         CancellationToken cancellationToken)
     {
         var reassignments = new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>(PartitionCount);
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             reassignments.Add(
                 new TopicPartition(topic, partition),
@@ -426,7 +426,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         CancellationToken cancellationToken)
     {
         var cancellations = new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>(PartitionCount);
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             cancellations.Add(
                 new TopicPartition(topic, partition),
@@ -445,13 +445,13 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         return WaitUntilAsync(
             async token =>
             {
-                var reassignments = await admin.ListPartitionReassignmentsAsync(
+                IReadOnlyDictionary<TopicPartition, PartitionReassignment> reassignments = await admin.ListPartitionReassignmentsAsync(
                         Enumerable.Range(0, PartitionCount)
                             .Select(partition => new TopicPartition(topic, partition)),
                         cancellationToken: token)
                     .ConfigureAwait(false);
                 return Enumerable.Range(0, PartitionCount).All(partition =>
-                    reassignments.TryGetValue(new TopicPartition(topic, partition), out var reassignment) &&
+                    reassignments.TryGetValue(new TopicPartition(topic, partition), out PartitionReassignment? reassignment) &&
                     reassignment.AddingReplicas.Contains(3));
             },
             $"Topic '{topic}' did not enter reassignment to broker 3.",
@@ -468,7 +468,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
         return WaitUntilAsync(
             async token =>
             {
-                var active = await admin.ListPartitionReassignmentsAsync(
+                IReadOnlyDictionary<TopicPartition, PartitionReassignment> active = await admin.ListPartitionReassignmentsAsync(
                         Enumerable.Range(0, PartitionCount)
                             .Select(partition => new TopicPartition(topic, partition)),
                         cancellationToken: token)
@@ -478,7 +478,7 @@ public sealed class PartitionReassignmentIntegrationTests(RackAwareKafkaContaine
                     return false;
                 }
 
-                var descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], token).ConfigureAwait(false);
                 return descriptions[topic].Partitions.All(partition =>
                     (expectedLeader is null
                         ? expectedReplicas.Count == partition.ReplicaNodes.Count &&

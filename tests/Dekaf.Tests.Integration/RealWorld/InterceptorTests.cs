@@ -15,10 +15,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task ProducerInterceptor_OnSend_AddsTraceHeaders()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var interceptor = new TracingProducerInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(interceptor)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -35,7 +35,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         await Assert.That(interceptor.SendCount).IsEqualTo(1);
 
         // Verify the trace header was added to the message
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"trace-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -44,27 +44,27 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        var traceHeader = result!.Value.Headers.First(h => h.Key == "trace-id");
+        Header traceHeader = result!.Value.Headers.First(h => h.Key == "trace-id");
         await Assert.That(traceHeader.GetValueAsString()).IsNotNull();
     }
 
     [Test]
     public async Task ProducerInterceptor_OnAcknowledgement_TracksDelivery()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var interceptor = new DeliveryTrackingInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(interceptor)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 5;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -85,11 +85,11 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task ProducerInterceptor_MultipleInterceptors_ChainedInOrder()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var interceptor1 = new HeaderAddingInterceptor("interceptor-order", "first");
         var interceptor2 = new HeaderAddingInterceptor("interceptor-order", "second");
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(interceptor1)
             .AddInterceptor(interceptor2)
@@ -103,7 +103,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             Value = "intercepted"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"chain-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -112,7 +112,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         var headers = result!.Value.Headers.Where(h => h.Key == "interceptor-order").ToList();
@@ -122,15 +122,15 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task ConsumerInterceptor_OnConsume_InspectsMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var interceptor = new MessageCountingConsumerInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -140,7 +140,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"intercepted-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -152,7 +152,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 5)
@@ -168,15 +168,15 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task ConsumerInterceptor_OnCommit_TracksCommittedOffsets()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var interceptor = new CommitTrackingConsumerInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -186,7 +186,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"commit-track-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -196,10 +196,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         consumer.Subscribe(topic);
 
-        var count = 0;
+        int count = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             count++;
             if (count >= 3)
@@ -221,11 +221,11 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task ProducerInterceptor_WithConsumerInterceptor_EndToEndTracing()
     {
         // Full tracing scenario: producer adds trace ID, consumer reads it
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var producerInterceptor = new TracingProducerInterceptor();
         var consumerInterceptor = new TracingConsumerInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(producerInterceptor)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -238,7 +238,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
             Value = "end-to-end"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"e2e-trace-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -248,7 +248,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
 
@@ -273,10 +273,10 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         {
             Interlocked.Increment(ref _sendCount);
 
-            var traceId = Guid.NewGuid().ToString("N");
+            string traceId = Guid.NewGuid().ToString("N");
             LastTraceId = traceId;
 
-            var headers = message.Headers ?? new Headers();
+            Headers headers = message.Headers ?? new Headers();
             headers.Add("trace-id", traceId);
 
             return message with { Headers = headers };
@@ -321,7 +321,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
     {
         public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
         {
-            var headers = message.Headers ?? new Headers();
+            Headers headers = message.Headers ?? new Headers();
             headers.Add(headerKey, headerValue);
             return message with { Headers = headers };
         }
@@ -367,7 +367,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
             Interlocked.Increment(ref _commitCount);
-            foreach (var offset in offsets)
+            foreach (TopicPartitionOffset offset in offsets)
             {
                 _committedOffsets.Add(offset);
             }
@@ -382,7 +382,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
         {
-            var header = result.Headers.FirstOrDefault(h => h.Key == "trace-id");
+            Header header = result.Headers.FirstOrDefault(h => h.Key == "trace-id");
             if (header.Key is not null && !header.IsValueNull)
             {
                 _seenTraceIds.Add(header.GetValueAsString()!);

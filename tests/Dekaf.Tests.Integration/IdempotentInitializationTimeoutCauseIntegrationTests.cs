@@ -30,9 +30,9 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
         await using var cluster = new NoBrokerCluster();
         var stopwatch = Stopwatch.StartNew();
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
             {
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithBootstrapServers(cluster.BootstrapServers)
                     .WithIdempotence(true)
                     .WithAcks(Acks.All)
@@ -62,9 +62,9 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
         await using var cluster = new NoBrokerCluster(recoverOnRefresh: true);
         var stopwatch = Stopwatch.StartNew();
 
-        var exception = await Assert.That(async () =>
+        KafkaTimeoutException? exception = await Assert.That(async () =>
             {
-                await using var producer = await Kafka.CreateProducer<string, string>()
+                await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
                     .WithBootstrapServers(cluster.BootstrapServers)
                     .WithIdempotence(true)
                     .WithAcks(Acks.All)
@@ -123,7 +123,7 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
             {
                 while (true)
                 {
-                    var socket = await _listener.AcceptSocketAsync(_stop.Token);
+                    Socket socket = await _listener.AcceptSocketAsync(_stop.Token);
                     lock (_sockets)
                     {
                         _sockets.Add(socket);
@@ -144,14 +144,14 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
             try
             {
                 await using var stream = new NetworkStream(socket, ownsSocket: false);
-                var length = new byte[sizeof(int)];
+                byte[] length = new byte[sizeof(int)];
                 while (true)
                 {
                     await stream.ReadExactlyAsync(length, _stop.Token);
-                    var request = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
+                    byte[] request = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
                     await stream.ReadExactlyAsync(request, _stop.Token);
-                    var apiKey = BinaryPrimitives.ReadInt16BigEndian(request);
-                    var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+                    short apiKey = BinaryPrimitives.ReadInt16BigEndian(request);
+                    int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
 
                     if (apiKey == ApiVersionsKey)
                     {
@@ -244,7 +244,7 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
 
             writeBody(ref writer);
 
-            var frame = new byte[sizeof(int) + body.WrittenCount];
+            byte[] frame = new byte[sizeof(int) + body.WrittenCount];
             BinaryPrimitives.WriteInt32BigEndian(frame, body.WrittenCount);
             body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int)));
             return frame;
@@ -256,7 +256,7 @@ public sealed class IdempotentInitializationTimeoutCauseIntegrationTests
             _listener.Stop();
             lock (_sockets)
             {
-                foreach (var socket in _sockets)
+                foreach (Socket socket in _sockets)
                 {
                     socket.Dispose();
                 }

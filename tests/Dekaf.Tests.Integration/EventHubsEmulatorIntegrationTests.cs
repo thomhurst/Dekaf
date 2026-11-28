@@ -14,9 +14,9 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
     [Test]
     public async Task Producer_AuthenticatesAndProducesKeyedMessage()
     {
-        await using var producer = await CreateProducerAsync<string, string>("producer-auth");
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync<string, string>("producer-auth");
 
-        var result = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = EventHubsEmulatorContainer.ProducerTopic,
             Key = "producer-key",
@@ -36,7 +36,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             "consumer-key",
             "consumer-value");
 
-        await using var consumer = await CreateConsumerAsync<string, string>(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync<string, string>(
             "consumer-auth",
             EventHubsEmulatorContainer.ConsumerGroup);
         consumer.Subscribe(EventHubsEmulatorContainer.ConsumerTopic);
@@ -53,12 +53,12 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             "consumer-key",
             "consumer-value");
 
-        await using var consumer = await CreateConsumerAsync<string, string>(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync<string, string>(
             "consumer-manual-assignment",
             EventHubsEmulatorContainer.ConsumerGroup);
         AssignFromBeginning(consumer, EventHubsEmulatorContainer.ConsumerTopic);
 
-        var result = await ConsumeOneAsync(consumer);
+        ConsumeResult<string, string> result = await ConsumeOneAsync(consumer);
 
         await Assert.That(result.Topic).IsEqualTo(EventHubsEmulatorContainer.ConsumerTopic);
         await Assert.That(result.Key).IsEqualTo("consumer-key");
@@ -68,11 +68,11 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
     [Test]
     public async Task RoundTrip_PreservesNullKeyValueAndHeaders()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("content-type", "application/deleted")
             .Add("trace-id", "eventhubs-emulator");
 
-        await using (var producer = await Kafka.CreateProducer<string?, string?>()
+        await using (IKafkaProducer<string?, string?> producer = await Kafka.CreateProducer<string?, string?>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId("eventhubs-null-producer")
             .WithSaslPlain(EventHubsEmulatorContainer.SaslUsername, emulator.SaslPassword)
@@ -91,7 +91,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             }, CancellationToken.None);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string?, string?>()
+        await using IKafkaConsumer<string?, string?> consumer = await Kafka.CreateConsumer<string?, string?>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId("eventhubs-null-consumer")
             .WithGroupId(EventHubsEmulatorContainer.RoundTripGroup)
@@ -103,7 +103,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             .BuildAsync();
         AssignFromBeginning(consumer, EventHubsEmulatorContainer.RoundTripTopic);
 
-        var result = await ConsumeOneAsync(consumer);
+        ConsumeResult<string?, string?> result = await ConsumeOneAsync(consumer);
 
         await Assert.That(result.Key).IsNull();
         await Assert.That(result.Value).IsNull();
@@ -120,7 +120,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         await ProduceAsync(EventHubsEmulatorContainer.OffsetTopic, "offset-key-2", "offset-value-2", partition: 0);
 
         ConsumeResult<string, string> first;
-        await using (var consumer = await CreateConsumerAsync<string, string>(
+        await using (IKafkaConsumer<string, string> consumer = await CreateConsumerAsync<string, string>(
             "offset-consumer-1",
             EventHubsEmulatorContainer.OffsetGroup,
             OffsetCommitMode.Manual))
@@ -133,20 +133,20 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             ]);
         }
 
-        await using var resumedConsumer = await CreateConsumerAsync<string, string>(
+        await using IKafkaConsumer<string, string> resumedConsumer = await CreateConsumerAsync<string, string>(
             "offset-consumer-2",
             EventHubsEmulatorContainer.OffsetGroup,
             OffsetCommitMode.Manual);
         var topicPartition = new TopicPartition(EventHubsEmulatorContainer.OffsetTopic, 0);
         resumedConsumer.Assign(topicPartition);
-        var committedOffset = await resumedConsumer.GetCommittedOffsetAsync(topicPartition);
+        long? committedOffset = await resumedConsumer.GetCommittedOffsetAsync(topicPartition);
         await Assert.That(committedOffset).IsEqualTo(first.Offset + 1);
         resumedConsumer.Seek(new TopicPartitionOffset(
             topicPartition.Topic,
             topicPartition.Partition,
             committedOffset!.Value));
 
-        var resumed = await ConsumeOneAsync(resumedConsumer);
+        ConsumeResult<string, string> resumed = await ConsumeOneAsync(resumedConsumer);
 
         await Assert.That(resumed.Offset).IsEqualTo(first.Offset + 1);
         await Assert.That(resumed.Key).IsEqualTo("offset-key-2");
@@ -157,7 +157,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
     public async Task BatchedProduction_ConsumesEveryMessageExactlyOnce()
     {
         const int messageCount = 50;
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId("eventhubs-batch-producer")
             .WithSaslPlain(EventHubsEmulatorContainer.SaslUsername, emulator.SaslPassword)
@@ -167,7 +167,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
             .BuildAsync();
 
         var produces = new Task<RecordMetadata>[messageCount];
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produces[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -179,14 +179,14 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
 
         await Task.WhenAll(produces);
 
-        await using var consumer = await CreateConsumerAsync<string, string>(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync<string, string>(
             "batch-consumer",
             EventHubsEmulatorContainer.BatchGroup);
         AssignFromBeginning(consumer, EventHubsEmulatorContainer.BatchTopic);
 
         var values = new HashSet<string>(StringComparer.Ordinal);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var result in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(timeout.Token))
         {
             await Assert.That(values.Add(result.Value)).IsTrue();
             if (values.Count == messageCount)
@@ -196,7 +196,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         }
 
         await Assert.That(values.Count).IsEqualTo(messageCount);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(values).Contains($"batch-value-{i}");
         }
@@ -206,7 +206,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
     [Timeout(30_000)]
     public async Task CancellationAndDisposal_CompletePromptly(CancellationToken testCancellation)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(emulator.BootstrapServers)
             .WithClientId("eventhubs-lifecycle-consumer")
             .WithSaslPlain(EventHubsEmulatorContainer.SaslUsername, emulator.SaslPassword)
@@ -218,7 +218,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(testCancellation);
         cancellation.CancelAfter(TimeSpan.FromMilliseconds(250));
-        await using var records = consumer.ConsumeAsync(cancellation.Token)
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cancellation.Token)
             .GetAsyncEnumerator(CancellationToken.None);
 
         // The lifecycle topic is empty, so the only way out of MoveNextAsync is the cancellation.
@@ -244,7 +244,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
 
     private async Task ProduceAsync(string topic, string key, string value, int? partition = null)
     {
-        await using var producer = await CreateProducerAsync<string, string>($"producer-{topic}");
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync<string, string>($"producer-{topic}");
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -285,7 +285,7 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         IKafkaConsumer<TKey, TValue> consumer)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ConsumeResult<TKey, TValue>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(result).IsNotNull();
         return result!.Value;
     }
@@ -295,13 +295,13 @@ public sealed class EventHubsEmulatorIntegrationTests(EventHubsEmulatorContainer
         string topic)
     {
         var partitions = new TopicPartition[EventHubsEmulatorContainer.PartitionCount];
-        for (var partition = 0; partition < partitions.Length; partition++)
+        for (int partition = 0; partition < partitions.Length; partition++)
         {
             partitions[partition] = new TopicPartition(topic, partition);
         }
 
         consumer.Assign(partitions);
-        for (var partition = 0; partition < partitions.Length; partition++)
+        for (int partition = 0; partition < partitions.Length; partition++)
         {
             consumer.Seek(new TopicPartitionOffset(topic, partition, 0));
         }

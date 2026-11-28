@@ -22,8 +22,8 @@ public class NetworkPartitionKafkaContainer : KafkaTestContainer
     /// </summary>
     public async Task PauseAsync()
     {
-        var client = GetDockerClient();
-        var containerId = GetContainerId();
+        DockerClient client = GetDockerClient();
+        string containerId = GetContainerId();
         await client.Containers.PauseContainerAsync(containerId).ConfigureAwait(false);
     }
 
@@ -32,8 +32,8 @@ public class NetworkPartitionKafkaContainer : KafkaTestContainer
     /// </summary>
     public async Task UnpauseAsync()
     {
-        var client = GetDockerClient();
-        var containerId = GetContainerId();
+        DockerClient client = GetDockerClient();
+        string containerId = GetContainerId();
         await client.Containers.UnpauseContainerAsync(containerId).ConfigureAwait(false);
     }
 
@@ -59,7 +59,7 @@ public class NetworkPartitionKafkaContainer : KafkaTestContainer
 
     private string GetContainerId()
     {
-        var container = ContainerInstance
+        Testcontainers.Kafka.KafkaContainer container = ContainerInstance
             ?? throw new InvalidOperationException("Container has not been initialized. Call InitializeAsync() first.");
 
         return container.Id;

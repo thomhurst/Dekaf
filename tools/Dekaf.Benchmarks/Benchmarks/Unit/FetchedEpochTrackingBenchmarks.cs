@@ -36,7 +36,7 @@ public class FetchedEpochTrackingBenchmarks
     {
         var templates = new List<(FetchRequestPartition, TopicPartition)>(PartitionCount);
         var assignment = new TopicPartitionOffset[PartitionCount];
-        for (var partition = 0; partition < PartitionCount; partition++)
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             var topicPartition = new TopicPartition(Topic, partition);
             _partitions[partition] = topicPartition;
@@ -79,7 +79,7 @@ public class FetchedEpochTrackingBenchmarks
     [Benchmark(OperationsPerInvoke = PartitionCount)]
     public int BuildFetchRequestAheadOfConsumedPosition()
     {
-        var topics = KafkaConsumer<string, string>.BuildFetchResult(
+        List<FetchRequestTopic> topics = KafkaConsumer<string, string>.BuildFetchResult(
             _templates,
             _fetchPositions,
             lastConsumedLeaderEpochs: _lastConsumedLeaderEpochs,
@@ -98,8 +98,8 @@ public class FetchedEpochTrackingBenchmarks
     public long AdvancePrefetchPositions()
     {
         // One published response per partition: the position and its epoch move together.
-        var nextOffset = ++_nextOffset;
-        for (var partition = 0; partition < PartitionCount; partition++)
+        long nextOffset = ++_nextOffset;
+        for (int partition = 0; partition < PartitionCount; partition++)
         {
             _consumer.UpdateFetchPositionsFromPrefetch(_partitions[partition], nextOffset, 6, _fetchBufferEpoch);
         }

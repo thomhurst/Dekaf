@@ -17,16 +17,16 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ProducerInterceptor_OnSendThrows_MessageStillProduced()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var throwingInterceptor = new ThrowingProducerInterceptor();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(throwingInterceptor)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key-1",
@@ -36,7 +36,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify the message actually arrived by consuming it
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -45,7 +45,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key-1");
@@ -55,11 +55,11 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ConsumerInterceptor_OnConsumeThrows_MessageStillDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var throwingInterceptor = new ThrowingConsumerInterceptor();
 
         // Produce a message normally (no interceptor on producer)
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -72,7 +72,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         }, CancellationToken.None);
 
         // Consume with a throwing interceptor
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -82,7 +82,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key-1");
@@ -92,12 +92,12 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ProducerInterceptor_MultipleWithOneThrowingInMiddle_OtherInterceptorsStillExecute()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var trackingBefore = new TrackingProducerInterceptor("before");
         var throwingInterceptor = new ThrowingProducerInterceptor();
         var trackingAfter = new TrackingProducerInterceptor("after");
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(trackingBefore)
             .AddInterceptor(throwingInterceptor)
@@ -120,7 +120,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(trackingAfter.SendCount).IsEqualTo(1);
 
         // Verify message was still produced
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -129,7 +129,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("value-1");
@@ -138,13 +138,13 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ConsumerInterceptor_MultipleWithOneThrowingInMiddle_OtherInterceptorsStillExecute()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var trackingBefore = new TrackingConsumerInterceptor("before");
         var throwingInterceptor = new ThrowingConsumerInterceptor();
         var trackingAfter = new TrackingConsumerInterceptor("after");
 
         // Produce a message normally
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -157,7 +157,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         }, CancellationToken.None);
 
         // Consume with tracking + throwing + tracking interceptors
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -169,7 +169,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key-1");
@@ -183,11 +183,11 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ProducerInterceptor_ThrowingDoesNotAffectSubsequentMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var throwingInterceptor = new ThrowingProducerInterceptor();
         var trackingInterceptor = new TrackingProducerInterceptor("tracker");
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .AddInterceptor(throwingInterceptor)
             .AddInterceptor(trackingInterceptor)
@@ -195,9 +195,9 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
             .BuildAsync();
 
         const int messageCount = 5;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
@@ -211,7 +211,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(trackingInterceptor.SendCount).IsEqualTo(messageCount);
 
         // Verify all messages were produced by consuming them
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -222,7 +222,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= messageCount)
@@ -233,7 +233,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
 
         await Assert.That(consumed).Count().IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(consumed[i].Value).IsEqualTo($"value-{i}");
         }
@@ -242,18 +242,18 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task ConsumerInterceptor_ThrowingDoesNotAffectSubsequentMessages()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         var throwingInterceptor = new ThrowingConsumerInterceptor();
         var trackingInterceptor = new TrackingConsumerInterceptor("tracker");
 
         // Produce multiple messages normally
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 5;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -264,7 +264,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         }
 
         // Consume with throwing + tracking interceptors
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -277,7 +277,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= messageCount)
@@ -291,7 +291,7 @@ public sealed class InterceptorExceptionTests(KafkaTestContainer kafka) : KafkaI
         // All messages should have been tracked despite the throwing interceptor
         await Assert.That(trackingInterceptor.ConsumeCount).IsEqualTo(messageCount);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await Assert.That(consumed[i].Value).IsEqualTo($"value-{i}");
         }

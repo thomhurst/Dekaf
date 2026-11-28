@@ -29,7 +29,7 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
             valid + "-extra",
             valid
         ];
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         var activities = new ConcurrentBag<Activity>();
         using var listener = new ActivityListener
         {
@@ -47,12 +47,12 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
         ActivitySource.AddActivityListener(listener);
 
         // An independent producer preserves malformed headers instead of injecting Dekaf tracing.
-        using var producer = new ConfluentKafka.ProducerBuilder<string, string>(new ConfluentKafka.ProducerConfig
+        using ConfluentKafka.IProducer<string, string> producer = new ConfluentKafka.ProducerBuilder<string, string>(new ConfluentKafka.ProducerConfig
         {
             BootstrapServers = KafkaContainer.BootstrapServers,
             Acks = ConfluentKafka.Acks.All
         }).Build();
-        for (var index = 0; index < traceparents.Length; index++)
+        for (int index = 0; index < traceparents.Length; index++)
         {
             await producer.ProduceAsync(topic, new ConfluentKafka.Message<string, string>
             {
@@ -67,8 +67,8 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
         }
 
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"trace-validation-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -79,7 +79,7 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         if (streaming)
         {
-            await foreach (var record in consumer.ConsumeAsync(cancellation.Token))
+            await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cancellation.Token))
             {
                 received.Add(record.Value);
                 if (received.Count == traceparents.Length)
@@ -90,23 +90,23 @@ public sealed class MalformedTraceContextConsumerTests(KafkaTestContainer kafka)
         }
         else
         {
-            for (var index = 0; index < traceparents.Length; index++)
+            for (int index = 0; index < traceparents.Length; index++)
             {
-                var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+                ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
                 await Assert.That(record).IsNotNull();
                 received.Add(record!.Value.Value);
             }
         }
 
         await Assert.That(received.Count).IsEqualTo(traceparents.Length);
-        for (var index = 0; index < received.Count; index++)
+        for (int index = 0; index < received.Count; index++)
         {
             await Assert.That(received[index]).IsEqualTo($"record-{index}");
         }
 
         await Assert.That(logs.Entries.Any(entry => entry.Message.StartsWith("Record parsing error", StringComparison.Ordinal))).IsFalse();
         await Assert.That(activities.Count).IsEqualTo(traceparents.Length);
-        var linked = activities.SelectMany(static activity => activity.Links).ToArray();
+        ActivityLink[] linked = activities.SelectMany(static activity => activity.Links).ToArray();
         await Assert.That(linked.Length).IsEqualTo(1);
         await Assert.That(linked[0].Context.TraceId.ToHexString()).IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
         await Assert.That(linked[0].Context.TraceState).IsEqualTo("vendor=value");

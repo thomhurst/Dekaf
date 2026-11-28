@@ -13,11 +13,11 @@ public sealed class PartitionedStopTimeoutIntegrationTests(KafkaTestContainer ka
     [Arguments(PartitionStopPolicy.Drain)]
     public async Task Shutdown_BoundsBlockedCallbackAndCancelsEveryPartition(PartitionStopPolicy policy)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .BuildAsync();
-        await using var consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>()
+        await using IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = await Kafka.CreateConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithKeyDeserializer(Serializers.RawBytes)
             .WithValueDeserializer(Serializers.RawBytes)
@@ -26,7 +26,7 @@ public sealed class PartitionedStopTimeoutIntegrationTests(KafkaTestContainer ka
             .WithQueuedMinMessages(1)
             .BuildAsync();
         consumer.Partitions.Assign(new TopicPartition(topic, 0), new TopicPartition(topic, 1));
-        for (var partition = 0; partition < 2; partition++)
+        for (int partition = 0; partition < 2; partition++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -40,17 +40,17 @@ public sealed class PartitionedStopTimeoutIntegrationTests(KafkaTestContainer ka
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var stop = new CancellationTokenSource();
         using var releaseCallback = new ManualResetEventSlim();
-        var started = new[] { NewSignal(), NewSignal() };
-        var cancelled = new[] { NewSignal(), NewSignal() };
-        var exited = new[] { NewSignal(), NewSignal() };
-        var verified = new[] { NewSignal(), NewSignal() };
-        var releaseHandler = NewSignal();
-        var running = consumer.RunPartitionedAsync(async (_, message, token) =>
+        TaskCompletionSource[] started = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource[] cancelled = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource[] exited = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource[] verified = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource releaseHandler = NewSignal();
+        Task running = consumer.RunPartitionedAsync(async (_, message, token) =>
         {
-            var partition = message.Partition;
+            int partition = message.Partition;
             try
             {
-                using var registration = token.Register(() =>
+                using CancellationTokenRegistration registration = token.Register(() =>
                 {
                     cancelled[partition].TrySetResult();
                     if (partition == 0)

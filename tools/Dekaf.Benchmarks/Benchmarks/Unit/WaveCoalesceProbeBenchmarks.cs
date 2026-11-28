@@ -33,7 +33,7 @@ public class WaveCoalesceProbeBenchmarks
     [Benchmark]
     public bool ProbeFirst()
     {
-        if (!_channel.Reader.TryRead(out var item))
+        if (!_channel.Reader.TryRead(out int item))
         {
             return false;
         }

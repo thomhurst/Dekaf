@@ -12,10 +12,10 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
     [Test]
     public async Task FilteredRecord_AdvancesPositionAndManualCommit()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"record-filter-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"record-filter-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -25,10 +25,10 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         await ProduceAsync(producer, topic, "keep", "after-commit");
 
         var filter = new RouteHeaderFilter();
-        await using (var first = await CreateConsumerAsync(topic, groupId, filter))
+        await using (IKafkaConsumer<string, string> first = await CreateConsumerAsync(topic, groupId, filter))
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var result = await first.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+            ConsumeResult<string, string>? result = await first.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
 
             await Assert.That(result).IsNotNull();
             await Assert.That(result!.Value.Offset).IsEqualTo(1L);
@@ -42,9 +42,9 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
                 .IsEqualTo(2L);
         }
 
-        await using var second = await CreateConsumerAsync(topic, groupId, new RouteHeaderFilter());
+        await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(topic, groupId, new RouteHeaderFilter());
         using var secondTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var afterCommit = await second.ConsumeOneAsync(TimeSpan.FromSeconds(30), secondTimeout.Token);
+        ConsumeResult<string, string>? afterCommit = await second.ConsumeOneAsync(TimeSpan.FromSeconds(30), secondTimeout.Token);
 
         await Assert.That(afterCommit).IsNotNull();
         await Assert.That(afterCommit!.Value.Offset).IsEqualTo(2L);
@@ -54,10 +54,10 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
     [Test]
     public async Task FilteredRecord_AdvancesAutomaticCommit()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"record-filter-auto-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"record-filter-auto-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -65,7 +65,7 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         await ProduceAsync(producer, topic, "drop", "filtered");
         await ProduceAsync(producer, topic, "keep", "delivered");
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -78,7 +78,7 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         consumer.Subscribe(topic);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var delivered = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ConsumeResult<string, string>? delivered = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(delivered).IsNotNull();
         await Assert.That(delivered!.Value.Offset).IsEqualTo(1L);
 
@@ -105,9 +105,9 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
     [Test]
     public async Task RunPartitionedAsync_FilterSkipsBeforePartitionDelivery()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -116,17 +116,17 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         await ProduceAsync(producer, topic, "keep", "delivered");
 
         var filter = new RouteHeaderFilter();
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             topic,
             $"record-filter-partitioned-{Guid.NewGuid():N}",
             filter);
         var deliveredOffsets = new ConcurrentQueue<long>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        var run = consumer.RunPartitionedAsync(
+        Task run = consumer.RunPartitionedAsync(
             async (context, cancellationToken) =>
             {
-                await foreach (var message in context.Messages.WithCancellation(cancellationToken))
+                await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(cancellationToken))
                 {
                     deliveredOffsets.Enqueue(message.Offset);
                     context.MarkProcessed(message);
@@ -153,7 +153,7 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         string groupId,
         IConsumerRecordFilter filter)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -190,10 +190,10 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
         public bool ShouldDeserialize(scoped in ConsumerRecordFilterContext context)
         {
             Interlocked.Increment(ref _callCount);
-            var headers = context.Headers;
-            for (var i = headers.Length - 1; i >= 0; i--)
+            ReadOnlySpan<Header> headers = context.Headers;
+            for (int i = headers.Length - 1; i >= 0; i--)
             {
-                ref readonly var header = ref headers[i];
+                ref readonly Header header = ref headers[i];
                 if (header.Key == "route")
                 {
                     return !header.IsValueNull && header.Value.Span.SequenceEqual("keep"u8);

@@ -12,8 +12,8 @@ public sealed class ProducerFlushCancellationTests(ProducerHealthKafkaContainer 
     [Timeout(90_000)]
     public async Task CancelPendingFlush_PreservesOtherWaiterAndDeliversEveryRecord(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync();
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await kafka.CreateTestTopicAsync();
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLinger(TimeSpan.Zero)
@@ -27,12 +27,12 @@ public sealed class ProducerFlushCancellationTests(ProducerHealthKafkaContainer 
         try
         {
             // Cached metadata allows append while the paused broker cannot acknowledge delivery.
-            for (var index = 0; index < 10; index++)
+            for (int index = 0; index < 10; index++)
             {
                 await producer.FireAsync(topic, $"key-{index}", $"value-{index}");
             }
 
-            var cancelledFlush = producer.FlushAsync(flushCancellation.Token).AsTask();
+            Task cancelledFlush = producer.FlushAsync(flushCancellation.Token).AsTask();
             survivingFlush = producer.FlushAsync(cancellationToken).AsTask();
             await Assert.That(cancelledFlush.IsCompleted).IsFalse();
             await Assert.That(survivingFlush.IsCompleted).IsFalse();
@@ -51,7 +51,7 @@ public sealed class ProducerFlushCancellationTests(ProducerHealthKafkaContainer 
             }
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .BuildAsync(cancellationToken);
@@ -59,17 +59,17 @@ public sealed class ProducerFlushCancellationTests(ProducerHealthKafkaContainer 
         var received = new Dictionary<string, string>();
         while (received.Count < 11)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken);
             await Assert.That(record).IsNotNull();
             received.Add(record!.Value.Key!, record.Value.Value);
         }
 
-        for (var index = 0; index < 10; index++)
+        for (int index = 0; index < 10; index++)
         {
             await Assert.That(received[$"key-{index}"]).IsEqualTo($"value-{index}");
         }
 
-        var offsets = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cancellationToken);
+        WatermarkOffsets offsets = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cancellationToken);
         await Assert.That(offsets.High).IsEqualTo(11L);
     }
 }

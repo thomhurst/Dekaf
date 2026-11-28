@@ -28,15 +28,15 @@ internal static class ProducerWorkload
         ThroughputTracker throughput, LatencyTracker latency, bool awaitDelivery,
         CancellationToken token, CancellationToken deliveryToken)
     {
-        var value = new string('x', options.MessageSizeBytes);
-        var index = 0L;
+        string value = new string('x', options.MessageSizeBytes);
+        long index = 0L;
         while (!token.IsCancellationRequested)
         {
             try
             {
                 if (awaitDelivery)
                 {
-                    var started = Stopwatch.GetTimestamp();
+                    long started = Stopwatch.GetTimestamp();
                     await producer.ProduceAsync(options.Topic, StressTestHelpers.GetKey(index), value, deliveryToken).ConfigureAwait(false);
                     latency.RecordTicks(Stopwatch.GetTimestamp() - started);
                 }
@@ -92,8 +92,8 @@ internal static class ProducerWorkload
         ThroughputTracker throughput, LatencyTracker latency, bool awaitDelivery,
         CancellationToken token, CancellationToken deliveryToken)
     {
-        var value = new string('x', options.MessageSizeBytes);
-        var index = 0L;
+        string value = new string('x', options.MessageSizeBytes);
+        long index = 0L;
         while (!token.IsCancellationRequested)
         {
             try
@@ -105,7 +105,7 @@ internal static class ProducerWorkload
                 };
                 if (awaitDelivery)
                 {
-                    var started = Stopwatch.GetTimestamp();
+                    long started = Stopwatch.GetTimestamp();
                     await producer.ProduceAsync(options.Topic, message, deliveryToken).ConfigureAwait(false);
                     latency.RecordTicks(Stopwatch.GetTimestamp() - started);
                 }
@@ -158,14 +158,14 @@ internal static class ProducerWorkload
         throughput.Start();
         // Tests control only ingress expiry; measurements and delivery deadlines
         // retain their real clocks. Normal runs use the system monotonic clock.
-        var stopIngress = StopIngressAsync(ingress, duration, ingressTimeProvider ?? TimeProvider.System);
-        using var watchdog = options.ProgressWatchdog.Track(throughput, client, scenario, captureProducerDiagnostics);
-        var sampler = StressTestHelpers.RunSamplerAsync(throughput, sampling.Token);
-        var resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
+        Task stopIngress = StopIngressAsync(ingress, duration, ingressTimeProvider ?? TimeProvider.System);
+        using IDisposable watchdog = options.ProgressWatchdog.Track(throughput, client, scenario, captureProducerDiagnostics);
+        Task sampler = StressTestHelpers.RunSamplerAsync(throughput, sampling.Token);
+        Task resources = StressTestHelpers.RunResourceMonitorAsync(sampling.Token);
         // Report from a timer so slow or stalled admission still emits throughput updates.
         var progress = new PeriodicProgressReporter(throughput);
-        var reporting = StressTestHelpers.RunPeriodicAsync(TimeSpan.FromSeconds(10), progress.RecordMessage, sampling.Token);
-        var producing = produce(ingress.Token, delivery.Token);
+        Task reporting = StressTestHelpers.RunPeriodicAsync(TimeSpan.FromSeconds(10), progress.RecordMessage, sampling.Token);
+        Task producing = produce(ingress.Token, delivery.Token);
         double workloadSeconds;
         try
         {
@@ -180,7 +180,7 @@ internal static class ProducerWorkload
             }
 
             workloadSeconds = throughput.Elapsed.TotalSeconds;
-            var drainStarted = Stopwatch.GetTimestamp();
+            long drainStarted = Stopwatch.GetTimestamp();
             delivery.CancelAfter(drainTimeout);
             try
             {
@@ -205,7 +205,7 @@ internal static class ProducerWorkload
 
             Task FlushRemainingAsync()
             {
-                var remaining = drainTimeout - Stopwatch.GetElapsedTime(drainStarted);
+                TimeSpan remaining = drainTimeout - Stopwatch.GetElapsedTime(drainStarted);
                 if (remaining <= TimeSpan.Zero)
                 {
                     delivery.Cancel();
@@ -241,18 +241,18 @@ internal static class ProducerWorkload
     // elapsed monotonic clock instead of counting an early timer as full workload warmup.
     internal static async Task StopIngressAsync(CancellationTokenSource ingress, TimeSpan duration, TimeProvider timeProvider)
     {
-        var started = timeProvider.GetTimestamp();
+        long started = timeProvider.GetTimestamp();
         try
         {
             while (!ingress.IsCancellationRequested)
             {
-                var remaining = duration - timeProvider.GetElapsedTime(started);
+                TimeSpan remaining = duration - timeProvider.GetElapsedTime(started);
                 if (remaining <= TimeSpan.Zero)
                 {
                     break;
                 }
 
-                var delay = remaining < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : remaining;
+                TimeSpan delay = remaining < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : remaining;
                 await Task.Delay(delay, timeProvider, ingress.Token).ConfigureAwait(false);
             }
 

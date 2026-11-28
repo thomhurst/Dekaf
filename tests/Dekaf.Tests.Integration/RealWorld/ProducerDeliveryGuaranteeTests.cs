@@ -14,15 +14,15 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task AcksAll_AllReplicasAcknowledge_MessageDurable()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "durable-key",
@@ -33,14 +33,14 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify message is readable
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
         consumer.Assign(new TopicPartition(topic, metadata.Partition));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("durable-value");
@@ -49,14 +49,14 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task AcksNone_FireAndForget_MessageDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Acks.None is fire-and-forget: the broker sends no ack and the producer cannot
         // retry, so a message sent before the partition leader is fully ready is silently
         // lost — the root cause of this test's intermittent "message not delivered" flake.
         // Durably warm up the partition first (a separate Acks.All producer retries until
         // the leader accepts) so the fire-and-forget send below reliably lands.
-        await using (var warmupProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> warmupProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -70,7 +70,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
             }, CancellationToken.None);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.None)
             .WithIdempotence(false)
@@ -88,7 +88,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await producer.FlushWithTimeoutAsync();
 
         // Message should still be there (single broker, no failure)
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -110,16 +110,16 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task Flush_UnderLoad_AllMessagesDelivered()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMilliseconds(50)) // Aggregate messages
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 500;
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -133,7 +133,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await producer.FlushWithTimeoutAsync();
 
         // Verify all messages were delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -143,7 +143,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= messageCount)
@@ -158,18 +158,18 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task SendWithCallback_AllCallbacksInvoked()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         const int messageCount = 20;
         var callbackResults = new ConcurrentBag<(RecordMetadata Metadata, Exception? Error)>();
-        var callbackCount = 0;
+        int callbackCount = 0;
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.FireAsync(new ProducerMessage<string, string>
             {
@@ -196,7 +196,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await Assert.That(callbackResults.Count).IsEqualTo(messageCount);
 
         // All callbacks should have succeeded (no errors)
-        foreach (var (metadata, error) in callbackResults)
+        foreach ((RecordMetadata metadata, Exception? error) in callbackResults)
         {
             await Assert.That(error).IsNull();
             await Assert.That(metadata.Topic).IsEqualTo(topic);
@@ -207,15 +207,15 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task MultipleFlush_NoDoubleCounting()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Batch 1
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -228,7 +228,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await producer.FlushWithTimeoutAsync();
 
         // Batch 2
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -244,7 +244,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         await producer.FlushWithTimeoutAsync();
 
         // Should have exactly 20 messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -254,7 +254,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 20)
@@ -271,16 +271,16 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Arguments(0)]
     public async Task DisposeFlushesInFlight_NoMessageLoss(int closeTimeoutMs)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         // Use a producer that will be disposed with in-flight messages
-        await using (var producer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLinger(TimeSpan.FromMinutes(1))
             .WithCloseTimeout(TimeSpan.FromMilliseconds(closeTimeoutMs))
             .BuildAsync())
         {
-            for (var i = 0; i < 30; i++)
+            for (int i = 0; i < 30; i++)
             {
                 await producer.FireAsync(new ProducerMessage<string, string>
                 {
@@ -293,7 +293,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         }
 
         // Verify messages arrived
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -303,7 +303,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 30)
@@ -318,17 +318,17 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ProduceToMultipleTopics_AllTopicsGetMessages()
     {
-        var topic1 = await KafkaContainer.CreateTestTopicAsync();
-        var topic2 = await KafkaContainer.CreateTestTopicAsync();
-        var topic3 = await KafkaContainer.CreateTestTopicAsync();
+        string topic1 = await KafkaContainer.CreateTestTopicAsync();
+        string topic2 = await KafkaContainer.CreateTestTopicAsync();
+        string topic3 = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to all three topics
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -351,9 +351,9 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
         }
 
         // Verify each topic
-        foreach (var (topic, prefix) in new[] { (topic1, "t1"), (topic2, "t2"), (topic3, "t3") })
+        foreach ((string? topic, string? prefix) in new[] { (topic1, "t1"), (topic2, "t2"), (topic3, "t3") })
         {
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
@@ -363,7 +363,7 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
             var messages = new List<ConsumeResult<string, string>>();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-            await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+            await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
             {
                 messages.Add(msg);
                 if (messages.Count >= 10)
@@ -380,14 +380,14 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
     [Test]
     public async Task ProduceWithTimestamp_TimestampPreserved()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
 
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -397,19 +397,19 @@ public sealed class ProducerDeliveryGuaranteeTests(KafkaTestContainer kafka) : K
             Timestamp = timestamp
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
 
         consumer.Assign(new TopicPartition(topic, 0));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
 
         await Assert.That(result).IsNotNull();
         // Kafka stores timestamps at millisecond precision
-        var expectedMs = timestamp.ToUnixTimeMilliseconds();
-        var actualMs = result!.Value.Timestamp.ToUnixTimeMilliseconds();
+        long expectedMs = timestamp.ToUnixTimeMilliseconds();
+        long actualMs = result!.Value.Timestamp.ToUnixTimeMilliseconds();
         await Assert.That(actualMs).IsEqualTo(expectedMs);
     }
 }

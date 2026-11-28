@@ -23,11 +23,11 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
     [Test]
     public async Task Transaction_FencedByNewerProducer_AllOperationsFailFatalAndWritesStayInvisible()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-fence-{Guid.NewGuid():N}";
-        var consumerGroupId = $"txn-fence-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-fence-{Guid.NewGuid():N}";
+        string consumerGroupId = $"txn-fence-group-{Guid.NewGuid():N}";
 
-        await using var producer1 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer1 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -36,7 +36,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
 
         await producer1.InitTransactionsAsync();
 
-        await using var txn1 = producer1.BeginTransaction();
+        await using ITransaction<string, string> txn1 = producer1.BeginTransaction();
 
         // Produce and await delivery so AddPartitionsToTxn + Produce complete with the current
         // epoch. This makes the fence below observable only on EndTxn — a deterministic path.
@@ -48,7 +48,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
         }, CancellationToken.None);
 
         // A second producer with the same transactional id bumps the epoch, fencing producer1.
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -78,14 +78,14 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
         await AssertFencedAsync(() => txn1.AbortAsync().AsTask(), txnId);
         await AssertFencedAsync(() => producer1.InitTransactionsAsync().AsTask(), txnId);
 
-        var beginException = await Assert.That(() => producer1.BeginTransaction())
+        FatalTransactionException? beginException = await Assert.That(() => producer1.BeginTransaction())
             .Throws<FatalTransactionException>();
 
         await Assert.That(beginException!.ErrorCode).IsEqualTo(ErrorCode.ProducerFenced);
         await Assert.That(beginException.TransactionalId).IsEqualTo(txnId);
 
         // The replacement producer remains healthy and can commit with the newer epoch.
-        await using (var txn2 = producer2.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer2.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -96,7 +96,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
             await txn2.CommitAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-fence-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -107,14 +107,14 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var visible = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
+        ConsumeResult<string, string>? visible = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
 
         await Assert.That(visible).IsNotNull();
-        var visibleMessage = visible!.Value;
+        ConsumeResult<string, string> visibleMessage = visible!.Value;
         await Assert.That(visibleMessage.Key).IsEqualTo("replacement-key");
         await Assert.That(visibleMessage.Value).IsEqualTo("replacement-value");
 
-        var unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
+        ConsumeResult<string, string>? unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), cts.Token);
         await Assert.That(unexpected).IsNull();
     }
 
@@ -127,10 +127,10 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
     [Test]
     public async Task Transaction_FencedProducerProduces_FailsPromptlyAndCommitIsRefused()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-fence-produce-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-fence-produce-{Guid.NewGuid():N}";
 
-        await using var producer1 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer1 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -139,7 +139,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
 
         await producer1.InitTransactionsAsync();
 
-        await using var txn1 = producer1.BeginTransaction();
+        await using ITransaction<string, string> txn1 = producer1.BeginTransaction();
 
         // Enroll the partition and put producer1's current epoch on it before the fence.
         await txn1.ProduceAsync(new ProducerMessage<string, string>
@@ -150,7 +150,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
             Value = "before-fence"
         }, CancellationToken.None);
 
-        await using var producer2 = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer2 = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -162,7 +162,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
         // The default delivery timeout is two minutes; the old behaviour retried the fenced
         // stamp for that long. A prompt failure answers well inside this bound.
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var produceException = await Assert.That(() => txn1.ProduceAsync(new ProducerMessage<string, string>
+        KafkaException? produceException = await Assert.That(() => txn1.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Partition = 0,
@@ -187,7 +187,7 @@ public class TransactionErrorHandlingTests(KafkaTestContainer kafka) : Transacti
 
     private static async Task AssertFencedAsync(Func<Task> action, string transactionalId)
     {
-        var exception = await Assert.That(action).Throws<FatalTransactionException>();
+        FatalTransactionException? exception = await Assert.That(action).Throws<FatalTransactionException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.ProducerFenced);
         await Assert.That(exception.TransactionalId).IsEqualTo(transactionalId);

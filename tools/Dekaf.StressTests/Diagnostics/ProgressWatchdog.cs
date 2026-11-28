@@ -48,7 +48,7 @@ internal sealed class StallDetector
             return StallAction.None;
         }
 
-        var stalledFor = now - _lastProgressAt;
+        TimeSpan stalledFor = now - _lastProgressAt;
         if (stalledFor >= _exitAfter && !_exited)
         {
             if (!_captured)
@@ -168,7 +168,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
             var detector = new StallDetector(_captureAfter, _exitAfter);
             detector.Reset(throughput.MessageCount, _clock.Elapsed);
-            var registrationId = ++_nextRegistrationId;
+            long registrationId = ++_nextRegistrationId;
             _activeRun = new ActiveRun(
                 registrationId,
                 throughput,
@@ -241,8 +241,8 @@ internal sealed class ProgressWatchdog : IDisposable
                 continue;
             }
 
-            var now = _clock.Elapsed;
-            var action = activeRun.Detector.Observe(activeRun.Throughput.MessageCount, now);
+            TimeSpan now = _clock.Elapsed;
+            StallAction action = activeRun.Detector.Observe(activeRun.Throughput.MessageCount, now);
             if (action == StallAction.None || !IsCurrent(activeRun.RegistrationId))
             {
                 continue;
@@ -289,10 +289,10 @@ internal sealed class ProgressWatchdog : IDisposable
 
     private void CaptureDiagnostics(ActiveRun activeRun, StallAction action, TimeSpan stalledFor)
     {
-        var capturedAt = DateTimeOffset.UtcNow;
-        var sequence = Interlocked.Increment(ref _captureSequence);
-        var kind = action == StallAction.CaptureAndExit ? "fatal" : "stall";
-        var prefix = Path.Combine(
+        DateTimeOffset capturedAt = DateTimeOffset.UtcNow;
+        int sequence = Interlocked.Increment(ref _captureSequence);
+        string kind = action == StallAction.CaptureAndExit ? "fatal" : "stall";
+        string prefix = Path.Combine(
             _diagnosticsDirectory,
             $"watchdog-{Sanitize(activeRun.Client)}-{Sanitize(activeRun.Scenario)}-{capturedAt:yyyyMMdd-HHmmss}-{sequence:D2}-{kind}");
 
@@ -326,7 +326,7 @@ internal sealed class ProgressWatchdog : IDisposable
         TimeSpan stalledFor,
         Func<string> captureManagedStackReport)
     {
-        var header = new StringBuilder()
+        string header = new StringBuilder()
             .AppendLine("Dekaf stress progress watchdog managed thread stacks")
             .AppendLine($"CapturedAtUtc: {capturedAt:O}")
             .AppendLine($"ProcessId: {Environment.ProcessId}")
@@ -368,9 +368,9 @@ internal sealed class ProgressWatchdog : IDisposable
             throw new InvalidOperationException("dotnet-stack failed to start.");
         }
 
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        var exited = process.WaitForExit((int)StackCaptureTimeout.TotalMilliseconds);
+        Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
+        Task<string> standardError = process.StandardError.ReadToEndAsync();
+        bool exited = process.WaitForExit((int)StackCaptureTimeout.TotalMilliseconds);
         if (!exited)
         {
             process.Kill(entireProcessTree: true);
@@ -424,7 +424,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
         if (!captureThread.Join(_diagnosticsCaptureTimeout))
         {
-            var error = $"Producer diagnostics capture timed out after {_diagnosticsCaptureTimeout}.";
+            string error = $"Producer diagnostics capture timed out after {_diagnosticsCaptureTimeout}.";
             WriteProducerDiagnosticsError(path, activeRun, capturedAt, error);
             Console.Error.WriteLine($"PROGRESS WATCHDOG: {error}");
             return;
@@ -497,7 +497,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
         if (!captureThread.Join(_diagnosticsCaptureTimeout))
         {
-            var error = $"Consumer diagnostics capture timed out after {_diagnosticsCaptureTimeout}.";
+            string error = $"Consumer diagnostics capture timed out after {_diagnosticsCaptureTimeout}.";
             WriteConsumerDiagnosticsError(path, activeRun, capturedAt, error);
             Console.Error.WriteLine($"PROGRESS WATCHDOG: {error}");
             return;
@@ -540,7 +540,7 @@ internal sealed class ProgressWatchdog : IDisposable
 
     private static void WriteArtifact(string path, string contents)
     {
-        var temporaryPath = path + ".tmp";
+        string temporaryPath = path + ".tmp";
         try
         {
             File.WriteAllText(temporaryPath, contents);
@@ -566,9 +566,9 @@ internal sealed class ProgressWatchdog : IDisposable
 
     private static string Sanitize(string value)
     {
-        var invalid = Path.GetInvalidFileNameChars();
+        char[] invalid = Path.GetInvalidFileNameChars();
         var builder = new StringBuilder(value.Length);
-        foreach (var character in value)
+        foreach (char character in value)
         {
             builder.Append(invalid.Contains(character) || char.IsWhiteSpace(character) ? '-' : char.ToLowerInvariant(character));
         }

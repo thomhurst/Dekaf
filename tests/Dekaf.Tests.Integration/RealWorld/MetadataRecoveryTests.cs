@@ -15,7 +15,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task Producer_MetadataRefresh_FindsNewlyCreatedTopic()
     {
         // Arrange - create producer BEFORE creating the topic
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-metadata-refresh")
             .WithMetadataMaxAge(TimeSpan.FromSeconds(5))
@@ -23,10 +23,10 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Create the topic after producer is built
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
         // Act - produce to the newly created topic (metadata refresh should discover it)
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key",
@@ -42,17 +42,17 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task Consumer_DiscoverNewPartitions_AfterExpansion()
     {
         // Arrange - create topic with 2 partitions
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-partition-expand")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce to original partitions
-        for (var p = 0; p < 2; p++)
+        for (int p = 0; p < 2; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -64,7 +64,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Expand partitions from 2 to 4 using admin client
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -78,7 +78,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
         await Task.Delay(5000).ConfigureAwait(false);
 
         // Produce to the new partitions
-        for (var p = 2; p < 4; p++)
+        for (int p = 2; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -90,7 +90,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         // Act - consumer should discover all 4 partitions
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-partition-expand")
             .WithGroupId(groupId)
@@ -103,7 +103,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumed.Add(msg);
             partitionsSeen.Add(msg.Partition);
@@ -122,7 +122,7 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
     public async Task Producer_ShortMetadataMaxAge_RefreshesAutomatically()
     {
         // Arrange - producer with very short metadata max age
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-short-metadata-age")
             .WithMetadataMaxAge(TimeSpan.FromSeconds(5))
@@ -130,8 +130,8 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
             .BuildAsync();
 
         // Create first topic and produce
-        var topic1 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var metadata1 = await producer.ProduceAsync(new ProducerMessage<string, string>
+        string topic1 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        RecordMetadata metadata1 = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic1,
             Key = "key1",
@@ -144,10 +144,10 @@ public sealed class MetadataRecoveryTests(KafkaTestContainer kafka) : KafkaInteg
         await Task.Delay(6000).ConfigureAwait(false);
 
         // Create a second topic after metadata has expired
-        var topic2 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic2 = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
         // Act - produce to the second topic (requires metadata refresh)
-        var metadata2 = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata2 = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic2,
             Key = "key2",

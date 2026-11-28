@@ -66,15 +66,15 @@ internal static class AotSmoke
             KmsType = AliCloudKmsProvider.DefaultType,
             KmsKeyId = "alicloud-kms://cn-chengdu/alias%2Faot"
         };
-        var plaintext = new byte[] { 1, 2, 3 };
+        byte[] plaintext = new byte[] { 1, 2, 3 };
 
-        var wrapped = await provider.WrapKeyAsync(plaintext, reference);
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, reference);
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
 
         Require(unwrapped.AsSpan().SequenceEqual(plaintext), "AliCloud KMS provider AOT round-trip failed.");
 
         // Root the SDK-backed path. Live I/O remains explicitly gated.
-        var liveKeyUri = Environment.GetEnvironmentVariable("DEKAF_ALICLOUD_KMS_KEY_URI");
+        string? liveKeyUri = Environment.GetEnvironmentVariable("DEKAF_ALICLOUD_KMS_KEY_URI");
         if (!string.IsNullOrWhiteSpace(liveKeyUri))
         {
             var liveProvider = new AliCloudKmsProvider();
@@ -83,8 +83,8 @@ internal static class AotSmoke
                 KmsType = AliCloudKmsProvider.DefaultType,
                 KmsKeyId = liveKeyUri
             };
-            var liveWrapped = await liveProvider.WrapKeyAsync(plaintext, liveReference);
-            var liveUnwrapped = await liveProvider.UnwrapKeyAsync(liveWrapped, liveReference);
+            byte[] liveWrapped = await liveProvider.WrapKeyAsync(plaintext, liveReference);
+            byte[] liveUnwrapped = await liveProvider.UnwrapKeyAsync(liveWrapped, liveReference);
             Require(liveUnwrapped.AsSpan().SequenceEqual(plaintext), "Live AliCloud KMS AOT round-trip failed.");
         }
     }
@@ -98,7 +98,7 @@ internal static class AotSmoke
             HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-        using var certificate = request.CreateSelfSigned(
+        using X509Certificate2 certificate = request.CreateSelfSigned(
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddDays(1));
         using var defaultPipeline = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -119,7 +119,7 @@ internal static class AotSmoke
         using var rsa = RSA.Create(2048);
         using var provider = new OAuthBearerTokenProvider(CreateJwtBearerConfig(rsa), CreateHttpClient());
 
-        var token = await provider.GetTokenAsync(CancellationToken.None);
+        OAuthBearerToken token = await provider.GetTokenAsync(CancellationToken.None);
         Require(token.TokenValue == "access-token", "OAuth token value mismatch.");
         Require(token.PrincipalName == "aot-principal", "OAuth principal mismatch.");
 
@@ -139,7 +139,7 @@ internal static class AotSmoke
             new ZstdCompressionCodec()
         ];
 
-        foreach (var codec in codecs)
+        foreach (ICompressionCodec codec in codecs)
         {
             var compressed = new ArrayBufferWriter<byte>();
             codec.Compress(new ReadOnlySequence<byte>(payload), compressed);
@@ -160,7 +160,7 @@ internal static class AotSmoke
 
         serializer.Serialize(payload, ref buffer, ValueContext);
 
-        var roundTrip = serializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotPayload roundTrip = serializer.Deserialize(buffer.WrittenMemory, ValueContext);
         Require(roundTrip == payload, "JSON serializer round-trip failed.");
     }
 
@@ -187,7 +187,7 @@ internal static class AotSmoke
 
         serializer.Serialize(payload, ref buffer, ValueContext);
 
-        var roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotPayload roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
         Require(roundTrip == payload, "Schema Registry JSON round-trip failed.");
 
         var headerContext = new SerializationContext
@@ -218,7 +218,7 @@ internal static class AotSmoke
         headerSerializer.Serialize(payload, ref buffer, headerContext);
 
         Require(headerContext.Headers.Count == 1, "Schema Registry JSON GUID header missing.");
-        var headerRoundTrip = headerDeserializer.Deserialize(buffer.WrittenMemory, headerContext);
+        AotPayload headerRoundTrip = headerDeserializer.Deserialize(buffer.WrittenMemory, headerContext);
         Require(headerRoundTrip == payload, "Schema Registry JSON GUID round-trip failed.");
     }
 
@@ -229,8 +229,8 @@ internal static class AotSmoke
             new SchemaRegistryConfig { Url = "https://schema-registry.example.test" },
             handler);
 
-        var current = await registry.GetCompatibilityAsync();
-        var updated = await registry.UpdateCompatibilityAsync(
+        SchemaCompatibilityLevel current = await registry.GetCompatibilityAsync();
+        SchemaCompatibilityLevel updated = await registry.UpdateCompatibilityAsync(
             SchemaCompatibilityLevel.FullTransitive,
             "aot/value");
 
@@ -267,8 +267,8 @@ internal static class AotSmoke
             ]
         };
 
-        var created = await registry.CreateAssociationAsync(request);
-        var found = await registry.GetAssociationsByResourceNameAsync(
+        AssociationResponse created = await registry.CreateAssociationAsync(request);
+        IReadOnlyList<Association> found = await registry.GetAssociationsByResourceNameAsync(
             "aot-topic",
             "lkc-aot",
             associationTypes: ["value"]);
@@ -291,7 +291,7 @@ internal static class AotSmoke
             new SchemaRegistryConfig { Url = "https://schema-registry.example.test" },
             handler);
 
-        var schema = await registry.GetSchemaByGuidAsync(
+        Schema schema = await registry.GetSchemaByGuidAsync(
             "{01234567-89ab-cdef-0123-456789abcdef}",
             "serialized");
 
@@ -341,19 +341,19 @@ internal static class AotSmoke
         await serializer.WarmupAsync(ValueContext.Topic, payload);
         serializer.Serialize(payload, ref buffer, ValueContext);
 
-        var roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotAvroRecord roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
         Require(roundTrip.Id == payload.Id, "Avro Schema Registry ID mismatch.");
         Require(roundTrip.Name == payload.Name, "Avro Schema Registry name mismatch.");
 
-        await using var pocoSerializer = AotAvroPoco.CreateAvroSerializer(registry);
-        await using var pocoDeserializer = AotAvroPoco.CreateAvroDeserializer(registry);
+        await using AvroPocoSchemaRegistrySerializer<AotAvroPoco, AotAvroPoco.AvroCodec> pocoSerializer = AotAvroPoco.CreateAvroSerializer(registry);
+        await using AvroPocoSchemaRegistryDeserializer<AotAvroPoco, AotAvroPoco.AvroCodec> pocoDeserializer = AotAvroPoco.CreateAvroDeserializer(registry);
         var poco = new AotAvroPoco { Id = 12, Name = "poco", Amount = 34.56m };
         var pocoBuffer = new ArrayBufferWriter<byte>();
 
         await pocoSerializer.WarmupAsync(PocoValueContext.Topic);
         pocoSerializer.Serialize(poco, ref pocoBuffer, PocoValueContext);
 
-        var pocoRoundTrip = pocoDeserializer.Deserialize(pocoBuffer.WrittenMemory, PocoValueContext);
+        AotAvroPoco pocoRoundTrip = pocoDeserializer.Deserialize(pocoBuffer.WrittenMemory, PocoValueContext);
         Require(pocoRoundTrip.Id == poco.Id, "POCO Avro Schema Registry ID mismatch.");
         Require(pocoRoundTrip.Name == poco.Name, "POCO Avro Schema Registry name mismatch.");
         Require(pocoRoundTrip.Amount == poco.Amount, "POCO Avro Schema Registry decimal mismatch.");
@@ -396,12 +396,12 @@ internal static class AotSmoke
 
         serializer.Serialize(payload, ref buffer, ValueContext);
 
-        var roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotProtobufMessage roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
         Require(roundTrip.Id == payload.Id, "Protobuf Schema Registry ID mismatch.");
         Require(roundTrip.Name == payload.Name, "Protobuf Schema Registry name mismatch.");
         Require(Math.Abs(roundTrip.Value - payload.Value) < 0.0001, "Protobuf Schema Registry value mismatch.");
 
-        var invalidRejected = false;
+        bool invalidRejected = false;
         try
         {
             serializer.Serialize(
@@ -419,25 +419,25 @@ internal static class AotSmoke
 
     private static void RunSchemaRegistryBuilderExtensionSmoke(InMemorySchemaRegistry registry)
     {
-        var avroProducer = Kafka.CreateProducer<string, AotAvroRecord>()
+        ProducerBuilder<string, AotAvroRecord> avroProducer = Kafka.CreateProducer<string, AotAvroRecord>()
             .UseAvroSchemaRegistry(registry);
-        var avroKeyProducer = Kafka.CreateProducer<AotAvroRecord, string>()
+        ProducerBuilder<AotAvroRecord, string> avroKeyProducer = Kafka.CreateProducer<AotAvroRecord, string>()
             .UseAvroSchemaRegistryKey(registry);
-        var avroConsumer = Kafka.CreateConsumer<string, AotAvroRecord>()
+        ConsumerBuilder<string, AotAvroRecord> avroConsumer = Kafka.CreateConsumer<string, AotAvroRecord>()
             .UseAvroSchemaRegistry(registry);
-        var avroKeyConsumer = Kafka.CreateConsumer<AotAvroRecord, string>()
+        ConsumerBuilder<AotAvroRecord, string> avroKeyConsumer = Kafka.CreateConsumer<AotAvroRecord, string>()
             .UseAvroSchemaRegistryKey(registry);
-        var pocoProducer = Kafka.CreateProducer<string, AotAvroPoco>()
+        ProducerBuilder<string, AotAvroPoco> pocoProducer = Kafka.CreateProducer<string, AotAvroPoco>()
             .UseAvroPocoSchemaRegistry(registry);
-        var pocoConsumer = Kafka.CreateConsumer<string, AotAvroPoco>()
+        ConsumerBuilder<string, AotAvroPoco> pocoConsumer = Kafka.CreateConsumer<string, AotAvroPoco>()
             .UseAvroPocoSchemaRegistry(registry);
-        var jsonProducer = Kafka.CreateProducer<string, AotPayload>()
+        ProducerBuilder<string, AotPayload> jsonProducer = Kafka.CreateProducer<string, AotPayload>()
             .UseJsonSchemaRegistry(
                 registry,
                 AotPayloadJsonSchema,
                 AotJsonContext.Default.AotPayload,
                 new JsonSchemaSerializerConfig { UseSchemaId = 1 });
-        var jsonConsumer = Kafka.CreateConsumer<string, AotPayload>()
+        ConsumerBuilder<string, AotPayload> jsonConsumer = Kafka.CreateConsumer<string, AotPayload>()
             .UseJsonSchemaRegistry(
                 registry,
                 AotJsonContext.Default.AotPayload,
@@ -446,13 +446,13 @@ internal static class AotSmoke
                     SchemaIdStrategy = SchemaIdDeserializerStrategy.Dual
                 });
 
-        var protobufProducer = Kafka.CreateProducer<string, AotProtobufMessage>()
+        ProducerBuilder<string, AotProtobufMessage> protobufProducer = Kafka.CreateProducer<string, AotProtobufMessage>()
             .UseProtobufSchemaRegistry(registry);
-        var protobufKeyValueProducer = Kafka.CreateProducer<AotProtobufMessage, AotProtobufMessage>()
+        ProducerBuilder<AotProtobufMessage, AotProtobufMessage> protobufKeyValueProducer = Kafka.CreateProducer<AotProtobufMessage, AotProtobufMessage>()
             .UseProtobufSchemaRegistryForKeyAndValue(registry);
-        var protobufConsumer = Kafka.CreateConsumer<string, AotProtobufMessage>()
+        ConsumerBuilder<string, AotProtobufMessage> protobufConsumer = Kafka.CreateConsumer<string, AotProtobufMessage>()
             .UseProtobufSchemaRegistry(registry);
-        var protobufKeyValueConsumer = Kafka.CreateConsumer<AotProtobufMessage, AotProtobufMessage>()
+        ConsumerBuilder<AotProtobufMessage, AotProtobufMessage> protobufKeyValueConsumer = Kafka.CreateConsumer<AotProtobufMessage, AotProtobufMessage>()
             .UseProtobufSchemaRegistryForKeyAndValue(registry);
 
         GC.KeepAlive(avroProducer);
@@ -519,7 +519,7 @@ internal static class AotSmoke
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Require(body.Contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer", StringComparison.Ordinal),
                 "JWT bearer grant type missing.");
             Require(body.Contains("assertion=", StringComparison.Ordinal), "JWT assertion missing.");
@@ -555,7 +555,7 @@ internal static class AotSmoke
             Require(
                 request.RequestUri!.AbsolutePath == "/config/aot%2Fvalue",
                 "Compatibility PUT path mismatch.");
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Require(body.Contains("\"compatibility\":\"FULL_TRANSITIVE\"", StringComparison.Ordinal),
                 "Compatibility PUT body mismatch.");
             return JsonResponse("""{ "compatibility": "FULL_TRANSITIVE" }""");
@@ -585,7 +585,7 @@ internal static class AotSmoke
             if (RequestCount == 1)
             {
                 Require(request.Method == HttpMethod.Post, "Association POST method mismatch.");
-                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                string body = await request.Content!.ReadAsStringAsync(cancellationToken);
                 Require(body.Contains("\"schemaType\":\"JSON\"", StringComparison.Ordinal),
                     "Association schema body mismatch.");
                 return JsonResponse("""
@@ -708,13 +708,13 @@ internal static class AotSmoke
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (_schemasBySubject.TryGetValue(subject, out var existing))
+            if (_schemasBySubject.TryGetValue(subject, out RegisteredSchema? existing))
             {
                 return Task.FromResult(existing.Id);
             }
 
-            var id = _nextId++;
-            var guid = GuidFromId(id);
+            int id = _nextId++;
+            Guid guid = GuidFromId(id);
             var registered = new RegisteredSchema
             {
                 Id = id,
@@ -743,12 +743,12 @@ internal static class AotSmoke
         {
             cancellationToken.ThrowIfCancellationRequested();
             var parsedGuid = Guid.Parse(guid);
-            if (_schemasByGuid.TryGetValue((parsedGuid, format), out var cached))
+            if (_schemasByGuid.TryGetValue((parsedGuid, format), out Schema? cached))
             {
                 return Task.FromResult(cached);
             }
 
-            var schema = _schemasByGuid[(parsedGuid, null)];
+            Schema schema = _schemasByGuid[(parsedGuid, null)];
             _schemasByGuid[(parsedGuid, format)] = schema;
             return Task.FromResult(schema);
         }
@@ -759,7 +759,7 @@ internal static class AotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var registered = _schemasBySubject[subject];
+            RegisteredSchema registered = _schemasBySubject[subject];
             if (registered.Id != id)
             {
                 throw new KeyNotFoundException($"Schema {id} is not registered under subject '{subject}'.");
@@ -785,7 +785,7 @@ internal static class AotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var registered = _schemasBySubject[subject];
+            RegisteredSchema registered = _schemasBySubject[subject];
             if (registered.Schema.SchemaType != schema.SchemaType
                 || !string.Equals(registered.Schema.SchemaString, schema.SchemaString, StringComparison.Ordinal))
             {
@@ -833,14 +833,14 @@ internal static class AotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_schemasBySubject.Remove(subject, out var registered))
+            if (!_schemasBySubject.Remove(subject, out RegisteredSchema? registered))
             {
                 return Task.FromResult<IReadOnlyList<int>>([]);
             }
 
             _schemasById.Remove(registered.Id);
             var guid = Guid.Parse(registered.Guid!);
-            foreach (var key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
+            foreach ((Guid Guid, string? Format) key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
             {
                 _schemasByGuid.Remove(key);
             }
@@ -850,7 +850,7 @@ internal static class AotSmoke
 
         public bool TryGetCachedSchema(int id, out Schema schema)
         {
-            if (_schemasById.TryGetValue(id, out var cached))
+            if (_schemasById.TryGetValue(id, out Schema? cached))
             {
                 schema = cached;
                 return true;
@@ -862,7 +862,7 @@ internal static class AotSmoke
 
         public bool TryGetCachedSchema(Guid guid, string? format, out Schema schema)
         {
-            if (_schemasByGuid.TryGetValue((guid, format), out var cached))
+            if (_schemasByGuid.TryGetValue((guid, format), out Schema? cached))
             {
                 schema = cached;
                 return true;
@@ -874,7 +874,7 @@ internal static class AotSmoke
 
         public bool TryGetCachedSchema(int id, string subject, out Schema schema)
         {
-            if (_schemasBySubject.TryGetValue(subject, out var registered)
+            if (_schemasBySubject.TryGetValue(subject, out RegisteredSchema? registered)
                 && registered.Id == id)
             {
                 schema = registered.Schema;
@@ -920,8 +920,8 @@ internal static class AotSmoke
         private static byte[] Transform(ReadOnlySpan<byte> input, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var output = input.ToArray();
-            for (var index = 0; index < output.Length; index++)
+            byte[] output = input.ToArray();
+            for (int index = 0; index < output.Length; index++)
             {
                 output[index] ^= 0xa5;
             }
@@ -1101,7 +1101,7 @@ internal sealed class AotProtobufMessage : IMessage<AotProtobufMessage>, IBuffer
 
     public int CalculateSize()
     {
-        var size = 0;
+        int size = 0;
         if (Id != 0)
         {
             size += 1 + CodedOutputStream.ComputeInt32Size(Id);

@@ -9,10 +9,10 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
     [Test]
     public async Task ManualAssignment_MissingTopicsAreAutoCreatedBeforeOffsetReset()
     {
-        var firstTopic = $"batch-auto-create-{Guid.NewGuid():N}";
-        var secondTopic = $"batch-auto-create-{Guid.NewGuid():N}";
+        string firstTopic = $"batch-auto-create-{Guid.NewGuid():N}";
+        string secondTopic = $"batch-auto-create-{Guid.NewGuid():N}";
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAllowAutoCreateTopics()
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -20,11 +20,11 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
             .BuildAsync(cancellation.Token);
         consumer.Assign(new TopicPartition(firstTopic, 0), new TopicPartition(secondTopic, 0));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token);
 
         await Assert.That(result).IsNull();
-        await using var admin = KafkaContainer.CreateAdminClient();
-        var topics = await admin.ListTopicsAsync(cancellationToken: cancellation.Token);
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        IReadOnlyList<Admin.TopicListing> topics = await admin.ListTopicsAsync(cancellationToken: cancellation.Token);
         await Assert.That(topics.Select(topic => topic.Name)).Contains(firstTopic);
         await Assert.That(topics.Select(topic => topic.Name)).Contains(secondTopic);
     }
@@ -36,19 +36,19 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
     [Arguments(true, true)]
     public async Task AssignmentAndSeek_ResolveEveryPartition(bool manualAssignment, bool byDuration)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
-        var partitions = new[]
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        TopicPartition[] partitions = new[]
         {
             new TopicPartition(topic, 0),
             new TopicPartition(topic, 1),
             new TopicPartition(topic, 2)
         };
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellation.Token);
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -58,7 +58,7 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
             }, cancellation.Token);
         }
 
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"batch-reset-{Guid.NewGuid():N}")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -72,7 +72,7 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
             builder.WithAutoOffsetReset(AutoOffsetReset.Earliest);
         }
 
-        await using var consumer = await builder.BuildAsync(cancellation.Token);
+        await using IKafkaConsumer<string, string> consumer = await builder.BuildAsync(cancellation.Token);
         if (manualAssignment)
         {
             consumer.Assign(partitions);
@@ -89,9 +89,9 @@ public sealed class ConsumerBatchedOffsetResetTests(KafkaTestContainer kafka) : 
         async Task AssertEveryPartitionAsync()
         {
             var received = new HashSet<int>();
-            for (var i = 0; i < partitions.Length; i++)
+            for (int i = 0; i < partitions.Length; i++)
             {
-                var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+                ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
                 await Assert.That(result).IsNotNull();
                 await Assert.That(result!.Value.Offset).IsEqualTo(0L);
                 await Assert.That(result.Value.Value).IsEqualTo($"partition-{result.Value.Partition}");

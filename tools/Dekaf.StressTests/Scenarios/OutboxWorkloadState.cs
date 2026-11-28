@@ -36,7 +36,7 @@ internal sealed class OutboxWorkloadState
         _messageSize = messageSize;
         _runIdentity = runIdentity;
         _readOffsets = new long[partitions];
-        for (var i = 0; i < WindowSize; i++)
+        for (int i = 0; i < WindowSize; i++)
         {
             _completedSequences[i] = i - WindowSize;
         }
@@ -72,7 +72,7 @@ internal sealed class OutboxWorkloadState
     public void RecordCommitted(int count)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        var committed = _committed + count;
+        long committed = _committed + count;
         if (committed > Reserved)
         {
             throw new InvalidOperationException("Committed rows exceed reserved message identities.");
@@ -83,7 +83,7 @@ internal sealed class OutboxWorkloadState
 
     public byte[] CreatePayload(long sequence)
     {
-        var payload = new byte[_messageSize];
+        byte[] payload = new byte[_messageSize];
         BinaryPrimitives.WriteInt64LittleEndian(payload, sequence);
         BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(8), Stopwatch.GetTimestamp());
         BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(16), _runIdentity);
@@ -98,9 +98,9 @@ internal sealed class OutboxWorkloadState
             throw new InvalidOperationException("The outbox record does not belong to this workload.");
         }
 
-        var sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
-        var timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
-        var elapsed = Stopwatch.GetTimestamp() - timestamp;
+        long sequence = BinaryPrimitives.ReadInt64LittleEndian(payload);
+        long timestamp = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(8));
+        long elapsed = Stopwatch.GetTimestamp() - timestamp;
         if (sequence < 0 || sequence >= Reserved || timestamp <= 0 || elapsed < 0)
         {
             throw new InvalidOperationException("The outbox record has an invalid identity or timestamp.");
@@ -113,8 +113,8 @@ internal sealed class OutboxWorkloadState
 
         Volatile.Write(ref _readOffsets[partition], offset + 1);
 
-        ref var slot = ref _completedSequences[sequence % WindowSize];
-        var previous = Interlocked.CompareExchange(ref slot, sequence, sequence - WindowSize);
+        ref long slot = ref _completedSequences[sequence % WindowSize];
+        long previous = Interlocked.CompareExchange(ref slot, sequence, sequence - WindowSize);
         if (previous >= sequence)
         {
             Interlocked.Increment(ref _duplicates);
@@ -139,7 +139,7 @@ internal sealed class OutboxWorkloadState
             throw new ArgumentException("Partition counts do not match.", nameof(endOffsets));
         }
 
-        for (var i = 0; i < endOffsets.Length; i++)
+        for (int i = 0; i < endOffsets.Length; i++)
         {
             if (Volatile.Read(ref _readOffsets[i]) < endOffsets[i])
             {

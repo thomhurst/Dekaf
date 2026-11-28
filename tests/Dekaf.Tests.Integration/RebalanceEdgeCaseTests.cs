@@ -15,17 +15,17 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
     public async Task RebalanceListener_ThrowsException_ConsumerHandlesGracefully()
     {
         // Arrange - listener that throws on assigned callback
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener = new ThrowingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to ensure the consumer has data
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,7 +36,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         }
 
         // Act - consumer with a throwing listener should still be able to consume
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -49,7 +49,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var messages = new List<ConsumeResult<string, string>>();
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 3)
@@ -68,18 +68,18 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
     public async Task RebalanceTimeout_SlowConsumer_RemovedFromGroup()
     {
         // Arrange - two consumers with short session timeout; one will stop polling
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener1 = new TrackingRebalanceListener();
         var listener2 = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to all partitions
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -92,7 +92,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         // Consumer 1 - will be the "slow" consumer that leaves the group
         // Not using 'await using' because we manually dispose consumer1 mid-test
-        var consumer1 = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromSeconds(10))
@@ -108,7 +108,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         {
             try
             {
-                await foreach (var _ in consumer1.ConsumeAsync(cts1.Token))
+                await foreach (ConsumeResult<string, string> _ in consumer1.ConsumeAsync(cts1.Token))
                 {
                 }
             }
@@ -119,7 +119,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
             .Eventually(x => x.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
 
         // Consumer 2 joins the group, triggering rebalance
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromSeconds(10))
@@ -136,7 +136,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         {
             try
             {
-                await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
                 {
                     consumer2Messages.Add(msg);
                 }
@@ -148,7 +148,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         await Assert.That(() => listener2.AssignedCallCount)
             .Eventually(x => x.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
 
-        var revokedCountBefore = listener2.RevokedCallCount + listener2.AssignedCallCount;
+        int revokedCountBefore = listener2.RevokedCallCount + listener2.AssignedCallCount;
 
         // Stop consumer1's background consume and dispose it to simulate leaving the group
         await cts1.CancelAsync();
@@ -172,7 +172,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
             .Eventually(x => x.IsGreaterThan(revokedCountBefore), TimeSpan.FromSeconds(30));
 
         // Produce more messages for consumer 2 to pick up after rebalance
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -199,16 +199,16 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
     public async Task RebalanceDuringOffsetCommit_CommitBeforeRevokeWorks()
     {
         // Arrange - a listener that commits offsets when partitions are revoked
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -223,7 +223,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         var committedOffsets = new List<TopicPartitionOffset>();
         var commitListener = new CommittingRebalanceListener(committedOffsets);
 
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -240,7 +240,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         var messages = new List<ConsumeResult<string, string>>();
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer1.ConsumeAsync(cts1.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts1.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 4)
@@ -252,7 +252,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         await Assert.That(messages).Count().IsEqualTo(4);
 
         // Manually commit the current offsets
-        var offsets = messages
+        TopicPartitionOffset[] offsets = messages
             .GroupBy(m => new TopicPartition(m.Topic, m.Partition))
             .Select(g => new TopicPartitionOffset(g.Key.Topic, g.Key.Partition, g.Max(m => m.Offset) + 1))
             .ToArray();
@@ -261,7 +261,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         // Now add a second consumer to trigger rebalance (which will invoke OnPartitionsRevoked)
         var listener2 = new TrackingRebalanceListener();
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -289,7 +289,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
             description: "consumer 2 never received a partition assignment after consumer 1 left");
 
         // Verify the committed offsets are preserved by checking with a new consumer
-        await using var verifier = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> verifier = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -304,7 +304,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         try
         {
-            await foreach (var msg in verifier.ConsumeAsync(cts3.Token))
+            await foreach (ConsumeResult<string, string> msg in verifier.ConsumeAsync(cts3.Token))
             {
                 remainingMessages.Add(msg);
             }
@@ -325,16 +325,16 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
     public async Task RapidJoinLeave_GroupStabilizesEventually()
     {
         // Arrange - rapidly join and leave consumers, then verify group stabilizes
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -345,9 +345,9 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         }
 
         // Rapidly create and dispose consumers to stress the group coordinator
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
-            var tempConsumer = await Kafka.CreateConsumer<string, string>()
+            IKafkaConsumer<string, string> tempConsumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId(groupId)
                 .WithSessionTimeout(TimeSpan.FromSeconds(10))
@@ -386,7 +386,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         // Now create a stable consumer and verify it can consume normally
         var stableListener = new TrackingRebalanceListener();
-        await using var stableConsumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> stableConsumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -399,7 +399,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var messages = new List<ConsumeResult<string, string>>();
 
-        await foreach (var msg in stableConsumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in stableConsumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= 1)
@@ -417,17 +417,17 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
     public async Task ConsumerPollTimeout_DuringRebalance_CorrectBehavior()
     {
         // Arrange - verify consume behavior when a rebalance is happening
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener1 = new TrackingRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Produce messages to all partitions
-        for (var p = 0; p < 4; p++)
+        for (int p = 0; p < 4; p++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -439,7 +439,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         }
 
         // Consumer 1 joins and starts consuming
-        await using var consumer1 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer1 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromSeconds(10))
@@ -451,15 +451,15 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         // Consume to establish initial assignment
         using var cts1 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token);
+        ConsumeResult<string, string>? result = await consumer1.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts1.Token);
         await Assert.That(result).IsNotNull();
         await Assert.That(listener1.AssignedCallCount).IsGreaterThanOrEqualTo(1);
 
-        var assignedBefore = listener1.AssignedCallCount;
+        int assignedBefore = listener1.AssignedCallCount;
 
         // Consumer 2 joins, triggering a rebalance while consumer 1 is consuming
         var listener2 = new TrackingRebalanceListener();
-        await using var consumer2 = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer2 = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithSessionTimeout(TimeSpan.FromSeconds(10))
@@ -479,7 +479,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         {
             try
             {
-                await foreach (var msg in consumer1.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer1.ConsumeAsync(cts2.Token))
                 {
                     consumer1Messages.Add(msg);
                     if (consumer1Messages.Count >= 3)
@@ -495,7 +495,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         {
             try
             {
-                await foreach (var msg in consumer2.ConsumeAsync(cts2.Token))
+                await foreach (ConsumeResult<string, string> msg in consumer2.ConsumeAsync(cts2.Token))
                 {
                     consumer2Messages.Add(msg);
                     if (consumer2Messages.Count >= 1)
@@ -514,7 +514,7 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
         await Assert.That(listener2.AssignedCallCount).IsGreaterThanOrEqualTo(1);
 
         // Total messages consumed across both consumers should account for all produced messages
-        var totalConsumed = consumer1Messages.Count + consumer2Messages.Count;
+        int totalConsumed = consumer1Messages.Count + consumer2Messages.Count;
         await Assert.That(totalConsumed).IsGreaterThanOrEqualTo(1);
     }
 
@@ -615,9 +615,9 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
                 var partitionList = partitions.ToList();
                 var offsetsToCommit = new List<TopicPartitionOffset>();
 
-                foreach (var tp in partitionList)
+                foreach (TopicPartition tp in partitionList)
                 {
-                    var position = Consumer.GetPosition(tp);
+                    long? position = Consumer.GetPosition(tp);
                     if (position.HasValue)
                     {
                         var offset = new TopicPartitionOffset(tp.Topic, tp.Partition, position.Value);

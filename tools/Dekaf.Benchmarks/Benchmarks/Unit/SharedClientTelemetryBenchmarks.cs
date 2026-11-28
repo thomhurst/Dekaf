@@ -70,7 +70,7 @@ public class SharedClientTelemetryBenchmarks
         var state = TelemetryWriteObservationState.Rent(_collector, static () =>
         {
         });
-        var collector = _connection.GetTelemetryMetricCollector(_commit, state.Collector);
+        ClientTelemetryMetricCollector? collector = _connection.GetTelemetryMetricCollector(_commit, state.Collector);
         state.Return();
         return collector;
     }

@@ -71,7 +71,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
     public static async Task<OutboxDynamoDbFleet> CreateAsync(DynamoDbLocalContainer dynamoDb, int bucketCount = 8)
     {
-        var client = dynamoDb.CreateClient();
+        AmazonDynamoDBClient client = dynamoDb.CreateClient();
         return new OutboxDynamoDbFleet(
             dynamoDb, client, await DynamoDbLocalContainer.CreateTableAsync(client, bucketCount));
     }
@@ -88,7 +88,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
     public DynamoDbOutboxStore Store(string relayId)
     {
-        if (!_stores.TryGetValue(relayId, out var store))
+        if (!_stores.TryGetValue(relayId, out DynamoDbOutboxStore? store))
         {
             _stores[relayId] = store = new DynamoDbOutboxStore(_storeClient, Options, HostClockOf(relayId));
         }
@@ -107,7 +107,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
     private HostClock HostClockOf(string relayId)
     {
-        if (!_hostClocks.TryGetValue(relayId, out var clock))
+        if (!_hostClocks.TryGetValue(relayId, out HostClock? clock))
         {
             _hostClocks[relayId] = clock = new HostClock(Clock);
         }
@@ -119,9 +119,9 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     public async Task<Dictionary<int, DateTimeOffset>> ReadLeaseExpiriesAsync()
     {
         var expiries = new Dictionary<int, DateTimeOffset>();
-        foreach (var item in await ReadLeasesAsync())
+        foreach (Dictionary<string, AttributeValue> item in await ReadLeasesAsync())
         {
-            if (item.TryGetValue("ExpiresAtUtc", out var expiry))
+            if (item.TryGetValue("ExpiresAtUtc", out AttributeValue? expiry))
             {
                 expiries[BucketOf(item)] = new DateTimeOffset(
                     long.Parse(expiry.N, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero);
@@ -135,13 +135,13 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     public async Task<IReadOnlyList<int>> ReadNamedAsync(string relayId)
     {
         return [.. (await ReadLeasesAsync())
-            .Where(item => item.TryGetValue("Owner", out var owner) && owner.S == relayId)
+            .Where(item => item.TryGetValue("Owner", out AttributeValue? owner) && owner.S == relayId)
             .Select(BucketOf).Order()];
     }
 
     private async Task<List<Dictionary<string, AttributeValue>>> ReadLeasesAsync()
     {
-        var response = await _client.QueryAsync(new QueryRequest
+        QueryResponse response = await _client.QueryAsync(new QueryRequest
         {
             TableName = Options.TableName,
             KeyConditionExpression = "PK = :pk AND begins_with(SK, :lease)",
@@ -163,8 +163,8 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// <summary>One acquisition round of one relay, as the relay service runs it.</summary>
     public async Task<IReadOnlyList<int>> AcquireAsync(string relayId)
     {
-        var startedAt = Clock.GetUtcNow();
-        var owned = await Store(relayId).AcquireBucketLeasesAsync(Request(relayId));
+        DateTimeOffset startedAt = Clock.GetUtcNow();
+        IReadOnlyList<int> owned = await Store(relayId).AcquireBucketLeasesAsync(Request(relayId));
         lock (_holdings)
         {
             _holdings[relayId] = new Holding(owned, startedAt + LeaseDuration);
@@ -181,7 +181,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// </summary>
     private async Task AssertTableNamesAsync(string relayId, IReadOnlyList<int> owned)
     {
-        var response = await _client.QueryAsync(new QueryRequest
+        QueryResponse response = await _client.QueryAsync(new QueryRequest
         {
             TableName = Options.TableName,
             KeyConditionExpression = "PK = :pk AND begins_with(SK, :lease)",
@@ -193,11 +193,11 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             ConsistentRead = true
         });
         var named = (response.Items ?? [])
-            .Where(item => item.TryGetValue("Owner", out var owner) && owner.S == relayId)
+            .Where(item => item.TryGetValue("Owner", out AttributeValue? owner) && owner.S == relayId)
             .Select(item => int.Parse(item["SK"].S.AsSpan("LEASE#".Length), System.Globalization.CultureInfo.InvariantCulture))
             .Where(bucket => bucket < Options.BucketCount)
             .ToHashSet();
-        foreach (var bucket in owned)
+        foreach (int bucket in owned)
         {
             if (!named.Contains(bucket))
             {
@@ -209,7 +209,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// <summary>The relays acquire one after another, then the clock moves one renew interval on.</summary>
     public async Task RoundAsync(params string[] relayIds)
     {
-        foreach (var relayId in relayIds)
+        foreach (string relayId in relayIds)
         {
             await AcquireAsync(relayId);
         }
@@ -221,7 +221,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     public async Task ConcurrentRoundAsync(params string[] relayIds)
     {
         // Created up front: the store map is not safe to grow from the racing tasks.
-        foreach (var relayId in relayIds)
+        foreach (string relayId in relayIds)
         {
             Store(relayId);
         }
@@ -232,9 +232,9 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
 
     public async Task<bool> RenewAsync(string relayId)
     {
-        var startedAt = Clock.GetUtcNow();
-        var owned = Owned(relayId);
-        var renewed = await Store(relayId).RenewBucketLeasesAsync(Request(relayId), owned);
+        DateTimeOffset startedAt = Clock.GetUtcNow();
+        IReadOnlyList<int> owned = Owned(relayId);
+        bool renewed = await Store(relayId).RenewBucketLeasesAsync(Request(relayId), owned);
         lock (_holdings)
         {
             if (renewed)
@@ -378,7 +378,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     {
         lock (_holdings)
         {
-            return _holdings.TryGetValue(relayId, out var holding) ? holding.Buckets : [];
+            return _holdings.TryGetValue(relayId, out Holding? holding) ? holding.Buckets : [];
         }
     }
 
@@ -393,7 +393,7 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
     /// </summary>
     public void AssertSingleOwner()
     {
-        var now = Clock.GetUtcNow();
+        DateTimeOffset now = Clock.GetUtcNow();
         var owners = new Dictionary<int, string>();
         List<(string RelayId, Holding Holding)> holdings;
         lock (_holdings)
@@ -401,16 +401,16 @@ internal sealed class OutboxDynamoDbFleet : IDisposable
             holdings = [.. _holdings.Select(pair => (pair.Key, pair.Value))];
         }
 
-        foreach (var (relayId, holding) in holdings)
+        foreach ((string relayId, Holding holding) in holdings)
         {
             if (holding.ValidUntil <= now)
             {
                 continue;
             }
 
-            foreach (var bucket in holding.Buckets)
+            foreach (int bucket in holding.Buckets)
             {
-                if (owners.TryGetValue(bucket, out var other))
+                if (owners.TryGetValue(bucket, out string? other))
                 {
                     Assert.Fail($"Bucket {bucket} is owned by both {other} and {relayId}.");
                 }

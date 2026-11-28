@@ -32,7 +32,7 @@ public class InMemoryMemberRegistrationBenchmarks
         _memberIds = new string[Members];
         _instanceIds = new string[Members];
         _identities = new ConsumerGroupMemberIdentity[Members];
-        for (var index = 0; index < Members; index++)
+        for (int index = 0; index < Members; index++)
         {
             _memberIds[index] = "member-" + index;
             _instanceIds[index] = "instance-" + index;
@@ -47,13 +47,13 @@ public class InMemoryMemberRegistrationBenchmarks
     [Benchmark]
     public int RegisterAndRemove()
     {
-        for (var index = 0; index < Members; index++)
+        for (int index = 0; index < Members; index++)
         {
             _cluster.RegisterConsumerGroupMember("group", _memberIds[index], [], out _,
                 Static ? _instanceIds[index] : null);
         }
 
-        var result = _cluster.RemoveConsumerGroupMembers("group", _identities);
+        RemoveMembersFromConsumerGroupResult result = _cluster.RemoveConsumerGroupMembers("group", _identities);
         if (!result.Succeeded || result.Members.Count != Members)
         {
             throw new InvalidOperationException("The fixture must remove every registered member.");

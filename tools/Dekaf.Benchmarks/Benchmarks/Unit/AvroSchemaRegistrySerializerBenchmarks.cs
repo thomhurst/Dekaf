@@ -211,26 +211,26 @@ public class AvroSchemaRegistrySerializerBenchmarks
         };
 
         _equivalentRecords = new GenericRecord[256];
-        for (var i = 0; i < _equivalentRecords.Length; i++)
+        for (int i = 0; i < _equivalentRecords.Length; i++)
         {
             _equivalentRecords[i] = CreateRecord(i);
         }
 
         _stableRecord = _equivalentRecords[0];
         _equivalentOverflowRecords = new GenericRecord[EquivalentOverflowSchemaCount];
-        for (var i = 0; i < _equivalentOverflowRecords.Length; i++)
+        for (int i = 0; i < _equivalentOverflowRecords.Length; i++)
         {
             _equivalentOverflowRecords[i] = CreateEquivalentOverflowRecord(i);
         }
 
         _alternatingOverflowRecords = new GenericRecord[EquivalentOverflowSchemaCount];
-        for (var i = 0; i < _alternatingOverflowRecords.Length; i++)
+        for (int i = 0; i < _alternatingOverflowRecords.Length; i++)
         {
             _alternatingOverflowRecords[i] = CreateAlternatingOverflowRecord(i);
         }
 
         _distinctRecords = new GenericRecord[DistinctSchemaCount];
-        for (var i = 0; i < _distinctRecords.Length; i++)
+        for (int i = 0; i < _distinctRecords.Length; i++)
         {
             _distinctRecords[i] = CreateDistinctRecord(i);
         }
@@ -422,7 +422,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
     [InvocationCount(1)]
     public void PrepareEquivalentOverflowSchemas()
     {
-        for (var i = 1; i < _equivalentOverflowRecords.Length; i++)
+        for (int i = 1; i < _equivalentOverflowRecords.Length; i++)
         {
             _equivalentOverflowSerializer.PrepareAsync(_equivalentOverflowRecords[i], _context)
                 .GetAwaiter().GetResult();
@@ -435,7 +435,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
     [InvocationCount(1)]
     public void PrepareAlternatingOverflowSchemas()
     {
-        for (var i = 3; i < _alternatingOverflowRecords.Length; i++)
+        for (int i = 3; i < _alternatingOverflowRecords.Length; i++)
         {
             _alternatingOverflowSerializer.PrepareAsync(_alternatingOverflowRecords[i], _context)
                 .GetAwaiter().GetResult();
@@ -448,7 +448,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
     [InvocationCount(1)]
     public void PrepareDistinctSchemaMisses()
     {
-        for (var i = 0; i < _distinctRecords.Length; i++)
+        for (int i = 0; i < _distinctRecords.Length; i++)
         {
             _missSerializer.PrepareAsync(_distinctRecords[i], _context).GetAwaiter().GetResult();
         }
@@ -610,7 +610,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
     [InvocationCount(1)]
     public void SerializeAlternatingGenericSchemas()
     {
-        for (var i = 0; i < EquivalentOverflowSchemaCount; i++)
+        for (int i = 0; i < EquivalentOverflowSchemaCount; i++)
         {
             _genericBuffer.ResetWrittenCount();
             _alternatingGenericSerializer.Serialize(
@@ -622,7 +622,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
 
     private static GenericRecord CreateLookupHeavyGenericRecord(string name)
     {
-        var properties = string.Join(",", Enumerable.Range(0, 64).Select(
+        string properties = string.Join(",", Enumerable.Range(0, 64).Select(
             static index => $"\"property{index}\":\"value{index}\""));
         var schema = (Avro.RecordSchema)AvroSchema.Parse(
             $$"""
@@ -639,7 +639,7 @@ public class AvroSchemaRegistrySerializerBenchmarks
 
     private static GenericRecord CreateAlternatingOverflowRecord(int id)
     {
-        var recordName = (id % 3) switch
+        string recordName = (id % 3) switch
         {
             0 => "RotatingOverflowA",
             1 => "RotatingOverflowB",

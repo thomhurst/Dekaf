@@ -13,7 +13,7 @@ public sealed class SchemaRegistryOAuthConcurrencyIntegrationTests(KafkaWithSche
     public async Task ConcurrentRegistryRequests_ShareOneCustomTokenRefresh(CancellationToken cancellationToken)
     {
         var response = new TaskCompletionSource<OAuthBearerToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var providerCalls = 0;
+        int providerCalls = 0;
         using var handler = new AuthorizationCaptureHandler(new SocketsHttpHandler());
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -25,13 +25,13 @@ public sealed class SchemaRegistryOAuthConcurrencyIntegrationTests(KafkaWithSche
             }
         }, handler);
         var requests = new Task[16];
-        for (var index = 0; index < requests.Length; index++)
+        for (int index = 0; index < requests.Length; index++)
         {
             requests[index] = client.GetAllSubjectsAsync(cancellationToken);
         }
 
-        var callsBeforeCompletion = Volatile.Read(ref providerCalls);
-        var sentBeforeCompletion = handler.Tokens.Count;
+        int callsBeforeCompletion = Volatile.Read(ref providerCalls);
+        int sentBeforeCompletion = handler.Tokens.Count;
         response.SetResult(new OAuthBearerToken
         {
             TokenValue = "shared-custom-token",
@@ -44,7 +44,7 @@ public sealed class SchemaRegistryOAuthConcurrencyIntegrationTests(KafkaWithSche
         await Assert.That(providerCalls).IsEqualTo(1);
         await Assert.That(sentBeforeCompletion).IsEqualTo(0);
         await Assert.That(handler.Tokens.Count).IsEqualTo(requests.Length);
-        foreach (var token in handler.Tokens)
+        foreach (string? token in handler.Tokens)
         {
             await Assert.That(token).IsEqualTo("Bearer shared-custom-token");
         }

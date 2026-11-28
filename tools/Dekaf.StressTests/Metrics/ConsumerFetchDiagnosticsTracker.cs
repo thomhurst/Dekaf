@@ -46,8 +46,8 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
             throw new InvalidOperationException("Only one consumer diagnostics metric listener can be active at a time.");
         }
 
-        var fetchDurationName = DekafMetrics.FetchDuration.Name;
-        var bytesReceivedName = DekafMetrics.BytesReceived.Name;
+        string fetchDurationName = DekafMetrics.FetchDuration.Name;
+        string bytesReceivedName = DekafMetrics.BytesReceived.Name;
         try
         {
             _listener = new MeterListener
@@ -124,19 +124,19 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
         }
 
         _connectionReapEvents = snapshot.ConnectionReapEvents;
-        var intervalSeconds = (snapshot.CapturedAtUtc - lastSampleAtUtc).TotalSeconds;
+        double intervalSeconds = (snapshot.CapturedAtUtc - lastSampleAtUtc).TotalSeconds;
         if (intervalSeconds <= 0)
         {
             return;
         }
 
-        var fetchRequestCount = Interlocked.Read(ref _fetchRequestCount);
-        var fetchDurationTicks = Interlocked.Read(ref _fetchDurationTicks);
-        var receivedBytes = Interlocked.Read(ref _receivedBytes);
-        var intervalFetches = fetchRequestCount - _lastFetchRequestCount;
-        var intervalFetchDurationTicks = fetchDurationTicks - _lastFetchDurationTicks;
-        var intervalReceivedBytes = receivedBytes - _lastReceivedBytes;
-        var gcDiagnostics = _captureGcDiagnostics();
+        long fetchRequestCount = Interlocked.Read(ref _fetchRequestCount);
+        long fetchDurationTicks = Interlocked.Read(ref _fetchDurationTicks);
+        long receivedBytes = Interlocked.Read(ref _receivedBytes);
+        long intervalFetches = fetchRequestCount - _lastFetchRequestCount;
+        long intervalFetchDurationTicks = fetchDurationTicks - _lastFetchDurationTicks;
+        long intervalReceivedBytes = receivedBytes - _lastReceivedBytes;
+        GcDiagnosticSnapshot gcDiagnostics = _captureGcDiagnostics();
 
         _samples.Add(new ConsumerFetchDiagnosticSample
         {
@@ -214,7 +214,7 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
 
     private bool HasTopic(ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
-        foreach (var tag in tags)
+        foreach (KeyValuePair<string, object?> tag in tags)
         {
             if (tag.Key == DekafDiagnostics.MessagingDestinationName &&
                 tag.Value is string topic &&
@@ -229,8 +229,8 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
 
     private static GcDiagnosticSnapshot CaptureGcDiagnostics()
     {
-        var memoryInfo = GC.GetGCMemoryInfo();
-        var configuration = GC.GetConfigurationVariables();
+        GCMemoryInfo memoryInfo = GC.GetGCMemoryInfo();
+        IReadOnlyDictionary<string, object> configuration = GC.GetConfigurationVariables();
         return new GcDiagnosticSnapshot(
             GC.CollectionCount(0),
             GC.CollectionCount(1),
@@ -246,7 +246,7 @@ internal sealed class ConsumerFetchDiagnosticsTracker : IDisposable
         IReadOnlyDictionary<string, object> configuration,
         string key)
     {
-        return configuration.TryGetValue(key, out var value)
+        return configuration.TryGetValue(key, out object? value)
             ? value switch
             {
                 int result => result,

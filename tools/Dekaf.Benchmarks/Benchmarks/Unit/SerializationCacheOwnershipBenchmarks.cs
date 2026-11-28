@@ -53,7 +53,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int PlainJson()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _plain.Serialize(_value, ref destination, _context);
         return _destination.WrittenCount;
     }
@@ -62,7 +62,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int CustomRegistry()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _custom.Serialize(42, ref destination, _context);
         return destination.WrittenCount;
     }
@@ -71,7 +71,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int CustomRegistryPrepared()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _preparedCustom.SerializePrepared(42, ref destination, _context, in _customAdmission);
         return destination.WrittenCount;
     }
@@ -81,7 +81,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int CustomRegistryPreparedReference()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _preparedCustomReference.SerializePrepared(_value, ref destination, _context, in _customReferenceAdmission);
         return destination.WrittenCount;
     }
@@ -90,7 +90,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int JsonRegistry()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _json.Serialize(_value, ref destination, _context);
         return destination.WrittenCount;
     }
@@ -99,7 +99,7 @@ public class SerializationCacheOwnershipBenchmarks
     public int JsonRegistryPrepared()
     {
         _destination.ResetWrittenCount();
-        var destination = _destination;
+        ArrayBufferWriter<byte> destination = _destination;
         _preparedJson.SerializePrepared(_value, ref destination, _context, in _jsonAdmission);
         return destination.WrittenCount;
     }

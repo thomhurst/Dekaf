@@ -19,10 +19,10 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
     {
         const int rounds = 64;
         const int recordsPerRound = 16;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        await using var producer = await Kafka.CreateProducer<string, byte[]>()
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        await using IKafkaProducer<string, byte[]> producer = await Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
-        await using var consumer = await Kafka.CreateShareConsumer<string, ReadOnlyMemory<byte>>()
+        await using IKafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = await Kafka.CreateShareConsumer<string, ReadOnlyMemory<byte>>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"share-ownership-load-{Guid.NewGuid():N}")
             .WithValueDeserializer(Serializers.RawBytes)
@@ -39,13 +39,13 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var received = new HashSet<int>();
         ShareConsumeResult<string, ReadOnlyMemory<byte>>? retained = null;
-        var retainedId = -1;
-        for (var round = 0; round < rounds; round++)
+        int retainedId = -1;
+        for (int round = 0; round < rounds; round++)
         {
-            for (var index = 0; index < recordsPerRound; index++)
+            for (int index = 0; index < recordsPerRound; index++)
             {
-                var id = round * recordsPerRound + index;
-                var value = new byte[payloadSize];
+                int id = round * recordsPerRound + index;
+                byte[] value = new byte[payloadSize];
                 value.AsSpan().Fill((byte)id);
                 BinaryPrimitives.WriteInt32LittleEndian(value, id);
                 // Each awaited delivery creates another broker batch. The large case
@@ -60,9 +60,9 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
                 }, timeout.Token);
             }
 
-            await foreach (var record in consumer.PollAsync(timeout.Token))
+            await foreach (ShareConsumeResult<string, ReadOnlyMemory<byte>> record in consumer.PollAsync(timeout.Token))
             {
-                var id = int.Parse(record.Key!, CultureInfo.InvariantCulture);
+                int id = int.Parse(record.Key!, CultureInfo.InvariantCulture);
                 await AssertPayloadAsync(record, id, payloadSize);
                 // Renew submissions use acknowledgement-only ShareFetch requests.
                 // Requeueing Renew on every local replay would prevent fresh acquisition.
@@ -112,7 +112,7 @@ public class ShareConsumerOwnershipLoadTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(record.Value.Span[sizeof(int)..].IndexOfAnyExcept((byte)id)).IsEqualTo(-1);
         // Producer tracing can inject additional headers. Validate the application
         // header by identity, including its borrowed value after other batches parse.
-        var header = record.Headers.Single(static item => item.Key == "identity");
+        Header header = record.Headers.Single(static item => item.Key == "identity");
         await Assert.That(System.Text.Encoding.UTF8.GetString(header.Value.Span))
             .IsEqualTo(id.ToString(CultureInfo.InvariantCulture));
     }

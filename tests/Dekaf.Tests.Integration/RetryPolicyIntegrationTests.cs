@@ -16,9 +16,9 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
     public async Task Producer_WithRetryPolicy_SuccessfulProduceIsUnaffected()
     {
         // A retry policy should have zero impact on successful produces.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithRetryPolicy(new ExponentialBackoffRetryPolicy
@@ -29,7 +29,7 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
             })
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "retry-key",
@@ -41,7 +41,7 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
         // Verify message was actually delivered
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"test-group-retry-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -50,7 +50,7 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             await Assert.That(msg.Key).IsEqualTo("retry-key");
             await Assert.That(msg.Value).IsEqualTo("retry-value");
@@ -62,15 +62,15 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
     public async Task Producer_WithNoRetryPolicy_SuccessfulProduceIsUnaffected()
     {
         // Explicit opt-out via NoRetryPolicy should behave identically to no policy.
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithRetryPolicy(NoRetryPolicy.Instance)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "no-retry-key",
@@ -84,9 +84,9 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
     [Test]
     public async Task Producer_WithFixedDelayRetryPolicy_SuccessfulProduceIsUnaffected()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithRetryPolicy(new FixedDelayRetryPolicy
             {
@@ -96,9 +96,9 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
             .BuildAsync();
 
         // Produce multiple messages to verify retry policy doesn't interfere
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key-{i}",
@@ -114,9 +114,9 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
     public async Task Producer_WithRetryPolicy_NonRetriableError_DoesNotRetry()
     {
         // MessageTooLarge is NOT retriable - retry policy should not kick in.
-        var topicName = $"test-topic-retry-nonretriable-{Guid.NewGuid():N}";
+        string topicName = $"test-topic-retry-nonretriable-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using Admin.IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -137,21 +137,21 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
         // Wait for metadata propagation
         await Task.Delay(3000);
 
-        var retryCount = 0;
+        int retryCount = 0;
         var trackingPolicy = new TrackingRetryPolicy(new FixedDelayRetryPolicy
         {
             Delay = TimeSpan.FromMilliseconds(50),
             MaxAttempts = 3
         }, () => Interlocked.Increment(ref retryCount));
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAcks(Acks.All)
             .WithRetryPolicy(trackingPolicy)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var oversizedValue = new string('X', 4096);
+        string oversizedValue = new string('X', 4096);
 
         KafkaException? caughtException = null;
         try
@@ -181,9 +181,9 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
     public async Task Producer_WithRetryPolicy_MultipleMessages_ThreadSafe()
     {
         // Verify retry policy works correctly under concurrent produce load.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithRetryPolicy(new ExponentialBackoffRetryPolicy
             {
@@ -196,7 +196,7 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
         const int messageCount = 100;
         var tasks = new Task<RecordMetadata>[messageCount];
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             tasks[i] = producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -206,10 +206,10 @@ public sealed class RetryPolicyIntegrationTests(KafkaTestContainer kafka) : Kafk
             }, CancellationToken.None).AsTask();
         }
 
-        var results = await Task.WhenAll(tasks);
+        RecordMetadata[] results = await Task.WhenAll(tasks);
 
         await Assert.That(results.Length).IsEqualTo(messageCount);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Topic).IsEqualTo(topic);
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);

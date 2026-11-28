@@ -26,7 +26,7 @@ public class VarIntReadBenchmarks
     {
         var buffer = new ArrayBufferWriter<byte>(Count * 10);
         var writer = new KafkaProtocolWriter(buffer);
-        for (var i = 0; i < Count; i++)
+        for (int i = 0; i < Count; i++)
         {
             // ZigZag maps values near MinValue to the widest encodings (5 and 10 bytes).
             writer.WriteVarInt(int.MinValue + i);
@@ -36,7 +36,7 @@ public class VarIntReadBenchmarks
 
         buffer.Clear();
         writer = new KafkaProtocolWriter(buffer);
-        for (var i = 0; i < Count; i++)
+        for (int i = 0; i < Count; i++)
         {
             writer.WriteVarLong(long.MinValue + i);
         }
@@ -77,8 +77,8 @@ public class VarIntReadBenchmarks
 
     private static int SumVarInts(ref KafkaProtocolReader reader)
     {
-        var sum = 0;
-        for (var i = 0; i < Count; i++)
+        int sum = 0;
+        for (int i = 0; i < Count; i++)
         {
             sum += reader.ReadVarInt();
         }
@@ -88,8 +88,8 @@ public class VarIntReadBenchmarks
 
     private static long SumVarLongs(ref KafkaProtocolReader reader)
     {
-        var sum = 0L;
-        for (var i = 0; i < Count; i++)
+        long sum = 0L;
+        for (int i = 0; i < Count; i++)
         {
             sum += reader.ReadVarLong();
         }
@@ -99,7 +99,7 @@ public class VarIntReadBenchmarks
 
     private static ReadOnlySequence<byte> CreateTwoSegmentSequence(byte[] data)
     {
-        var splitAt = data.Length / 2;
+        int splitAt = data.Length / 2;
         var first = new BufferSegment(data.AsMemory(0, splitAt), runningIndex: 0);
         var second = new BufferSegment(data.AsMemory(splitAt), runningIndex: splitAt);
         first.SetNext(second);

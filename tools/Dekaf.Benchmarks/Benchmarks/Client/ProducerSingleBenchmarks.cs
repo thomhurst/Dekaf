@@ -102,7 +102,7 @@ public class ProducerSingleBenchmarks
 
     private async Task WarmupAsync()
     {
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await _dekafProducer.ProduceAsync(Topic, "warmup", "warmup", CancellationToken.None)
                 .ConfigureAwait(false);
@@ -116,7 +116,7 @@ public class ProducerSingleBenchmarks
 
     private async Task CleanupAsync()
     {
-        using var confluentProducer = _confluentProducer;
+        using Confluent.Kafka.IProducer<string, string> confluentProducer = _confluentProducer;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {

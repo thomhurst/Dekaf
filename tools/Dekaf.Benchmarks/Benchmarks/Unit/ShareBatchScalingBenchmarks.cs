@@ -56,18 +56,18 @@ public class ShareBatchScalingBenchmarks
         using var tracker = new ShareBatchAcknowledgements<int, int>();
         using (tracker.BeginDelivery())
         {
-            foreach (var offset in _offsets)
+            foreach (long offset in _offsets)
             {
-                using var batch = Parse(_singleRecord, offset, 1);
+                using ShareConsumeBatch<int, int> batch = Parse(_singleRecord, offset, 1);
                 tracker.Register(batch);
-                foreach (var record in batch)
+                foreach (ShareBatchRecord<int, int> record in batch)
                 {
                     batch.Acknowledge(record);
                 }
             }
         }
 
-        var retained = tracker.RetainedBatchCount;
+        int retained = tracker.RetainedBatchCount;
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
         if (tracker.RetainedBatchCount != 0)
         {
@@ -81,24 +81,24 @@ public class ShareBatchScalingBenchmarks
     public int ReplayInChunks()
     {
         using var tracker = new ShareBatchAcknowledgements<int, int>();
-        using var batch = Parse(_records, 0, RecordCount);
+        using ShareConsumeBatch<int, int> batch = Parse(_records, 0, RecordCount);
         tracker.Register(batch);
-        foreach (var record in batch)
+        foreach (ShareBatchRecord<int, int> record in batch)
         {
             batch.Acknowledge(record, AcknowledgeType.Renew);
         }
 
         tracker.ApplySuccessfulAcknowledgements(tracker.Flush());
-        var completed = 0;
+        int completed = 0;
         while (tracker.GetReplays(16) is { } replays)
         {
             using (tracker.BeginDelivery())
             {
-                foreach (var replay in replays)
+                foreach (ShareConsumeBatch<int, int> replay in replays)
                 {
                     using (replay)
                     {
-                        foreach (var record in replay)
+                        foreach (ShareBatchRecord<int, int> record in replay)
                         {
                             if (completed >= _offsets.Length || record.Offset != _offsets[completed++])
                             {
@@ -126,7 +126,7 @@ public class ShareBatchScalingBenchmarks
         var reader = new KafkaProtocolReader(bytes);
         var source = RecordBatch.Read(ref reader);
         source.BaseOffset = offset;
-        var parsed = _consumer.ParseRecordBatchAsync(_partition, source, _acquired, count, default);
+        ValueTask<ShareConsumeBatch<int, int>> parsed = _consumer.ParseRecordBatchAsync(_partition, source, _acquired, count, default);
         if (!parsed.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("The scaling fixture must parse synchronously.");
@@ -140,7 +140,7 @@ public class ShareBatchScalingBenchmarks
         var value = new ArrayBufferWriter<byte>();
         Serializers.Int32.Serialize(42, ref value, default);
         var records = new Record[count];
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             records[index] = new Record { OffsetDelta = index, IsKeyNull = true, Value = value.WrittenMemory };
         }

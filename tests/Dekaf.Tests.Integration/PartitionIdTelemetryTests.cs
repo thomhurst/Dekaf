@@ -18,7 +18,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
     public async Task SendAndConsumeSpans_TagPartitionIdAsString()
     {
         const int partition = 2;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         var sendSpans = new ConcurrentBag<Activity>();
         var consumeSpans = new ConcurrentBag<Activity>();
         using var listener = new ActivityListener
@@ -44,11 +44,11 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
         };
         ActivitySource.AddActivityListener(listener);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Partition = partition,
@@ -57,7 +57,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
         });
         await Assert.That(metadata.Partition).IsEqualTo(partition);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"partition-id-telemetry-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -65,7 +65,7 @@ public sealed class PartitionIdTelemetryTests(KafkaTestContainer kafka) : KafkaI
             .BuildAsync();
         consumer.Assign(new TopicPartition(topic, partition));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellation.Token);
         await Assert.That(record).IsNotNull();
 
         await Assert.That(sendSpans.Count).IsEqualTo(1);

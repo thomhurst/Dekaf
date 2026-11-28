@@ -46,7 +46,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
               ]
             }
             """;
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new CsfleTestRegistryClient(
             new SchemaRegistryClient(new SchemaRegistryConfig
             {
@@ -100,14 +100,14 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             registryClient,
             new AvroSerializerConfig { AutoRegisterSchemas = false, RuleExecutor = executor });
-        var serializationContext = CreateContext(topic);
+        SerializationContext serializationContext = CreateContext(topic);
         var encrypted = new ArrayBufferWriter<byte>();
         serializer.Serialize(record, ref encrypted, serializationContext);
 
         await Assert.That(encrypted.WrittenSpan.IndexOf("account-secret"u8)).IsEqualTo(-1);
         await Assert.That(encrypted.WrittenSpan.IndexOf("payment-1"u8)).IsGreaterThanOrEqualTo(0);
 
-        await using var producer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> producer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -120,7 +120,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         }, cancellationToken);
         registryClient.KekDeleted = deletedKey == "KEK";
         registryClient.DekDeleted = deletedKey == "DEK";
-        var keyRegistrations = registryClient.KeyRegistrationCount;
+        int keyRegistrations = registryClient.KeyRegistrationCount;
         var readerExecutor = new SchemaRegistryRuleExecutor(
         [
             new SchemaRegistryCsfleRuleHandler(registryClient, shared ? [] : [kms])
@@ -128,7 +128,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             registryClient,
             new AvroDeserializerConfig { RuleExecutor = readerExecutor });
-        await using var consumer = await Kafka.CreateConsumer<string, GenericRecord>()
+        await using IKafkaConsumer<string, GenericRecord> consumer = await Kafka.CreateConsumer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"avro-csfle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -138,7 +138,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         consumer.Subscribe(topic);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         GenericRecord? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, GenericRecord> message in consumer.ConsumeAsync(cts.Token))
         {
             consumed = message.Value;
             break;
@@ -152,8 +152,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredJsonataMigrationRule_UseLatestVersion_TransformsPayload(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        var subject = $"{topic}-value";
+        string topic = await testInfra.CreateTestTopicAsync();
+        string subject = $"{topic}-value";
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -182,7 +182,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 ]
             }
         };
-        var writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
+        int writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
         await registryClient.RegisterSchemaAsync(subject, v2, cancellationToken);
         var executor = new SchemaRegistryRuleExecutor([new JsonataSchemaRegistryRuleHandler()]);
         await using var deserializer = new JsonSchemaRegistryDeserializer<System.Text.Json.JsonElement>(
@@ -190,12 +190,12 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             SchemaRegistryRuleJsonContext.Default.JsonElement,
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
-        var payload = """{"first":"Ada","last":"Lovelace"}"""u8;
-        var wire = new byte[5 + payload.Length];
+        ReadOnlySpan<byte> payload = """{"first":"Ada","last":"Lovelace"}"""u8;
+        byte[] wire = new byte[5 + payload.Length];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         payload.CopyTo(wire.AsSpan(5));
 
-        var result = deserializer.Deserialize(wire, CreateContext(topic));
+        System.Text.Json.JsonElement result = deserializer.Deserialize(wire, CreateContext(topic));
 
         await Assert.That(result.GetProperty("fullName").GetString()).IsEqualTo("Ada Lovelace");
     }
@@ -206,8 +206,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     public async Task RegisteredAliasedRuleOutputs_UseLatestVersion_ValidatesReaderRepresentation(
         string ruleType, CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        var subject = $"{topic}-value";
+        string topic = await testInfra.CreateTestTopicAsync();
+        string subject = $"{topic}-value";
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -238,9 +238,9 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             SchemaString = "{ \"required\": [\"new\"], \"properties\": { \"new\": { \"type\": \"integer\" } }, \"additionalProperties\": false }",
             RuleSet = new SchemaRuleSet { DomainRules = [CreateTransformRule("new", 1)] }
         };
-        var writerId = await registryClient.RegisterSchemaAsync(subject, writer, cancellationToken);
+        int writerId = await registryClient.RegisterSchemaAsync(subject, writer, cancellationToken);
         await registryClient.RegisterSchemaAsync(subject, reader, cancellationToken);
-        var handler = ruleType == "JSONATA"
+        ISchemaRegistryRuleHandler handler = ruleType == "JSONATA"
             ? (ISchemaRegistryRuleHandler)new JsonataSchemaRegistryRuleHandler()
             : new CelSchemaRegistryRuleHandler();
         await using var deserializer = new JsonSchemaRegistryDeserializer<System.Text.Json.JsonElement>(
@@ -253,17 +253,17 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             },
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: new SchemaRegistryRuleExecutor([handler]));
-        var wire = new byte[7];
+        byte[] wire = new byte[7];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         "{}"u8.CopyTo(wire.AsSpan(5));
 
-        var result = await Task.Factory.StartNew(() =>
+        System.Text.Json.JsonElement result = await Task.Factory.StartNew(() =>
         {
             // Fresh thread makes CEL's replacement cursor deterministic. Decode hits
             // the first cached value; the domain transform then overwrites that slot.
             if (ruleType == "CEL")
             {
-                for (var value = 1; value <= 8; value++)
+                for (int value = 1; value <= 8; value++)
                 {
                     _ = handler.TransformDeserializedPayload(ReadOnlyMemory<byte>.Empty,
                         new SchemaRegistryRuleHandlerContext
@@ -292,8 +292,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredJsonataIdentityRule_UseLatestVersion_ValidatesWriterRepresentation(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        var subject = $"{topic}-value";
+        string topic = await testInfra.CreateTestTopicAsync();
+        string subject = $"{topic}-value";
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -323,7 +323,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 ]
             }
         };
-        var writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
+        int writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
         await registryClient.RegisterSchemaAsync(subject, v2, cancellationToken);
         var executor = new SchemaRegistryRuleExecutor([new JsonataSchemaRegistryRuleHandler()]);
         var validationOptions = new JsonSchemaValidationOptions
@@ -337,12 +337,12 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             validationOptions,
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
-        var payload = """{"legacy":"value"}"""u8;
-        var wire = new byte[5 + payload.Length];
+        ReadOnlySpan<byte> payload = """{"legacy":"value"}"""u8;
+        byte[] wire = new byte[5 + payload.Length];
         BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         payload.CopyTo(wire.AsSpan(5));
 
-        var result = deserializer.Deserialize(wire, CreateContext(topic));
+        System.Text.Json.JsonElement result = deserializer.Deserialize(wire, CreateContext(topic));
 
         await Assert.That(result.GetProperty("legacy").GetString()).IsEqualTo("value");
     }
@@ -352,8 +352,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Arguments(0)]
     public async Task RegisteredMigrationRules_UseLatestVersion_ExecutesUpgradePath(int latestCacheTtlSecs, CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
-        var subject = $"{topic}-value";
+        string topic = await testInfra.CreateTestTopicAsync();
+        string subject = $"{topic}-value";
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl,
@@ -382,7 +382,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                 ]
             }
         };
-        var writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
+        int writerId = await registryClient.RegisterSchemaAsync(subject, v1, cancellationToken);
         await registryClient.RegisterSchemaAsync(subject, v2, cancellationToken);
         var calls = new ConcurrentQueue<string>();
         var executor = new SchemaRegistryRuleExecutor([new AppendMigrationRuleHandler(calls)]);
@@ -391,27 +391,27 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             static (ReadOnlyMemory<byte> payload, Schema _) => Encoding.UTF8.GetString(payload.Span),
             new SchemaRegistryDeserializerConfig { UseLatestVersion = true },
             ruleExecutor: executor);
-        var payload = "payload"u8;
-        var wire = new byte[5 + payload.Length];
+        ReadOnlySpan<byte> payload = "payload"u8;
+        byte[] wire = new byte[5 + payload.Length];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(wire.AsSpan(1, 4), writerId);
         payload.CopyTo(wire.AsSpan(5));
 
-        var result = deserializer.Deserialize(wire, CreateContext(topic));
+        string result = deserializer.Deserialize(wire, CreateContext(topic));
 
         await Assert.That(result).IsEqualTo("payload|v2");
         await Assert.That(calls).IsEquivalentTo(["Upgrade:MigrationV1->MigrationV2"]);
 
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             await Assert.That(deserializer.Deserialize(wire, CreateContext(topic))).IsEqualTo("payload|v2");
         }
 
 #if !NATIVEAOT
         // NativeAOT retains the migration/payload checks above; private layout inspection is JIT-only.
-        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var runner = deserializer.GetType().GetField("_migrationRunner", flags)!.GetValue(deserializer)!;
-        var plans = runner.GetType().GetField("_plans", flags)!.GetValue(runner)!;
-        var oldest = (int)plans.GetType().GetField("_oldestEntry", flags)!.GetValue(plans)!;
+        System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object runner = deserializer.GetType().GetField("_migrationRunner", flags)!.GetValue(deserializer)!;
+        object plans = runner.GetType().GetField("_plans", flags)!.GetValue(runner)!;
+        int oldest = (int)plans.GetType().GetField("_oldestEntry", flags)!.GetValue(plans)!;
         if (latestCacheTtlSecs == 0)
         {
             await Assert.That(oldest).IsEqualTo(-1);
@@ -420,7 +420,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         {
             var nodes = (Array)plans.GetType().GetField("_evictionNodes", flags)!.GetValue(plans)!;
             await Assert.That(oldest).IsGreaterThanOrEqualTo(0);
-            var node = nodes.GetValue(oldest)!;
+            object node = nodes.GetValue(oldest)!;
             await Assert.That((int)node.GetType().GetField("Next", flags)!.GetValue(node)!).IsEqualTo(-1);
         }
 #endif
@@ -429,7 +429,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredDomainRules_ProduceAndConsume_RoundTrip(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -465,7 +465,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             registryClient,
             static (value, writer) =>
             {
-                var byteCount = Encoding.UTF8.GetByteCount(value);
+                int byteCount = Encoding.UTF8.GetByteCount(value);
                 Encoding.UTF8.GetBytes(value, writer.GetSpan(byteCount));
                 writer.Advance(byteCount);
             },
@@ -481,7 +481,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             },
             ruleExecutor: ruleExecutor);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -494,7 +494,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             Value = "domain-rule-payload"
         }, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"schema-rule-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -505,14 +505,14 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         string? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(cts.Token))
         {
             consumed = message.Value;
             break;
         }
 
-        var registered = await registryClient.GetSchemaBySubjectAsync("DomainRulePayload", cancellationToken: cancellationToken);
-        var registeredById = await registryClient.GetSchemaAsync(registered.Id, cancellationToken);
+        RegisteredSchema registered = await registryClient.GetSchemaBySubjectAsync("DomainRulePayload", cancellationToken: cancellationToken);
+        Schema registeredById = await registryClient.GetSchemaAsync(registered.Id, cancellationToken);
         await Assert.That(consumed).IsEqualTo("domain-rule-payload");
         await Assert.That(registeredById.RuleSet!.DomainRules).Count().IsEqualTo(2);
         await Assert.That(calls).IsEquivalentTo([
@@ -524,9 +524,9 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredWriteRules_RegistryResolutionModes_JsonAvroAndProtobufExecute(CancellationToken cancellationToken)
     {
-        var jsonTopic = await testInfra.CreateTestTopicAsync();
-        var avroTopic = await testInfra.CreateTestTopicAsync();
-        var protobufTopic = await testInfra.CreateTestTopicAsync();
+        string jsonTopic = await testInfra.CreateTestTopicAsync();
+        string avroTopic = await testInfra.CreateTestTopicAsync();
+        string protobufTopic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -578,7 +578,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         var record = new GenericRecord(avroSchema);
         record.Add("value", "avro-payload");
 
-        await using var avroProducer = await Kafka.CreateProducer<string, GenericRecord>()
+        await using IKafkaProducer<string, GenericRecord> avroProducer = await Kafka.CreateProducer<string, GenericRecord>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(avroSerializer)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -639,7 +639,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
               }
             }
             """;
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -665,12 +665,12 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             registryClient,
             SchemaRegistryRuleJsonContext.Default.InlineValidationPayload,
             validationOptions);
-        var context = CreateContext(topic);
+        SerializationContext context = CreateContext(topic);
         var invalid = new ArrayBufferWriter<byte>();
         Assert.Throws<ValidationRulesFailedException>(
             () => serializer.Serialize(new InlineValidationPayload(string.Empty), ref invalid, context));
 
-        await using var producer = await Kafka.CreateProducer<string, InlineValidationPayload>()
+        await using IKafkaProducer<string, InlineValidationPayload> producer = await Kafka.CreateProducer<string, InlineValidationPayload>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .BuildAsync(cancellationToken);
@@ -689,7 +689,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             Value = new InlineValidationPayload("valid")
         }, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, InlineValidationPayload>()
+        await using IKafkaConsumer<string, InlineValidationPayload> consumer = await Kafka.CreateConsumer<string, InlineValidationPayload>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"inline-validation-{Guid.NewGuid():N}")
             .WithValueDeserializer(deserializer)
@@ -698,7 +698,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         InlineValidationPayload? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, InlineValidationPayload> message in consumer.ConsumeAsync(timeout.Token))
         {
             consumed = message.Value;
             break;
@@ -710,7 +710,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
     [Test]
     public async Task RegisteredProtobufInlineRules_ProduceConsumeAndRejectInvalidPayload(CancellationToken cancellationToken)
     {
-        var topic = await testInfra.CreateTestTopicAsync();
+        string topic = await testInfra.CreateTestTopicAsync();
         using var registryClient = new SchemaRegistryClient(new SchemaRegistryConfig
         {
             Url = testInfra.RegistryUrl
@@ -736,14 +736,14 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<ProtobufInlineValidationMessage>(
             registryClient,
             deserializerConfig);
-        var context = CreateContext(topic);
+        SerializationContext context = CreateContext(topic);
         var invalid = new ArrayBufferWriter<byte>();
         Assert.Throws<ValidationRulesFailedException>(() => serializer.Serialize(
             new ProtobufInlineValidationMessage { Value = 0 },
             ref invalid,
             context));
 
-        await using var producer = await Kafka.CreateProducer<string, ProtobufInlineValidationMessage>()
+        await using IKafkaProducer<string, ProtobufInlineValidationMessage> producer = await Kafka.CreateProducer<string, ProtobufInlineValidationMessage>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithValueSerializer(serializer)
             .BuildAsync(cancellationToken);
@@ -762,7 +762,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             Value = new ProtobufInlineValidationMessage { Value = 7 }
         }, cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, ProtobufInlineValidationMessage>()
+        await using IKafkaConsumer<string, ProtobufInlineValidationMessage> consumer = await Kafka.CreateConsumer<string, ProtobufInlineValidationMessage>()
             .WithBootstrapServers(testInfra.BootstrapServers)
             .WithGroupId($"protobuf-inline-validation-{Guid.NewGuid():N}")
             .WithValueDeserializer(deserializer)
@@ -771,7 +771,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         ProtobufInlineValidationMessage? consumed = null;
-        await foreach (var message in consumer.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, ProtobufInlineValidationMessage> message in consumer.ConsumeAsync(timeout.Token))
         {
             consumed = message.Value;
             break;
@@ -842,8 +842,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             SchemaRegistryRuleHandlerContext context)
         {
             calls.Enqueue($"{context.Direction}:{context.Rule.Name}");
-            var result = payload.ToArray();
-            for (var i = 0; i < result.Length; i++)
+            byte[] result = payload.ToArray();
+            for (int i = 0; i < result.Length; i++)
             {
                 result[i] ^= mask;
             }
@@ -879,8 +879,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         {
             calls.Enqueue(
                 $"{context.PayloadContext.RuleMode}:{GetTitle(context.PayloadContext.SourceSchema!)}->{GetTitle(context.PayloadContext.TargetSchema!)}");
-            var suffix = "|v2"u8;
-            var result = new byte[payload.Length + suffix.Length];
+            ReadOnlySpan<byte> suffix = "|v2"u8;
+            byte[] result = new byte[payload.Length + suffix.Length];
             payload.Span.CopyTo(result);
             suffix.CopyTo(result.AsSpan(payload.Length));
             return result;
@@ -1014,7 +1014,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             bool deleted = false,
             CancellationToken cancellationToken = default)
         {
-            return _keks.TryGetValue(name, out var kek) && (deleted || !KekDeleted)
+            return _keks.TryGetValue(name, out Kek? kek) && (deleted || !KekDeleted)
                 ? Task.FromResult(kek)
                 : Task.FromException<Kek>(new SchemaRegistryException(40470, $"KEK '{name}' not found"));
         }
@@ -1025,8 +1025,8 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             CancellationToken cancellationToken = default)
         {
             KeyRegistrationCount++;
-            var algorithm = request.Algorithm ?? DekAlgorithm.Aes256Gcm;
-            var shared = _keks[kekName].Shared;
+            DekAlgorithm algorithm = request.Algorithm ?? DekAlgorithm.Aes256Gcm;
+            bool shared = _keks[kekName].Shared;
             if (shared && request.EncryptedKeyMaterial is not null)
             {
                 throw new InvalidOperationException("Server-managed DEKs must omit encrypted key material.");
@@ -1086,7 +1086,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
                     .Max();
             }
 
-            return _deks.TryGetValue((kekName, subject, version, algorithm), out var dek) && (deleted || !DekDeleted)
+            return _deks.TryGetValue((kekName, subject, version, algorithm), out Dek? dek) && (deleted || !DekDeleted)
                 ? Task.FromResult(dek)
                 : Task.FromException<Dek>(new SchemaRegistryException(40471, $"DEK version '{version}' for '{subject}' not found"));
         }

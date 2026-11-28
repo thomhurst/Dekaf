@@ -21,7 +21,7 @@ internal sealed record ResponseParserRegistration(
     {
         get
         {
-            for (var version = LowestSupportedVersion; version <= HighestSupportedVersion; version++)
+            for (short version = LowestSupportedVersion; version <= HighestSupportedVersion; version++)
             {
                 yield return version;
             }
@@ -70,7 +70,7 @@ internal static class ResponseParserRegistry
 
     private static ResponseParserRegistration CreateRegistration(Type responseType)
     {
-        var parserType = typeof(ResponseParser<>).MakeGenericType(responseType);
+        Type parserType = typeof(ResponseParser<>).MakeGenericType(responseType);
         var parser = (IResponseParser)(Activator.CreateInstance(parserType, nonPublic: true)
             ?? throw new InvalidOperationException($"Could not create parser for {responseType.FullName}."));
 
@@ -103,7 +103,7 @@ internal static class ResponseParserRegistry
 
         private static ReadResponseDelegate CreateReadResponseDelegate()
         {
-            var method = typeof(TResponse).GetMethod(
+            MethodInfo? method = typeof(TResponse).GetMethod(
                 "Read",
                 BindingFlags.Public | BindingFlags.Static,
                 binder: null,
@@ -137,16 +137,16 @@ internal static class ResponseParserRegistry
 
         private static void ReturnFetchRecords(FetchResponse response)
         {
-            foreach (var topic in response.Responses)
+            foreach (FetchResponseTopic topic in response.Responses)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (FetchResponsePartition partition in topic.Partitions)
                 {
                     if (partition.Records is not { } records)
                     {
                         continue;
                     }
 
-                    foreach (var batch in records)
+                    foreach (RecordBatch batch in records)
                     {
                         batch.Dispose();
                     }

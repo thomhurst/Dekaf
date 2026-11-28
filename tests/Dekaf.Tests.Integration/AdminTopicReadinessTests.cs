@@ -14,18 +14,18 @@ public sealed class AdminTopicReadinessTests(KafkaTestContainer kafka) : KafkaIn
     [Timeout(120_000)]
     public async Task WaitForTopicsAsync_AfterConcurrentCreate_EveryCallerSeesTheTopic(CancellationToken cancellationToken)
     {
-        var topics = Enumerable.Range(0, 5)
+        string[] topics = Enumerable.Range(0, 5)
             .Select(_ => "concurrent-create-" + Guid.NewGuid().ToString("N"))
             .ToArray();
 
-        var provisioning = topics
+        Task[] provisioning = topics
             .SelectMany(topic => new[] { CreateOrWaitAsync(topic, cancellationToken), CreateOrWaitAsync(topic, cancellationToken) })
             .ToArray();
         await Task.WhenAll(provisioning).ConfigureAwait(false);
 
-        await using var inspection = KafkaContainer.CreateAdminClient();
-        var descriptions = await inspection.DescribeTopicsAsync(topics, cancellationToken).ConfigureAwait(false);
-        foreach (var topic in topics)
+        await using IAdminClient inspection = KafkaContainer.CreateAdminClient();
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await inspection.DescribeTopicsAsync(topics, cancellationToken).ConfigureAwait(false);
+        foreach (string topic in topics)
         {
             await Assert.That(descriptions[topic].Partitions.Count).IsEqualTo(3);
         }
@@ -37,22 +37,22 @@ public sealed class AdminTopicReadinessTests(KafkaTestContainer kafka) : KafkaIn
     [Timeout(120_000)]
     public async Task WaitForTopicsAsync_MissingTopic_TimesOutWithoutCreatingIt(CancellationToken cancellationToken)
     {
-        var topic = "missing-topic-" + Guid.NewGuid().ToString("N");
-        await using var admin = KafkaContainer.CreateAdminClient();
+        string topic = "missing-topic-" + Guid.NewGuid().ToString("N");
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
 
-        var error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
+        KafkaTimeoutException? error = await Assert.ThrowsAsync<KafkaTimeoutException>(() => admin.WaitForTopicsAsync(
             [topic],
             new WaitForTopicsOptions { TimeoutMs = 2_000 },
             cancellationToken).AsTask());
 
         await Assert.That(error!.InnerException).IsTypeOf<KafkaException>();
-        var listings = await admin.ListTopicsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<TopicListing> listings = await admin.ListTopicsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         await Assert.That(listings.Any(listing => listing.Name == topic)).IsFalse();
     }
 
     private async Task CreateOrWaitAsync(string topic, CancellationToken cancellationToken)
     {
-        await using var admin = KafkaContainer.CreateAdminClient();
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
         try
         {
             await admin.CreateTopicsAsync(
@@ -65,9 +65,9 @@ public sealed class AdminTopicReadinessTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         // A fresh client, like the issue's inspection client, must see the topic too.
-        await using var inspection = KafkaContainer.CreateAdminClient();
+        await using IAdminClient inspection = KafkaContainer.CreateAdminClient();
         await inspection.WaitForTopicsAsync([topic], cancellationToken: cancellationToken).ConfigureAwait(false);
-        var listings = await inspection.ListTopicsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<TopicListing> listings = await inspection.ListTopicsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         await Assert.That(listings.Any(listing => listing.Name == topic)).IsTrue();
     }
 }

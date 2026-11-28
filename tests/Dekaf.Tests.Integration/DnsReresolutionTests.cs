@@ -15,17 +15,17 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
     {
         await kafka.ResetRelaysAsync();
         var lookup = new SwitchingDnsLookup(DnsReresolutionKafkaContainer.PrimaryAddress);
-        var topic = NewTopic();
+        string topic = NewTopic();
 
-        await using var producer = await CreateProducerAsync(lookup);
-        var first = await producer.ProduceAsync(topic, "key-0", "value-0");
-        var callsBeforeIpChange = lookup.InvocationCount;
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(lookup);
+        RecordMetadata first = await producer.ProduceAsync(topic, "key-0", "value-0");
+        int callsBeforeIpChange = lookup.InvocationCount;
 
         lookup.Use(DnsReresolutionKafkaContainer.SecondaryAddress);
         await kafka.StopPrimaryRelayAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var second = await producer.ProduceAsync(topic, "key-1", "value-1", timeout.Token);
+        RecordMetadata second = await producer.ProduceAsync(topic, "key-1", "value-1", timeout.Token);
 
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(1);
@@ -39,37 +39,37 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
         await kafka.ResetRelaysAsync();
         var producerLookup = new SwitchingDnsLookup(DnsReresolutionKafkaContainer.PrimaryAddress);
         var consumerLookup = new SwitchingDnsLookup(DnsReresolutionKafkaContainer.PrimaryAddress);
-        var topic = NewTopic();
+        string topic = NewTopic();
 
-        await using var producer = await CreateProducerAsync(producerLookup);
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(producerLookup);
         await producer.ProduceAsync(topic, "key-0", "value-0");
 
-        await using var consumer = await CreateConsumerAsync(consumerLookup);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(consumerLookup);
         consumer.Assign(new TopicPartition(topic, 0));
 
         var values = new List<string>();
         using (var firstTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
         {
-            await foreach (var message in consumer.ConsumeAsync(firstTimeout.Token))
+            await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(firstTimeout.Token))
             {
                 values.Add(message.Value!);
                 break;
             }
         }
 
-        var callsBeforeIpChange = consumerLookup.InvocationCount;
+        int callsBeforeIpChange = consumerLookup.InvocationCount;
         producerLookup.Use(DnsReresolutionKafkaContainer.SecondaryAddress);
         consumerLookup.Use(DnsReresolutionKafkaContainer.SecondaryAddress);
         await kafka.StopPrimaryRelayAsync();
 
-        for (var i = 1; i < 10; i++)
+        for (int i = 1; i < 10; i++)
         {
             await producer.ProduceAsync(topic, $"key-{i}", $"value-{i}");
         }
 
         using (var remainingTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
         {
-            await foreach (var message in consumer.ConsumeAsync(remainingTimeout.Token))
+            await foreach (ConsumeResult<string, string> message in consumer.ConsumeAsync(remainingTimeout.Token))
             {
                 values.Add(message.Value!);
                 if (values.Count == 10)
@@ -79,7 +79,7 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
             }
         }
 
-        var expectedValues = Enumerable.Range(0, 10).Select(static i => $"value-{i}");
+        IEnumerable<string> expectedValues = Enumerable.Range(0, 10).Select(static i => $"value-{i}");
         await Assert.That(values.SequenceEqual(expectedValues)).IsTrue();
         await Assert.That(consumerLookup.InvocationCount).IsGreaterThan(callsBeforeIpChange);
         await Assert.That(kafka.SecondaryAcceptedConnections).IsGreaterThan(0);
@@ -90,17 +90,17 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
     {
         await kafka.ResetRelaysAsync();
         var lookup = new SwitchingDnsLookup(DnsReresolutionKafkaContainer.PrimaryAddress);
-        var topic = NewTopic();
+        string topic = NewTopic();
 
-        await using var producer = await CreateProducerAsync(lookup, rebootstrapImmediately: true);
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(lookup, rebootstrapImmediately: true);
         await producer.ProduceAsync(topic, "key-0", "value-0");
-        var callsBeforeFailure = lookup.InvocationCount;
+        int callsBeforeFailure = lookup.InvocationCount;
 
         lookup.Use(DnsReresolutionKafkaContainer.SecondaryAddress);
         await kafka.StopPrimaryRelayAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await producer.ProduceAsync(topic, "key-1", "value-1", timeout.Token);
+        RecordMetadata result = await producer.ProduceAsync(topic, "key-1", "value-1", timeout.Token);
 
         await Assert.That(result.Offset).IsEqualTo(1);
         await Assert.That(lookup.InvocationCount).IsGreaterThan(callsBeforeFailure);
@@ -114,8 +114,8 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
             DnsReresolutionKafkaContainer.DeadAddress,
             DnsReresolutionKafkaContainer.SecondaryAddress);
 
-        await using var producer = await CreateProducerAsync(lookup);
-        var result = await producer.ProduceAsync(NewTopic(), "key", "value");
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(lookup);
+        RecordMetadata result = await producer.ProduceAsync(NewTopic(), "key", "value");
 
         await Assert.That(result.Offset).IsEqualTo(0);
         await Assert.That(lookup.InvocationCount).IsGreaterThan(0);
@@ -126,7 +126,7 @@ public class DnsReresolutionTests(DnsReresolutionKafkaContainer kafka)
         SwitchingDnsLookup lookup,
         bool rebootstrapImmediately = false)
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithDnsResolver(new ClientDnsEndpointResolver(lookup))
             .WithAcks(Acks.All)

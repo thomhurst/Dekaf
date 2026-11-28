@@ -30,8 +30,8 @@ public class RackAwarePartitionerBenchmarks
             rackAwarePartitioning: true,
             clientRack: "rack-a");
         _uniformPartitioner = _partitioner;
-        var localPartitions = new int[PartitionCount / 10];
-        for (var i = 0; i < localPartitions.Length; i++)
+        int[] localPartitions = new int[PartitionCount / 10];
+        for (int i = 0; i < localPartitions.Length; i++)
         {
             localPartitions[i] = i * 10;
         }
@@ -42,8 +42,8 @@ public class RackAwarePartitionerBenchmarks
     [Benchmark(OperationsPerInvoke = 1_000)]
     public int RotateBatch()
     {
-        var partition = 0;
-        for (var i = 0; i < 1_000; i++)
+        int partition = 0;
+        for (int i = 0; i < 1_000; i++)
         {
             partition = _partitioner.Partition(
                 Topic,

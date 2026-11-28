@@ -77,7 +77,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             AutoOffsetReset = AutoOffsetReset.Latest
         }, Serializers.ByteArray, Serializers.ByteArray, pool, metadata);
         _consumer.Assign(Partition);
-        var preservesFollowerPosition = BufferedConsumerHarness.BindFollowerFetchHandlers(
+        bool preservesFollowerPosition = BufferedConsumerHarness.BindFollowerFetchHandlers(
             _consumer, out _fetch, out _prefetch, out _setPosition);
         _positions = BufferedConsumerHarness.GetFetchPositions(_consumer);
         _epoch = (int)BufferedConsumerHarness.GetPrivateField(_consumer, "_fetchBufferEpoch")!;
@@ -142,7 +142,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
         }
         else
         {
-            var pending = _fetch(brokerId, _partitions, _epoch, default).GetAwaiter().GetResult();
+            List<PendingFetchData>? pending = _fetch(brokerId, _partitions, _epoch, default).GetAwaiter().GetResult();
             if (pending is not null)
             {
                 throw new InvalidOperationException("The empty-response fixture unexpectedly queued records.");

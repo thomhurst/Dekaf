@@ -43,12 +43,12 @@ public class ResponseFrameReaderBenchmarks
         _memoryPool = new PipeMemoryPool();
 
         // Producer-ack-like traffic: many small frames per receive chunk.
-        (var smallBlob, _smallFrameCount) = BuildFrames(frameCount: 10_000, payloadSize: 100);
+        (byte[] smallBlob, _smallFrameCount) = BuildFrames(frameCount: 10_000, payloadSize: 100);
         _smallFramesStream = new ChunkedReadStream(smallBlob, ReceiveChunkSize);
         _smallFramesReader = CreateReader(_smallFramesStream);
 
         // Fetch-like traffic: 1MB payloads that flow through the direct-fill path.
-        (var largeBlob, _largeFrameCount) = BuildFrames(frameCount: 64, payloadSize: 1_048_576);
+        (byte[] largeBlob, _largeFrameCount) = BuildFrames(frameCount: 64, payloadSize: 1_048_576);
         _largeFramesStream = new ChunkedReadStream(largeBlob, ReceiveChunkSize);
         _largeFramesReader = CreateReader(_largeFramesStream);
 
@@ -56,7 +56,7 @@ public class ResponseFrameReaderBenchmarks
         // memory synchronously, so the measured path never waits. Bind the real connection
         // callback once to include admission completion bookkeeping without reflection per frame.
         _admissionConnection = new KafkaConnection("localhost", 9092);
-        var admissionWait = typeof(KafkaConnection)
+        Action<bool> admissionWait = typeof(KafkaConnection)
             .GetMethod("OnResponseAdmissionWait", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<bool>>(_admissionConnection);
         _admittedFramesStream = new ChunkedReadStream(largeBlob, ReceiveChunkSize);
@@ -109,9 +109,9 @@ public class ResponseFrameReaderBenchmarks
         stream.Reset();
 
         long totalBytes = 0;
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var frame = await reader.ReadBoundedFrameAsync(_fetchAdmission);
+            BoundedResponseFrame frame = await reader.ReadBoundedFrameAsync(_fetchAdmission);
             if (frame.IsEndOfStream)
             {
                 throw new InvalidOperationException("Unexpected EOF");
@@ -146,9 +146,9 @@ public class ResponseFrameReaderBenchmarks
         stream.Reset();
 
         long totalBytes = 0;
-        for (var i = 0; i < expectedFrames; i++)
+        for (int i = 0; i < expectedFrames; i++)
         {
-            var frame = await reader.ReadFrameAsync();
+            ResponseFrame frame = await reader.ReadFrameAsync();
             if (frame.IsEndOfStream)
             {
                 throw new InvalidOperationException("Unexpected EOF");
@@ -163,14 +163,14 @@ public class ResponseFrameReaderBenchmarks
 
     private static (byte[] Blob, int FrameCount) BuildFrames(int frameCount, int payloadSize)
     {
-        var frameLength = 4 + payloadSize;
-        var blob = new byte[(long)frameCount * frameLength];
-        for (var i = 0; i < frameCount; i++)
+        int frameLength = 4 + payloadSize;
+        byte[] blob = new byte[(long)frameCount * frameLength];
+        for (int i = 0; i < frameCount; i++)
         {
-            var frame = blob.AsSpan(i * frameLength, frameLength);
+            Span<byte> frame = blob.AsSpan(i * frameLength, frameLength);
             BinaryPrimitives.WriteInt32BigEndian(frame, payloadSize);
             BinaryPrimitives.WriteInt32BigEndian(frame[4..], i); // correlation id
-            for (var j = 8; j < frameLength; j++)
+            for (int j = 8; j < frameLength; j++)
             {
                 frame[j] = (byte)j;
             }
@@ -225,7 +225,7 @@ public class ResponseFrameReaderBenchmarks
 
         public override int Read(Span<byte> destination)
         {
-            var count = Math.Min(Math.Min(destination.Length, chunkSize), blob.Length - _position);
+            int count = Math.Min(Math.Min(destination.Length, chunkSize), blob.Length - _position);
             blob.AsSpan(_position, count).CopyTo(destination);
             _position += count;
             return count;

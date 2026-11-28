@@ -27,16 +27,16 @@ internal static class AvroPocoAotSmoke
 
     private static async Task RunRoundTripAsync(InMemorySchemaRegistry registry)
     {
-        await using var serializer = AotAvroPoco.CreateAvroSerializer(registry);
-        await using var deserializer = AotAvroPoco.CreateAvroDeserializer(registry);
+        await using AvroPocoSchemaRegistrySerializer<AotAvroPoco, AotAvroPoco.AvroCodec> serializer = AotAvroPoco.CreateAvroSerializer(registry);
+        await using AvroPocoSchemaRegistryDeserializer<AotAvroPoco, AotAvroPoco.AvroCodec> deserializer = AotAvroPoco.CreateAvroDeserializer(registry);
         var poco = new AotAvroPoco { Id = 12, Name = "poco", Amount = 34.56m };
         var buffer = new ArrayBufferWriter<byte>();
 
-        var schemaId = await serializer.WarmupAsync(ValueContext.Topic);
+        int schemaId = await serializer.WarmupAsync(ValueContext.Topic);
         await deserializer.WarmupAsync(schemaId);
         serializer.Serialize(poco, ref buffer, ValueContext);
 
-        var roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
+        AotAvroPoco roundTrip = deserializer.Deserialize(buffer.WrittenMemory, ValueContext);
         Require(roundTrip.Id == poco.Id, "POCO Avro ID mismatch.");
         Require(roundTrip.Name == poco.Name, "POCO Avro name mismatch.");
         Require(roundTrip.Amount == poco.Amount, "POCO Avro decimal mismatch.");
@@ -47,7 +47,7 @@ internal static class AvroPocoAotSmoke
         // Rule processing parses schemas with Apache.Avro, so trimmed and NativeAOT publishes turn it off.
         // The switch name must match AvroPocoRuleSupport.SwitchName.
         if (RuntimeFeature.IsDynamicCodeSupported &&
-            !(AppContext.TryGetSwitch("Dekaf.SchemaRegistry.Avro.Poco.RulesSupport.IsSupported", out var enabled) && !enabled))
+            !(AppContext.TryGetSwitch("Dekaf.SchemaRegistry.Avro.Poco.RulesSupport.IsSupported", out bool enabled) && !enabled))
         {
             return;
         }
@@ -110,13 +110,13 @@ internal static class AvroPocoAotSmoke
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (_schemasBySubject.TryGetValue(subject, out var existing))
+            if (_schemasBySubject.TryGetValue(subject, out RegisteredSchema? existing))
             {
                 return Task.FromResult(existing.Id);
             }
 
-            var id = _nextId++;
-            var guid = GuidFromId(id);
+            int id = _nextId++;
+            Guid guid = GuidFromId(id);
             var registered = new RegisteredSchema
             {
                 Id = id,
@@ -145,12 +145,12 @@ internal static class AvroPocoAotSmoke
         {
             cancellationToken.ThrowIfCancellationRequested();
             var parsedGuid = Guid.Parse(guid);
-            if (_schemasByGuid.TryGetValue((parsedGuid, format), out var cached))
+            if (_schemasByGuid.TryGetValue((parsedGuid, format), out Schema? cached))
             {
                 return Task.FromResult(cached);
             }
 
-            var schema = _schemasByGuid[(parsedGuid, null)];
+            Schema schema = _schemasByGuid[(parsedGuid, null)];
             _schemasByGuid[(parsedGuid, format)] = schema;
             return Task.FromResult(schema);
         }
@@ -161,7 +161,7 @@ internal static class AvroPocoAotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var registered = _schemasBySubject[subject];
+            RegisteredSchema registered = _schemasBySubject[subject];
             if (registered.Id != id)
             {
                 throw new KeyNotFoundException($"Schema {id} is not registered under subject '{subject}'.");
@@ -187,7 +187,7 @@ internal static class AvroPocoAotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var registered = _schemasBySubject[subject];
+            RegisteredSchema registered = _schemasBySubject[subject];
             if (registered.Schema.SchemaType != schema.SchemaType
                 || !string.Equals(registered.Schema.SchemaString, schema.SchemaString, StringComparison.Ordinal))
             {
@@ -235,14 +235,14 @@ internal static class AvroPocoAotSmoke
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_schemasBySubject.Remove(subject, out var registered))
+            if (!_schemasBySubject.Remove(subject, out RegisteredSchema? registered))
             {
                 return Task.FromResult<IReadOnlyList<int>>([]);
             }
 
             _schemasById.Remove(registered.Id);
             var guid = Guid.Parse(registered.Guid!);
-            foreach (var key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
+            foreach ((Guid Guid, string? Format) key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
             {
                 _schemasByGuid.Remove(key);
             }
@@ -252,7 +252,7 @@ internal static class AvroPocoAotSmoke
 
         public bool TryGetCachedSchema(int id, out Schema schema)
         {
-            if (_schemasById.TryGetValue(id, out var cached))
+            if (_schemasById.TryGetValue(id, out Schema? cached))
             {
                 schema = cached;
                 return true;
@@ -264,7 +264,7 @@ internal static class AvroPocoAotSmoke
 
         public bool TryGetCachedSchema(Guid guid, string? format, out Schema schema)
         {
-            if (_schemasByGuid.TryGetValue((guid, format), out var cached))
+            if (_schemasByGuid.TryGetValue((guid, format), out Schema? cached))
             {
                 schema = cached;
                 return true;
@@ -276,7 +276,7 @@ internal static class AvroPocoAotSmoke
 
         public bool TryGetCachedSchema(int id, string subject, out Schema schema)
         {
-            if (_schemasBySubject.TryGetValue(subject, out var registered)
+            if (_schemasBySubject.TryGetValue(subject, out RegisteredSchema? registered)
                 && registered.Id == id)
             {
                 schema = registered.Schema;

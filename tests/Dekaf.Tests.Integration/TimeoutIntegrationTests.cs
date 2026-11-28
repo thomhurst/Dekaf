@@ -13,16 +13,16 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConnectionEstablishment_CompletesWithinDefaultTimeout()
     {
         // Arrange - Test that connection establishment completes within default ConnectionTimeout (30s)
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-connection-timeout")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act - Produce a message to trigger connection establishment
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -37,9 +37,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_RequestWithAcksAll_CompletesWithinDefaultTimeout()
     {
         // Arrange - Test that requests with Acks.All complete within default RequestTimeout (30s)
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-request-timeout")
             .WithAcks(Acks.All)
@@ -47,7 +47,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             .BuildAsync();
 
         // Act - Produce a message to trigger request
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -62,9 +62,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_FlushWithBatchedMessages_CompletesWithinDefaultTimeout()
     {
         // Arrange - Test that flush completes within default RequestTimeout (30s)
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-flush-timeout")
             .WithLinger(TimeSpan.FromMilliseconds(100)) // Add some linger to batch messages
@@ -88,9 +88,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_DisposalAfterProduction_CompletesWithinReasonableTime()
     {
         // Arrange - Test that disposal completes within reasonable time (ConnectionTimeout grace period)
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-disposal-timeout")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -107,8 +107,8 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             }, CancellationToken.None);
 
             // Dispose with timeout to ensure it doesn't hang
-            var disposeTask = producer.DisposeAsync().AsTask();
-            var completedInTime = await WaitForCompletionAsync(disposeTask, TimeSpan.FromSeconds(35)).ConfigureAwait(false);
+            Task disposeTask = producer.DisposeAsync().AsTask();
+            bool completedInTime = await WaitForCompletionAsync(disposeTask, TimeSpan.FromSeconds(35)).ConfigureAwait(false);
 
             // Assert - Disposal completed within timeout (30s default + 5s buffer)
             await Assert.That(completedInTime).IsTrue();
@@ -128,9 +128,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentProduction_AllRequestsCompleteWithinTimeout()
     {
         // Arrange - Test that concurrent production completes within timeout
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-concurrent-timeout")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -140,7 +140,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         var tasks = new List<ValueTask<RecordMetadata>>();
         for (int i = 0; i < 10; i++)
         {
-            var i1 = i;
+            int i1 = i;
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -150,7 +150,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in tasks)
+        foreach (ValueTask<RecordMetadata> task in tasks)
         {
             results.Add(await task.ConfigureAwait(false));
         }
@@ -164,9 +164,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_LargeVolumeProduction_FlushCompletesWithoutHanging()
     {
         // Arrange - Test that large batches with backpressure still flush within timeout
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-backpressure-timeout")
             .WithBatchSize(16384)
@@ -176,7 +176,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             .BuildAsync();
 
         // Act - Send messages to trigger backpressure
-        var messageValue = new string('x', 1000); // 1 KB messages
+        string messageValue = new string('x', 1000); // 1 KB messages
         for (int i = 0; i < 100; i++)
         {
             await producer.FireAsync(topic, $"key{i}", messageValue);
@@ -193,9 +193,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ReceiveLoop_ProcessesResponsesWithinTimeout()
     {
         // Arrange - Test that receive loop processes responses within timeout
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-receive-timeout")
             .WithAcks(Acks.All)
@@ -205,7 +205,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Act - Produce multiple messages to exercise receive loop
         for (int i = 0; i < 100; i++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Key = $"key{i}",
@@ -223,9 +223,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ProduceAsync_WithCancelledToken_ThrowsImmediately()
     {
         // Arrange - Test that pre-cancelled token throws immediately
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-cancelled-token")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -253,9 +253,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // We first produce without cancellation to confirm delivery works, then produce with a token
         // and only cancel AFTER we know the message was delivered — verifying the produce task
         // completes successfully even though the token was cancelled.
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-cancel-after-append")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -273,7 +273,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // then cancel the token and verify the already-completed task is not affected.
         using var cts = new CancellationTokenSource();
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -281,7 +281,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }, cts.Token);
 
         // Wait for the produce to actually complete (no timing assumptions)
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
 
         // Now cancel AFTER delivery — this must not retroactively fail
         cts.Cancel();
@@ -294,9 +294,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_FlushAsync_WithCancelledToken_ThrowsImmediately()
     {
         // Arrange - Test that pre-cancelled token throws immediately
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-flush-cancelled-token")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -322,20 +322,20 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Arrange - Test flushing producer with no messages
         await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false); // Create topic but don't use it
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-flush-empty")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
         // Act - Flush without sending any messages
-        var startTime = Environment.TickCount64;
+        long startTime = Environment.TickCount64;
         {
             using var flushCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await producer.FlushAsync(flushCts.Token).ConfigureAwait(false);
         }
 
-        var elapsed = Environment.TickCount64 - startTime;
+        long elapsed = Environment.TickCount64 - startTime;
 
         // Assert - Should complete quickly (< 1 second)
         await Assert.That(elapsed).IsLessThan(1000);
@@ -345,7 +345,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_DisposeWithoutProduction_CompletesQuickly()
     {
         // Arrange - Create producer but never send messages
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-dispose-unused")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -354,9 +354,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         try
         {
             // Act - Dispose without producing
-            var startTime = Environment.TickCount64;
+            long startTime = Environment.TickCount64;
             await producer.DisposeAsync().ConfigureAwait(false);
-            var elapsed = Environment.TickCount64 - startTime;
+            long elapsed = Environment.TickCount64 - startTime;
 
             // Assert - Should complete quickly (< 2 seconds)
             await Assert.That(elapsed).IsLessThan(2000);
@@ -376,7 +376,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_DisposeAfterFailedConnection_CompletesWithinTimeout()
     {
         // Arrange - Create producer with invalid bootstrap servers
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("invalid-host:9092")
             .WithClientId("test-producer-dispose-after-failure")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -400,8 +400,8 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             }
 
             // Act - Dispose after failed connection
-            var disposeTask = producer.DisposeAsync().AsTask();
-            var completedInTime = await WaitForCompletionAsync(disposeTask, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            Task disposeTask = producer.DisposeAsync().AsTask();
+            bool completedInTime = await WaitForCompletionAsync(disposeTask, TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
             // Assert - Should complete within timeout
             await Assert.That(completedInTime).IsTrue();
@@ -421,9 +421,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentFlushAndProduce_BothComplete()
     {
         // Arrange - Test concurrent flush and produce operations
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-concurrent-flush-produce")
             .WithLinger(TimeSpan.FromMilliseconds(50))
@@ -438,8 +438,8 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         // Act - Flush and produce concurrently
         using var flushCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var flushTask = producer.FlushAsync(flushCts.Token).AsTask();
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        Task flushTask = producer.FlushAsync(flushCts.Token).AsTask();
+        Task<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "concurrent-key",
@@ -449,7 +449,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         await Task.WhenAll(flushTask, produceTask).ConfigureAwait(false);
 
         // Assert - Both operations completed successfully
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
     }
 
@@ -457,9 +457,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentDispose_IsIdempotent()
     {
         // Arrange - Test multiple threads disposing simultaneously
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-concurrent-dispose")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -505,9 +505,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ProduceAsync_CancelledBeforeMetadataLookup_ThrowsImmediately()
     {
         // Arrange - Pre-cancelled token, no work should happen
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-before-metadata")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -545,9 +545,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ProduceAsync_CancelledAfterFastPathAppend_CompletesSuccessfully()
     {
         // Arrange - Warm up metadata cache first
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-after-fast-path")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -566,7 +566,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // retroactively fail the already-completed task.
         using var cts = new CancellationTokenSource();
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -574,7 +574,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }, cts.Token);
 
         // Wait for the produce to actually complete (no timing assumptions)
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
 
         // Now cancel AFTER delivery — this must not retroactively fail
         cts.Cancel();
@@ -587,9 +587,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ProduceAsync_CancelledAfterSlowPathAppend_CompletesSuccessfully()
     {
         // Arrange - Force slow path by not warming cache
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-after-slow-path")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -597,7 +597,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         using var cts = new CancellationTokenSource();
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -605,7 +605,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }, cts.Token);
 
         // Wait for the produce to actually complete (no timing assumptions)
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
 
         // Now cancel AFTER delivery — this must not retroactively fail
         cts.Cancel();
@@ -622,9 +622,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentProduces_SomeCancelledSomeNot_CorrectBehavior()
     {
         // Arrange - Mix of cancelled and non-cancelled produces
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-concurrent-mixed-cancellation")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -635,7 +635,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Launch 10 produces, cancel odd ones immediately
         for (int i = 0; i < 10; i++)
         {
-            var index = i;
+            int index = i;
             var cts = new CancellationTokenSource();
 
             if (i % 2 == 1)
@@ -647,7 +647,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
             {
                 try
                 {
-                    var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+                    RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
                         Topic = topic,
                         Key = $"key{index}",
@@ -663,7 +663,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Act
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        (bool cancelled, RecordMetadata? metadata, Exception? error)[] results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Assert - Even indices succeed, odd indices cancelled
         for (int i = 0; i < 10; i++)
@@ -685,9 +685,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentProducesWithLateCancellation_AllComplete()
     {
         // Arrange - Cancel after all messages likely appended
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-concurrent-late-cancellation")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -708,7 +708,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Launch 20 produces with same token
         for (int i = 0; i < 20; i++)
         {
-            var index = i;
+            int index = i;
             tasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
@@ -718,14 +718,14 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Wait for all messages to be delivered (no timing assumptions)
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        RecordMetadata[] results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Now cancel AFTER delivery — this must not retroactively fail
         cts.Cancel();
 
         // Assert - All completed successfully before cancellation
         await Assert.That(results.Length).IsEqualTo(20);
-        foreach (var metadata in results)
+        foreach (RecordMetadata metadata in results)
         {
             await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
         }
@@ -744,9 +744,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Arrange - Cancel after memory is reserved but before batch sends
         // Per CLAUDE.md: Cancellation after append throws OperationCanceledException to caller,
         // but message delivery continues in background. This test verifies the delivery still happens.
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-cancel-after-memory-reserved")
             .WithLinger(TimeSpan.FromMilliseconds(5000))
@@ -767,7 +767,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Now add awaited produce (will trigger flush)
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "awaited",
@@ -775,7 +775,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }, cts.Token);
 
         // Wait for the produce to actually complete (no timing assumptions)
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
 
         // Cancel AFTER delivery — this must not retroactively fail
         cts.Cancel();
@@ -800,7 +800,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         // Arrange - No messages queued
         await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-empty-cancelled")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -820,16 +820,16 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_FlushAsync_CancelledButBatchesStillDeliver()
     {
         // Arrange - Verify batches deliver even if flush is cancelled
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-flush-cancelled-batches-deliver")
             .WithLinger(TimeSpan.FromMilliseconds(2000))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
+        ValueTask<RecordMetadata> produceTask = producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
             Key = "key1",
@@ -852,7 +852,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // Assert - Message still delivers despite flush cancellation
-        var metadata = await produceTask.ConfigureAwait(false);
+        RecordMetadata metadata = await produceTask.ConfigureAwait(false);
         await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
     }
 
@@ -864,9 +864,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_DisposedDuringProduceAsync_ThrowsObjectDisposedException()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-dispose-during-produce")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -902,9 +902,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     public async Task Producer_ConcurrentDisposeAndCancelledProduce_HandlesGracefully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        var producer = await Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-concurrent-dispose-cancel")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -934,7 +934,7 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
         await producer.DisposeAsync().ConfigureAwait(false);
 
         // Assert - Should complete without hanging
-        var completed = await WaitForCompletionAsync(produceTask, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        bool completed = await WaitForCompletionAsync(produceTask, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         await Assert.That(completed).IsTrue();
     }
 
@@ -958,9 +958,9 @@ public class TimeoutIntegrationTests(KafkaTestContainer kafka) : KafkaIntegratio
     [Test]
     public async Task Producer_FireAndForgetProduceAsync_NeverAffectedByCancellation()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-send-no-cancellation")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())

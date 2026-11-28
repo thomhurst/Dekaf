@@ -72,7 +72,7 @@ public class BatchMemoryAllocationBenchmarks
         _batchPool.PreWarm(16);
         _batch = _batchPool.Rent(_topicPartition, partitionCount: 1);
 
-        for (var i = 0; i < 100_000; i++)
+        for (int i = 0; i < 100_000; i++)
         {
             AppendOne();
         }
@@ -87,7 +87,7 @@ public class BatchMemoryAllocationBenchmarks
     [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
     public int Append()
     {
-        for (var i = 0; i < OperationsPerInvoke; i++)
+        for (int i = 0; i < OperationsPerInvoke; i++)
         {
             AppendOne();
         }
@@ -97,7 +97,7 @@ public class BatchMemoryAllocationBenchmarks
 
     private void AppendOne()
     {
-        var result = _batch.TryAppendFromSpans(
+        RecordAppendResult result = _batch.TryAppendFromSpans(
             _timestamp++,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -139,7 +139,7 @@ public class BatchMemoryAllocationBenchmarks
 
     private void CompleteAndReturnBatch()
     {
-        var completed = _batch.Complete();
+        ReadyBatch? completed = _batch.Complete();
         if (completed is not null)
         {
             completed.CompleteSend(0, DateTimeOffset.UnixEpoch);

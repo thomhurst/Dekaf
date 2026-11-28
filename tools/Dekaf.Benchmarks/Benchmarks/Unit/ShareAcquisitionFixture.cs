@@ -25,9 +25,9 @@ internal static class ShareAcquisitionFixture
 
         // Sparse ranges acquire four records then skip four. Interleaved ranges
         // acquire every other record, alternating delivery counts between ranges.
-        var width = shape == ShareAcquisitionShape.SparseRanges ? 4 : 1;
+        int width = shape == ShareAcquisitionShape.SparseRanges ? 4 : 1;
         var ranges = new ShareFetchAcquiredRecords[recordCount / (2 * width)];
-        for (var index = 0; index < ranges.Length; index++)
+        for (int index = 0; index < ranges.Length; index++)
         {
             ranges[index] = new ShareFetchAcquiredRecords
             {
@@ -43,9 +43,9 @@ internal static class ShareAcquisitionFixture
     internal static long[] Offsets(ShareFetchAcquiredRecords[] ranges)
     {
         var offsets = new List<long>();
-        foreach (var range in ranges)
+        foreach (ShareFetchAcquiredRecords range in ranges)
         {
-            for (var offset = range.FirstOffset; offset <= range.LastOffset; offset++)
+            for (long offset = range.FirstOffset; offset <= range.LastOffset; offset++)
             {
                 offsets.Add(offset);
             }

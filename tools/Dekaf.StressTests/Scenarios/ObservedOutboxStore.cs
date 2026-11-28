@@ -151,7 +151,7 @@ internal sealed class ObservedOutboxPublisher(IOutboxPublisher inner, OutboxWork
     {
         try
         {
-            var result = await inner.PublishAsync(messages, messageIdHeaderName, cancellationToken).ConfigureAwait(false);
+            OutboxPublishResult result = await inner.PublishAsync(messages, messageIdHeaderName, cancellationToken).ConfigureAwait(false);
             if (result.FirstError is { } error)
             {
                 state.RecordFailure(error);

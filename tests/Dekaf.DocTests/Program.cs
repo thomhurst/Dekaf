@@ -99,18 +99,18 @@ internal static partial class Program
 
     public static int Main(string[] args)
     {
-        var repositoryRoot = GetRepositoryRoot(args);
-        var references = GetMetadataReferences();
-        var snippets = ReadSnippets(repositoryRoot);
-        var jsonGenerator = LoadJsonSourceGenerator();
+        string repositoryRoot = GetRepositoryRoot(args);
+        ImmutableArray<MetadataReference> references = GetMetadataReferences();
+        IReadOnlyList<Snippet> snippets = ReadSnippets(repositoryRoot);
+        ISourceGenerator jsonGenerator = LoadJsonSourceGenerator();
         var failures = new List<Failure>();
 
-        for (var index = 0; index < snippets.Count; index++)
+        for (int index = 0; index < snippets.Count; index++)
         {
-            var snippet = snippets[index];
-            var source = BuildSource(snippet);
-            var syntaxTree = CSharpSyntaxTree.ParseText(source, ParseOptions, snippet.Path);
-            var outputKind = syntaxTree.GetCompilationUnitRoot().Members
+            Snippet snippet = snippets[index];
+            string source = BuildSource(snippet);
+            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(source, ParseOptions, snippet.Path);
+            OutputKind outputKind = syntaxTree.GetCompilationUnitRoot().Members
                 .Any(static member => member is Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax)
                 ? OutputKind.ConsoleApplication
                 : OutputKind.DynamicallyLinkedLibrary;
@@ -131,7 +131,7 @@ internal static partial class Program
                         out generatorDiagnostics);
             }
 
-            var errors = compilation.GetDiagnostics()
+            Diagnostic[] errors = compilation.GetDiagnostics()
                 .Concat(generatorDiagnostics)
                 .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
                 .ToArray();
@@ -141,9 +141,9 @@ internal static partial class Program
                 continue;
             }
 
-            var shownErrors = errors.Take(5).Select(FormatDiagnostic);
-            var omitted = errors.Length > 5 ? $"{Environment.NewLine}  ... {errors.Length - 5} more errors" : string.Empty;
-            var display = $"{snippet.Id}:{Environment.NewLine}{string.Join(Environment.NewLine, shownErrors)}{omitted}";
+            IEnumerable<string> shownErrors = errors.Take(5).Select(FormatDiagnostic);
+            string omitted = errors.Length > 5 ? $"{Environment.NewLine}  ... {errors.Length - 5} more errors" : string.Empty;
+            string display = $"{snippet.Id}:{Environment.NewLine}{string.Join(Environment.NewLine, shownErrors)}{omitted}";
             failures.Add(new Failure(display));
         }
 
@@ -194,7 +194,7 @@ internal static partial class Program
 
     private static IReadOnlyList<Snippet> ReadSnippets(string repositoryRoot)
     {
-        var documentPaths = new[] { Path.Combine(repositoryRoot, "README.md") }
+        string[] documentPaths = new[] { Path.Combine(repositoryRoot, "README.md") }
             .Concat(Directory.EnumerateFiles(Path.Combine(repositoryRoot, "docs", "docs"), "*.md", SearchOption.AllDirectories))
             .Concat(Directory.EnumerateFiles(Path.Combine(repositoryRoot, "docs", "docs"), "*.mdx", SearchOption.AllDirectories))
             .Order(StringComparer.Ordinal)
@@ -202,7 +202,7 @@ internal static partial class Program
         ValidateShellSamples(repositoryRoot, documentPaths);
         var snippets = new List<Snippet>();
 
-        foreach (var documentPath in documentPaths)
+        foreach (string documentPath in documentPaths)
         {
             ReadDocumentSnippets(repositoryRoot, documentPath, snippets);
         }
@@ -217,18 +217,18 @@ internal static partial class Program
             .Where(static path => !File.ReadAllText(path).Contains("<IsPackable>false</IsPackable>", StringComparison.Ordinal))
             .Select(static path =>
             {
-                var project = File.ReadAllText(path);
-                var match = PackageIdRegex().Match(project);
+                string project = File.ReadAllText(path);
+                Match match = PackageIdRegex().Match(project);
                 return match.Success ? match.Groups[1].Value : Path.GetFileNameWithoutExtension(path);
             })
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var documentPath in documentPaths)
+        foreach (string documentPath in documentPaths)
         {
-            var markdown = File.ReadAllText(documentPath);
+            string markdown = File.ReadAllText(documentPath);
             foreach (Match match in AddPackageRegex().Matches(markdown))
             {
-                var packageId = match.Groups[1].Value;
+                string packageId = match.Groups[1].Value;
                 if (!packageIds.Contains(packageId))
                 {
                     throw new InvalidOperationException(
@@ -238,8 +238,8 @@ internal static partial class Program
 
             foreach (Match match in RunProjectRegex().Matches(markdown))
             {
-                var projectPath = match.Groups[1].Value.Trim('"', '\'');
-                var resolvedProjectPath = Path.Combine(repositoryRoot, projectPath);
+                string projectPath = match.Groups[1].Value.Trim('"', '\'');
+                string resolvedProjectPath = Path.Combine(repositoryRoot, projectPath);
                 if (!File.Exists(resolvedProjectPath) && !Directory.Exists(resolvedProjectPath))
                 {
                     throw new InvalidOperationException(
@@ -251,9 +251,9 @@ internal static partial class Program
 
     private static void ReadDocumentSnippets(string repositoryRoot, string documentPath, List<Snippet> snippets)
     {
-        var relativePath = Path.GetRelativePath(repositoryRoot, documentPath).Replace('\\', '/');
-        var lines = File.ReadAllLines(documentPath);
-        var suppressionLine = Array.FindIndex(
+        string relativePath = Path.GetRelativePath(repositoryRoot, documentPath).Replace('\\', '/');
+        string[] lines = File.ReadAllLines(documentPath);
+        int suppressionLine = Array.FindIndex(
             lines,
             static line => line.Contains("<!-- doc-test-", StringComparison.Ordinal));
         if (suppressionLine >= 0)
@@ -262,9 +262,9 @@ internal static partial class Program
                 $"Documentation test suppression at {relativePath}:{suppressionLine + 1} is not allowed.");
         }
 
-        var ordinal = 0;
+        int ordinal = 0;
 
-        for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+        for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
             if (!CSharpFenceRegex().IsMatch(lines[lineIndex]))
             {
@@ -272,7 +272,7 @@ internal static partial class Program
             }
 
             ordinal++;
-            var startLine = lineIndex + 2;
+            int startLine = lineIndex + 2;
             var source = new StringBuilder();
             for (lineIndex++; lineIndex < lines.Length && !FenceEndRegex().IsMatch(lines[lineIndex]); lineIndex++)
             {
@@ -290,9 +290,9 @@ internal static partial class Program
 
     private static ISourceGenerator LoadJsonSourceGenerator()
     {
-        var assemblyPath = Path.Combine(AppContext.BaseDirectory, "System.Text.Json.SourceGeneration.dll");
+        string assemblyPath = Path.Combine(AppContext.BaseDirectory, "System.Text.Json.SourceGeneration.dll");
         var assembly = Assembly.LoadFrom(assemblyPath);
-        var generatorType = assembly.GetType(
+        Type generatorType = assembly.GetType(
             "System.Text.Json.SourceGeneration.JsonSourceGenerator",
             throwOnError: true)!;
         return ((IIncrementalGenerator)Activator.CreateInstance(generatorType)!).AsSourceGenerator();
@@ -300,7 +300,7 @@ internal static partial class Program
 
     private static string BuildSource(Snippet snippet)
     {
-        var source = snippet.Source;
+        string source = snippet.Source;
         if (BuilderChainRegex().IsMatch(source))
         {
             source = BuildBuilderChain(snippet, source);
@@ -312,7 +312,7 @@ internal static partial class Program
             .Select(static line => line.Trim())
             .Where(static line => line.StartsWith("using ", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
-        var prelude = string.Join(
+        string prelude = string.Join(
             Environment.NewLine,
             Prelude
                 .ReplaceLineEndings("\n")
@@ -324,17 +324,17 @@ internal static partial class Program
 
     private static string BuildBuilderChain(Snippet snippet, string source)
     {
-        var genericArguments = source.Contains("OrderKey", StringComparison.Ordinal)
+        string genericArguments = source.Contains("OrderKey", StringComparison.Ordinal)
             ? "OrderKey, Order"
             : "string, string";
-        var builder = snippet.Path.Contains("consumer", StringComparison.OrdinalIgnoreCase)
+        string builder = snippet.Path.Contains("consumer", StringComparison.OrdinalIgnoreCase)
             ? $"Kafka.CreateConsumer<{genericArguments}>()"
             : $"Kafka.CreateProducer<{genericArguments}>()";
-        var lines = source.ReplaceLineEndings("\n").Split('\n');
+        string[] lines = source.ReplaceLineEndings("\n").Split('\n');
         var result = new StringBuilder();
         var segment = new List<string>();
 
-        foreach (var line in lines)
+        foreach (string line in lines)
         {
             if (line.Length > 0 && line[0] == '.' && segment.Count > 0)
             {
@@ -351,10 +351,10 @@ internal static partial class Program
 
     private static void AppendBuilderSegment(StringBuilder result, List<string> segment, string builder)
     {
-        var firstCodeLine = segment.FindIndex(static line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
+        int firstCodeLine = segment.FindIndex(static line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
         if (firstCodeLine < 0)
         {
-            foreach (var line in segment)
+            foreach (string line in segment)
             {
                 result.AppendLine(line);
             }
@@ -363,17 +363,17 @@ internal static partial class Program
         }
 
         segment[firstCodeLine] = $"{builder}{segment[firstCodeLine]}";
-        var lastCodeLine = segment.FindLastIndex(static line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
-        var lineComment = segment[lastCodeLine].IndexOf("//", StringComparison.Ordinal);
-        var code = lineComment < 0 ? segment[lastCodeLine] : segment[lastCodeLine][..lineComment];
-        var comment = lineComment < 0 ? string.Empty : segment[lastCodeLine][lineComment..];
+        int lastCodeLine = segment.FindLastIndex(static line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
+        int lineComment = segment[lastCodeLine].IndexOf("//", StringComparison.Ordinal);
+        string code = lineComment < 0 ? segment[lastCodeLine] : segment[lastCodeLine][..lineComment];
+        string comment = lineComment < 0 ? string.Empty : segment[lastCodeLine][lineComment..];
         if (!code.TrimEnd().EndsWith(';'))
         {
             code = $"{code.TrimEnd()}; ";
         }
 
         segment[lastCodeLine] = code + comment;
-        foreach (var line in segment)
+        foreach (string line in segment)
         {
             result.AppendLine(line);
         }
@@ -381,9 +381,9 @@ internal static partial class Program
 
     private static string FormatDiagnostic(Diagnostic diagnostic)
     {
-        var span = diagnostic.Location.GetMappedLineSpan();
-        var line = span.StartLinePosition.Line + 1;
-        var column = span.StartLinePosition.Character + 1;
+        FileLinePositionSpan span = diagnostic.Location.GetMappedLineSpan();
+        int line = span.StartLinePosition.Line + 1;
+        int column = span.StartLinePosition.Character + 1;
         return $"  {span.Path}:{line}:{column}: {diagnostic.Id}: {diagnostic.GetMessage()}";
     }
 

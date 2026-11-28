@@ -33,7 +33,7 @@ internal static class BufferedConsumerHarness
         out PrefetchResponseHandler prefetch,
         out Action<TopicPartition, long, bool> setPosition)
     {
-        var consumerType = consumer.GetType();
+        Type consumerType = consumer.GetType();
 
         MethodInfo RequireMethod(string name)
         {
@@ -58,13 +58,13 @@ internal static class BufferedConsumerHarness
     public static Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>? BindBaselineBatchInterceptors<TKey, TValue>(
         KafkaConsumer<TKey, TValue> consumer, bool hasInterceptors)
     {
-        var consumerType = typeof(KafkaConsumer<TKey, TValue>);
+        Type consumerType = typeof(KafkaConsumer<TKey, TValue>);
         if (!hasInterceptors || consumerType.GetField("_onBatchConsume", BindingFlags.Instance | BindingFlags.NonPublic) is not null)
         {
             return null;
         }
 
-        var method = consumerType.GetMethod("ApplyOnConsumeInterceptorsSlow", BindingFlags.Instance | BindingFlags.NonPublic)
+        MethodInfo method = consumerType.GetMethod("ApplyOnConsumeInterceptorsSlow", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("The consumer interceptor chain was not found.");
         return method.CreateDelegate<Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>>(consumer);
     }
@@ -84,7 +84,7 @@ internal static class BufferedConsumerHarness
         consumer.Assign(topicPartition);
         GetFetchPositions(consumer)[topicPartition] = 0;
 
-        var ensureVersion = GetPrivateField(consumer, "_assignmentEnsureVersion");
+        object? ensureVersion = GetPrivateField(consumer, "_assignmentEnsureVersion");
         SetPrivateField(consumer, "_lastManualAssignmentEnsureVersion", ensureVersion);
     }
 
@@ -120,7 +120,7 @@ internal static class BufferedConsumerHarness
         long baseOffset)
     {
         var batches = new RecordBatch[batchCount];
-        for (var batchIndex = 0; batchIndex < batchCount; batchIndex++)
+        for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
         {
             var batch = RecordBatch.RentFromPool();
             batch.BaseOffset = baseOffset + (long)batchIndex * recordsPerBatch;
@@ -139,7 +139,7 @@ internal static class BufferedConsumerHarness
 
     public static void DrainPendingFetches<TKey, TValue>(KafkaConsumer<TKey, TValue> consumer)
     {
-        var pendingFetches = GetPendingFetches(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
         while (pendingFetches.Count > 0)
         {
             pendingFetches.Dequeue().Dispose();

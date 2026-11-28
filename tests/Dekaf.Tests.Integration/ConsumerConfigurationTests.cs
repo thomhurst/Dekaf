@@ -16,16 +16,16 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_MaxPollRecords_LimitsBatchSize()
     {
         // Arrange - produce 50 messages, consume with MaxPollRecords=5
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-max-poll")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 50; i++)
+        for (int i = 0; i < 50; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -36,7 +36,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Act - consume with small MaxPollRecords
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-max-poll")
             .WithGroupId(groupId)
@@ -47,10 +47,10 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         consumer.Subscribe(topic);
 
         // Consume all messages and verify they arrive
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
             if (consumedCount >= 50)
@@ -67,16 +67,16 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_QueuedMinMessages_AffectsPrefetching()
     {
         // Arrange - WithQueuedMinMessages(1) disables aggressive prefetching
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-prefetch")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -87,7 +87,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Act - consume with minimal prefetching
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-prefetch")
             .WithGroupId(groupId)
@@ -97,10 +97,10 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
 
         consumer.Subscribe(topic);
 
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
             if (consumedCount >= 20)
@@ -117,10 +117,10 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_SubscribeTo_AtBuildTime_Works()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-subscribe-to")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -134,7 +134,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Act - use SubscribeTo() in the builder instead of Subscribe() after Build()
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-subscribe-to")
             .WithGroupId(groupId)
@@ -145,7 +145,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         // No explicit Subscribe() call needed
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -157,9 +157,9 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_ManualAssign_BypassesGroupProtocol()
     {
         // Arrange - manual assignment without group ID
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3).ConfigureAwait(false);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-manual-assign")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -175,7 +175,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         }, CancellationToken.None).ConfigureAwait(false);
 
         // Act - create consumer without group ID and use Assign() directly
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-manual-assign")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -185,7 +185,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(new TopicPartition(topic, 2));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token).ConfigureAwait(false);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -198,9 +198,9 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task Consumer_ManualAssignWithoutGroup_CommitOverloadsThrow()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-manual-commit")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -221,16 +221,16 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     [Test]
     public async Task Consumer_SubscribeThenAssign_BufferedConsumeRecordsGroupPoll()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-subscribe-assign")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -240,7 +240,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
             }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-subscribe-assign")
             .WithGroupId(groupId)
@@ -255,13 +255,13 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         consumer.Assign(new TopicPartition(topic, 0));
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30))).IsNotNull();
 
-        var coordinator = GetCoordinator((KafkaConsumer<string, string>)consumer);
-        var observedBufferedConsume = false;
-        for (var attempt = 0; attempt < 10; attempt++)
+        ConsumerCoordinator coordinator = GetCoordinator((KafkaConsumer<string, string>)consumer);
+        bool observedBufferedConsume = false;
+        for (int attempt = 0; attempt < 10; attempt++)
         {
-            var pollVersion = GetPollVersion(coordinator);
-            var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
-            var completedSynchronously = consume.IsCompletedSuccessfully;
+            long pollVersion = GetPollVersion(coordinator);
+            ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+            bool completedSynchronously = consume.IsCompletedSuccessfully;
 
             await Assert.That(await consume).IsNotNull();
             if (!completedSynchronously)
@@ -279,7 +279,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
 
     private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinator",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinator field not found.");
@@ -288,7 +288,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
 
     private static long GetPollVersion(ConsumerCoordinator coordinator)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             "_pollVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pollVersion field not found.");
@@ -299,16 +299,16 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
     public async Task Consumer_LowLatencyPreset_ConsumesSuccessfully()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"test-group-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-low-latency")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -319,7 +319,7 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
         }
 
         // Act - consume with low latency preset
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-low-latency")
             .WithGroupId(groupId)
@@ -329,10 +329,10 @@ public sealed class ConsumerConfigurationTests(KafkaTestContainer kafka) : Kafka
 
         consumer.Subscribe(topic);
 
-        var consumedCount = 0;
+        int consumedCount = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token).ConfigureAwait(false))
         {
             consumedCount++;
             if (consumedCount >= 10)

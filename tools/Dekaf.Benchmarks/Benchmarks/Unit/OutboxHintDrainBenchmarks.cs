@@ -55,7 +55,7 @@ public class OutboxHintDrainBenchmarks
     public bool UnknownHintAndDrain()
     {
         _addUnknown();
-        _drain(_output, out var unknown);
+        _drain(_output, out bool unknown);
         return unknown;
     }
 

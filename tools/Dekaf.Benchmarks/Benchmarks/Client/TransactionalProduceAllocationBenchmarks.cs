@@ -142,13 +142,13 @@ public class TransactionalProduceAllocationBenchmarks
     /// </summary>
     private void CompleteCycle(ValueTask<RecordMetadata> produce)
     {
-        var seal = _accumulator.ExpireLingerAsync(CancellationToken.None);
+        ValueTask seal = _accumulator.ExpireLingerAsync(CancellationToken.None);
         if (seal.IsCompletedSuccessfully)
         {
             seal.GetAwaiter().GetResult();
         }
 
-        if (_accumulator.TryDrainBatch(_topicPartition, out var batch))
+        if (_accumulator.TryDrainBatch(_topicPartition, out ReadyBatch? batch))
         {
             batch.CompleteSend(_offset++, DateTimeOffset.UtcNow);
             _accumulator.ReleaseBatchMemory(batch);

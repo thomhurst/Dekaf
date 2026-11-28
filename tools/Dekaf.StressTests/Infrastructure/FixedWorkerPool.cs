@@ -10,13 +10,13 @@ internal static class FixedWorkerPool
 
     internal static int Initialize(string outputPath)
     {
-        var configured = Environment.GetEnvironmentVariable("DEKAF_STRESS_FIXED_WORKER_THREADS");
+        string? configured = Environment.GetEnvironmentVariable("DEKAF_STRESS_FIXED_WORKER_THREADS");
         if (string.IsNullOrEmpty(configured))
         {
             return 0;
         }
 
-        if (!int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var requested)
+        if (!int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out int requested)
             || requested is < 0 or > 1024)
         {
             throw new ArgumentException("DEKAF_STRESS_FIXED_WORKER_THREADS must be an integer from 0 to 1024.");
@@ -32,8 +32,8 @@ internal static class FixedWorkerPool
             throw new InvalidOperationException("The fixed worker pool must be initialized before asynchronous startup.");
         }
 
-        ThreadPool.GetMinThreads(out var minimum, out _);
-        ThreadPool.GetMaxThreads(out var maximum, out _);
+        ThreadPool.GetMinThreads(out int minimum, out _);
+        ThreadPool.GetMaxThreads(out int maximum, out _);
         if (minimum != requested || maximum != requested)
         {
             throw new InvalidOperationException($"Fixed worker limits differ: requested={requested}, min={minimum}, max={maximum}.");
@@ -45,8 +45,8 @@ internal static class FixedWorkerPool
         }
 
         var startup = new StartupState(requested);
-        var queued = 0;
-        var callbacksFinished = false;
+        int queued = 0;
+        bool callbacksFinished = false;
         try
         {
             for (; queued < requested; queued++)

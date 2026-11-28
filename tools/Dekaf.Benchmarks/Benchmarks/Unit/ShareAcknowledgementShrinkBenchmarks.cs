@@ -23,7 +23,7 @@ public class ShareAcknowledgementShrinkBenchmarks
     public void Setup()
     {
         _tracker = new();
-        for (var index = 0; index < PeakPartitionCount; index++)
+        for (int index = 0; index < PeakPartitionCount; index++)
         {
             _tracker.TrackDeliveredRecords(new TopicPartition("topic", index), 0, 127);
         }
@@ -36,13 +36,13 @@ public class ShareAcknowledgementShrinkBenchmarks
             throw new InvalidOperationException("Only the current partition must remain in the flush.");
         }
 
-        var batches = result[_partition];
+        List<AcknowledgementBatchData> batches = result[_partition];
         if (batches.Count != 1 || batches[0].FirstOffset != 0 || batches[0].LastOffset != 127)
         {
             throw new InvalidOperationException("The complete released range must remain represented.");
         }
 
-        foreach (var type in batches[0].AcknowledgeTypes)
+        foreach (byte type in batches[0].AcknowledgeTypes)
         {
             if (type != (byte)AcknowledgeType.Release)
             {

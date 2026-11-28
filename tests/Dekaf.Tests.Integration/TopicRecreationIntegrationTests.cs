@@ -17,13 +17,13 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task Producer_TopicRecreated_RefreshesTopicIdAndContinues(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var producer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> producer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
 
         await ProduceAsync(producer, topic, partition: 0, "old", cancellationToken).ConfigureAwait(false);
-        var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
-        var newTopicId = await RecreateTopicAsync(
+        Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+        Guid newTopicId = await RecreateTopicAsync(
             admin,
             topic,
             oldTopicId,
@@ -33,9 +33,9 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         await ProduceAsync(producer, topic, partition: 0, "new-0", cancellationToken).ConfigureAwait(false);
         await ProduceAsync(producer, topic, partition: 0, "new-1", cancellationToken).ConfigureAwait(false);
 
-        await using var verifier = await CreateAssignedConsumerAsync(topic, cancellationToken)
+        await using IKafkaConsumer<string, string> verifier = await CreateAssignedConsumerAsync(topic, cancellationToken)
             .ConfigureAwait(false);
-        var records = await ConsumeCountAsync(verifier, count: 2, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ConsumeResult<string, string>> records = await ConsumeCountAsync(verifier, count: 2, cancellationToken).ConfigureAwait(false);
 
         await Assert.That(newTopicId).IsNotEqualTo(oldTopicId);
         await Assert.That(records.Select(static record => record.Value)).IsEquivalentTo(["new-0", "new-1"]);
@@ -47,15 +47,15 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task UnassignedWatermarkQuery_TopicRecreated_ReplacesRetainedOffsets(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
         var partition = new TopicPartition(topic, 0);
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(initialProducer, topic, partition: 0, "old-0", cancellationToken)
             .ConfigureAwait(false);
         await ProduceAsync(initialProducer, topic, partition: 0, "old-1", cancellationToken)
             .ConfigureAwait(false);
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithMetadataMaxAge(TimeSpan.FromMilliseconds(1))
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -65,10 +65,10 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         await Assert.That(await consumer.QueryWatermarkOffsetsAsync(partition, cancellationToken))
             .IsEqualTo(new WatermarkOffsets(0, 2));
 
-        var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+        Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
             .ConfigureAwait(false);
-        await using var newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-0", cancellationToken)
             .ConfigureAwait(false);
 
@@ -83,28 +83,28 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task Consumer_TopicRecreated_AppliesEarliestOffsetReset(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"topic-recreate-earliest-{Guid.NewGuid():N}";
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
-        await using var consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"topic-recreate-earliest-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false);
 
         await ProduceAsync(initialProducer, topic, partition: 0, "old-0", cancellationToken).ConfigureAwait(false);
         await ProduceAsync(initialProducer, topic, partition: 0, "old-1", cancellationToken).ConfigureAwait(false);
-        var oldRecords = await ConsumeCountAsync(consumer, count: 2, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ConsumeResult<string, string>> oldRecords = await ConsumeCountAsync(consumer, count: 2, cancellationToken).ConfigureAwait(false);
         await consumer.CommitAsync([
             new TopicPartitionOffset(topic, partition: 0, offset: 2, leaderEpoch: -1)
         ], cancellationToken).ConfigureAwait(false);
 
-        var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+        Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
             .ConfigureAwait(false);
-        await using var newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-0", cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-1", cancellationToken).ConfigureAwait(false);
 
-        var firstRecreatedRecord = await ConsumeMatchingAsync(
+        ConsumeResult<string, string> firstRecreatedRecord = await ConsumeMatchingAsync(
             consumer,
             static record => record.Value.StartsWith("new-", StringComparison.Ordinal),
             cancellationToken).ConfigureAwait(false);
@@ -119,12 +119,12 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task Consumer_TopicRecreated_AppliesLatestOffsetReset(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"topic-recreate-latest-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"topic-recreate-latest-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
-        await using var consumer = await CreateGroupConsumerAsync(
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(
             topic,
             groupId,
             AutoOffsetReset.Latest,
@@ -141,10 +141,10 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         ], cancellationToken).ConfigureAwait(false);
 
         consumer.Pause(partition);
-        var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+        Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
             .ConfigureAwait(false);
-        await using var newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-before-reset-0", cancellationToken)
             .ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-before-reset-1", cancellationToken)
@@ -156,7 +156,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         await ProduceAsync(newProducer, topic, partition: 0, "new-after-reset", cancellationToken)
             .ConfigureAwait(false);
 
-        var firstRecordAfterReset = await ConsumeMatchingAsync(
+        ConsumeResult<string, string> firstRecordAfterReset = await ConsumeMatchingAsync(
             consumer,
             static record => record.Value.StartsWith("new-", StringComparison.Ordinal),
             cancellationToken).ConfigureAwait(false);
@@ -170,24 +170,24 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task Consumer_TopicRecreatedWithFewerPartitions_DropsVanishedPartition(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
-        var groupId = $"topic-recreate-shrink-{Guid.NewGuid():N}";
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
-        await using var consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2).ConfigureAwait(false);
+        string groupId = $"topic-recreate-shrink-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false);
 
         await ProduceAsync(initialProducer, topic, partition: 0, "old-p0", cancellationToken).ConfigureAwait(false);
         await ProduceAsync(initialProducer, topic, partition: 1, "old-p1", cancellationToken).ConfigureAwait(false);
         _ = await ConsumeCountAsync(consumer, count: 2, cancellationToken).ConfigureAwait(false);
 
-        var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+        Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
             .ConfigureAwait(false);
-        await using var newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-p0", cancellationToken).ConfigureAwait(false);
 
-        var recreatedRecord = await ConsumeMatchingAsync(
+        ConsumeResult<string, string> recreatedRecord = await ConsumeMatchingAsync(
             consumer,
             static record => record.Value == "new-p0",
             cancellationToken).ConfigureAwait(false);
@@ -206,12 +206,12 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     public async Task Commit_AgainstRecreatedTopic_DoesNotResurrectStaleOffsets(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"topic-recreate-commit-{Guid.NewGuid():N}";
-        await using var admin = KafkaContainer.CreateAdminClient();
-        await using var initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        string topic = await KafkaContainer.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"topic-recreate-commit-{Guid.NewGuid():N}";
+        await using IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
 
-        await using (var consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
+        await using (IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false))
         {
             await ProduceAsync(initialProducer, topic, partition: 0, "old-0", cancellationToken)
@@ -223,14 +223,14 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
                 new TopicPartitionOffset(topic, partition: 0, offset: 2, leaderEpoch: -1)
             ], cancellationToken).ConfigureAwait(false);
 
-            var oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
+            Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
             _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
                 .ConfigureAwait(false);
-            await using var newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+            await using IKafkaProducer<string, string> newProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
             await ProduceAsync(newProducer, topic, partition: 0, "new-0", cancellationToken)
                 .ConfigureAwait(false);
 
-            var recreatedRecord = await ConsumeMatchingAsync(
+            ConsumeResult<string, string> recreatedRecord = await ConsumeMatchingAsync(
                 consumer,
                 static record => record.Value == "new-0",
                 cancellationToken).ConfigureAwait(false);
@@ -245,9 +245,9 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
                 .ConfigureAwait(false);
         }
 
-        await using var restartedConsumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
+        await using IKafkaConsumer<string, string> restartedConsumer = await CreateGroupConsumerAsync(topic, groupId, cancellationToken)
             .ConfigureAwait(false);
-        var resumedRecord = await ConsumeMatchingAsync(
+        ConsumeResult<string, string> resumedRecord = await ConsumeMatchingAsync(
             restartedConsumer,
             static record => record.Value.StartsWith("new-", StringComparison.Ordinal),
             cancellationToken).ConfigureAwait(false);
@@ -282,7 +282,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         AutoOffsetReset autoOffsetReset,
         CancellationToken cancellationToken)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(autoOffsetReset)
@@ -300,7 +300,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         string topic,
         CancellationToken cancellationToken)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -336,7 +336,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         var records = new List<ConsumeResult<string, string>>(count);
         while (records.Count < count)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
                 .ConfigureAwait(false);
             if (record is not null)
             {
@@ -354,7 +354,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         while (true)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
                 .ConfigureAwait(false);
             if (record is not null && predicate(record.Value))
             {
@@ -383,7 +383,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
     {
         while (consumer.GetPosition(partition) != expectedPosition)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(500), cancellationToken)
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(500), cancellationToken)
                 .ConfigureAwait(false);
             if (record is not null)
             {
@@ -433,9 +433,9 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             }
             catch (KafkaException exception) when (exception.ErrorCode == ErrorCode.TopicAlreadyExists)
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
                     .ConfigureAwait(false);
-                if (descriptions.TryGetValue(topic, out var description) &&
+                if (descriptions.TryGetValue(topic, out TopicDescription? description) &&
                     description.ErrorCode == ErrorCode.None &&
                     description.TopicId != Guid.Empty &&
                     description.TopicId != oldTopicId &&
@@ -471,9 +471,9 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
                     .ConfigureAwait(false);
-                if (descriptions.TryGetValue(topic, out var description) &&
+                if (descriptions.TryGetValue(topic, out TopicDescription? description) &&
                     description.ErrorCode == ErrorCode.None &&
                     predicate(description.TopicId))
                 {
@@ -497,9 +497,9 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         {
             try
             {
-                var descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
+                IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topic], cancellationToken)
                     .ConfigureAwait(false);
-                if (!descriptions.TryGetValue(topic, out var description) ||
+                if (!descriptions.TryGetValue(topic, out TopicDescription? description) ||
                     description.ErrorCode is ErrorCode.UnknownTopicOrPartition or ErrorCode.UnknownTopicId)
                 {
                     return;

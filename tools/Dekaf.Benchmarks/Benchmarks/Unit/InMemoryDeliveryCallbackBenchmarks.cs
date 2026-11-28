@@ -30,7 +30,7 @@ public class InMemoryDeliveryCallbackBenchmarks
     [Benchmark(OperationsPerInvoke = BatchSize)]
     public long DeliverBatch()
     {
-        for (var i = 0; i < BatchSize; i++)
+        for (int i = 0; i < BatchSize; i++)
         {
             _producer.FireAsync(_message, _handler).GetAwaiter().GetResult();
         }

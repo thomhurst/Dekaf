@@ -27,7 +27,7 @@ public class DnsPreferenceCacheBenchmarks
     {
         _resolver = new ClientDnsEndpointResolver(new Lookup(_successful));
         _hosts = new string[HostCount];
-        for (var index = 0; index < _hosts.Length; index++)
+        for (int index = 0; index < _hosts.Length; index++)
         {
             _hosts[index] = $"broker-{index}.example";
             _resolver.MarkSuccessful(_hosts[index], 9092, ClientDnsLookup.UseAllDnsIps, _successful);

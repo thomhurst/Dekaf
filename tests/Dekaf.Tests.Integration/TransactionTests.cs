@@ -15,7 +15,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     [Test]
     public async Task InitTransactions_SetsProducerIdAndEpoch()
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"txn-init-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -30,10 +30,10 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     public async Task Transaction_ProduceThenCommit_InlineContinuationDoesNotDeadlock(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-commit-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -42,7 +42,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
 
         await producer.InitTransactionsAsync(cancellationToken);
 
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             // Produce resumes inline on the sender thread. Commit must yield at the
             // asynchronous flush boundary so the sender can finish batch cleanup.
@@ -57,7 +57,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Consume the message - it should be visible after commit
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -67,7 +67,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("txn-value");
@@ -84,42 +84,42 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     public async Task Produce_OutsideOpenTransaction_IsRefusedAndNeverReachesTheTopic(
         CancellationToken cancellationToken)
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"txn-outside-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken);
 
-        var beforeInit = await Assert.That(
+        TransactionException? beforeInit = await Assert.That(
                 () => producer.ProduceAsync(topic, "stray", "before-init", cancellationToken).AsTask())
             .Throws<TransactionException>();
         await Assert.That(beforeInit!.ErrorCode).IsEqualTo(ErrorCode.InvalidTxnState);
 
         await producer.InitTransactionsAsync(cancellationToken);
 
-        await using (var first = producer.BeginTransaction())
+        await using (ITransaction<string, string> first = producer.BeginTransaction())
         {
             await first.ProduceAsync(topic, "key", "first", cancellationToken);
             await first.CommitAsync(cancellationToken);
         }
 
-        var afterCommit = await Assert.That(
+        TransactionException? afterCommit = await Assert.That(
                 () => producer.ProduceAsync(topic, "stray", "after-commit", cancellationToken).AsTask())
             .Throws<TransactionException>();
         await Assert.That(afterCommit!.ErrorCode).IsEqualTo(ErrorCode.InvalidTxnState);
         await Assert.That(() => producer.FireAsync(topic, "stray", "fire-after-commit").AsTask())
             .Throws<TransactionException>();
 
-        await using (var second = producer.BeginTransaction())
+        await using (ITransaction<string, string> second = producer.BeginTransaction())
         {
             await producer.ProduceAsync(topic, "key", "second", cancellationToken);
             await second.CommitAsync(cancellationToken);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-outside-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -133,7 +133,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         cts.CancelAfter(TimeSpan.FromSeconds(30));
         while (values.Count < 2)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+            Consumer.ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
             if (record is null)
             {
                 break;
@@ -143,7 +143,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         await Assert.That(values).IsEquivalentTo(["first", "second"]);
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cts.Token);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cts.Token);
         // Two records and two commit markers: nothing else was written.
         await Assert.That(watermarks.High).IsEqualTo(4);
     }
@@ -151,10 +151,10 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     [Test]
     public async Task Transaction_Abort_MessagesNotVisible()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-abort-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-abort-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -163,7 +163,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
 
         await producer.InitTransactionsAsync();
 
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -176,7 +176,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Now produce a committed message to verify the consumer works
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -189,7 +189,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Consume with read_committed - should only see the committed message
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -199,7 +199,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Value).IsEqualTo("committed-value");
@@ -220,9 +220,9 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     {
         const int AbortedCount = 20;
         const int CommittedCount = 5;
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"txn-abort-drain-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -233,9 +233,9 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         await producer.InitTransactionsAsync(cancellationToken);
 
         var abortedProduces = new Task<RecordMetadata>[AbortedCount];
-        await using (var aborted = producer.BeginTransaction())
+        await using (ITransaction<string, string> aborted = producer.BeginTransaction())
         {
-            for (var i = 0; i < AbortedCount; i++)
+            for (int i = 0; i < AbortedCount; i++)
             {
                 abortedProduces[i] = aborted.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -251,21 +251,21 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         // The abort does not return before every record of the transaction is settled: sent and
         // answered (the abort marker then hides it), or failed with TransactionAborted and never
         // sent. Which one depends on whether the sender drained the batch before the abort.
-        foreach (var produce in abortedProduces)
+        foreach (Task<RecordMetadata> produce in abortedProduces)
         {
             await Assert.That(produce.IsCompleted).IsTrue();
             if (produce.IsFaulted)
             {
-                var exception = produce.Exception!.InnerException;
+                Exception? exception = produce.Exception!.InnerException;
                 await Assert.That(exception).IsTypeOf<ProduceException>();
                 await Assert.That(((ProduceException)exception!).Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
             }
         }
 
-        await using (var committed = producer.BeginTransaction())
+        await using (ITransaction<string, string> committed = producer.BeginTransaction())
         {
             var committedProduces = new Task<RecordMetadata>[CommittedCount];
-            for (var i = 0; i < CommittedCount; i++)
+            for (int i = 0; i < CommittedCount; i++)
             {
                 committedProduces[i] = committed.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -279,7 +279,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             await Task.WhenAll(committedProduces);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -294,7 +294,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         var quietTimeout = TimeSpan.FromSeconds(30);
         while (true)
         {
-            var consumed = await consumer.ConsumeOneAsync(quietTimeout, cancellationToken);
+            Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(quietTimeout, cancellationToken);
             if (consumed is null)
             {
                 break;
@@ -307,7 +307,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             }
         }
 
-        var expected = Enumerable.Range(0, CommittedCount).Select(i => $"committed-{i}").ToArray();
+        string[] expected = Enumerable.Range(0, CommittedCount).Select(i => $"committed-{i}").ToArray();
         await Assert.That(values).IsEquivalentTo(expected);
     }
 
@@ -324,8 +324,8 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         CancellationToken cancellationToken)
     {
         const int RecordCount = 400;
-        var topic = $"txn-split-{Guid.NewGuid():N}";
-        await using (var admin = Kafka.CreateAdminClient()
+        string topic = $"txn-split-{Guid.NewGuid():N}";
+        await using (IAdminClient admin = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build())
@@ -342,7 +342,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             ], cancellationToken: cancellationToken);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"txn-split-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -353,11 +353,11 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
 
         await producer.InitTransactionsAsync(cancellationToken);
 
-        var payload = new string('x', 1_000);
-        await using (var transaction = producer.BeginTransaction())
+        string payload = new string('x', 1_000);
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             var produces = new Task<RecordMetadata>[RecordCount];
-            for (var i = 0; i < RecordCount; i++)
+            for (int i = 0; i < RecordCount; i++)
             {
                 produces[i] = transaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -371,7 +371,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             await Task.WhenAll(produces);
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -383,7 +383,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         var keys = new List<string>();
         while (keys.Count < RecordCount)
         {
-            var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
             if (consumed is null)
             {
                 break;
@@ -392,7 +392,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
             keys.Add(consumed.Value.Key!);
         }
 
-        var expected = Enumerable.Range(0, RecordCount)
+        string[] expected = Enumerable.Range(0, RecordCount)
             .Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .ToArray();
         await Assert.That(keys).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -401,10 +401,10 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     [Test]
     public async Task Transaction_ComponentwiseProduce_CommitAndAbortSemantics()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-componentwise-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-componentwise-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -414,23 +414,23 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         await producer.InitTransactionsAsync();
 
         // Aborted componentwise produce must not be visible to read_committed consumers
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
             await txn.ProduceAsync(topic, "aborted-key", "aborted-value", CancellationToken.None);
             await txn.AbortAsync();
         }
 
         // Committed componentwise produce must round-trip key and value
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
-            var metadata = await txn2.ProduceAsync(
+            RecordMetadata metadata = await txn2.ProduceAsync(
                 topic, "committed-key", "committed-value", CancellationToken.None);
             await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(0);
 
             await txn2.CommitAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -440,7 +440,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        Consumer.ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumed).IsNotNull();
         await Assert.That(consumed!.Value.Key).IsEqualTo("committed-key");
@@ -450,10 +450,10 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     [Test]
     public async Task Transaction_MultipleMessages_AllCommitted()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-multi-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-multi-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -462,9 +462,9 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
 
         await producer.InitTransactionsAsync();
 
-        await using (var txn = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn = producer.BeginTransaction())
         {
-            for (var i = 0; i < 5; i++)
+            for (int i = 0; i < 5; i++)
             {
                 await txn.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -478,7 +478,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Consume all 5 messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -490,7 +490,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var batch in consumer.ConsumeAsync(cts.Token))
+        await foreach (Consumer.ConsumeResult<string, string> batch in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(batch.Value);
             if (messages.Count >= 5)
@@ -505,10 +505,10 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
     [Test]
     public async Task Transaction_CommitThenBeginAnother_Succeeds()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var txnId = $"txn-multi-txn-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string txnId = $"txn-multi-txn-{Guid.NewGuid():N}";
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(txnId)
             .WithAcks(Acks.All)
@@ -518,7 +518,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         await producer.InitTransactionsAsync();
 
         // First transaction
-        await using (var txn1 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn1 = producer.BeginTransaction())
         {
             await txn1.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -530,7 +530,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Second transaction
-        await using (var txn2 = producer.BeginTransaction())
+        await using (ITransaction<string, string> txn2 = producer.BeginTransaction())
         {
             await txn2.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -542,7 +542,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         }
 
         // Both messages should be visible
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-consumer-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
@@ -554,7 +554,7 @@ public class TransactionTests(KafkaTestContainer kafka) : TransactionalKafkaInte
         var messages = new List<string>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var batch in consumer.ConsumeAsync(cts.Token))
+        await foreach (Consumer.ConsumeResult<string, string> batch in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(batch.Value);
             if (messages.Count >= 2)

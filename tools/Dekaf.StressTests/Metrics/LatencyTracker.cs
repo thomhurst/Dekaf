@@ -95,7 +95,7 @@ internal sealed class LatencyTracker
         _buckets = new long[(int)(_maxValueUs / bucketWidthUs)];
         // Commit histogram pages before loading the client. Otherwise the first measured
         // samples can pay demand-zero page faults even after the producer pools are warm.
-        for (var index = 0; index < _buckets.Length; index += 512)
+        for (int index = 0; index < _buckets.Length; index += 512)
         {
             Volatile.Write(ref _buckets[index], 0);
         }
@@ -112,7 +112,7 @@ internal sealed class LatencyTracker
             RecordOutlier(ticks, messageIndex);
         }
 
-        var microseconds = ticks * 1_000_000.0 / Stopwatch.Frequency;
+        double microseconds = ticks * 1_000_000.0 / Stopwatch.Frequency;
 
         if (microseconds >= _maxValueUs)
         {
@@ -120,7 +120,7 @@ internal sealed class LatencyTracker
             return;
         }
 
-        var bucketIndex = (int)(microseconds / _bucketWidthUs);
+        int bucketIndex = (int)(microseconds / _bucketWidthUs);
         if ((uint)bucketIndex >= (uint)_buckets.Length)
         {
             bucketIndex = _buckets.Length - 1;
@@ -136,15 +136,15 @@ internal sealed class LatencyTracker
             // Reservoir sampling (Algorithm R): every outlier over the whole run has an equal
             // chance of being kept. First-N capture saturated within minute 0 of stress runs
             // and left the remaining tail invisible (run 29541359283).
-            var seen = _outlierCount++;
-            var slot = seen < MaxOutlierSamples ? seen : Random.Shared.NextInt64(seen + 1);
+            long seen = _outlierCount++;
+            long slot = seen < MaxOutlierSamples ? seen : Random.Shared.NextInt64(seen + 1);
             if ((ulong)slot >= MaxOutlierSamples)
             {
                 return;
             }
 
-            var completedAt = DateTimeOffset.UtcNow;
-            var latency = Stopwatch.GetElapsedTime(0, ticks);
+            DateTimeOffset completedAt = DateTimeOffset.UtcNow;
+            TimeSpan latency = Stopwatch.GetElapsedTime(0, ticks);
             _outlierSamples[slot] = new LatencyOutlierSample
             {
                 MessageIndex = messageIndex,
@@ -157,7 +157,7 @@ internal sealed class LatencyTracker
 
     public void Record(double milliseconds)
     {
-        var ticks = (long)(milliseconds / 1000.0 * Stopwatch.Frequency);
+        long ticks = (long)(milliseconds / 1000.0 * Stopwatch.Frequency);
         RecordTicks(ticks);
     }
 
@@ -189,26 +189,26 @@ internal sealed class LatencyTracker
     /// </summary>
     private (double P50, double P95, double P99) GetPercentilesUs()
     {
-        var count = Interlocked.Read(ref _count);
+        long count = Interlocked.Read(ref _count);
         if (count == 0)
         {
             return (0, 0, 0);
         }
 
-        var targetP50 = Math.Max(1L, (long)(count * 50 / 100.0));
-        var targetP95 = Math.Max(1L, (long)(count * 95 / 100.0));
-        var targetP99 = Math.Max(1L, (long)(count * 99 / 100.0));
+        long targetP50 = Math.Max(1L, (long)(count * 50 / 100.0));
+        long targetP95 = Math.Max(1L, (long)(count * 95 / 100.0));
+        long targetP99 = Math.Max(1L, (long)(count * 99 / 100.0));
 
         double p50 = 0, p95 = 0, p99 = 0;
-        var foundP50 = false;
-        var foundP95 = false;
-        var foundP99 = false;
-        var cumulativeCount = 0L;
+        bool foundP50 = false;
+        bool foundP95 = false;
+        bool foundP99 = false;
+        long cumulativeCount = 0L;
 
-        for (var i = 0; i < _buckets.Length; i++)
+        for (int i = 0; i < _buckets.Length; i++)
         {
             cumulativeCount += Interlocked.Read(ref _buckets[i]);
-            var bucketMidpoint = (i + 0.5) * _bucketWidthUs;
+            double bucketMidpoint = (i + 0.5) * _bucketWidthUs;
 
             if (!foundP50 && cumulativeCount >= targetP50)
             {
@@ -230,7 +230,7 @@ internal sealed class LatencyTracker
             }
         }
 
-        var maxUs = TicksToUs(Interlocked.Read(ref _maxTicks));
+        double maxUs = TicksToUs(Interlocked.Read(ref _maxTicks));
         if (!foundP50)
         {
             p50 = maxUs;
@@ -251,17 +251,17 @@ internal sealed class LatencyTracker
 
     public LatencySnapshot GetSnapshot()
     {
-        var minTicks = Interlocked.Read(ref _minTicks);
-        var maxTicks = Interlocked.Read(ref _maxTicks);
-        var (p50, p95, p99) = GetPercentilesUs();
+        long minTicks = Interlocked.Read(ref _minTicks);
+        long maxTicks = Interlocked.Read(ref _maxTicks);
+        (double p50, double p95, double p99) = GetPercentilesUs();
 
         List<LatencyOutlierSample> outlierSamples;
         long droppedOutlierSamples;
         lock (_outlierLock)
         {
-            var capturedOutlierCount = (int)Math.Min(_outlierCount, MaxOutlierSamples);
+            int capturedOutlierCount = (int)Math.Min(_outlierCount, MaxOutlierSamples);
             outlierSamples = new List<LatencyOutlierSample>(capturedOutlierCount);
-            for (var index = 0; index < capturedOutlierCount; index++)
+            for (int index = 0; index < capturedOutlierCount; index++)
             {
                 outlierSamples.Add(_outlierSamples[index]);
             }

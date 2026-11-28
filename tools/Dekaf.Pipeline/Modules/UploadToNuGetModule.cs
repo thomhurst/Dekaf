@@ -23,7 +23,7 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> nuGetOptions) : Module<L
 
     protected override async Task<List<CommandResult>> ExecuteAsync(IModuleContext context, CancellationToken cancellationToken)
     {
-        var options = nuGetOptions.Value;
+        NuGetOptions options = nuGetOptions.Value;
 
         if (!options.ShouldPublish)
         {
@@ -37,8 +37,8 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> nuGetOptions) : Module<L
             return [];
         }
 
-        var packModule = await context.GetModule<PackModule>();
-        var packedProjects = packModule.ValueOrDefault ?? [];
+        ModuleResult<List<PackedProject>> packModule = await context.GetModule<PackModule>();
+        List<PackedProject> packedProjects = packModule.ValueOrDefault ?? [];
 
         if (packedProjects.Count == 0)
         {
@@ -48,11 +48,11 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> nuGetOptions) : Module<L
 
         // Holds only the packages that were newly published this run (duplicates are excluded).
         var newlyPublished = new List<CommandResult>();
-        var duplicates = 0;
+        int duplicates = 0;
 
-        foreach (var package in packedProjects)
+        foreach (PackedProject package in packedProjects)
         {
-            var nupkgFile = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == $"{package.Name}.{package.Version}.nupkg");
+            ModularPipelines.FileSystem.FilePath? nupkgFile = (await context.Tools.Git.Information.GetRequiredInfoAsync(cancellationToken)).Root.FindFile(x => x.Name == $"{package.Name}.{package.Version}.nupkg");
 
             if (nupkgFile is null)
             {
@@ -62,12 +62,12 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> nuGetOptions) : Module<L
 
             context.Logger.LogInformation("Uploading {PackageName}", package.Name);
 
-            var result = await PushPackageAsync(nupkgFile.Path);
+            CommandResult result = await PushPackageAsync(nupkgFile.Path);
 
             // A non-duplicate push failure throws (non-zero exit), so anything reaching here either
             // published or was skipped as a duplicate. --skip-duplicate reports "already exists" on
             // a conflict; treat its absence as a genuine new publish.
-            var isDuplicate =
+            bool isDuplicate =
                 result.StandardOutput.Contains("already exists", StringComparison.OrdinalIgnoreCase)
                 || result.StandardError.Contains("already exists", StringComparison.OrdinalIgnoreCase);
             if (isDuplicate)
@@ -90,7 +90,7 @@ public class UploadToNuGetModule(IOptions<NuGetOptions> nuGetOptions) : Module<L
         // still passes: the packages it had not pushed yet are new.
         if (newlyPublished.Count == 0)
         {
-            var reason = duplicates > 0
+            string reason = duplicates > 0
                 ? $"every push was a duplicate of an already-published version ({packedProjects[0].Version})"
                 : "no package files were found to push";
 

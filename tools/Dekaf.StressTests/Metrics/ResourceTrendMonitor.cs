@@ -66,28 +66,28 @@ internal sealed class ResourceTrendMonitor(
 
     private void CaptureSample()
     {
-        var elapsedSeconds = _elapsed.Elapsed.TotalSeconds;
+        double elapsedSeconds = _elapsed.Elapsed.TotalSeconds;
         if (_samples.Count > 0 && elapsedSeconds <= _lastSampleElapsedSeconds)
         {
             return;
         }
 
-        var currentProducedCount = producedCount();
-        var currentConsumedCount = consumedCount();
-        var intervalSeconds = elapsedSeconds - _lastSampleElapsedSeconds;
-        var producedRate = intervalSeconds > 0
+        long currentProducedCount = producedCount();
+        long currentConsumedCount = consumedCount();
+        double intervalSeconds = elapsedSeconds - _lastSampleElapsedSeconds;
+        double producedRate = intervalSeconds > 0
             ? (currentProducedCount - _lastProducedCount) / intervalSeconds
             : 0;
-        var consumedRate = intervalSeconds > 0
+        double consumedRate = intervalSeconds > 0
             ? (currentConsumedCount - _lastConsumedCount) / intervalSeconds
             : 0;
 
         using var process = Process.GetCurrentProcess();
         process.Refresh();
 
-        var gcMemoryInfo = GC.GetGCMemoryInfo();
-        var generationInfo = gcMemoryInfo.GenerationInfo;
-        var lohSize = generationInfo.Length > 3 ? generationInfo[3].SizeAfterBytes : 0;
+        GCMemoryInfo gcMemoryInfo = GC.GetGCMemoryInfo();
+        ReadOnlySpan<GCGenerationInfo> generationInfo = gcMemoryInfo.GenerationInfo;
+        long lohSize = generationInfo.Length > 3 ? generationInfo[3].SizeAfterBytes : 0;
         var sample = new ResourceSample
         {
             ElapsedMinutes = elapsedSeconds / 60,

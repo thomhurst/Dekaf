@@ -11,12 +11,12 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
     [Test]
     public async Task OnPartitionsAssigned_CalledWhenConsumerSubscribes()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var listener = new TestRebalanceListener();
 
         // Produce a message first so the consumer has something to join for
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -28,7 +28,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -47,11 +47,11 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
     [Test]
     public async Task AddRebalanceListener_InvokesInOrder_AndIsolatesExceptions()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         var callbacks = new ConcurrentQueue<string>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -63,7 +63,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             Value = "value"
         }, CancellationToken.None);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -76,8 +76,8 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
         consumer.Subscribe(topic);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
-        var callbackSnapshot = callbacks.ToArray();
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        string[] callbackSnapshot = callbacks.ToArray();
 
         await Assert.That(result).IsNotNull();
         await Assert.That(callbackSnapshot).Count().IsGreaterThanOrEqualTo(3);
@@ -89,12 +89,12 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
     [Test]
     public async Task EvictedMember_ReportsItsPartitionsLostBeforeTheRejoinAssignment()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var listener = new SequenceRebalanceListener();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -102,7 +102,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             new ProducerMessage<string, string> { Topic = topic, Key = "key", Value = "before" },
             deadline.Token);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -112,17 +112,17 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
         consumer.Subscribe(topic);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), deadline.Token)).IsNotNull();
-        var evictedMemberId = consumer.MemberId;
+        string? evictedMemberId = consumer.MemberId;
         await Assert.That(evictedMemberId).IsNotNull();
-        var callbacksBeforeEviction = listener.Callbacks.Count;
+        int callbacksBeforeEviction = listener.Callbacks.Count;
 
         // The coordinator forgets the member; its next heartbeat is fenced.
-        await using (var admin = new AdminClientBuilder()
+        await using (IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build())
         {
-            var removal = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
+            RemoveMembersFromConsumerGroupResult removal = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
             {
                 Members = [new ConsumerGroupMemberIdentity { MemberId = evictedMemberId }],
                 Reason = "membership loss integration test"
@@ -137,7 +137,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
         }
 
         // Lost comes first, and nothing is assigned or revoked before it.
-        var afterEviction = listener.Callbacks.Skip(callbacksBeforeEviction).ToArray();
+        string[] afterEviction = listener.Callbacks.Skip(callbacksBeforeEviction).ToArray();
         await Assert.That(afterEviction[0]).IsEqualTo($"lost:{topic}-0");
         await Assert.That(afterEviction).Contains($"assigned:{topic}-0");
         await Assert.That(consumer.MemberId).IsNotEqualTo(evictedMemberId);
@@ -148,7 +148,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
             deadline.Token);
         while (true)
         {
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), deadline.Token);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), deadline.Token);
             await Assert.That(result).IsNotNull();
             if (result!.Value.Value == "after")
             {
@@ -162,28 +162,28 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
     [Test]
     public async Task MemberRemovedDuringAssignment_RejoinCallbackSeekIsApplied()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"test-group-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"test-group-{Guid.NewGuid():N}";
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await producer.ProduceAsync(
                 new ProducerMessage<string, string> { Topic = topic, Key = "key", Value = $"value-{i}" },
                 deadline.Token);
         }
 
-        await using var admin = new AdminClientBuilder()
+        await using IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
         var listener = new RemoveThenSeekListener(admin, groupId, new TopicPartitionOffset(topic, 0, 3));
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -197,7 +197,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
         // loss, and the rejoin's callback seeks, which takes the assignment lock. A real broker may
         // deliver the rejoin assignment on a later heartbeat, so the lock-order deadlock itself is
         // pinned by the unit test; this covers the broker protocol, callback order and position.
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), deadline.Token);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), deadline.Token);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(listener.Lost).IsTrue();
@@ -229,7 +229,7 @@ public class RebalanceListenerTests(KafkaTestContainer kafka) : KafkaIntegration
 
             if (Interlocked.Increment(ref _assignedCalls) == 1)
             {
-                var removal = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
+                RemoveMembersFromConsumerGroupResult removal = await admin.RemoveMembersFromConsumerGroupAsync(groupId, new ConsumerGroupMemberRemovalOptions
                 {
                     Members = [new ConsumerGroupMemberIdentity { MemberId = consumer.MemberId! }],
                     Reason = "fenced position initialization integration test"

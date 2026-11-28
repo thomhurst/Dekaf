@@ -15,7 +15,7 @@ internal static class ContainerStartupRetry
     {
         delayAsync ??= static delay => Task.Delay(delay);
 
-        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             try
             {
@@ -76,13 +76,13 @@ internal static class ContainerStartupRetry
                 return false;
             }
 
-            var statusCode = (int)dockerException.StatusCode;
+            int statusCode = (int)dockerException.StatusCode;
             if (statusCode is < 500 or > 599)
             {
                 return false;
             }
 
-            var message = candidate.Message;
+            string message = candidate.Message;
             return (message.Contains("/manifests/", StringComparison.OrdinalIgnoreCase) &&
                     message.Contains("received unexpected HTTP status", StringComparison.OrdinalIgnoreCase)) ||
                    (message.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&

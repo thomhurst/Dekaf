@@ -13,18 +13,18 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
     [Test]
     public async Task RunPartitionedAsync_TransactionalCommit_FailedRunLeavesNoDuplicateOutput(CancellationToken cancellationToken)
     {
-        var input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var output = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"partitioned-txn-{Guid.NewGuid():N}";
+        string input = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string output = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"partitioned-txn-{Guid.NewGuid():N}";
 
-        await using (var inputProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> inputProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken))
         {
-            for (var offset = 0; offset < RecordsPerPartition; offset++)
+            for (int offset = 0; offset < RecordsPerPartition; offset++)
             {
-                for (var partition = 0; partition < 2; partition++)
+                for (int partition = 0; partition < 2; partition++)
                 {
                     await inputProducer.ProduceAsync(new ProducerMessage<string, string>
                     {
@@ -39,13 +39,13 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
 
         // The first run fails part way: its open transaction aborts, so its output after the last
         // committed transaction is never visible and the second run produces it again, once.
-        var failingRun = await RunTransformAsync(input, output, groupId, failAt: "0-12", cancellationToken);
+        Exception? failingRun = await RunTransformAsync(input, output, groupId, failAt: "0-12", cancellationToken);
         await Assert.That(failingRun).IsTypeOf<InvalidOperationException>();
 
-        var completedRun = await RunTransformAsync(input, output, groupId, failAt: null, cancellationToken);
+        Exception? completedRun = await RunTransformAsync(input, output, groupId, failAt: null, cancellationToken);
         await Assert.That(completedRun).IsNull();
 
-        var values = await ReadCommittedAsync(output, expected: 2 * RecordsPerPartition, cancellationToken);
+        List<string> values = await ReadCommittedAsync(output, expected: 2 * RecordsPerPartition, cancellationToken);
         await Assert.That(values.Count).IsEqualTo(2 * RecordsPerPartition);
         await Assert.That(values.Distinct().Count()).IsEqualTo(2 * RecordsPerPartition);
     }
@@ -53,11 +53,11 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
     [Test]
     public async Task RunPartitionedAsync_TransactionalDrainStopDuringPeriodicCommit_CommitsInFlightOutput(CancellationToken cancellationToken)
     {
-        var input = await KafkaContainer.CreateTestTopicAsync();
-        var output = await KafkaContainer.CreateTestTopicAsync();
-        var groupId = $"partitioned-txn-drain-{Guid.NewGuid():N}";
+        string input = await KafkaContainer.CreateTestTopicAsync();
+        string output = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"partitioned-txn-drain-{Guid.NewGuid():N}";
 
-        await using (var inputProducer = await Kafka.CreateProducer<string, string>()
+        await using (IKafkaProducer<string, string> inputProducer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken))
@@ -65,7 +65,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
             await inputProducer.ProduceAsync(input, "key", "value", cancellationToken);
         }
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"{groupId}-txn")
             .WithAcks(Acks.All)
@@ -73,7 +73,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -87,7 +87,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         using var stop = new CancellationTokenSource();
-        var run = consumer.RunPartitionedAsync(
+        Task run = consumer.RunPartitionedAsync(
             async (context, message, handlerCancellation) =>
             {
                 await producer.ProduceAsync(output, message.Key, message.Value, handlerCancellation);
@@ -95,7 +95,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
 
                 // Stay in flight until shutdown asks the handler to finish.
                 var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
+                using CancellationTokenRegistration registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
                 await stopping.Task.WaitAsync(handlerCancellation);
             },
             new PartitionedProcessingOptions
@@ -125,9 +125,9 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         {
         }
 
-        var committed = await consumer.GetCommittedOffsetsAsync([new TopicPartition(input, 0)], cancellationToken);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> committed = await consumer.GetCommittedOffsetsAsync([new TopicPartition(input, 0)], cancellationToken);
         await Assert.That(committed[new TopicPartition(input, 0)].Offset).IsEqualTo(1);
-        var values = await ReadCommittedAsync(output, expected: 1, cancellationToken);
+        List<string> values = await ReadCommittedAsync(output, expected: 1, cancellationToken);
         await Assert.That(values.Count).IsEqualTo(1);
         await Assert.That(values[0]).IsEqualTo("value");
     }
@@ -139,7 +139,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         string? failAt,
         CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId($"{groupId}-txn")
             .WithAcks(Acks.All)
@@ -147,7 +147,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
             .BuildAsync(cancellationToken);
         await producer.InitTransactionsAsync(cancellationToken);
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -161,8 +161,8 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         cts.CancelAfter(TimeSpan.FromSeconds(90));
         // A run that does not fail stops once the group committed every input record. The second
         // run resumes after the first run's commits, so counting its own records cannot tell.
-        var reachedEnd = false;
-        var stopAtEnd = failAt is null ? StopAtInputEndAsync() : Task.CompletedTask;
+        bool reachedEnd = false;
+        Task stopAtEnd = failAt is null ? StopAtInputEndAsync() : Task.CompletedTask;
         try
         {
             await consumer.RunPartitionedAsync(
@@ -216,9 +216,9 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
                 await Task.Delay(TimeSpan.FromMilliseconds(200), cts.Token);
                 // The bulk lookup asks the coordinator; the single-partition lookup returns the consumer's
                 // cached offset, which does not see commits made through the transactional producer.
-                var committed = await consumer.GetCommittedOffsetsAsync(
+                IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> committed = await consumer.GetCommittedOffsetsAsync(
                     [new TopicPartition(input, 0), new TopicPartition(input, 1)], cts.Token);
-                var committedToEnd = committed.Count == 2 && committed.Values.All(offset => offset.Offset >= RecordsPerPartition);
+                bool committedToEnd = committed.Count == 2 && committed.Values.All(offset => offset.Offset >= RecordsPerPartition);
 
                 if (committedToEnd)
                 {
@@ -232,7 +232,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
 
     private async Task<List<string>> ReadCommittedAsync(string topic, int expected, CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"partitioned-txn-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)

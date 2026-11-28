@@ -33,8 +33,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Test]
     public async Task Preparation_AllSerializers_ResolvedIdMatchesWireFormat(CancellationToken cancellationToken)
     {
-        var prefix = $"prepare-{Guid.NewGuid():N}";
-        using var registry = CreateDekafClient();
+        string prefix = $"prepare-{Guid.NewGuid():N}";
+        using SchemaRegistryClient registry = CreateDekafClient();
 
         var genericSchema = new Schema
         {
@@ -45,7 +45,7 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
             registry,
             static (value, writer) =>
             {
-                var span = writer.GetSpan(sizeof(int));
+                Span<byte> span = writer.GetSpan(sizeof(int));
                 BinaryPrimitives.WriteInt32BigEndian(span, value);
                 writer.Advance(sizeof(int));
             },
@@ -90,8 +90,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Arguments(true)]
     public async Task Avro_ConfluentRegisteredSubject_CanBeLookedUpByDekaf(bool topicRecord, CancellationToken cancellationToken)
     {
-        var topic = $"avro-subject-compat-{Guid.NewGuid():N}";
-        using var confluentRegistry = CreateConfluentClient();
+        string topic = $"avro-subject-compat-{Guid.NewGuid():N}";
+        using Confluent.SchemaRegistry.CachedSchemaRegistryClient confluentRegistry = CreateConfluentClient();
         var confluentSerializer = new Confluent.SchemaRegistry.Serdes.AvroSerializer<GenericRecord>(
             confluentRegistry,
             new Confluent.SchemaRegistry.Serdes.AvroSerializerConfig
@@ -108,11 +108,11 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
             record,
             new Confluent.Kafka.SerializationContext(MessageComponentType.Value, topic));
 
-        using var dekafRegistry = CreateDekafClient();
-        var expectedSubject = topicRecord
+        using SchemaRegistryClient dekafRegistry = CreateDekafClient();
+        string expectedSubject = topicRecord
             ? $"{topic}-dekaf.compatibility.CompatibilityRecord"
             : "dekaf.compatibility.CompatibilityRecord";
-        var registered = await dekafRegistry.GetSchemaBySubjectAsync(expectedSubject, cancellationToken: cancellationToken);
+        RegisteredSchema registered = await dekafRegistry.GetSchemaBySubjectAsync(expectedSubject, cancellationToken: cancellationToken);
         await Assert.That(registered.Subject).IsEqualTo(expectedSubject);
 
         await using var dekafSerializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -131,8 +131,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Test]
     public async Task Protobuf_ConfluentRegisteredSubject_CanBeLookedUpByDekaf(CancellationToken cancellationToken)
     {
-        var topic = $"protobuf-subject-compat-{Guid.NewGuid():N}";
-        using var confluentRegistry = CreateConfluentClient();
+        string topic = $"protobuf-subject-compat-{Guid.NewGuid():N}";
+        using Confluent.SchemaRegistry.CachedSchemaRegistryClient confluentRegistry = CreateConfluentClient();
         Confluent.Kafka.IAsyncSerializer<TestPerson> confluentSerializer =
             new Confluent.SchemaRegistry.Serdes.ProtobufSerializer<TestPerson>(
                 confluentRegistry,
@@ -146,9 +146,9 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
             value,
             new Confluent.Kafka.SerializationContext(MessageComponentType.Value, topic));
 
-        using var dekafRegistry = CreateDekafClient();
-        var expectedSubject = TestPerson.Descriptor.FullName;
-        var registered = await dekafRegistry.GetSchemaBySubjectAsync(expectedSubject, cancellationToken: cancellationToken);
+        using SchemaRegistryClient dekafRegistry = CreateDekafClient();
+        string expectedSubject = TestPerson.Descriptor.FullName;
+        RegisteredSchema registered = await dekafRegistry.GetSchemaBySubjectAsync(expectedSubject, cancellationToken: cancellationToken);
         await Assert.That(registered.Subject).IsEqualTo(expectedSubject);
 
         await using var dekafSerializer = new ProtobufSchemaRegistrySerializer<TestPerson>(
@@ -166,17 +166,17 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     public async Task Protobuf_UseLatestVersion_ReorderedSchema_WritesIndexesOfRegisteredMessage(
         CancellationToken cancellationToken)
     {
-        var topic = $"proto-latest-indexes-{Guid.NewGuid():N}";
-        var subject = $"{topic}-value";
-        var reordered = TestPerson.Descriptor.File.ToProto();
+        string topic = $"proto-latest-indexes-{Guid.NewGuid():N}";
+        string subject = $"{topic}-value";
+        Google.Protobuf.Reflection.FileDescriptorProto reordered = TestPerson.Descriptor.File.ToProto();
         reordered.MessageType.Insert(0, new Google.Protobuf.Reflection.DescriptorProto { Name = "Envelope" });
-        using var registryClient = CreateDekafClient();
-        var schemaId = await registryClient.RegisterSchemaAsync(subject, new Schema
+        using SchemaRegistryClient registryClient = CreateDekafClient();
+        int schemaId = await registryClient.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = reordered.ToByteString().ToBase64()
         }, cancellationToken);
-        var latest = await registryClient.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
+        RegisteredSchema latest = await registryClient.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
         await Assert.That(latest.Schema.SchemaString).Contains("message Envelope");
 
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestPerson>(
@@ -186,7 +186,7 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
         serializer.Serialize(new TestPerson { Id = 7, Name = "Latest" }, ref destination, CreateDekafContext(topic));
 
         // Zigzag varints: one index, value 1, so TestPerson is the second message of the registered schema.
-        var written = destination.WrittenMemory.ToArray();
+        byte[] written = destination.WrittenMemory.ToArray();
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(written.AsSpan(1, 4))).IsEqualTo(schemaId);
         await Assert.That(written[5..7]).IsEquivalentTo(new byte[] { 2, 2 });
     }
@@ -194,9 +194,9 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Test]
     public async Task Protobuf_DekafRegisteredReferences_CanBeConsumedByConfluent(CancellationToken cancellationToken)
     {
-        var topic = $"proto-reference-{Guid.NewGuid():N}";
-        using var registryClient = CreateDekafClient();
-        var versionOne = SchemaReferenceCommon.Descriptor.File.ToProto();
+        string topic = $"proto-reference-{Guid.NewGuid():N}";
+        using SchemaRegistryClient registryClient = CreateDekafClient();
+        Google.Protobuf.Reflection.FileDescriptorProto versionOne = SchemaReferenceCommon.Descriptor.File.ToProto();
         versionOne.MessageType[0].Field.RemoveAt(1);
         await registryClient.RegisterSchemaAsync("Protos/reference_common.proto", new Schema
         {
@@ -213,17 +213,17 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
         };
         serializer.Serialize(value, ref destination, CreateDekafContext(topic));
 
-        var dependency = await registryClient.GetSchemaBySubjectAsync("Protos/reference_common.proto", cancellationToken: cancellationToken);
-        var root = await registryClient.GetSchemaBySubjectAsync($"{topic}-value", cancellationToken: cancellationToken);
+        RegisteredSchema dependency = await registryClient.GetSchemaBySubjectAsync("Protos/reference_common.proto", cancellationToken: cancellationToken);
+        RegisteredSchema root = await registryClient.GetSchemaBySubjectAsync($"{topic}-value", cancellationToken: cancellationToken);
         await Assert.That(dependency.Version).IsEqualTo(2);
         await Assert.That(root.Schema.References).Count().IsEqualTo(1);
         await Assert.That(root.Schema.References![0].Name).IsEqualTo("Protos/reference_common.proto");
         await Assert.That(root.Schema.References[0].Version).IsEqualTo(2);
 
-        using var confluentRegistry = CreateConfluentClient();
+        using Confluent.SchemaRegistry.CachedSchemaRegistryClient confluentRegistry = CreateConfluentClient();
         Confluent.Kafka.IAsyncDeserializer<SchemaReferenceEnvelope> confluentDeserializer =
             new Confluent.SchemaRegistry.Serdes.ProtobufDeserializer<SchemaReferenceEnvelope>(confluentRegistry);
-        var roundTrip = await confluentDeserializer.DeserializeAsync(
+        SchemaReferenceEnvelope roundTrip = await confluentDeserializer.DeserializeAsync(
             destination.WrittenMemory,
             isNull: false,
             new Confluent.Kafka.SerializationContext(MessageComponentType.Value, topic));
@@ -236,8 +236,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Test]
     public async Task Json_ConfluentRegisteredSubject_CanBeLookedUpByDekaf(CancellationToken cancellationToken)
     {
-        var topic = $"json-subject-compat-{Guid.NewGuid():N}";
-        using var confluentRegistry = CreateConfluentClient();
+        string topic = $"json-subject-compat-{Guid.NewGuid():N}";
+        using Confluent.SchemaRegistry.CachedSchemaRegistryClient confluentRegistry = CreateConfluentClient();
         var confluentSerializer = new Confluent.SchemaRegistry.Serdes.JsonSerializer<CompatibilityJsonRecord>(
             confluentRegistry,
             new Confluent.SchemaRegistry.Serdes.JsonSerializerConfig
@@ -250,10 +250,10 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
             value,
             new Confluent.Kafka.SerializationContext(MessageComponentType.Value, topic));
 
-        using var dekafRegistry = CreateDekafClient();
-        var subjects = await dekafRegistry.GetAllSubjectsAsync(cancellationToken);
-        var subject = subjects.Single(static candidate => candidate.Contains(nameof(CompatibilityJsonRecord), StringComparison.Ordinal));
-        var registered = await dekafRegistry.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
+        using SchemaRegistryClient dekafRegistry = CreateDekafClient();
+        IReadOnlyList<string> subjects = await dekafRegistry.GetAllSubjectsAsync(cancellationToken);
+        string subject = subjects.Single(static candidate => candidate.Contains(nameof(CompatibilityJsonRecord), StringComparison.Ordinal));
+        RegisteredSchema registered = await dekafRegistry.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
 
         await using var dekafSerializer = new JsonSchemaRegistrySerializer<CompatibilityJsonRecord>(
             dekafRegistry,
@@ -267,8 +267,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
     [Test]
     public async Task GenericSerializer_UsesConfluentAvroRuntimeSchemaSubject(CancellationToken cancellationToken)
     {
-        var topic = $"generic-subject-compat-{Guid.NewGuid():N}";
-        using var confluentRegistry = CreateConfluentClient();
+        string topic = $"generic-subject-compat-{Guid.NewGuid():N}";
+        using Confluent.SchemaRegistry.CachedSchemaRegistryClient confluentRegistry = CreateConfluentClient();
         var confluentSerializer = new Confluent.SchemaRegistry.Serdes.AvroSerializer<GenericRecord>(
             confluentRegistry,
             new Confluent.SchemaRegistry.Serdes.AvroSerializerConfig
@@ -282,8 +282,8 @@ public sealed class SchemaRegistrySubjectCompatibilityTests(KafkaWithSchemaRegis
             record,
             new Confluent.Kafka.SerializationContext(MessageComponentType.Value, topic));
 
-        using var dekafRegistry = CreateDekafClient();
-        var registered = await dekafRegistry.GetSchemaBySubjectAsync("dekaf.compatibility.CompatibilityRecord", cancellationToken: cancellationToken);
+        using SchemaRegistryClient dekafRegistry = CreateDekafClient();
+        RegisteredSchema registered = await dekafRegistry.GetSchemaBySubjectAsync("dekaf.compatibility.CompatibilityRecord", cancellationToken: cancellationToken);
         await using var dekafSerializer = new SchemaRegistrySerializer<GenericRecord>(
             dekafRegistry,
             static (_, writer) => writer.Advance(0),

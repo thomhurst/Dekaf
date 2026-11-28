@@ -13,8 +13,8 @@ public sealed class ContainerStartupRetryTests
     [Arguments("ports are not available: listen tcp 0.0.0.0:51600: bind: Only one usage of each socket address is normally permitted")]
     public async Task RunAsync_PortBindingCollision_UsesFreshAttempt(string message)
     {
-        var attempts = 0;
-        var cleanups = 0;
+        int attempts = 0;
+        int cleanups = 0;
 
         await ContainerStartupRetry.RunAsync(
             () => ++attempts == 1
@@ -37,8 +37,8 @@ public sealed class ContainerStartupRetryTests
     [Test]
     public async Task RunAsync_KafkaStartupScriptBusy_UsesFreshAttempt()
     {
-        var attempts = 0;
-        var cleanups = 0;
+        int attempts = 0;
+        int cleanups = 0;
 
         await ContainerStartupRetry.RunAsync(
             () => ++attempts == 1
@@ -64,7 +64,7 @@ public sealed class ContainerStartupRetryTests
     [Test]
     public async Task RunAsync_RegistryUnavailable_RetriesWithBackoff()
     {
-        var attempts = 0;
+        int attempts = 0;
         var delays = new List<TimeSpan>();
 
         await ContainerStartupRetry.RunAsync(
@@ -116,7 +116,7 @@ public sealed class ContainerStartupRetryTests
     public async Task IsRegistryUnavailable_NonTransientFailure_ReturnsFalse(
         HttpStatusCode statusCode)
     {
-        var message = statusCode == HttpStatusCode.NotFound
+        string message = statusCode == HttpStatusCode.NotFound
             ? "Head \"https://registry-1.docker.io/v2/apache/kafka/manifests/missing\": received unexpected HTTP status: 404 Not Found"
             : "Docker daemon returned an unrelated 500 error";
 
@@ -128,10 +128,10 @@ public sealed class ContainerStartupRetryTests
     [Test]
     public async Task RunAsync_NonTransientDockerFailure_DoesNotRetry()
     {
-        var attempts = 0;
-        var cleanups = 0;
+        int attempts = 0;
+        int cleanups = 0;
 
-        var action = async () => await ContainerStartupRetry.RunAsync(
+        Func<Task> action = async () => await ContainerStartupRetry.RunAsync(
             () =>
             {
                 attempts++;
@@ -155,10 +155,10 @@ public sealed class ContainerStartupRetryTests
     [Test]
     public async Task RunAsync_RepeatedTransientFailure_StopsAfterThreeAttempts()
     {
-        var attempts = 0;
-        var cleanups = 0;
+        int attempts = 0;
+        int cleanups = 0;
 
-        var action = async () => await ContainerStartupRetry.RunAsync(
+        Func<Task> action = async () => await ContainerStartupRetry.RunAsync(
             () =>
             {
                 attempts++;
@@ -182,7 +182,7 @@ public sealed class ContainerStartupRetryTests
     [Test]
     public async Task KafkaStartupCommand_OverwritesTestcontainersDefault()
     {
-        var effectiveCommand = KafkaTestContainer.StartupCommandOverride
+        string[] effectiveCommand = KafkaTestContainer.StartupCommandOverride
             .Compose(["while [ ! -f /testcontainers.sh ]; do sleep 0.1; done; /testcontainers.sh"])
             .ToArray();
 

@@ -26,7 +26,7 @@ public static class ResponseParserCorpus
 
     private static IReadOnlyList<ResponseParserCorpusSeed> LoadEmbedded(string resourcePrefix)
     {
-        var assembly = typeof(ResponseParserCorpus).Assembly;
+        Assembly assembly = typeof(ResponseParserCorpus).Assembly;
         return assembly.GetManifestResourceNames()
             .Where(name => name.StartsWith(resourcePrefix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
@@ -36,7 +36,7 @@ public static class ResponseParserCorpus
 
     private static ResponseParserCorpusSeed LoadSeed(Assembly assembly, string resourceName, string resourcePrefix)
     {
-        using var stream = assembly.GetManifestResourceStream(resourceName)
+        using Stream stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Missing embedded response fuzz seed '{resourceName}'.");
         using var memory = new MemoryStream();
         stream.CopyTo(memory);

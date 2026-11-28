@@ -16,13 +16,13 @@ public sealed class SchemaRegistrySubjectDeletionIntegrationTests(KafkaWithSchem
     {
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig { Url = infrastructure.RegistryUrl });
         using var observer = new SchemaRegistryClient(new SchemaRegistryConfig { Url = infrastructure.RegistryUrl });
-        var subject = $"subject-deletion-{Guid.NewGuid():N}";
+        string subject = $"subject-deletion-{Guid.NewGuid():N}";
         var schema = new Schema
         {
             SchemaString = $$"""{"type":"record","name":"DeletionRecord_{{Guid.NewGuid():N}}","fields":[{"name":"value","type":"string"}]}""",
             SchemaType = SchemaType.Avro
         };
-        var originalId = await client.RegisterSchemaAsync(subject, schema, normalize, cancellationToken);
+        int originalId = await client.RegisterSchemaAsync(subject, schema, normalize, cancellationToken);
 
         await client.DeleteSubjectAsync(subject, cancellationToken: cancellationToken);
         if (permanent)
@@ -32,8 +32,8 @@ public sealed class SchemaRegistrySubjectDeletionIntegrationTests(KafkaWithSchem
 
         await Assert.ThrowsAsync<SchemaRegistryException>(() => observer.GetSchemaBySubjectAsync(subject));
 
-        var restoredId = await client.RegisterSchemaAsync(subject, schema, normalize, cancellationToken);
-        var restored = await observer.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
+        int restoredId = await client.RegisterSchemaAsync(subject, schema, normalize, cancellationToken);
+        RegisteredSchema restored = await observer.GetSchemaBySubjectAsync(subject, cancellationToken: cancellationToken);
 
         await Assert.That(restored.Subject).IsEqualTo(subject);
         await Assert.That(restored.Id).IsEqualTo(restoredId);

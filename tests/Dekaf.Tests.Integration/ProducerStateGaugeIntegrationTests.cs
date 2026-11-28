@@ -33,7 +33,7 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
     [Test]
     public async Task BrokerGauges_AfterProducing_ReportBrokerTaggedMeasurements()
     {
-        var clientId = $"state-gauge-{Guid.NewGuid():N}";
+        string clientId = $"state-gauge-{Guid.NewGuid():N}";
         var samples = new List<BrokerSample>();
 
         using var listener = new MeterListener();
@@ -51,8 +51,8 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
             RecordSample(samples, instrument.Name, measurement, tags));
         listener.Start();
 
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var producer = await Kafka.CreateProducer<string, string>()
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId(clientId)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -60,7 +60,7 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
 
         try
         {
-            for (var i = 0; i < 50; i++)
+            for (int i = 0; i < 50; i++)
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -83,12 +83,12 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
                 observed = samples.Where(sample => sample.ClientId == clientId).ToList();
             }
 
-            foreach (var instrument in BrokerLongGauges)
+            foreach (string instrument in BrokerLongGauges)
             {
                 var instrumentSamples = observed.Where(sample => sample.Instrument == instrument).ToList();
                 await Assert.That(instrumentSamples).IsNotEmpty()
                     .Because($"{instrument} should report for a producer that has produced");
-                foreach (var sample in instrumentSamples)
+                foreach (BrokerSample sample in instrumentSamples)
                 {
                     await Assert.That(sample.BrokerId).IsNotNull()
                         .Because($"{instrument} measurements must carry the broker id tag");
@@ -139,7 +139,7 @@ public sealed class ProducerStateGaugeIntegrationTests(KafkaTestContainer kafka)
     {
         string? clientId = null;
         object? brokerId = null;
-        foreach (var tag in tags)
+        foreach (KeyValuePair<string, object?> tag in tags)
         {
             if (tag.Key == DekafDiagnostics.MessagingClientId)
             {

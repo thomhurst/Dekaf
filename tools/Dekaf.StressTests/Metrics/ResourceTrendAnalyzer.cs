@@ -110,7 +110,7 @@ internal static class ResourceTrendAnalyzer
         ArgumentNullException.ThrowIfNull(thresholds);
         ValidateThresholds(thresholds);
 
-        var postWarmup = samples
+        ResourceSample[] postWarmup = samples
             .Where(sample => sample.ElapsedMinutes >= thresholds.WarmupMinutes)
             .OrderBy(sample => sample.ElapsedMinutes)
             .ToArray();
@@ -123,15 +123,15 @@ internal static class ResourceTrendAnalyzer
                 $"captured {postWarmup.Length}.");
         }
 
-        var workingSetSlope = CalculateSlopePerHour(postWarmup, static sample => sample.WorkingSetBytes) / BytesPerMib;
-        var gcHeapSlope = CalculateSlopePerHour(postWarmup, static sample => sample.GcHeapBytes) / BytesPerMib;
-        var lohSlope = CalculateSlopePerHour(postWarmup, static sample => sample.LohSizeBytes) / BytesPerMib;
-        var producedThroughputSlope = CalculatePercentSlopePerHour(
+        double workingSetSlope = CalculateSlopePerHour(postWarmup, static sample => sample.WorkingSetBytes) / BytesPerMib;
+        double gcHeapSlope = CalculateSlopePerHour(postWarmup, static sample => sample.GcHeapBytes) / BytesPerMib;
+        double lohSlope = CalculateSlopePerHour(postWarmup, static sample => sample.LohSizeBytes) / BytesPerMib;
+        double producedThroughputSlope = CalculatePercentSlopePerHour(
             postWarmup,
             static sample => sample.ProducedMessagesPerSecond,
             "produced throughput",
             failures);
-        var consumedThroughputSlope = CalculatePercentSlopePerHour(
+        double consumedThroughputSlope = CalculatePercentSlopePerHour(
             postWarmup,
             static sample => sample.ConsumedMessagesPerSecond,
             "consumed throughput",
@@ -194,14 +194,14 @@ internal static class ResourceTrendAnalyzer
             return 0;
         }
 
-        var meanHours = samples.Average(static sample => sample.ElapsedMinutes / 60);
-        var meanValue = samples.Average(selector);
-        var numerator = 0.0;
-        var denominator = 0.0;
+        double meanHours = samples.Average(static sample => sample.ElapsedMinutes / 60);
+        double meanValue = samples.Average(selector);
+        double numerator = 0.0;
+        double denominator = 0.0;
 
-        foreach (var sample in samples)
+        foreach (ResourceSample sample in samples)
         {
-            var hoursDelta = (sample.ElapsedMinutes / 60) - meanHours;
+            double hoursDelta = (sample.ElapsedMinutes / 60) - meanHours;
             numerator += hoursDelta * (selector(sample) - meanValue);
             denominator += hoursDelta * hoursDelta;
         }
@@ -220,7 +220,7 @@ internal static class ResourceTrendAnalyzer
             return 0;
         }
 
-        var mean = samples.Average(selector);
+        double mean = samples.Average(selector);
         if (mean <= 0 || !double.IsFinite(mean))
         {
             failures.Add($"Post-warmup {metric} mean is not positive and finite ({mean:N2} msg/s).");

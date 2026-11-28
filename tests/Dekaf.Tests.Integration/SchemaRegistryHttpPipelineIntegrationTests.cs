@@ -102,10 +102,10 @@ public sealed class SchemaRegistryHttpPipelineIntegrationTests(KafkaWithSchemaRe
         {
             while (!_stopping.IsCancellationRequested)
             {
-                using var connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
-                await using var stream = connection.GetStream();
+                using TcpClient connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                await using NetworkStream stream = connection.GetStream();
                 using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-                var contentLength = 0;
+                int contentLength = 0;
                 while (await reader.ReadLineAsync(_stopping.Token) is { Length: > 0 } line)
                 {
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
@@ -114,15 +114,15 @@ public sealed class SchemaRegistryHttpPipelineIntegrationTests(KafkaWithSchemaRe
                     }
                 }
 
-                var body = new char[contentLength];
+                char[] body = new char[contentLength];
                 if (await reader.ReadBlockAsync(body.AsMemory(), _stopping.Token) != contentLength)
                 {
                     throw new EndOfStreamException("Incomplete token request body.");
                 }
 
-                var count = Interlocked.Increment(ref _requestCount);
-                var json = $"{{\"access_token\":\"token-{count}\",\"expires_in\":120}}";
-                var response = Encoding.ASCII.GetBytes(
+                int count = Interlocked.Increment(ref _requestCount);
+                string json = $"{{\"access_token\":\"token-{count}\",\"expires_in\":120}}";
+                byte[] response = Encoding.ASCII.GetBytes(
                     $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {json.Length}\r\nConnection: close\r\n\r\n{json}");
                 await stream.WriteAsync(response, _stopping.Token);
             }
@@ -153,8 +153,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task CustomCa_AuthenticatesTrustedServer()
     {
-        using var root = CreateCertificateAuthority("CN=Dekaf Schema Registry Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Dekaf Schema Registry Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         await using var server = new LocalTlsServer(serverCertificate, "localhost");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -162,7 +162,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             Tls = new SchemaRegistryTlsConfig { CaCertificate = root }
         });
 
-        var subjects = await SendAsync(client, server);
+        IReadOnlyList<string> subjects = await SendAsync(client, server);
 
         await Assert.That(subjects).IsEmpty();
         await server.Completion;
@@ -173,10 +173,10 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Arguments(true)]
     public async Task CustomCaChain_AuthenticatesRootAndIntermediate(bool useDirectory)
     {
-        using var root = CreateCertificateAuthority("CN=Chain Test Root");
-        using var intermediate = CreateCertificateAuthority("CN=Chain Test Intermediate", root);
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", intermediate, server: true);
-        var directory = CreateTemporaryDirectory();
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Chain Test Root");
+        using X509Certificate2 intermediate = CreateCertificateAuthority("CN=Chain Test Intermediate", root);
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", intermediate, server: true);
+        string directory = CreateTemporaryDirectory();
         try
         {
             SchemaRegistryTlsConfig tls;
@@ -204,7 +204,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 Tls = tls
             });
 
-            var subjects = await SendAsync(client, server);
+            IReadOnlyList<string> subjects = await SendAsync(client, server);
 
             await Assert.That(subjects).IsEmpty();
         }
@@ -217,9 +217,9 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task CustomCa_RejectsUntrustedServer()
     {
-        using var trustedRoot = CreateCertificateAuthority("CN=Trusted Test Root");
-        using var untrustedRoot = CreateCertificateAuthority("CN=Untrusted Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", untrustedRoot, server: true);
+        using X509Certificate2 trustedRoot = CreateCertificateAuthority("CN=Trusted Test Root");
+        using X509Certificate2 untrustedRoot = CreateCertificateAuthority("CN=Untrusted Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", untrustedRoot, server: true);
         await using var server = new LocalTlsServer(serverCertificate, "localhost");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -234,8 +234,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task HostNameValidation_CanBeDisabledExplicitly()
     {
-        using var root = CreateCertificateAuthority("CN=Hostname Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Hostname Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         await using var server = new LocalTlsServer(serverCertificate, "127.0.0.1");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -247,7 +247,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             }
         });
 
-        var subjects = await SendAsync(client, server);
+        IReadOnlyList<string> subjects = await SendAsync(client, server);
 
         await Assert.That(subjects).IsEmpty();
         await server.Completion;
@@ -256,8 +256,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task HostNameValidation_RejectsMismatchByDefault()
     {
-        using var root = CreateCertificateAuthority("CN=Hostname Rejection Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Hostname Rejection Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         await using var server = new LocalTlsServer(serverCertificate, "127.0.0.1");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -277,17 +277,17 @@ public sealed class SchemaRegistryTlsIntegrationTests
     public async Task MutualTls_PresentsConfiguredClientCertificate(ClientCredentialSource source)
     {
         const string password = "schema-registry-test-password";
-        using var root = CreateCertificateAuthority($"CN={source} Mutual TLS Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
-        using var clientCertificate = CreateLeafCertificate(
+        using X509Certificate2 root = CreateCertificateAuthority($"CN={source} Mutual TLS Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 clientCertificate = CreateLeafCertificate(
             $"CN=Dekaf {source} Test Client",
             root,
             server: false,
-            out var clientPrivateKeyPem);
-        var directory = CreateTemporaryDirectory();
+            out string clientPrivateKeyPem);
+        string directory = CreateTemporaryDirectory();
         try
         {
-            var tls = await CreateClientTlsConfigAsync(
+            SchemaRegistryTlsConfig tls = await CreateClientTlsConfigAsync(
                 source,
                 root,
                 clientCertificate,
@@ -318,9 +318,9 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task CustomIntermediateCa_AuthenticatesAsExplicitTrustAnchor()
     {
-        using var root = CreateCertificateAuthority("CN=Intermediate Anchor Root");
-        using var intermediate = CreateCertificateAuthority("CN=Explicit Intermediate Anchor", root);
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", intermediate, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Intermediate Anchor Root");
+        using X509Certificate2 intermediate = CreateCertificateAuthority("CN=Explicit Intermediate Anchor", root);
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", intermediate, server: true);
         await using var server = new LocalTlsServer(serverCertificate, "localhost");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
         {
@@ -328,7 +328,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             Tls = new SchemaRegistryTlsConfig { CaCertificate = intermediate }
         });
 
-        var subjects = await SendAsync(client, server);
+        IReadOnlyList<string> subjects = await SendAsync(client, server);
 
         await Assert.That(subjects).IsEmpty();
         await server.Completion;
@@ -338,13 +338,13 @@ public sealed class SchemaRegistryTlsIntegrationTests
     public async Task MutualTls_PfxPresentsIntermediateCertificateChain()
     {
         const string password = "schema-registry-test-password";
-        using var root = CreateCertificateAuthority("CN=Mutual TLS Chain Root");
-        using var intermediate = CreateCertificateAuthority("CN=Mutual TLS Chain Intermediate", root);
-        using var publicIntermediate = LoadCertificate(intermediate.RawData);
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
-        using var clientCertificate = CreateLeafCertificate("CN=Chained Client", intermediate, server: false);
-        var directory = CreateTemporaryDirectory();
-        var pfxPath = Path.Combine(directory, "client-chain.pfx");
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Mutual TLS Chain Root");
+        using X509Certificate2 intermediate = CreateCertificateAuthority("CN=Mutual TLS Chain Intermediate", root);
+        using X509Certificate2 publicIntermediate = LoadCertificate(intermediate.RawData);
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 clientCertificate = CreateLeafCertificate("CN=Chained Client", intermediate, server: false);
+        string directory = CreateTemporaryDirectory();
+        string pfxPath = Path.Combine(directory, "client-chain.pfx");
         try
         {
             var collection = new X509Certificate2Collection
@@ -382,8 +382,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task MutualTls_RejectsMissingClientCertificate()
     {
-        using var root = CreateCertificateAuthority("CN=Required Mutual TLS Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Required Mutual TLS Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         await using var server = new LocalTlsServer(
             serverCertificate,
             "localhost",
@@ -403,10 +403,10 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task MutualTls_RejectsUntrustedClientCertificate()
     {
-        using var trustedRoot = CreateCertificateAuthority("CN=Trusted Mutual TLS Root");
-        using var untrustedRoot = CreateCertificateAuthority("CN=Untrusted Mutual TLS Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", trustedRoot, server: true);
-        using var clientCertificate = CreateLeafCertificate("CN=Untrusted Client", untrustedRoot, server: false);
+        using X509Certificate2 trustedRoot = CreateCertificateAuthority("CN=Trusted Mutual TLS Root");
+        using X509Certificate2 untrustedRoot = CreateCertificateAuthority("CN=Untrusted Mutual TLS Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", trustedRoot, server: true);
+        using X509Certificate2 clientCertificate = CreateLeafCertificate("CN=Untrusted Client", untrustedRoot, server: false);
         await using var server = new LocalTlsServer(
             serverCertificate,
             "localhost",
@@ -430,24 +430,24 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task CertificateFileRotation_NewClientUsesUpdatedTrust()
     {
-        using var firstRoot = CreateCertificateAuthority("CN=Rotation First Root");
-        using var secondRoot = CreateCertificateAuthority("CN=Rotation Second Root");
-        using var firstServerCertificate = CreateLeafCertificate("CN=localhost", firstRoot, server: true);
-        using var secondServerCertificate = CreateLeafCertificate("CN=localhost", secondRoot, server: true);
-        var directory = CreateTemporaryDirectory();
-        var caPath = Path.Combine(directory, "ca.pem");
+        using X509Certificate2 firstRoot = CreateCertificateAuthority("CN=Rotation First Root");
+        using X509Certificate2 secondRoot = CreateCertificateAuthority("CN=Rotation Second Root");
+        using X509Certificate2 firstServerCertificate = CreateLeafCertificate("CN=localhost", firstRoot, server: true);
+        using X509Certificate2 secondServerCertificate = CreateLeafCertificate("CN=localhost", secondRoot, server: true);
+        string directory = CreateTemporaryDirectory();
+        string caPath = Path.Combine(directory, "ca.pem");
         try
         {
             await File.WriteAllTextAsync(caPath, firstRoot.ExportCertificatePem());
             await using (var server = new LocalTlsServer(firstServerCertificate, "localhost"))
-            using (var client = CreateFileTrustClient(server.Url, caPath))
+            using (SchemaRegistryClient client = CreateFileTrustClient(server.Url, caPath))
             {
                 _ = await SendAsync(client, server);
             }
 
             await File.WriteAllTextAsync(caPath, secondRoot.ExportCertificatePem());
             await using (var server = new LocalTlsServer(secondServerCertificate, "localhost"))
-            using (var client = CreateFileTrustClient(server.Url, caPath))
+            using (SchemaRegistryClient client = CreateFileTrustClient(server.Url, caPath))
             {
                 _ = await SendAsync(client, server);
             }
@@ -461,8 +461,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
     [Test]
     public async Task Failover_PreservesTlsAndAuthentication()
     {
-        using var root = CreateCertificateAuthority("CN=Failover Test Root");
-        using var serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
+        using X509Certificate2 root = CreateCertificateAuthority("CN=Failover Test Root");
+        using X509Certificate2 serverCertificate = CreateLeafCertificate("CN=localhost", root, server: true);
         await using var rejectingEndpoint = new RejectingTlsEndpoint();
         await using var server = new LocalTlsServer(serverCertificate, "localhost");
         using var client = new SchemaRegistryClient(new SchemaRegistryConfig
@@ -505,8 +505,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
                     ClientCertificate = clientCertificate
                 };
             case ClientCredentialSource.PemFiles:
-                var certificatePath = Path.Combine(directory, "client.pem");
-                var keyPath = Path.Combine(directory, "client-key.pem");
+                string certificatePath = Path.Combine(directory, "client.pem");
+                string keyPath = Path.Combine(directory, "client-key.pem");
                 await File.WriteAllTextAsync(certificatePath, clientCertificate.ExportCertificatePem());
                 await File.WriteAllTextAsync(keyPath, clientPrivateKeyPem);
                 return new SchemaRegistryTlsConfig
@@ -523,7 +523,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                     ClientPrivateKeyPem = clientPrivateKeyPem
                 };
             case ClientCredentialSource.Pfx:
-                var pfxPath = Path.Combine(directory, "client.pfx");
+                string pfxPath = Path.Combine(directory, "client.pfx");
                 await File.WriteAllBytesAsync(pfxPath, clientCertificate.Export(X509ContentType.Pfx, password));
                 return new SchemaRegistryTlsConfig
                 {
@@ -540,7 +540,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         SchemaRegistryClient client,
         LocalTlsServer server)
     {
-        var request = client.GetAllSubjectsAsync();
+        Task<IReadOnlyList<string>> request = client.GetAllSubjectsAsync();
         if (await Task.WhenAny(request, server.Completion) == server.Completion && server.Completion.IsFaulted)
         {
             await server.Completion;
@@ -570,7 +570,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
             true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        using var certificate = request.Create(
+        using X509Certificate2 certificate = request.Create(
             issuer,
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddDays(14),
@@ -592,12 +592,12 @@ public sealed class SchemaRegistryTlsIntegrationTests
         bool server,
         out string privateKeyPem)
     {
-        var certificate = CreateLeafCertificateCore(
+        X509Certificate2 certificate = CreateLeafCertificateCore(
             subject,
             issuer,
             server,
             exportPrivateKey: true,
-            out var exportedPrivateKeyPem);
+            out string? exportedPrivateKeyPem);
         privateKeyPem = exportedPrivateKeyPem!;
         return certificate;
     }
@@ -627,7 +627,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             request.CertificateExtensions.Add(subjectAlternativeName.Build());
         }
 
-        using var certificate = request.Create(
+        using X509Certificate2 certificate = request.Create(
             issuer,
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddDays(7),
@@ -637,7 +637,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
 
     private static byte[] CreateSerialNumber()
     {
-        var serialNumber = RandomNumberGenerator.GetBytes(16);
+        byte[] serialNumber = RandomNumberGenerator.GetBytes(16);
         serialNumber[0] &= 0x7f;
         serialNumber[0] |= 0x01;
         return serialNumber;
@@ -645,8 +645,8 @@ public sealed class SchemaRegistryTlsIntegrationTests
 
     private static X509Certificate2 AttachPlatformSafePrivateKey(X509Certificate2 certificate, RSA key)
     {
-        using var certificateWithKey = certificate.CopyWithPrivateKey(key);
-        var pfx = certificateWithKey.Export(X509ContentType.Pfx);
+        using X509Certificate2 certificateWithKey = certificate.CopyWithPrivateKey(key);
+        byte[] pfx = certificateWithKey.Export(X509ContentType.Pfx);
         try
         {
             const X509KeyStorageFlags flags = X509KeyStorageFlags.Exportable |
@@ -667,7 +667,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
 
     private static string CreateTemporaryDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"dekaf-schema-registry-tls-{Guid.NewGuid():N}");
+        string path = Path.Combine(Path.GetTempPath(), $"dekaf-schema-registry-tls-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }
@@ -701,7 +701,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             _requireClientCertificate = requireClientCertificate;
             _trustedClientRoot = trustedClientRoot;
             _listener.Start();
-            var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             Url = $"https://{urlHost}:{port}";
             Completion = ServeAsync();
         }
@@ -725,7 +725,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
 
         private async Task ServeAsync()
         {
-            using var tcpClient = await _listener.AcceptTcpClientAsync(_stopping.Token);
+            using TcpClient tcpClient = await _listener.AcceptTcpClientAsync(_stopping.Token);
             // This server handles one connection. Refuse HTTP retries instead of leaving
             // them queued without a handler after a rejected TLS handshake.
             _listener.Stop();
@@ -741,11 +741,11 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck
             }, _stopping.Token);
 
-            var buffer = new byte[4096];
-            var received = 0;
+            byte[] buffer = new byte[4096];
+            int received = 0;
             while (received < buffer.Length)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(received), _stopping.Token);
+                int read = await stream.ReadAsync(buffer.AsMemory(received), _stopping.Token);
                 if (read == 0)
                 {
                     return;
@@ -784,7 +784,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
             X509Certificate2? ownedCertificate = null;
             try
             {
-                var certificate2 = certificate as X509Certificate2 ??
+                X509Certificate2 certificate2 = certificate as X509Certificate2 ??
                     (ownedCertificate = new X509Certificate2(certificate));
                 using var chain = new X509Chain();
                 chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
@@ -793,7 +793,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
                 chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.2"));
                 if (presentedChain is not null)
                 {
-                    for (var index = 1; index < presentedChain.ChainElements.Count; index++)
+                    for (int index = 1; index < presentedChain.ChainElements.Count; index++)
                     {
                         chain.ChainPolicy.ExtraStore.Add(presentedChain.ChainElements[index].Certificate);
                     }
@@ -834,7 +834,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         internal RejectingTlsEndpoint()
         {
             _listener.Start();
-            var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             Url = $"https://localhost:{port}";
             _completion = RejectConnectionsAsync();
         }
@@ -848,7 +848,7 @@ public sealed class SchemaRegistryTlsIntegrationTests
         {
             while (!_stopping.IsCancellationRequested)
             {
-                using var client = await _listener.AcceptTcpClientAsync(_stopping.Token);
+                using TcpClient client = await _listener.AcceptTcpClientAsync(_stopping.Token);
             }
         }
 

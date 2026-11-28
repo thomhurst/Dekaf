@@ -61,14 +61,14 @@ public static class Program
         {
             Console.WriteLine($"Process started at {DateTime.UtcNow:HH:mm:ss.fff} UTC, PID: {Environment.ProcessId}");
 
-            var options = ParseArgs(args);
+            CliOptions options = ParseArgs(args);
 
             if (options.IsReport)
             {
                 return await RunReportAsync(options).ConfigureAwait(false);
             }
 
-            var fixedWorkers = FixedWorkerPool.Initialize(options.OutputPath);
+            int fixedWorkers = FixedWorkerPool.Initialize(options.OutputPath);
             if (options.IsWorkerPoolCheck)
             {
                 if (fixedWorkers == 0)
@@ -84,7 +84,7 @@ public static class Program
 
             if (options.IsFaultInjection)
             {
-                var exitCode = await FaultInjectionRunner.RunAsync(new FaultInjectionOptions
+                int exitCode = await FaultInjectionRunner.RunAsync(new FaultInjectionOptions
                 {
                     Profile = options.FaultProfile,
                     BrokerCount = options.Brokers,
@@ -170,31 +170,31 @@ public static class Program
         Directory.CreateDirectory(options.OutputPath);
         using var progressWatchdog = new ProgressWatchdog(options.OutputPath);
 
-        var followerRecovery = options.Scenario == "consumer-follower-recovery";
-        await using var kafka = await KafkaEnvironment.CreateAsync(options.Brokers,
+        bool followerRecovery = options.Scenario == "consumer-follower-recovery";
+        await using KafkaEnvironment kafka = await KafkaEnvironment.CreateAsync(options.Brokers,
             enableShareGroups: options.Scenario is "hosted-share" or "hosted-share-telemetry",
             enableFollowerRecovery: followerRecovery, enableTelemetryReceiver: options.Scenario == "hosted-share-telemetry").ConfigureAwait(false);
-        var scenarios = GetScenarios(options);
+        List<IStressTestScenario> scenarios = GetScenarios(options);
 
-        var producerTopic = $"stress-producer-{Guid.NewGuid():N}";
-        var consumerTopic = $"stress-consumer-{Guid.NewGuid():N}";
+        string producerTopic = $"stress-producer-{Guid.NewGuid():N}";
+        string consumerTopic = $"stress-consumer-{Guid.NewGuid():N}";
         var transactionalTopics = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        var replicationFactor = Math.Min(options.Brokers, 3);
+        int replicationFactor = Math.Min(options.Brokers, 3);
         var replayTopicConfigs = new Dictionary<string, string>
         {
             ["retention.ms"] = "-1",
             ["retention.bytes"] = "-1"
         };
         await kafka.CreateTopicAsync(producerTopic, options.Partitions, replicationFactor).ConfigureAwait(false);
-        foreach (var client in scenarios
+        foreach (string client in scenarios
                      .Where(scenario => scenario.Name.Equals(
                          "producer-transactional",
                          StringComparison.OrdinalIgnoreCase))
                      .Select(scenario => scenario.Client)
                      .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var transactionalTopic =
+            string transactionalTopic =
                 $"stress-transactional-{client.ToLowerInvariant()}-{Guid.NewGuid():N}";
             await kafka.CreateTopicAsync(
                 transactionalTopic,
@@ -230,14 +230,14 @@ public static class Program
         }
 
         var results = new List<StressTestResult>();
-        var runStartedAt = DateTime.UtcNow;
+        DateTime runStartedAt = DateTime.UtcNow;
 
         // Round-trip scenarios get a fresh per-run topic from RunScenarioAsync instead.
         string ResolveScenarioTopic(IStressTestScenario scenario)
         {
             if (scenario.Name.Equals("producer-transactional", StringComparison.OrdinalIgnoreCase))
             {
-                return transactionalTopics.TryGetValue(scenario.Client, out var transactionalTopic)
+                return transactionalTopics.TryGetValue(scenario.Client, out string? transactionalTopic)
                     ? transactionalTopic
                     : throw new InvalidOperationException(
                         $"Transactional topic was not created for {scenario.Client}.");
@@ -252,7 +252,7 @@ public static class Program
         // topic disables retention. Budget two-thirds of the CI-declared tmpfs, leaving
         // headroom for estimate error, warmup records, and internal topics; local runs
         // without STRESS_BROKER_TMPFS use the conservative default.
-        var roundTripSteadyMaxLogBytes = KafkaEnvironment.BrokerTmpfsSizeBytes is { } tmpfsBytes
+        long roundTripSteadyMaxLogBytes = KafkaEnvironment.BrokerTmpfsSizeBytes is { } tmpfsBytes
             ? tmpfsBytes * 2 / 3
             : StressTestOptions.DefaultRoundTripSteadyMaxLogBytes;
 
@@ -309,7 +309,7 @@ public static class Program
             // disables retention. The scenario's log-byte budget bounds what lands on
             // disk, and deleting the topic afterwards returns that space before the
             // next client's phase.
-            var roundTripTopic = $"stress-roundtrip-{scenario.Client.ToLowerInvariant()}-{Guid.NewGuid():N}";
+            string roundTripTopic = $"stress-roundtrip-{scenario.Client.ToLowerInvariant()}-{Guid.NewGuid():N}";
             await kafka.CreateTopicAsync(roundTripTopic, options.Partitions, replicationFactor, replayTopicConfigs)
                 .ConfigureAwait(false);
 
@@ -342,12 +342,12 @@ public static class Program
             // Dekaf producer scenarios also pin WithoutAdaptiveConnections() so this stays
             // true under backpressure; the multi-connection pass below measures the
             // parallel-connection advantage separately and labels it "Dekaf (Nconn)".
-            foreach (var scenario in scenarios)
+            foreach (IStressTestScenario scenario in scenarios)
             {
                 Console.WriteLine();
                 Console.WriteLine($"=== Running: {scenario.Client} {scenario.Name} ===");
 
-                var result = await RunScenarioAsync(scenario, connectionsPerBroker: 1).ConfigureAwait(false);
+                StressTestResult result = await RunScenarioAsync(scenario, connectionsPerBroker: 1).ConfigureAwait(false);
                 if (options.AdaptiveConnections && scenario.Client == "Dekaf" && UsesProducerTopic(scenario.Name))
                 {
                     result.Client = "Dekaf (adaptive)";
@@ -367,16 +367,16 @@ public static class Program
             var multiConnScenarios = scenarios
                 .Where(s => s.Client == "Dekaf" && UsesProducerTopic(s.Name))
                 .ToList();
-            foreach (var scenario in multiConnScenarios)
+            foreach (IStressTestScenario scenario in multiConnScenarios)
             {
-                var connectionsPerBroker = scenario.Name.Equals("producer-transactional", StringComparison.OrdinalIgnoreCase)
+                int connectionsPerBroker = scenario.Name.Equals("producer-transactional", StringComparison.OrdinalIgnoreCase)
                     ? 1
                     : options.ConnectionsPerBroker;
-                var connectionLabel = connectionsPerBroker > 1 ? $" ({connectionsPerBroker}conn)" : "";
+                string connectionLabel = connectionsPerBroker > 1 ? $" ({connectionsPerBroker}conn)" : "";
                 Console.WriteLine();
                 Console.WriteLine($"=== Running: {scenario.Client} {scenario.Name}{connectionLabel} ===");
 
-                var result = await RunScenarioAsync(scenario, connectionsPerBroker).ConfigureAwait(false);
+                StressTestResult result = await RunScenarioAsync(scenario, connectionsPerBroker).ConfigureAwait(false);
                 if (connectionsPerBroker > 1)
                 {
                     result.Client = $"Dekaf ({connectionsPerBroker}conn)";
@@ -390,8 +390,8 @@ public static class Program
             }
         }
 
-        var runCompletedAt = DateTime.UtcNow;
-        var pairedClientOrder = options.Client.Equals("all", StringComparison.OrdinalIgnoreCase)
+        DateTime runCompletedAt = DateTime.UtcNow;
+        string? pairedClientOrder = options.Client.Equals("all", StringComparison.OrdinalIgnoreCase)
             ? NormalizePairedClientOrder(Environment.GetEnvironmentVariable("STRESS_CLIENT_ORDER"))
             : null;
 
@@ -411,18 +411,18 @@ public static class Program
             Results = results
         };
 
-        var outputDir = options.OutputPath;
+        string outputDir = options.OutputPath;
 
         // Broker/connection counts are part of the name so runs of the same
         // client+scenario (e.g. 1-broker vs 3-broker CI matrix jobs, which can start
         // within the same second) never produce identically named files — flattening
         // their outputs into one directory would silently overwrite one.
-        var connSuffix = options.ConnectionsPerBroker > 1 ? $"-{options.ConnectionsPerBroker}conn" : "";
-        var fileSuffix = options.Scenario != "all" || options.Client != "all"
+        string connSuffix = options.ConnectionsPerBroker > 1 ? $"-{options.ConnectionsPerBroker}conn" : "";
+        string fileSuffix = options.Scenario != "all" || options.Client != "all"
             ? $"-{options.Client}-{options.Scenario}-{options.Brokers}brokers{connSuffix}-{runStartedAt:yyyyMMdd-HHmmss}"
             : $"-{runStartedAt:yyyyMMdd-HHmmss}";
-        var jsonPath = Path.Combine(outputDir, $"stress-test-results{fileSuffix}.json");
-        var mdPath = Path.Combine(outputDir, $"stress-test-results{fileSuffix}.md");
+        string jsonPath = Path.Combine(outputDir, $"stress-test-results{fileSuffix}.json");
+        string mdPath = Path.Combine(outputDir, $"stress-test-results{fileSuffix}.md");
 
         await allResults.SaveAsync(jsonPath).ConfigureAwait(false);
         await MarkdownReporter.WriteToFileAsync(allResults, mdPath).ConfigureAwait(false);
@@ -435,20 +435,20 @@ public static class Program
         Console.WriteLine();
         Console.WriteLine(MarkdownReporter.Generate(allResults));
 
-        var failed = CheckForFailures(results);
+        bool failed = CheckForFailures(results);
         failed |= CheckForResourceTrendFailures(results);
         return failed ? 1 : 0;
     }
 
     private static string? NormalizePairedClientOrder(string? clientOrder)
     {
-        var normalized = clientOrder?.ToLowerInvariant();
+        string? normalized = clientOrder?.ToLowerInvariant();
         return normalized is "dekaf-first" or "confluent-first" ? normalized : null;
     }
 
     private static int? ReadPositiveEnvironmentInteger(string variableName)
     {
-        return int.TryParse(Environment.GetEnvironmentVariable(variableName), out var value) && value > 0
+        return int.TryParse(Environment.GetEnvironmentVariable(variableName), out int value) && value > 0
             ? value
             : null;
     }
@@ -466,10 +466,10 @@ public static class Program
 
         Console.WriteLine();
         Console.WriteLine("RESOURCE TREND REGRESSION DETECTED - failing the run:");
-        foreach (var result in failures)
+        foreach (StressTestResult result in failures)
         {
             Console.WriteLine($"  {result.Client} {result.Scenario} ({result.BrokerCount} broker(s)):");
-            foreach (var failure in result.ResourceTrend!.Analysis.Failures)
+            foreach (string failure in result.ResourceTrend!.Analysis.Failures)
             {
                 Console.WriteLine($"    - {failure}");
             }
@@ -523,7 +523,7 @@ public static class Program
     /// </summary>
     internal static bool CheckForFailures(List<StressTestResult> results)
     {
-        var anyFailure = false;
+        bool anyFailure = false;
 
         void MarkFailure()
         {
@@ -535,14 +535,14 @@ public static class Program
             }
         }
 
-        foreach (var result in results)
+        foreach (StressTestResult result in results)
         {
             var reasons = new List<string>();
-            var errors = result.Throughput.TotalErrors;
-            var deliveryErrors = result.Throughput.TotalDeliveryErrors;
-            var accepted = result.Throughput.TotalMessages;
-            var transactionVerification = result.TransactionVerification;
-            var lost = 0L;
+            long errors = result.Throughput.TotalErrors;
+            long deliveryErrors = result.Throughput.TotalDeliveryErrors;
+            long accepted = result.Throughput.TotalMessages;
+            TransactionVerificationSnapshot? transactionVerification = result.TransactionVerification;
+            long lost = 0L;
 
             if (result.GcStats.AllocatedBytes is null)
             {
@@ -561,7 +561,7 @@ public static class Program
 
             if (result.DeliveredMessages is { } delivered)
             {
-                var expectedDelivered = transactionVerification?.CommittedMessages ?? accepted;
+                long expectedDelivered = transactionVerification?.CommittedMessages ?? accepted;
                 lost = Math.Max(0, expectedDelivered - delivered - deliveryErrors);
                 if (lost > 0)
                 {
@@ -588,7 +588,7 @@ public static class Program
                     result.DurationMinutes,
                     isSelfBounded: result.RoundTripSteadySeconds is not null))
             {
-                var expectedSeconds = result.DurationMinutes * 60;
+                int expectedSeconds = result.DurationMinutes * 60;
                 reasons.Add(
                     $"run ended early ({result.Throughput.ElapsedSeconds:N0}s of {expectedSeconds:N0}s)");
             }
@@ -609,7 +609,7 @@ public static class Program
                 reasons.Add("outbox phases or committed publication/drain counts are incomplete");
             }
 
-            var maxStall = MaxConsecutiveZeroSamples(result.Throughput.MessagesPerSecondSamples);
+            int maxStall = MaxConsecutiveZeroSamples(result.Throughput.MessagesPerSecondSamples);
             if (maxStall >= StallThresholdSamples)
             {
                 reasons.Add($"stalled for {maxStall * StressTestHelpers.SamplerIntervalSeconds:N0} consecutive seconds with zero progress");
@@ -627,7 +627,7 @@ public static class Program
 
             MarkFailure();
 
-            var deliveredText = result.DeliveredMessages is { } d ? d.ToString("N0") : "n/a";
+            string deliveredText = result.DeliveredMessages is { } d ? d.ToString("N0") : "n/a";
             Console.WriteLine(
                 $"  {result.Client} {result.Scenario}: {string.Join("; ", reasons)} " +
                 $"[accepted={accepted:N0}, delivered={deliveredText}, " +
@@ -681,8 +681,8 @@ public static class Program
         }
 
         Console.WriteLine($"  {exceptions.Count:N0} unobserved task exception(s):");
-        var printed = 0;
-        foreach (var exception in exceptions)
+        int printed = 0;
+        foreach (Exception exception in exceptions)
         {
             Console.WriteLine($"    - {exception}");
             if (++printed >= 5)
@@ -697,9 +697,9 @@ public static class Program
 
     private static int MaxConsecutiveZeroSamples(List<double> samples)
     {
-        var max = 0;
-        var current = 0;
-        foreach (var sample in samples)
+        int max = 0;
+        int current = 0;
+        foreach (double sample in samples)
         {
             current = sample <= 0 ? current + 1 : 0;
             max = Math.Max(max, current);
@@ -723,7 +723,7 @@ public static class Program
             $"missingSentinels={verification.MissingSentinelPartitions:N0}, " +
             $"sentinelCommitFailed={verification.SentinelCommitFailed}");
 
-        foreach (var sample in verification.FailureSamples)
+        foreach (string sample in verification.FailureSamples)
         {
             Console.WriteLine($"      - {sample}");
         }
@@ -759,15 +759,15 @@ public static class Program
             $"      capturedAtUtc={snapshot.CapturedAtUtc:O} " +
             $"inFlight={snapshot.InFlightBatchCount:N0} batches={snapshot.Batches.Count:N0}");
 
-        foreach (var budget in snapshot.BrokerBudgets)
+        foreach (ProducerBrokerBudgetDiagnostic budget in snapshot.BrokerBudgets)
         {
-            var completedBlocks = budget.AdmissionBlockMicrosLog2Histogram?.Sum() ?? 0;
+            long completedBlocks = budget.AdmissionBlockMicrosLog2Histogram?.Sum() ?? 0;
             Console.WriteLine(
                 $"      broker={budget.BrokerId} admissionBlockEpisodes={completedBlocks:N0} " +
                 $"currentAdmissionBlock={budget.CurrentAdmissionBlockMicros / 1_000.0:F3}ms");
         }
 
-        foreach (var probeEvent in snapshot.BudgetProbeEvents.TakeLast(32))
+        foreach (ProducerBudgetProbeDiagnostic probeEvent in snapshot.BudgetProbeEvents.TakeLast(32))
         {
             Console.WriteLine(
                 $"      probe={probeEvent.ProbeType}/{probeEvent.Outcome} " +
@@ -782,7 +782,7 @@ public static class Program
             return;
         }
 
-        foreach (var batch in snapshot.Batches)
+        foreach (ProducerBatchDeliveryDiagnostic batch in snapshot.Batches)
         {
             Console.WriteLine(
                 $"      - {batch.Topic}-{batch.Partition} " +
@@ -808,10 +808,10 @@ public static class Program
     private static void PrintErrorSamples(List<ThroughputErrorSample> samples)
     {
         Console.WriteLine($"    Error samples (first {samples.Count:N0}):");
-        foreach (var sample in samples)
+        foreach (ThroughputErrorSample sample in samples)
         {
-            var messageIndex = sample.MessageIndex is { } index ? index.ToString("N0") : "unknown";
-            var operation = string.IsNullOrWhiteSpace(sample.Operation) ? "unknown" : sample.Operation;
+            string messageIndex = sample.MessageIndex is { } index ? index.ToString("N0") : "unknown";
+            string operation = string.IsNullOrWhiteSpace(sample.Operation) ? "unknown" : sample.Operation;
 
             Console.WriteLine(
                 $"    - error #{sample.ErrorNumber:N0} at +{sample.ElapsedSeconds:F3}s " +
@@ -829,7 +829,7 @@ public static class Program
 
     private static void WriteIndentedBlock(string text, string indent)
     {
-        foreach (var line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        foreach (string line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
         {
             Console.WriteLine($"{indent}{line}");
         }
@@ -839,12 +839,12 @@ public static class Program
     {
         Console.WriteLine($"Seeding consumer topic with messages...");
 
-        var messageValue = new string('x', options.MessageSizeBytes);
+        string messageValue = new string('x', options.MessageSizeBytes);
         // Consumer scenarios loop over this data set (seek to beginning when drained),
         // so it only needs to be large enough that rewind overhead is negligible.
-        var totalMessages = options.SeedMessages;
+        int totalMessages = options.SeedMessages;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithLoggerFactory(StressClientLogging.LoggerFactory)
             .WithBootstrapServers(bootstrapServers)
             .WithClientId("stress-seeder")
@@ -853,14 +853,14 @@ public static class Program
             .WithBatchSize(ConsumerSeedBatchSizeBytes)
             .BuildAsync();
 
-        var batchSize = 10_000;
-        var batches = totalMessages / batchSize;
+        int batchSize = 10_000;
+        int batches = totalMessages / batchSize;
 
-        for (var batch = 0; batch < batches; batch++)
+        for (int batch = 0; batch < batches; batch++)
         {
-            for (var i = 0; i < batchSize; i++)
+            for (int i = 0; i < batchSize; i++)
             {
-                var messageIndex = batch * batchSize + i;
+                int messageIndex = batch * batchSize + i;
                 await producer.FireAsync(topic, StressTestHelpers.GetKey(messageIndex), messageValue).ConfigureAwait(false);
             }
 
@@ -939,14 +939,14 @@ public static class Program
             return scenarios;
         }
 
-        var clientOrder = Environment.GetEnvironmentVariable("STRESS_CLIENT_ORDER");
+        string? clientOrder = Environment.GetEnvironmentVariable("STRESS_CLIENT_ORDER");
         if (!string.Equals(clientOrder, "confluent-first", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(clientOrder, "dekaf-first", StringComparison.OrdinalIgnoreCase))
         {
             return scenarios;
         }
 
-        var confluentFirst = string.Equals(clientOrder, "confluent-first", StringComparison.OrdinalIgnoreCase);
+        bool confluentFirst = string.Equals(clientOrder, "confluent-first", StringComparison.OrdinalIgnoreCase);
         return scenarios
             .GroupBy(s => s.Name)
             .SelectMany(group => group.OrderBy(s => ClientOrderIndex(s.Client, confluentFirst)))
@@ -972,24 +972,24 @@ public static class Program
     {
         Console.WriteLine($"Generating report from: {options.InputPath}");
 
-        var jsonFiles = Directory.GetFiles(options.InputPath, "stress-test-results*.json");
+        string[] jsonFiles = Directory.GetFiles(options.InputPath, "stress-test-results*.json");
         if (jsonFiles.Length == 0)
         {
             Console.WriteLine("No stress-test result JSON files found");
             return 1;
         }
 
-        var latestFile = jsonFiles.OrderByDescending(f => f).First();
+        string latestFile = jsonFiles.OrderByDescending(f => f).First();
         Console.WriteLine($"Using: {latestFile}");
 
-        var results = await StressTestResults.LoadAsync(latestFile).ConfigureAwait(false);
+        StressTestResults? results = await StressTestResults.LoadAsync(latestFile).ConfigureAwait(false);
         if (results is null)
         {
             Console.WriteLine("Failed to load results");
             return 1;
         }
 
-        var markdown = MarkdownReporter.Generate(results);
+        string markdown = MarkdownReporter.Generate(results);
         Console.WriteLine(markdown);
 
         await MarkdownReporter.AppendToGitHubSummaryAsync(results).ConfigureAwait(false);
@@ -1001,9 +1001,9 @@ public static class Program
     {
         var options = new CliOptions();
 
-        for (var i = 0; i < args.Length; i++)
+        for (int i = 0; i < args.Length; i++)
         {
-            var arg = args[i].ToLowerInvariant();
+            string arg = args[i].ToLowerInvariant();
 
             switch (arg)
             {
@@ -1097,7 +1097,7 @@ public static class Program
                     options.FaultProfile = args[++i].ToLowerInvariant();
                     break;
                 case "--allowed-failure-windows":
-                    foreach (var window in args[++i].Split(
+                    foreach (string window in args[++i].Split(
                                  ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         options.AllowedFailureWindows.Add(window);
@@ -1158,7 +1158,7 @@ public static class Program
 
     private static int ParsePositiveInt(string value, string optionName)
     {
-        var parsed = int.Parse(value, CultureInfo.InvariantCulture);
+        int parsed = int.Parse(value, CultureInfo.InvariantCulture);
         if (parsed < 1)
         {
             throw new ArgumentException($"{optionName} must be at least 1");
@@ -1169,7 +1169,7 @@ public static class Program
 
     private static int ParseNonNegativeInt(string value, string optionName)
     {
-        var parsed = int.Parse(value, CultureInfo.InvariantCulture);
+        int parsed = int.Parse(value, CultureInfo.InvariantCulture);
         if (parsed < 0)
         {
             throw new ArgumentException($"{optionName} must be at least 0");
@@ -1180,7 +1180,7 @@ public static class Program
 
     private static double ParsePositiveDouble(string value, string option)
     {
-        var parsed = double.Parse(value, CultureInfo.InvariantCulture);
+        double parsed = double.Parse(value, CultureInfo.InvariantCulture);
         return parsed > 0 && double.IsFinite(parsed)
             ? parsed
             : throw new ArgumentException($"{option} must be finite and greater than zero");
@@ -1188,7 +1188,7 @@ public static class Program
 
     private static double ParseNonNegativeDouble(string value, string option)
     {
-        var parsed = double.Parse(value, CultureInfo.InvariantCulture);
+        double parsed = double.Parse(value, CultureInfo.InvariantCulture);
         return parsed >= 0 && double.IsFinite(parsed)
             ? parsed
             : throw new ArgumentException($"{option} must be finite and non-negative");

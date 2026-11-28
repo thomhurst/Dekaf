@@ -29,15 +29,15 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Relay_PublishesCommittedMessagesInKeyOrder_AndDrainsTheTable()
     {
-        var topic = $"outbox-dynamodb-{Guid.NewGuid():N}";
+        string topic = $"outbox-dynamodb-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 3);
-        using var client = DynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client, BucketCount);
-        await using var pod = BuildPod(client, options, "relay-a", TimeSpan.FromSeconds(30));
-        var writer = pod.GetRequiredService<IDynamoDbOutboxWriter>();
-        var store = pod.GetRequiredService<IOutboxStore>();
-        var services = pod.GetServices<IHostedService>().ToArray();
-        foreach (var service in services)
+        using AmazonDynamoDBClient client = DynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client, BucketCount);
+        await using ServiceProvider pod = BuildPod(client, options, "relay-a", TimeSpan.FromSeconds(30));
+        IDynamoDbOutboxWriter writer = pod.GetRequiredService<IDynamoDbOutboxWriter>();
+        IOutboxStore store = pod.GetRequiredService<IOutboxStore>();
+        IHostedService[] services = pod.GetServices<IHostedService>().ToArray();
+        foreach (IHostedService service in services)
         {
             await service.StartAsync(CancellationToken.None);
         }
@@ -45,9 +45,9 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
         try
         {
             string[] keys = ["order-1", "order-2", "order-3", "order-4", "order-5"];
-            for (var sequence = 0; sequence < 20; sequence++)
+            for (int sequence = 0; sequence < 20; sequence++)
             {
-                foreach (var key in keys)
+                foreach (string key in keys)
                 {
                     var message = OutboxMessage.Create(topic, key, sequence.ToString("D2"), Serializers.String,
                         Serializers.String, bucketCount: BucketCount);
@@ -64,20 +64,20 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
                 }
             }
 
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId($"outbox-dynamodb-{Guid.NewGuid():N}")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
             consumer.Subscribe(topic);
-            var records = await ConsumeMessagesAsync(consumer, keys.Length * 20);
+            List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer, keys.Length * 20);
 
             await Assert.That(records.Count).IsEqualTo(keys.Length * 20);
-            var expected = string.Join(',', Enumerable.Range(0, 20).Select(sequence => sequence.ToString("D2")));
-            foreach (var key in keys)
+            string expected = string.Join(',', Enumerable.Range(0, 20).Select(sequence => sequence.ToString("D2")));
+            foreach (string key in keys)
             {
                 // The exact sequence: sorted and counted alone would let a duplicate stand
                 // in for a missing value.
-                var values = records.Where(record => record.Key == key).Select(record => record.Value);
+                IEnumerable<string> values = records.Where(record => record.Key == key).Select(record => record.Value);
                 await Assert.That(string.Join(',', values)).IsEqualTo(expected);
             }
 
@@ -92,17 +92,17 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task StoppingRelay_HandsItsBucketsToThePeer_LongBeforeTheLeaseExpires()
     {
-        var topic = $"outbox-dynamodb-handover-{Guid.NewGuid():N}";
+        string topic = $"outbox-dynamodb-handover-{Guid.NewGuid():N}";
         await KafkaContainer.CreateTopicAsync(topic, partitions: 1);
-        using var client = DynamoDb.CreateClient();
-        var options = await DynamoDbLocalContainer.CreateTableAsync(client, BucketCount);
+        using AmazonDynamoDBClient client = DynamoDb.CreateClient();
+        DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client, BucketCount);
         // A lease this long cannot expire during the test: only a release explains a takeover.
         var leaseDuration = TimeSpan.FromMinutes(10);
-        await using var stopping = BuildPod(client, options, "relay-a", leaseDuration);
-        await using var surviving = BuildPod(client, options, "relay-b", leaseDuration);
-        var stoppingServices = stopping.GetServices<IHostedService>().ToArray();
-        var survivingServices = surviving.GetServices<IHostedService>().ToArray();
-        foreach (var service in stoppingServices.Concat(survivingServices))
+        await using ServiceProvider stopping = BuildPod(client, options, "relay-a", leaseDuration);
+        await using ServiceProvider surviving = BuildPod(client, options, "relay-b", leaseDuration);
+        IHostedService[] stoppingServices = stopping.GetServices<IHostedService>().ToArray();
+        IHostedService[] survivingServices = surviving.GetServices<IHostedService>().ToArray();
+        foreach (IHostedService service in stoppingServices.Concat(survivingServices))
         {
             await service.StartAsync(CancellationToken.None);
         }
@@ -117,8 +117,8 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
                 owners.Count == BucketCount && owners.All(owner => owner == "relay-b"));
 
             // One message per bucket, including the two the stopped relay owned.
-            var writer = surviving.GetRequiredService<IDynamoDbOutboxWriter>();
-            for (var bucket = 0; bucket < BucketCount; bucket++)
+            IDynamoDbOutboxWriter writer = surviving.GetRequiredService<IDynamoDbOutboxWriter>();
+            for (int bucket = 0; bucket < BucketCount; bucket++)
             {
                 await writer.EnqueueAsync(new OutboxMessage
                 {
@@ -130,12 +130,12 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
                 });
             }
 
-            await using var consumer = await Kafka.CreateConsumer<string, string>()
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(KafkaContainer.BootstrapServers)
                 .WithGroupId($"outbox-dynamodb-handover-{Guid.NewGuid():N}")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync();
             consumer.Subscribe(topic);
-            var records = await ConsumeMessagesAsync(consumer, BucketCount);
+            List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer, BucketCount);
 
             await Assert.That(string.Join(',', records.Select(record => record.Value).Order(StringComparer.Ordinal)))
                 .IsEqualTo("bucket-0,bucket-1,bucket-2,bucket-3");
@@ -173,7 +173,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
 
     private static async Task StopAsync(IHostedService[] services)
     {
-        for (var index = services.Length - 1; index >= 0; index--)
+        for (int index = services.Length - 1; index >= 0; index--)
         {
             await services[index].StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
         }
@@ -182,7 +182,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
     private static async Task WaitForDrainedAsync(IOutboxStore store)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var buckets = Enumerable.Range(0, BucketCount).ToArray();
+        int[] buckets = Enumerable.Range(0, BucketCount).ToArray();
         while ((await store.GetBucketsWithPendingAsync(buckets, deadline.Token)).Count > 0)
         {
             await Task.Delay(100, deadline.Token);
@@ -196,7 +196,7 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         while (true)
         {
-            var response = await client.QueryAsync(new QueryRequest
+            QueryResponse response = await client.QueryAsync(new QueryRequest
             {
                 TableName = options.TableName,
                 KeyConditionExpression = "PK = :pk AND begins_with(SK, :lease)",

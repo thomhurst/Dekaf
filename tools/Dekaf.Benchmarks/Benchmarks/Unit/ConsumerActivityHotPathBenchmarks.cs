@@ -65,12 +65,12 @@ public class ConsumerActivityHotPathBenchmarks
             Serializers.String);
         _pending = PendingFetchData.Create("orders", Partition, Array.Empty<RecordBatch>());
 
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "StartConsumeActivity",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         _startActivity = method.CreateDelegate<StartConsumeActivity>();
 
-        var metadataManager = GetInstanceField<MetadataManager>(_consumer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(_consumer, "_metadataManager");
         typeof(MetadataManager)
             .GetMethod(
                 "UpdateMetadataClusterId",
@@ -92,7 +92,7 @@ public class ConsumerActivityHotPathBenchmarks
     [Benchmark]
     public void StartAndStop()
     {
-        using var activity = _startActivity(
+        using Activity? activity = _startActivity(
             _consumer,
             _pending,
             headers: _headers,

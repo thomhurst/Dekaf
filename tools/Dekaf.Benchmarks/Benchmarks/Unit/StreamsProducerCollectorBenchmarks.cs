@@ -88,7 +88,7 @@ public class StreamsProducerCollectorBenchmarks
     [Benchmark(OperationsPerInvoke = RecordsPerInvoke)]
     public void SendBatch()
     {
-        for (var i = 0; i < RecordsPerInvoke; i++)
+        for (int i = 0; i < RecordsPerInvoke; i++)
         {
             _collector.Send(Topic, i & 3, _key, false, _value, false, timestamp: 1_750_000_000_000 + i, headers: null);
         }
@@ -114,7 +114,7 @@ public class StreamsProducerCollectorBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainPublishedBatch(out var batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 _accumulator.OnBatchExitsPipeline(batch);
                 _accumulator.ReleaseMemory(batch.DataSize);
@@ -131,7 +131,7 @@ public class StreamsProducerCollectorBenchmarks
     private static void SeedMetadata(object producer)
     {
         var partitions = new PartitionMetadata[4];
-        for (var partition = 0; partition < partitions.Length; partition++)
+        for (int partition = 0; partition < partitions.Length; partition++)
         {
             partitions[partition] = new PartitionMetadata
             {
@@ -143,7 +143,7 @@ public class StreamsProducerCollectorBenchmarks
             };
         }
 
-        var metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetInstanceField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 0, Host = "localhost", Port = 9092 }],

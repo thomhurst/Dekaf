@@ -49,7 +49,7 @@ public class KafkaConnectionCapabilitiesBenchmarks
     [BenchmarkCategory("SteadyStateLookup")]
     public short ConcurrentDictionaryLookup()
     {
-        return _dictionary.TryGetValue((ApiKey.Produce, 3, 13), out var version) ? version : (short)-1;
+        return _dictionary.TryGetValue((ApiKey.Produce, 3, 13), out short version) ? version : (short)-1;
     }
 
     [Benchmark]

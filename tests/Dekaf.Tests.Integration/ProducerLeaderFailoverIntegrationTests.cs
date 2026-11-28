@@ -21,10 +21,10 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     public async Task Producer_PartitionLeaderHandoff_PreservesOrderAndDelivery(
         bool enableIdempotence, CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
         int? stoppedBrokerId = null;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"leader-failover-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -94,17 +94,17 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     public async Task Producer_NonIdempotent_BrokerRestart_DoesNotLoseAcknowledgedRecords(
         CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
-        var leaderBrokerId = await kafka.GetPartitionLeaderIdAsync(topic, cancellationToken)
+        string topic = await kafka.CreateReplicatedTopicAsync().ConfigureAwait(false);
+        int leaderBrokerId = await kafka.GetPartitionLeaderIdAsync(topic, cancellationToken)
             .ConfigureAwait(false);
-        var brokerStopped = false;
+        bool brokerStopped = false;
         var productionPaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumeProduction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var acknowledgedValues = new List<string>(MessageCount);
         using var productionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task? production = null;
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"non-idempotent-restart-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -124,7 +124,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                 productionPaused,
                 resumeProduction.Task,
                 productionCancellation.Token);
-            var pauseOrProduction = await Task.WhenAny(productionPaused.Task, production)
+            Task pauseOrProduction = await Task.WhenAny(productionPaused.Task, production)
                 .WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
             if (ReferenceEquals(pauseOrProduction, production))
@@ -194,12 +194,12 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         const int partitionCount = 6;
         const int recordsPerPartition = 600;
         const int killedBrokerId = 1; // Preferred leader of partitions 0 and 3.
-        var topic = await kafka.CreateDistributedReplicatedTopicAsync(partitionCount).ConfigureAwait(false);
-        var brokerKilled = false;
-        var delivered = 0;
+        string topic = await kafka.CreateDistributedReplicatedTopicAsync(partitionCount).ConfigureAwait(false);
+        bool brokerKilled = false;
+        int delivered = 0;
         var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"pipelined-leader-kill-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
@@ -213,7 +213,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
 
         try
         {
-            for (var value = 0; value < recordsPerPartition; value++)
+            for (int value = 0; value < recordsPerPartition; value++)
             {
                 if (value == recordsPerPartition / 3)
                 {
@@ -221,7 +221,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                     brokerKilled = true;
                 }
 
-                for (var partition = 0; partition < partitionCount; partition++)
+                for (int partition = 0; partition < partitionCount; partition++)
                 {
                     await producer.FireAsync(
                         new ProducerMessage<string, string>
@@ -268,7 +268,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         int recordsPerPartition,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"pipelined-leader-kill-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -276,11 +276,11 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             .ConfigureAwait(false);
         consumer.Assign(Enumerable.Range(0, partitionCount).Select(partition => new TopicPartition(topic, partition)).ToArray());
 
-        var nextExpected = new int[partitionCount];
-        var remaining = partitionCount * recordsPerPartition;
+        int[] nextExpected = new int[partitionCount];
+        int remaining = partitionCount * recordsPerPartition;
         while (remaining > 0)
         {
-            var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken)
+            ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken)
                 .ConfigureAwait(false);
             if (consumed is null)
             {
@@ -288,8 +288,8 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                     $"Timed out with {remaining} records missing; next expected per partition: {string.Join(", ", nextExpected)}.");
             }
 
-            var result = consumed.Value;
-            var expected = nextExpected[result.Partition];
+            ConsumeResult<string, string> result = consumed.Value;
+            int expected = nextExpected[result.Partition];
             // The log offset equals the value: a duplicate or a reorder breaks it at once.
             if (result.Value != expected.ToString() || result.Offset != expected)
             {
@@ -302,7 +302,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
             remaining--;
         }
 
-        var extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+        ConsumeResult<string, string>? extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
         if (extra is not null)
         {
             throw new InvalidOperationException(
@@ -318,9 +318,9 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         List<RecordMetadata> acknowledgements,
         CancellationToken cancellationToken)
     {
-        for (var value = start; value < start + count; value++)
+        for (int value = start; value < start + count; value++)
         {
-            var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+            RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
             {
                 Topic = topic,
                 Partition = 0,
@@ -339,7 +339,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         Task resumeProduction,
         CancellationToken cancellationToken)
     {
-        for (var value = 0; value < MessageCount; value++)
+        for (int value = 0; value < MessageCount; value++)
         {
             if (value == InitialMessageCount)
             {
@@ -347,7 +347,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                 await resumeProduction.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var payload = value.ToString();
+            string payload = value.ToString();
             try
             {
                 await producer.ProduceAsync(new ProducerMessage<string, string>
@@ -370,7 +370,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
     private async Task AssertBrokerRecordsAsync(
         string topic, LeaderHandoffSequenceOracle oracle, CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"leader-failover-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -380,7 +380,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
 
         while (!oracle.IsComplete)
         {
-            var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
+            ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
             if (consumed is null)
             {
@@ -388,11 +388,11 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
                 break;
             }
 
-            var result = consumed.Value;
+            ConsumeResult<string, string> result = consumed.Value;
             oracle.Observe(result.Partition, result.Offset, result.Key, result.Value);
         }
 
-        var extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
+        ConsumeResult<string, string>? extra = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(2), cancellationToken)
             .ConfigureAwait(false);
         if (extra is not null)
         {
@@ -405,7 +405,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         IReadOnlyCollection<string> acknowledgedValues,
         CancellationToken cancellationToken)
     {
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"non-idempotent-restart-oracle-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -416,7 +416,7 @@ public sealed class ProducerLeaderFailoverIntegrationTests(RackAwareKafkaContain
         var missing = acknowledgedValues.ToHashSet(StringComparer.Ordinal);
         while (missing.Count > 0)
         {
-            var consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
+            ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
             if (consumed is null)
             {

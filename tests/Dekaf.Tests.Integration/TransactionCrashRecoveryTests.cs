@@ -10,7 +10,7 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task TerminateAsync_ProcessExitsBeforeKill_CompletesSuccessfully()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
         await using var crashClient = TransactionalCrashClientProcess.Start(
             KafkaContainer.BootstrapServers,
             topic,
@@ -30,9 +30,9 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
     [Test]
     public async Task ForceTerminatedProducer_ReplacementAbortsDanglingTransaction()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
-        var transactionId = $"crash-recovery-{Guid.NewGuid():N}";
-        var crashedValue = $"crashed-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync();
+        string transactionId = $"crash-recovery-{Guid.NewGuid():N}";
+        string crashedValue = $"crashed-{Guid.NewGuid():N}";
         string[] committedValues =
         [
             $"committed-{Guid.NewGuid():N}",
@@ -50,7 +50,7 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
             await crashClient.TerminateAsync();
         }
 
-        await using var replacement = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> replacement = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithTransactionalId(transactionId)
             .WithAcks(Acks.All)
@@ -59,9 +59,9 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
 
         await replacement.InitTransactionsAsync();
 
-        await using (var transaction = replacement.BeginTransaction())
+        await using (ITransaction<string, string> transaction = replacement.BeginTransaction())
         {
-            for (var index = 0; index < committedValues.Length; index++)
+            for (int index = 0; index < committedValues.Length; index++)
             {
                 await transaction.ProduceAsync(new ProducerMessage<string, string>
                 {
@@ -74,7 +74,7 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
             await transaction.CommitAsync();
         }
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"crash-recovery-verify-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -84,9 +84,9 @@ public sealed class TransactionCrashRecoveryTests(KafkaTestContainer kafka) : Ka
 
         consumer.Subscribe(topic);
 
-        var messages = await ConsumeMessagesAsync(consumer, committedValues.Length);
-        var unexpectedMessage = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5));
-        var actualValues = messages.Select(message => message.Value).ToArray();
+        List<ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, committedValues.Length);
+        ConsumeResult<string, string>? unexpectedMessage = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5));
+        string[] actualValues = messages.Select(message => message.Value).ToArray();
 
         await Assert.That(actualValues).Count().IsEqualTo(committedValues.Length);
         await Assert.That(actualValues[0]).IsEqualTo(committedValues[0]);

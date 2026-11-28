@@ -19,16 +19,16 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
     public async Task ConsumerGroup_OffsetsExpiredWhileEmpty_EarliestReset_ReprocessesFromStart(
         CancellationToken cancellationToken)
     {
-        var scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
+        ExpiredOffsetScenario scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
         await ProduceRangeAsync(scenario.Topic, start: 5, count: 2, cancellationToken).ConfigureAwait(false);
 
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             scenario.Topic,
             scenario.GroupId,
             AutoOffsetReset.Earliest,
             cancellationToken).ConfigureAwait(false);
 
-        var records = await ConsumeCountAsync(consumer, count: 7, cancellationToken).ConfigureAwait(false);
+        List<ConsumeResult<string, string>> records = await ConsumeCountAsync(consumer, count: 7, cancellationToken).ConfigureAwait(false);
 
         await Assert.That(records.Select(static record => record.Offset)).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L, 6L]);
     }
@@ -38,21 +38,21 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
     public async Task ConsumerGroup_OffsetsExpiredWhileEmpty_LatestReset_SkipsToEnd(
         CancellationToken cancellationToken)
     {
-        var scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
+        ExpiredOffsetScenario scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
         await ProduceRangeAsync(scenario.Topic, start: 5, count: 2, cancellationToken).ConfigureAwait(false);
 
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             scenario.Topic,
             scenario.GroupId,
             AutoOffsetReset.Latest,
             cancellationToken).ConfigureAwait(false);
         var partition = new TopicPartition(scenario.Topic, 0);
-        var consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken).AsTask();
+        Task<ConsumeResult<string, string>?> consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60), cancellationToken).AsTask();
 
         await WaitForPositionAsync(consumer, partition, expected: 7, cancellationToken).ConfigureAwait(false);
         await ProduceRangeAsync(scenario.Topic, start: 7, count: 1, cancellationToken).ConfigureAwait(false);
 
-        var record = await consumeTask.ConfigureAwait(false);
+        ConsumeResult<string, string>? record = await consumeTask.ConfigureAwait(false);
         await Assert.That(record).IsNotNull();
         await Assert.That(record!.Value.Offset).IsEqualTo(7);
     }
@@ -62,14 +62,14 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
     public async Task ConsumerGroup_OffsetsExpired_AutoOffsetResetNone_ThrowsClearException(
         CancellationToken cancellationToken)
     {
-        var scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
-        await using var consumer = await CreateConsumerAsync(
+        ExpiredOffsetScenario scenario = await CreateExpiredOffsetScenarioAsync(cancellationToken).ConfigureAwait(false);
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             scenario.Topic,
             scenario.GroupId,
             AutoOffsetReset.None,
             cancellationToken).ConfigureAwait(false);
 
-        var exception = await Assert.That(async () =>
+        KafkaException? exception = await Assert.That(async () =>
                 await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false))
             .Throws<KafkaException>();
 
@@ -82,12 +82,12 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
     [Timeout(180_000)]
     public async Task ConsumerGroup_ActiveGroup_OffsetsNotExpired(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"active-retention-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"active-retention-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
         await ProduceRangeAsync(topic, start: 0, count: 5, cancellationToken).ConfigureAwait(false);
 
-        await using var consumer = await CreateConsumerAsync(
+        await using IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             topic,
             groupId,
             AutoOffsetReset.Earliest,
@@ -97,11 +97,11 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
             new TopicPartitionOffset(partition.Topic, partition.Partition, 3)
         ], cancellationToken).ConfigureAwait(false);
 
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.Elapsed < ActiveRetentionObservation)
         {
-            var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken).ConfigureAwait(false);
             await Assert.That(offsets.GetValueOrDefault(partition, -1)).IsEqualTo(3);
             await Task.Delay(500, cancellationToken).ConfigureAwait(false);
         }
@@ -109,12 +109,12 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
 
     private async Task<ExpiredOffsetScenario> CreateExpiredOffsetScenarioAsync(CancellationToken cancellationToken)
     {
-        var topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
-        var groupId = $"expired-retention-{Guid.NewGuid():N}";
+        string topic = await kafka.CreateTestTopicAsync().ConfigureAwait(false);
+        string groupId = $"expired-retention-{Guid.NewGuid():N}";
         var partition = new TopicPartition(topic, 0);
         await ProduceRangeAsync(topic, start: 0, count: 5, cancellationToken).ConfigureAwait(false);
 
-        await using (var consumer = await CreateConsumerAsync(
+        await using (IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(
             topic,
             groupId,
             AutoOffsetReset.Earliest,
@@ -126,7 +126,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
             ], cancellationToken).ConfigureAwait(false);
         }
 
-        await using var admin = kafka.CreateAdminClient();
+        await using IAdminClient admin = kafka.CreateAdminClient();
         await WaitForOffsetAsync(admin, groupId, partition, shouldExist: true, TimeSpan.FromSeconds(15), cancellationToken)
             .ConfigureAwait(false);
         await WaitForOffsetAsync(admin, groupId, partition, shouldExist: false, OffsetExpiryTimeout, cancellationToken)
@@ -137,14 +137,14 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
 
     private async Task ProduceRangeAsync(string topic, int start, int count, CancellationToken cancellationToken)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"offset-retention-producer-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync(cancellationToken).ConfigureAwait(false);
 
-        for (var value = start; value < start + count; value++)
+        for (int value = start; value < start + count; value++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -164,7 +164,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
         AutoOffsetReset reset,
         CancellationToken cancellationToken)
     {
-        var consumer = await Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithClientId($"offset-retention-consumer-{Guid.NewGuid():N}")
             .WithGroupId(groupId)
@@ -184,7 +184,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
         var records = new List<ConsumeResult<string, string>>(count);
         while (records.Count < count)
         {
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
             if (record is null)
             {
                 throw new TimeoutException($"Consumed {records.Count} of {count} expected records.");
@@ -207,7 +207,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.Elapsed < timeout)
         {
-            var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken).ConfigureAwait(false);
+            IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken).ConfigureAwait(false);
             if (offsets.ContainsKey(partition) == shouldExist)
             {
                 return;

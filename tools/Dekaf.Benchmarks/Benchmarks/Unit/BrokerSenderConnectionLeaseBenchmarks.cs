@@ -63,7 +63,7 @@ public class BrokerSenderConnectionLeaseBenchmarks
             logger: null);
 
         // Pin the slot once so every measured call takes the steady-state path.
-        using var lease = await _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
+        using KafkaConnectionLease lease = await _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
         if (!ReferenceEquals(lease.Connection, connection))
         {
             throw new InvalidOperationException("The pool connection was not pinned.");
@@ -73,13 +73,13 @@ public class BrokerSenderConnectionLeaseBenchmarks
     [Benchmark]
     public IKafkaConnection PinnedLease()
     {
-        var pending = _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
+        ValueTask<KafkaConnectionLease> pending = _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
         if (!pending.IsCompletedSuccessfully)
         {
             throw new InvalidOperationException("The pinned lease must complete synchronously.");
         }
 
-        using var lease = pending.Result;
+        using KafkaConnectionLease lease = pending.Result;
         return lease.Connection;
     }
 

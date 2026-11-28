@@ -24,9 +24,9 @@ public class ValueTaskContinuationBenchmarks
 
     private ValueTask<int> Complete(bool runContinuationsAsynchronously)
     {
-        var source = _pool.Rent();
+        PooledValueTaskSource<int> source = _pool.Rent();
         source.SetRunContinuationsAsynchronously(runContinuationsAsynchronously);
-        var continuation = AwaitCompletion(source.Task);
+        ValueTask<int> continuation = AwaitCompletion(source.Task);
         source.SetResult(42);
         return continuation;
     }

@@ -13,9 +13,9 @@ public sealed class LogCompactionTests(KafkaTestContainer kafka) : KafkaIntegrat
     [Test]
     public async Task CompactedTopic_CreateWithCleanupPolicy_ConfigVerified()
     {
-        var topicName = $"compacted-topic-{Guid.NewGuid():N}";
+        string topicName = $"compacted-topic-{Guid.NewGuid():N}";
 
-        await using var adminClient = Kafka.CreateAdminClient()
+        await using IAdminClient adminClient = Kafka.CreateAdminClient()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -37,21 +37,21 @@ public sealed class LogCompactionTests(KafkaTestContainer kafka) : KafkaIntegrat
         await KafkaContainer.WaitForTopicReadyAsync(topicName).ConfigureAwait(false);
 
         // Verify the topic config
-        var configs = await adminClient.DescribeConfigsAsync([
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await adminClient.DescribeConfigsAsync([
             ConfigResource.Topic(topicName)
         ]);
 
-        var topicConfig = configs[ConfigResource.Topic(topicName)];
-        var cleanupPolicy = topicConfig.First(c => c.Name == "cleanup.policy");
+        IReadOnlyList<ConfigEntry> topicConfig = configs[ConfigResource.Topic(topicName)];
+        ConfigEntry cleanupPolicy = topicConfig.First(c => c.Name == "cleanup.policy");
         await Assert.That(cleanupPolicy.Value).IsEqualTo("compact");
     }
 
     [Test]
     public async Task DuplicateKeys_ProduceSameKeyTwice_BothMessagesConsumedFromBeginning()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
@@ -76,7 +76,7 @@ public sealed class LogCompactionTests(KafkaTestContainer kafka) : KafkaIntegrat
         }, CancellationToken.None);
 
         // Consume from beginning - both messages should be visible before compaction
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"duplicate-test-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -87,7 +87,7 @@ public sealed class LogCompactionTests(KafkaTestContainer kafka) : KafkaIntegrat
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count(m => m.Key != "warmup") >= 2)
@@ -102,7 +102,7 @@ public sealed class LogCompactionTests(KafkaTestContainer kafka) : KafkaIntegrat
         await Assert.That(actual[1].Value).IsEqualTo("second-value");
 
         // The latest value for the key
-        var latestValue = actual.Last(m => m.Key == "duplicate-key").Value;
+        string latestValue = actual.Last(m => m.Key == "duplicate-key").Value;
         await Assert.That(latestValue).IsEqualTo("second-value");
     }
 }

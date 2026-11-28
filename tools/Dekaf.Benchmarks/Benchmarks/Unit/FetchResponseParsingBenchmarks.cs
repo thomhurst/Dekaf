@@ -43,7 +43,7 @@ public class FetchResponseParsingBenchmarks
     {
         var reader = new KafkaProtocolReader(_response.AsMemory());
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 6);
-        var topicCount = response.Responses.Count;
+        int topicCount = response.Responses.Count;
         response.ReturnToPool();
         return topicCount;
     }
@@ -52,7 +52,7 @@ public class FetchResponseParsingBenchmarks
     {
         var reader = new KafkaProtocolReader(_response.AsSpan());
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 6);
-        var topicCount = response.Responses.Count;
+        int topicCount = response.Responses.Count;
         response.ReturnToPool();
         return topicCount;
     }

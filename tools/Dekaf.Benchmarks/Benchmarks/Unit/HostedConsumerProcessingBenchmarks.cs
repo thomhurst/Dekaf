@@ -56,7 +56,7 @@ public class HostedConsumerProcessingBenchmarks
                 OffsetCommitMode = OffsetCommitMode.Manual,
                 EnableAutoOffsetStore = false
             });
-        var deadLetterOptions = RetryTopics
+        DeadLetterOptions? deadLetterOptions = RetryTopics
             ? new DeadLetterOptions { RetryTopics = new RetryTopicOptions { Delays = [TimeSpan.FromSeconds(5)] } }
             : null;
         _service = new ConsumerService(consumer, HandlerSuspends, deadLetterOptions);
@@ -65,7 +65,7 @@ public class HostedConsumerProcessingBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
     public async ValueTask<bool> Before_AdditionalAsyncWrapper()
     {
-        for (var index = 0; index < Operations; index++)
+        for (int index = 0; index < Operations; index++)
         {
             await ProcessTrackingInDoubtAsync(_result).ConfigureAwait(false);
         }
@@ -76,7 +76,7 @@ public class HostedConsumerProcessingBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public async ValueTask<bool> After_ExistingLoopStateMachine()
     {
-        for (var index = 0; index < Operations; index++)
+        for (int index = 0; index < Operations; index++)
         {
             try
             {
@@ -161,7 +161,7 @@ public class HostedConsumerDiscardBenchmarks
     [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
     public async ValueTask Before_DiscardWithoutExplicitStore()
     {
-        for (var index = 0; index < Operations; index++)
+        for (int index = 0; index < Operations; index++)
         {
             await _before.ProcessWithRetriesAsync(_result, CancellationToken.None).ConfigureAwait(false);
         }
@@ -170,7 +170,7 @@ public class HostedConsumerDiscardBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public async ValueTask After_StrictManualDiscardWithStore()
     {
-        for (var index = 0; index < Operations; index++)
+        for (int index = 0; index < Operations; index++)
         {
             await _after.ProcessWithRetriesAsync(_result, CancellationToken.None).ConfigureAwait(false);
         }

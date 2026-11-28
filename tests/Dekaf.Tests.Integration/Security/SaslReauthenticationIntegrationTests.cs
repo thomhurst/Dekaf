@@ -39,7 +39,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
     {
         await using var tokenEndpoint = OAuthBearerAuthenticationTests.JwtBearerTokenEndpoint.Start(
             OAuthBearerKafkaContainer.CreateToken(OAuthBearerKafkaContainer.Principal));
-        var endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
         await using var connection = new KafkaConnection(endpoint.Host, endpoint.Port, options: new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.OAuthBearer,
@@ -55,11 +55,11 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             SaslReauthenticationConfig = new SaslReauthenticationConfig { MinSessionLifetimeMs = long.MaxValue }
         });
         await connection.ConnectAsync(cancellationToken);
-        var provider = GetPrivateField<OAuthBearerTokenProvider>(connection, "_ownedTokenProvider");
+        OAuthBearerTokenProvider provider = GetPrivateField<OAuthBearerTokenProvider>(connection, "_ownedTokenProvider");
         await Assert.That(provider).IsNotNull();
         await Assert.That(tokenEndpoint.RequestCount).IsEqualTo(1);
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             // KafkaChannel rejects a second reauthentication less than one second after the first.
             // Wait past that protocol minimum, independently of token validity.
@@ -68,14 +68,14 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
                 await Task.Delay(TimeSpan.FromMilliseconds(1100), cancellationToken);
             }
 
-            var previousSession = connection.SaslSession;
+            SaslSessionState? previousSession = connection.SaslSession;
             await connection.PerformReauthenticationAsync().WaitAsync(cancellationToken);
             await Assert.That(connection.IsConnected).IsTrue();
             await Assert.That(connection.SaslSession).IsNotSameReferenceAs(previousSession);
             await Assert.That(GetPrivateField<OAuthBearerTokenProvider>(connection, "_ownedTokenProvider"))
                 .IsSameReferenceAs(provider);
             await Assert.That(tokenEndpoint.RequestCount).IsEqualTo(forceRefresh ? i + 2 : 1);
-            var metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+            MetadataResponse metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
                 new MetadataRequest { Topics = [] }, 9, cancellationToken);
             await Assert.That(metadata.Brokers.Count).IsGreaterThan(0);
         }
@@ -89,7 +89,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
     public async Task FetchAdmissionWait_ReauthenticationDrainsResponsesBeforeHandshake(
         bool expireBudget, bool cancelFetch, CancellationToken cancellationToken)
     {
-        var endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
         await using var connection = new KafkaConnection(
             endpoint.Host, endpoint.Port, clientId: null,
             new ConnectionOptions
@@ -103,7 +103,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         using var memoryPool = new FetchBufferMemoryPool(64);
         await Assert.That(memoryPool.TryReserve(64)).IsTrue();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var fetch = connection.SendPipelinedAsync<FetchRequest, FetchResponse>(
+        Task<FetchResponse> fetch = connection.SendPipelinedAsync<FetchRequest, FetchResponse>(
             new FetchRequest { ResponseMemoryPool = memoryPool }, 16, caller.Token);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -112,15 +112,15 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             await Task.Delay(10, deadline.Token);
         }
 
-        var previousSession = connection.SaslSession;
-        var renewal = connection.PerformReauthenticationAsync();
+        SaslSessionState? previousSession = connection.SaslSession;
+        Task renewal = connection.PerformReauthenticationAsync();
         await Assert.That(renewal.IsCompleted).IsFalse();
-        var drained = GetPrivateField<TaskCompletionSource>(connection, "_reauthenticationResponsesDrained");
+        TaskCompletionSource drained = GetPrivateField<TaskCompletionSource>(connection, "_reauthenticationResponsesDrained");
         await Assert.That(drained).IsNotNull();
         if (cancelFetch)
         {
             await caller.CancelAsync();
-            var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await fetch);
+            OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await fetch);
             await Assert.That(exception!.CancellationToken).IsEqualTo(caller.Token);
             // Removing the final pending request must not release the drain while its
             // response reader still waits for local memory.
@@ -144,7 +144,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         memoryPool.Release(64);
         if (!cancelFetch)
         {
-            var response = await fetch.WaitAsync(deadline.Token);
+            FetchResponse response = await fetch.WaitAsync(deadline.Token);
             response.PooledMemoryOwner?.Dispose();
             response.ReturnToPool();
         }
@@ -168,7 +168,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
     [Arguments("broker throttle")]
     public async Task CancelledHandshakeBeforeWrite_PreservesSession(string wait, CancellationToken cancellationToken)
     {
-        var endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
         await using var connection = new KafkaConnection(endpoint.Host, endpoint.Port, options: new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.OAuthBearer,
@@ -178,8 +178,8 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         await connection.ConnectAsync(cancellationToken);
         using var cancelled = new CancellationTokenSource();
         SemaphoreSlim? held = null;
-        var heldCount = 0;
-        var throttle = GetPrivateField<BrokerThrottleState>(connection, "_brokerThrottleState");
+        int heldCount = 0;
+        BrokerThrottleState throttle = GetPrivateField<BrokerThrottleState>(connection, "_brokerThrottleState");
         try
         {
             if (wait == "broker throttle")
@@ -217,7 +217,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
                 .SetValue(throttle, 0L);
         }
 
-        var metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+        MetadataResponse metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = [] }, 9, cancellationToken);
         await Assert.That(metadata.Brokers.Count).IsGreaterThan(0);
         await connection.PerformReauthenticationAsync().WaitAsync(cancellationToken);
@@ -234,8 +234,8 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
     [Arguments(true)]
     public async Task TokenRefreshFailure_PreservesSessionAndAllowsNextRenewal(bool timeout, CancellationToken cancellationToken)
     {
-        var calls = 0;
-        var endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
+        int calls = 0;
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
         await using var connection = new KafkaConnection(endpoint.Host, endpoint.Port, $"oauth-reauth-{Guid.NewGuid():N}", new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.OAuthBearer,
@@ -262,7 +262,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         await connection.PerformReauthenticationAsync().WaitAsync(cancellationToken);
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(connection.IsConnected).IsTrue();
-        var metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
+        MetadataResponse metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = [] }, 9, cancellationToken);
         await Assert.That(metadata.Brokers.Count).IsGreaterThan(0);
 
@@ -282,8 +282,8 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task Timer_RenewsMultipleSessionsWithoutReconnect(CancellationToken cancellationToken)
     {
-        var credentialCalls = 0;
-        await using var connection = CreateConnection(_ =>
+        int credentialCalls = 0;
+        await using KafkaConnection connection = CreateConnection(_ =>
         {
             Interlocked.Increment(ref credentialCalls);
             return ValueTask.FromResult(ValidCredentials());
@@ -304,8 +304,8 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task CredentialFailure_RetriesRenewalBeforeSessionExpiry(CancellationToken cancellationToken)
     {
-        var calls = 0;
-        await using var connection = CreateConnection(_ => Interlocked.Increment(ref calls) == 2
+        int calls = 0;
+        await using KafkaConnection connection = CreateConnection(_ => Interlocked.Increment(ref calls) == 2
                 ? ValueTask.FromException<SaslCredentials>(new InvalidOperationException("Secret store unavailable"))
                 : ValueTask.FromResult(ValidCredentials()),
             automatic: true, requestTimeout: TimeSpan.FromMilliseconds(500));
@@ -325,13 +325,13 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task PersistentCredentialFailure_RetiresConnectionBeforeSessionExpiry(CancellationToken cancellationToken)
     {
-        var calls = 0;
-        await using var connection = CreateConnection(_ => Interlocked.Increment(ref calls) == 1
+        int calls = 0;
+        await using KafkaConnection connection = CreateConnection(_ => Interlocked.Increment(ref calls) == 1
                 ? ValueTask.FromResult(ValidCredentials())
                 : ValueTask.FromException<SaslCredentials>(new InvalidOperationException("Secret store unavailable")),
             automatic: true, requestTimeout: TimeSpan.FromMilliseconds(500));
         await connection.ConnectAsync(cancellationToken);
-        var sessionExpiry = connection.SaslSession!.SessionExpiryTime!.Value;
+        DateTimeOffset sessionExpiry = connection.SaslSession!.SessionExpiryTime!.Value;
 
         // No requests are sent, so the broker never closes the expired session itself:
         // only the client retiring the connection can disconnect it.
@@ -345,10 +345,10 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task ConcurrentTraffic_DuringCredentialRefreshCompletesOnSameConnection(CancellationToken cancellationToken)
     {
-        var calls = 0;
+        int calls = 0;
         var refreshing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var credentials = new TaskCompletionSource<SaslCredentials>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var connection = CreateConnection(token =>
+        await using KafkaConnection connection = CreateConnection(token =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -359,11 +359,11 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             return new ValueTask<SaslCredentials>(credentials.Task.WaitAsync(token));
         });
         await connection.ConnectAsync(cancellationToken);
-        var renewal = connection.PerformReauthenticationAsync();
+        Task renewal = connection.PerformReauthenticationAsync();
         try
         {
             await refreshing.Task.WaitAsync(cancellationToken);
-            var requests = Enumerable.Range(0, 16).Select(_ => ReadMetadataAsync(connection, cancellationToken)).ToArray();
+            Task[] requests = Enumerable.Range(0, 16).Select(_ => ReadMetadataAsync(connection, cancellationToken)).ToArray();
             await Task.WhenAll(requests).WaitAsync(cancellationToken);
         }
         finally
@@ -380,10 +380,10 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task RejectedRenewal_ClosesAuthenticatedConnection(CancellationToken cancellationToken)
     {
-        var calls = 0;
+        int calls = 0;
         using var logs = new CapturingLoggerProvider();
-        using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
-        await using var connection = CreateConnection(_ => ValueTask.FromResult(
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        await using KafkaConnection connection = CreateConnection(_ => ValueTask.FromResult(
             Interlocked.Increment(ref calls) == 1 ? ValidCredentials() : new SaslCredentials(SaslKafkaContainer.SaslUsername, "invalid")),
             logger: loggerFactory.CreateLogger<KafkaConnection>());
         await connection.ConnectAsync(cancellationToken);
@@ -407,10 +407,10 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     [Test]
     public async Task Dispose_DuringCredentialRefreshSettlesRenewal(CancellationToken cancellationToken)
     {
-        var calls = 0;
+        int calls = 0;
         var refreshing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<SaslCredentials>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var connection = CreateConnection(token =>
+        await using KafkaConnection connection = CreateConnection(token =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -421,7 +421,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
             return new ValueTask<SaslCredentials>(release.Task.WaitAsync(token));
         });
         await connection.ConnectAsync(cancellationToken);
-        var renewal = connection.PerformReauthenticationAsync();
+        Task renewal = connection.PerformReauthenticationAsync();
         try
         {
             await refreshing.Task.WaitAsync(cancellationToken);
@@ -447,7 +447,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
     private KafkaConnection CreateConnection(Func<CancellationToken, ValueTask<SaslCredentials>> credentials,
         bool automatic = false, ILogger<KafkaConnection>? logger = null, TimeSpan? requestTimeout = null)
     {
-        var endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
+        BootstrapServerList.Endpoint endpoint = BootstrapServerList.Parse(kafka.BootstrapServers);
         return new KafkaConnection(endpoint.Host, endpoint.Port, $"reauth-{Guid.NewGuid():N}", new ConnectionOptions
         {
             SaslMechanism = SaslMechanism.Plain,
@@ -469,7 +469,7 @@ public sealed class SaslReauthenticationIntegrationTests(ReauthKafkaContainer ka
 
     private static async Task ReadMetadataAsync(KafkaConnection connection, CancellationToken cancellationToken)
     {
-        var metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(new MetadataRequest { Topics = [] }, 9, cancellationToken);
+        MetadataResponse metadata = await connection.SendAsync<MetadataRequest, MetadataResponse>(new MetadataRequest { Topics = [] }, 9, cancellationToken);
         await Assert.That(metadata.Brokers.Count).IsGreaterThan(0);
     }
 }

@@ -6,10 +6,10 @@ internal static class SegmentedFuzzInput
 {
     public static ReadOnlySequence<byte> Create(ReadOnlySpan<byte> input)
     {
-        var buffer = input.ToArray();
-        var split = buffer.Length / 2;
+        byte[] buffer = input.ToArray();
+        int split = buffer.Length / 2;
         var first = new BufferSegment(buffer.AsMemory(0, split));
-        var last = first.Append(buffer.AsMemory(split));
+        BufferSegment last = first.Append(buffer.AsMemory(split));
         return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
     }
 

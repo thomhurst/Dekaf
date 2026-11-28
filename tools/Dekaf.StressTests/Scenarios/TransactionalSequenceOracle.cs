@@ -72,7 +72,7 @@ internal sealed class TransactionalSequenceOracle
             return;
         }
 
-        var payload = key.AsSpan(_keyPrefix.Length);
+        ReadOnlySpan<char> payload = key.AsSpan(_keyPrefix.Length);
         if (payload.Length < 3 || payload[1] != ':')
         {
             RecordUnexpected(key);
@@ -109,7 +109,7 @@ internal sealed class TransactionalSequenceOracle
         }
         else
         {
-            for (var index = 0; index < _seenCommitted.Length && samples.Count < MaxFailureSamples; index++)
+            for (int index = 0; index < _seenCommitted.Length && samples.Count < MaxFailureSamples; index++)
             {
                 if (!_seenCommitted[index])
                 {
@@ -117,7 +117,7 @@ internal sealed class TransactionalSequenceOracle
                 }
             }
 
-            for (var partition = 0; partition < _seenSentinels.Length && samples.Count < MaxFailureSamples; partition++)
+            for (int partition = 0; partition < _seenSentinels.Length && samples.Count < MaxFailureSamples; partition++)
             {
                 if (!_seenSentinels[partition])
                 {
@@ -144,7 +144,7 @@ internal sealed class TransactionalSequenceOracle
 
     private void ObserveCommitted(string key, ReadOnlySpan<char> indexText)
     {
-        if (!long.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < 0)
+        if (!long.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out long index) || index < 0)
         {
             RecordUnexpected(key);
             return;
@@ -176,7 +176,7 @@ internal sealed class TransactionalSequenceOracle
 
     private void ObserveAborted(string key, ReadOnlySpan<char> indexText)
     {
-        if (!long.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
+        if (!long.TryParse(indexText, NumberStyles.None, CultureInfo.InvariantCulture, out long index) ||
             index < 0 || index >= _abortedMessages)
         {
             RecordUnexpected(key);
@@ -188,7 +188,7 @@ internal sealed class TransactionalSequenceOracle
 
     private void ObserveSentinel(string key, ReadOnlySpan<char> partitionText)
     {
-        if (!int.TryParse(partitionText, NumberStyles.None, CultureInfo.InvariantCulture, out var partition) ||
+        if (!int.TryParse(partitionText, NumberStyles.None, CultureInfo.InvariantCulture, out int partition) ||
             partition < 0 || partition >= _seenSentinels.Length)
         {
             RecordUnexpected(key);

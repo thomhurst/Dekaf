@@ -21,19 +21,19 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Unsubscribe_WhileConsuming_HandsAllPartitionsToRemainingMember()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"unsubscribe-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"unsubscribe-{Guid.NewGuid():N}";
         var listenerA = new RecordingListener();
-        await using var memberA = await CreateGroupConsumerAsync(groupId, listenerA);
-        await using var memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> memberA = await CreateGroupConsumerAsync(groupId, listenerA);
+        await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         await using var loopA = ConsumeLoop.Start(memberA);
         await using var loopB = ConsumeLoop.Start(memberB);
 
         memberA.Subscribe(topic);
         memberB.Subscribe(topic);
-        var ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
+        HashSet<int> ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
 
-        var assignedCallsBeforeUnsubscribe = listenerA.AssignedCallCount;
+        int assignedCallsBeforeUnsubscribe = listenerA.AssignedCallCount;
         memberA.Unsubscribe();
 
         await Assert.That(memberA.Subscription).Count().IsEqualTo(0);
@@ -55,20 +55,20 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Assign_AfterSubscribe_LeavesGroupAndConsumesManualPartition()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var manualTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"unsubscribe-assign-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string manualTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"unsubscribe-assign-{Guid.NewGuid():N}";
         var listenerA = new RecordingListener();
-        await using var memberA = await CreateGroupConsumerAsync(groupId, listenerA);
-        await using var memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> memberA = await CreateGroupConsumerAsync(groupId, listenerA);
+        await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         await using var loopA = ConsumeLoop.Start(memberA);
         await using var loopB = ConsumeLoop.Start(memberB);
 
         memberA.Subscribe(topic);
         memberB.Subscribe(topic);
-        var ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
+        HashSet<int> ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
 
-        var assignedCallsBeforeAssign = listenerA.AssignedCallCount;
+        int assignedCallsBeforeAssign = listenerA.AssignedCallCount;
         memberA.Assign(new TopicPartition(manualTopic, 0));
 
         await Assert.That(() => memberB.Assignment.Count(tp => tp.Topic == topic))
@@ -92,11 +92,11 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Unsubscribe_ThenSubscribe_RejoinsGroup()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
-        var groupId = $"unsubscribe-rejoin-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 4);
+        string groupId = $"unsubscribe-rejoin-{Guid.NewGuid():N}";
         var listenerA = new RecordingListener();
-        await using var memberA = await CreateGroupConsumerAsync(groupId, listenerA);
-        await using var memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> memberA = await CreateGroupConsumerAsync(groupId, listenerA);
+        await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         await using var loopA = ConsumeLoop.Start(memberA);
         await using var loopB = ConsumeLoop.Start(memberB);
 
@@ -108,10 +108,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(() => memberB.Assignment.Count(tp => tp.Topic == topic))
             .Eventually(count => count.IsEqualTo(4), HandOffBound);
 
-        var assignedCallsBeforeRejoin = listenerA.AssignedCallCount;
+        int assignedCallsBeforeRejoin = listenerA.AssignedCallCount;
         memberA.Subscribe(topic);
 
-        var ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
+        HashSet<int> ownedByA = await WaitForSplitAsync(memberA, memberB, topic);
         await Assert.That(listenerA.AssignedCallCount).IsGreaterThan(assignedCallsBeforeRejoin);
 
         await ProduceToPartitionsAsync(topic, ownedByA, "after-rejoin");
@@ -126,18 +126,18 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         // it processed for the partitions it gives up, although Unsubscribe clears the consumer's
         // state for them (and discards the fetch still being iterated) at once. The record being
         // processed when Unsubscribe is called is in doubt and is not committed (at-least-once).
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"unsubscribe-autocommit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"unsubscribe-autocommit-{Guid.NewGuid():N}";
         await ProduceToPartitionsAsync(topic, [0, 0, 0, 0, 0], "record");
 
-        await using var memberA = await CreateGroupConsumerAsync(
+        await using IKafkaConsumer<string, string> memberA = await CreateGroupConsumerAsync(
             groupId,
             new RecordingListener(),
             autoCommitInterval: TimeSpan.FromMinutes(5));
         memberA.Subscribe(topic);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await foreach (var record in memberA.ConsumeAsync(timeout.Token))
+        await foreach (ConsumeResult<string, string> record in memberA.ConsumeAsync(timeout.Token))
         {
             // Records 0-2 were processed; record 3 is being processed when the consumer leaves.
             if (record.Offset == 3)
@@ -147,9 +147,9 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             }
         }
 
-        await using var memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         memberB.Subscribe(topic);
-        var first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
+        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(3);
@@ -160,12 +160,12 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     {
         // The documented pattern: commit from OnPartitionsRevokedAsync. Unsubscribe clears the
         // departing partitions at once, so the callback's CommitAsync() must commit what they held.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"unsubscribe-revoke-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"unsubscribe-revoke-commit-{Guid.NewGuid():N}";
         await ProduceToPartitionsAsync(topic, [0, 0, 0], "record");
 
         var listener = new CommittingListener();
-        await using var memberA = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> memberA = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -176,9 +176,9 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         memberA.Subscribe(topic);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
-            var record = await memberA.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+            ConsumeResult<string, string>? record = await memberA.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
             await Assert.That(record).IsNotNull();
             await Assert.That(record!.Value.Offset).IsEqualTo(i);
         }
@@ -187,9 +187,9 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         await listener.RevokedCommitted.Task.WaitAsync(HandOffBound, timeout.Token);
 
         await ProduceToPartitionsAsync(topic, [0], "after-unsubscribe");
-        await using var memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> memberB = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         memberB.Subscribe(topic);
-        var first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
+        ConsumeResult<string, string>? first = await memberB.ConsumeOneAsync(HandOffBound, timeout.Token);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(3);
@@ -242,11 +242,11 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     {
         // A switch to manual assignment followed at once by a commit of the manual offsets: the
         // commit runs after the leave, without the departing member's identity, and is kept.
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
-        var groupId = $"assign-commit-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"assign-commit-{Guid.NewGuid():N}";
         await ProduceToPartitionsAsync(topic, [0, 0], "record");
 
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -255,14 +255,14 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             .BuildAsync();
         consumer.Subscribe(topic);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
         await Assert.That(record).IsNotNull();
 
         var partition = new TopicPartition(topic, 0);
         consumer.Assign(partition);
         await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 2)], timeout.Token);
 
-        await using var reader = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> reader = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
@@ -273,16 +273,16 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
     [Test]
     public async Task Unsubscribe_SoleMember_LeavesGroupEmpty()
     {
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
-        var groupId = $"unsubscribe-empty-{Guid.NewGuid():N}";
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
+        string groupId = $"unsubscribe-empty-{Guid.NewGuid():N}";
         await ProduceToPartitionsAsync(topic, [0], "record");
 
-        await using var consumer = await CreateGroupConsumerAsync(groupId, new RecordingListener());
+        await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(groupId, new RecordingListener());
         consumer.Subscribe(topic);
-        var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30));
         await Assert.That(record).IsNotNull();
 
-        await using var admin = new AdminClientBuilder()
+        await using IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .Build();
@@ -296,7 +296,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
     internal static async Task<int> CountMembersAsync(IAdminClient admin, string groupId)
     {
-        var description = (await admin.DescribeConsumerGroupsAsync([groupId]))[groupId];
+        GroupDescription description = (await admin.DescribeConsumerGroupsAsync([groupId]))[groupId];
         return description.Members.Count;
     }
 
@@ -305,7 +305,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         IRebalanceListener listener,
         TimeSpan? autoCommitInterval = null)
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
@@ -321,12 +321,12 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
     private async Task ProduceToPartitionsAsync(string topic, IEnumerable<int> partitions, string value)
     {
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        foreach (var partition in partitions)
+        foreach (int partition in partitions)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -374,7 +374,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 _revoked.Enqueue(partition);
             }
@@ -401,7 +401,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             {
                 try
                 {
-                    await foreach (var record in consumer.ConsumeAsync(loop._cts.Token))
+                    await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(loop._cts.Token))
                     {
                         loop._records.Enqueue(record);
                     }

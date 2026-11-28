@@ -13,7 +13,7 @@ public class GenerateVersionModule : Module<VersionInfo>
         // In CI, .github/scripts/resolve-version.sh has already chosen the version and exported it
         // as DEKAF_VERSION: the tag of a published release, or the version GitVersion computed for
         // any other run. Reuse it so the packages carry the version the workflow resolved.
-        var resolvedVersion = Environment.GetEnvironmentVariable("DEKAF_VERSION");
+        string? resolvedVersion = Environment.GetEnvironmentVariable("DEKAF_VERSION");
 
         if (!string.IsNullOrEmpty(resolvedVersion))
         {
@@ -32,8 +32,8 @@ public class GenerateVersionModule : Module<VersionInfo>
         // excludes the +build metadata (which NuGet ignores), so it is the value we pack.
         try
         {
-            var gitVersionInformation = await context.Tools.Git.Versioning.GetVersioningInformationAsync(cancellationToken);
-            var semVer = gitVersionInformation.SemVer ?? gitVersionInformation.FullSemVer ?? "1.0.0";
+            ModularPipelines.Git.GitVersionInformation gitVersionInformation = await context.Tools.Git.Versioning.GetVersioningInformationAsync(cancellationToken);
+            string semVer = gitVersionInformation.SemVer ?? gitVersionInformation.FullSemVer ?? "1.0.0";
             context.Logger.LogInformation("Version is: {SemVer}", semVer);
             return new VersionInfo(semVer, semVer);
         }

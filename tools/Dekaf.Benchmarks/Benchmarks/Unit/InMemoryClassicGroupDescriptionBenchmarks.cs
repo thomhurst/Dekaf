@@ -37,13 +37,13 @@ public class InMemoryClassicGroupDescriptionBenchmarks
         writer.WriteInt32(1);
         writer.WriteInt32(0);
         writer.WriteBytes([]);
-        var assignment = buffer.WrittenMemory.ToArray();
+        byte[] assignment = buffer.WrittenMemory.ToArray();
         var cluster = new InMemoryKafkaCluster();
         _admin = new InMemoryAdminClient(cluster);
         _groups = new string[Groups];
-        for (var i = 0; i < Groups; i++)
+        for (int i = 0; i < Groups; i++)
         {
-            var id = $"group-{i}";
+            string id = $"group-{i}";
             _groups[i] = id;
             if (MixedOutcomes && i == Groups - 1)
             {
@@ -69,16 +69,16 @@ public class InMemoryClassicGroupDescriptionBenchmarks
             });
         }
 
-        var results = await Describe();
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await Describe();
         if (results.Count != Groups)
         {
             throw new InvalidOperationException("A result is required for every group.");
         }
 
-        for (var i = 0; i < Groups; i++)
+        for (int i = 0; i < Groups; i++)
         {
-            var result = results[_groups[i]];
-            var missing = MixedOutcomes && i == Groups - 1;
+            ClassicGroupDescriptionResult result = results[_groups[i]];
+            bool missing = MixedOutcomes && i == Groups - 1;
             if (result.ErrorCode != (missing ? ErrorCode.GroupIdNotFound : ErrorCode.None) ||
                 (!missing && (result.Description?.Members.Count != 1 ||
                     result.Description.AuthorizedOperations != 123 ||

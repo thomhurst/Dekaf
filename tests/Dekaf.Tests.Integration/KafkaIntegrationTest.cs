@@ -68,7 +68,7 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         var messages = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             messages.Add(msg);
             if (messages.Count >= count)
@@ -84,16 +84,16 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         IKafkaConsumer<string, string> consumer,
         List<ConsumeResult<string, string>> messages)
     {
-        var offsets = messages
+        TopicPartitionOffset[] offsets = messages
             .GroupBy(m => new TopicPartition(m.Topic, m.Partition))
             .Select(g => new TopicPartitionOffset(g.Key.Topic, g.Key.Partition, g.Max(m => m.Offset) + 1))
             .ToArray();
 
         await consumer.CommitAsync(offsets);
 
-        foreach (var offset in offsets)
+        foreach (TopicPartitionOffset offset in offsets)
         {
-            var committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(offset.Topic, offset.Partition));
+            long? committed = await consumer.GetCommittedOffsetAsync(new TopicPartition(offset.Topic, offset.Partition));
             await Assert.That(committed).IsEqualTo(offset.Offset);
         }
     }

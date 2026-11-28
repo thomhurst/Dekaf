@@ -35,7 +35,7 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
         _topics = Enumerable.Range(0, Count).Select(static index => $"topic-{index}").ToArray();
         _offsets = _topics.Select(static topic => new TopicPartitionOffset(topic, 0, 42)).ToArray();
         _partitions = _topics.Select(static topic => new TopicPartition(topic, 0)).ToArray();
-        var topicIds = _topics.ToDictionary(static topic => topic, static _ => Guid.NewGuid());
+        Dictionary<string, Guid> topicIds = _topics.ToDictionary(static topic => topic, static _ => Guid.NewGuid());
         var metadata = new MetadataResponse
         {
             Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -57,14 +57,14 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
         _metadata.Metadata.Update(metadata);
         _metadata.SetApiVersion(ApiKey.Metadata, 9, 13);
         _metadata.SetApiVersion(ApiKey.FindCoordinator, 4, 5);
-        var offsetCommitVersion = Operation == "alter-topic-ids" ? OffsetCommitRequest.TopicIdVersion : (short)8;
+        short offsetCommitVersion = Operation == "alter-topic-ids" ? OffsetCommitRequest.TopicIdVersion : (short)8;
         _metadata.SetApiVersion(ApiKey.OffsetCommit, offsetCommitVersion, offsetCommitVersion);
         _metadata.SetApiVersion(ApiKey.OffsetDelete, 0, 0);
         _metadata.SetApiVersion(ApiKey.DeleteGroups, 2, 2);
         _admin = new AdminClient(new() { BootstrapServers = ["localhost:9092"] }, pool, _metadata);
-        var altered = await _admin.AlterConsumerGroupOffsetsDetailedAsync("group", _offsets);
-        var deleted = await _admin.DeleteConsumerGroupOffsetsDetailedAsync("group", _partitions);
-        var groups = await _admin.DeleteConsumerGroupsDetailedAsync(_topics);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await _admin.AlterConsumerGroupOffsetsDetailedAsync("group", _offsets);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> deleted = await _admin.DeleteConsumerGroupOffsetsDetailedAsync("group", _partitions);
+        IReadOnlyDictionary<string, AdminMutationResult> groups = await _admin.DeleteConsumerGroupsDetailedAsync(_topics);
         if (altered.Count != Count || deleted.Count != Count || groups.Count != Count ||
             altered.Values.Any(static result => !result.IsSuccess) || deleted.Values.Any(static result => !result.IsSuccess) || groups.Values.Any(static result => !result.IsSuccess))
         {
@@ -99,7 +99,7 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
         private static Dictionary<string, FindCoordinatorResponse> CreateCoordinators(DeleteGroupsResponse groups)
         {
             var result = new Dictionary<string, FindCoordinatorResponse>(StringComparer.Ordinal);
-            foreach (var group in groups.Results)
+            foreach (DeleteGroupsResponseResult group in groups.Results)
             {
                 result.Add(group.GroupId, Response(group.GroupId));
             }

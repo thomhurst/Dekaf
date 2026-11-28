@@ -17,7 +17,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task AwaitedProduce_BufferMemoryBackpressure_CompletesThroughBrokerAck()
     {
         const int bufferMemory = 65_536;
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
         await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -33,16 +33,16 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         // Warm metadata so the next ProduceAsync enters the synchronous fast path.
         await producer.ProduceAsync(topic, "warmup-key", "warmup-value");
 
-        var accumulator = producer.RecordAccumulator;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         await Assert.That(accumulator.TryReserveMemoryForTest(bufferMemory)).IsTrue();
-        var reservationHeld = true;
+        bool reservationHeld = true;
 
         try
         {
-            var pendingBefore = accumulator.PendingAppendDrainEntryCountForTest;
-            var produce = producer.ProduceAsync(topic, "backpressured-key", "backpressured-value");
+            long pendingBefore = accumulator.PendingAppendDrainEntryCountForTest;
+            ValueTask<RecordMetadata> produce = producer.ProduceAsync(topic, "backpressured-key", "backpressured-value");
 
-            var enteredDrain = SpinWait.SpinUntil(
+            bool enteredDrain = SpinWait.SpinUntil(
                 () => accumulator.PendingAppendDrainEntryCountForTest > pendingBefore,
                 TimeSpan.FromSeconds(5));
             await Assert.That(enteredDrain).IsTrue();
@@ -59,7 +59,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             accumulator.ReleaseMemory(bufferMemory);
             reservationHeld = false;
 
-            var metadata = await produce.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            RecordMetadata metadata = await produce.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
             await Assert.That(metadata.Topic).IsEqualTo(topic);
             await Assert.That(metadata.Offset).IsGreaterThanOrEqualTo(1);
             await Assert.That(accumulator.PendingAppendDrainEntryCountForTest)
@@ -79,9 +79,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task BufferFull_ProduceBlocks_UntilBatchSent()
     {
         // Arrange - very small buffer to trigger backpressure quickly
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-buffer-blocks")
             .WithBufferMemory(65536) // 64KB buffer
@@ -93,11 +93,11 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .BuildAsync();
 
         // Act - produce more data than the buffer can hold
-        var messageValue = new string('x', 1000); // ~1KB per message
+        string messageValue = new string('x', 1000); // ~1KB per message
         const int messageCount = 200; // ~200KB > 64KB buffer
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -109,14 +109,14 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         // All should eventually complete (backpressure unblocks as batches are sent)
         var results = new List<RecordMetadata>();
-        foreach (var task in produceTasks)
+        foreach (ValueTask<RecordMetadata> task in produceTasks)
         {
             results.Add(await task.ConfigureAwait(false));
         }
 
         // Assert - all messages delivered
         await Assert.That(results.Count).IsEqualTo(messageCount);
-        foreach (var result in results)
+        foreach (RecordMetadata result in results)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
         }
@@ -126,9 +126,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task BackpressureDoesNotCauseMessageLoss()
     {
         // Arrange - constrained buffer to exercise backpressure, but large enough to drain
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-loss")
             .WithBufferMemory(1_048_576) // 1MB
@@ -138,12 +138,12 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messageValue = new string('x', 500);
+        string messageValue = new string('x', 500);
         const int messageCount = 500;
 
         // Act - rapid-fire production
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -154,7 +154,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in produceTasks)
+        foreach (ValueTask<RecordMetadata> task in produceTasks)
         {
             results.Add(await task.ConfigureAwait(false));
         }
@@ -162,7 +162,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await Assert.That(results.Count).IsEqualTo(messageCount);
 
         // Verify by consuming all messages
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-no-loss")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -174,7 +174,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= messageCount)
@@ -191,9 +191,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task ConcurrentProducers_SharedInstance_AllMessagesDelivered()
     {
         // Arrange
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-concurrent")
             .WithBufferMemory(262144) // 256KB
@@ -207,14 +207,14 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         // Act - 5 concurrent tasks each producing 100 messages
         var tasks = new List<Task>();
-        for (var t = 0; t < tasksCount; t++)
+        for (int t = 0; t < tasksCount; t++)
         {
-            var taskId = t;
+            int taskId = t;
             tasks.Add(Task.Run(async () =>
             {
-                for (var i = 0; i < messagesPerTask; i++)
+                for (int i = 0; i < messagesPerTask; i++)
                 {
-                    var result = await producer.ProduceAsync(new ProducerMessage<string, string>
+                    RecordMetadata result = await producer.ProduceAsync(new ProducerMessage<string, string>
                     {
                         Topic = topic,
                         Key = $"task-{taskId}-key-{i}",
@@ -229,7 +229,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         // Assert - all messages delivered
         await Assert.That(allResults.Count).IsEqualTo(tasksCount * messagesPerTask);
-        foreach (var result in allResults)
+        foreach (RecordMetadata result in allResults)
         {
             await Assert.That(result.Offset).IsGreaterThanOrEqualTo(0);
         }
@@ -239,9 +239,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task FireAndForget_WithSmallBuffer_AllDelivered()
     {
         // Arrange - Send() with constrained buffer tests backpressure in fire-and-forget mode
-        var topic = await KafkaContainer.CreateTestTopicAsync();
+        string topic = await KafkaContainer.CreateTestTopicAsync();
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-ff-backpressure")
             .WithBufferMemory(1_048_576) // 1MB
@@ -249,11 +249,11 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messageValue = new string('x', 500);
+        string messageValue = new string('x', 500);
         const int messageCount = 300;
 
         // Act - fire-and-forget with small buffer
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -266,7 +266,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         await producer.FlushWithTimeoutAsync();
 
         // Verify delivery
-        await using var consumer = await Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-consumer-ff-backpressure")
             .WithGroupId($"test-group-{Guid.NewGuid():N}")
@@ -278,7 +278,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         var consumed = new List<ConsumeResult<string, string>>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
-        await foreach (var msg in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> msg in consumer.ConsumeAsync(cts.Token))
         {
             consumed.Add(msg);
             if (consumed.Count >= messageCount)
@@ -294,9 +294,9 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     public async Task SmallBuffer_HighThroughput_NoDeadlock()
     {
         // This test verifies that even with backpressure, the system doesn't deadlock
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
 
-        await using var producer = await Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("test-producer-no-deadlock")
             .WithBufferMemory(1_048_576) // 1MB
@@ -306,7 +306,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        var messageValue = new string('x', 200);
+        string messageValue = new string('x', 200);
         const int messageCount = 1000;
 
         // Act - produce with strict timeout to detect deadlocks
@@ -314,7 +314,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         var produceTasks = new List<ValueTask<RecordMetadata>>();
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -325,7 +325,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         }
 
         var results = new List<RecordMetadata>();
-        foreach (var task in produceTasks)
+        foreach (ValueTask<RecordMetadata> task in produceTasks)
         {
             results.Add(await task.ConfigureAwait(false));
         }
@@ -348,7 +348,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
     {
         const int partitionCount = 6;
         const int messageCount = 600;
-        var topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
 
         await using var producer = (KafkaProducer<string, string>)await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
@@ -364,16 +364,16 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
 
         // Every arena is over an allowance of zero, so each new batch charges BufferMemory with
         // its arena (BatchSize + 12.5%): a few open batches fill the 128 KiB buffer.
-        var accumulator = producer.RecordAccumulator;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var budget = new LiveArenaBudget(0);
         accumulator.UseLiveArenaBudgetForTest(budget);
 
         // Warm metadata so the appends below take the synchronous fast path.
         await producer.ProduceAsync(topic, "warmup-key", "warmup-value");
 
-        var payload = new string('x', 200);
+        string payload = new string('x', 200);
         var produceTasks = new List<Task<RecordMetadata>>(messageCount);
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             produceTasks.Add(producer.ProduceAsync(topic, $"key-{i}", payload).AsTask());
         }
@@ -381,7 +381,7 @@ public sealed class BackpressureIntegrationTests(KafkaTestContainer kafka) : Kaf
         // Batches linger for 100 ms, so the arenas of the batches just opened are still charged.
         await Assert.That(accumulator.ArenaChargedBytes).IsGreaterThan(0);
 
-        var results = await Task.WhenAll(produceTasks).WaitAsync(TimeSpan.FromSeconds(90));
+        RecordMetadata[] results = await Task.WhenAll(produceTasks).WaitAsync(TimeSpan.FromSeconds(90));
         await Assert.That(results).Count().IsEqualTo(messageCount);
         await Assert.That(results.All(static metadata => metadata.Offset >= 0)).IsTrue();
 

@@ -37,8 +37,8 @@ public class ConsumerBufferedBatchBenchmarks
         }
 
         _records = [new Record[RecordsPerFetch]];
-        var payload = new byte[16];
-        for (var i = 0; i < RecordsPerFetch; i++)
+        byte[] payload = new byte[16];
+        for (int i = 0; i < RecordsPerFetch; i++)
         {
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = payload };
         }
@@ -55,7 +55,7 @@ public class ConsumerBufferedBatchBenchmarks
     private void Seed()
     {
         BufferedConsumerHarness.DrainPendingFetches(_consumer);
-        for (var i = 0; i < FetchCount; i++)
+        for (int i = 0; i < FetchCount; i++)
         {
             BufferedConsumerHarness.AppendPendingFetch(_consumer, Topic, 0, _records, 1,
                 RecordsPerFetch, (long)i * RecordsPerFetch);
@@ -67,8 +67,8 @@ public class ConsumerBufferedBatchBenchmarks
     {
         Seed();
         using var cancellation = new CancellationTokenSource();
-        var count = 0;
-        await foreach (var record in _consumer.ConsumeAsync(cancellation.Token).ConfigureAwait(false))
+        int count = 0;
+        await foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in _consumer.ConsumeAsync(cancellation.Token).ConfigureAwait(false))
         {
             if (++count == MessageCount)
             {
@@ -84,10 +84,10 @@ public class ConsumerBufferedBatchBenchmarks
     {
         Seed();
         using var cancellation = new CancellationTokenSource();
-        var count = 0;
+        int count = 0;
         // MessageCount is divisible by both batch sizes, so the final pull proves the
         // last batch and cancellation stops before another broker fetch.
-        await foreach (var batch in _consumer.ConsumeAsync(cancellation.Token).Batch(BatchSize).ConfigureAwait(false))
+        await foreach (IReadOnlyList<ConsumeResult<Ignore, ReadOnlyMemory<byte>>> batch in _consumer.ConsumeAsync(cancellation.Token).Batch(BatchSize).ConfigureAwait(false))
         {
             count += batch.Count;
             if (count == MessageCount)

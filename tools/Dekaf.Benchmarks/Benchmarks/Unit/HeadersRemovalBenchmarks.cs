@@ -17,7 +17,7 @@ public class HeadersRemovalBenchmarks
     public void Setup()
     {
         _native = new Header[8];
-        for (var index = 0; index < _native.Length; index++)
+        for (int index = 0; index < _native.Length; index++)
         {
             _native[index] = new Header($"native-{index}", Data);
         }
@@ -31,8 +31,8 @@ public class HeadersRemovalBenchmarks
     public int RemoveReplacementKeysOneByOne()
     {
         Fill();
-        var replacement = _replacement;
-        for (var index = 0; index < replacement.Count; index++)
+        Headers replacement = _replacement;
+        for (int index = 0; index < replacement.Count; index++)
         {
             _headers.Remove(replacement[index].Key);
         }
@@ -51,7 +51,7 @@ public class HeadersRemovalBenchmarks
     private void Fill()
     {
         _headers.Clear();
-        foreach (var header in _native)
+        foreach (Header header in _native)
         {
             _headers.Add(header);
         }
