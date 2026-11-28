@@ -173,8 +173,10 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
         return AwaitPreparationAsync(preparation);
 
-        static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation) =>
+        static async ValueTask AwaitPreparationAsync(ValueTask<ResolvedSchemaContext> preparation)
+        {
             _ = await preparation.ConfigureAwait(false);
+        }
     }
 
     ValueTask<SerializerPreparationAdmission>
@@ -193,8 +195,10 @@ public sealed class ProtobufSchemaRegistrySerializer<
             : AwaitAdmissionAsync(preparation);
 
         static async ValueTask<SerializerPreparationAdmission> AwaitAdmissionAsync(
-            ValueTask<ResolvedSchemaContext> pending) =>
-            ToAdmission(await pending.ConfigureAwait(false));
+            ValueTask<ResolvedSchemaContext> pending)
+        {
+            return ToAdmission(await pending.ConfigureAwait(false));
+        }
     }
 
     /// <inheritdoc />

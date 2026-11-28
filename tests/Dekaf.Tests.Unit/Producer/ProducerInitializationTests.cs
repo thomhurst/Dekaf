@@ -74,10 +74,7 @@ public sealed class ProducerInitializationTests
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        await Assert.That(async () =>
-        {
-            await producer.FireAsync("test", "key", "value");
-        }).Throws<InvalidOperationException>();
+        await Assert.That(async () => await producer.FireAsync("test", "key", "value")).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -135,10 +132,7 @@ public sealed class ProducerInitializationTests
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        await Assert.That(async () =>
-        {
-            await producer.FlushAsync();
-        }).Throws<InvalidOperationException>();
+        await Assert.That(async () => await producer.FlushAsync()).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -148,10 +142,7 @@ public sealed class ProducerInitializationTests
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        await Assert.That(async () =>
-        {
-            await producer.PurgeAsync(PurgeOptions.All);
-        }).Throws<InvalidOperationException>();
+        await Assert.That(async () => await producer.PurgeAsync(PurgeOptions.All)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -163,10 +154,7 @@ public sealed class ProducerInitializationTests
 
         await producer.DisposeAsync();
 
-        await Assert.That(async () =>
-        {
-            await producer.InitializeAsync();
-        }).Throws<ObjectDisposedException>();
+        await Assert.That(async () => await producer.InitializeAsync()).Throws<ObjectDisposedException>();
     }
 
     [Test]
@@ -178,9 +166,6 @@ public sealed class ProducerInitializationTests
 
         await producer.DisposeAsync();
 
-        await Assert.That(async () =>
-        {
-            await producer.PurgeAsync(PurgeOptions.All);
-        }).Throws<ObjectDisposedException>();
+        await Assert.That(async () => await producer.PurgeAsync(PurgeOptions.All)).Throws<ObjectDisposedException>();
     }
 }

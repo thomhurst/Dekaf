@@ -459,13 +459,16 @@ public sealed class AdminClientDetailedConsumerGroupMutationTests
         var badId = Guid.NewGuid();
         MetadataManager? manager = null;
 
-        MetadataResponse Metadata(Guid currentGoodId) => new()
+        MetadataResponse Metadata(Guid currentGoodId)
         {
-            Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
-            ControllerId = 1,
-            Topics = [new() { Name = "good", TopicId = currentGoodId, ErrorCode = ErrorCode.None, Partitions = [] },
-                new() { Name = "bad", TopicId = badId, ErrorCode = ErrorCode.None, Partitions = [] }]
-        };
+            return new()
+            {
+                Brokers = [new() { NodeId = 1, Host = "localhost", Port = 9092 }],
+                ControllerId = 1,
+                Topics = [new() { Name = "good", TopicId = currentGoodId, ErrorCode = ErrorCode.None, Partitions = [] },
+                        new() { Name = "bad", TopicId = badId, ErrorCode = ErrorCode.None, Partitions = [] }]
+            };
+        }
 
         var (admin, connection) = CreateAdmin(OffsetCommitRequest.TopicIdVersion, metadata =>
         {

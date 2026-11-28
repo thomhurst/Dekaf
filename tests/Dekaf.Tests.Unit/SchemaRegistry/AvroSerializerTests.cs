@@ -510,15 +510,18 @@ public sealed class AvroSerializerTests
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
 
-        static SerializationContext CreateGuidContext(int schemaId) => new()
+        static SerializationContext CreateGuidContext(int schemaId)
         {
-            Topic = "guid-validation",
-            Component = SerializationComponent.Value,
-            Headers = new Headers().Add(new Header(
-                SchemaIdentityHeaderNames.Value,
-                SchemaIdentityFraming.CreateSchemaGuidFrame(
-                    new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))))
-        };
+            return new()
+            {
+                Topic = "guid-validation",
+                Component = SerializationComponent.Value,
+                Headers = new Headers().Add(new Header(
+                    SchemaIdentityHeaderNames.Value,
+                    SchemaIdentityFraming.CreateSchemaGuidFrame(
+                        new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))))
+            };
+        }
     }
 
     [Test]

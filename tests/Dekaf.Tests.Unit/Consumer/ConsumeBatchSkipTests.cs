@@ -695,7 +695,10 @@ public sealed class ConsumeBatchSkipTests
         await using var batches = Open(consumer, raw, cts.Token);
 
         // Skip every third partition's first batch; process everything else.
-        static bool Skips(int partition) => partition % 3 == 0;
+        static bool Skips(int partition)
+        {
+            return partition % 3 == 0;
+        }
 
         var skippedYields = new List<int>();
         var processed = new List<long>();
@@ -784,7 +787,10 @@ public sealed class ConsumeBatchSkipTests
         {
             await using var batches = Open(consumer, raw, CancellationToken.None);
 
-            static bool Holds(int partition) => partition % 2 == 0;
+            static bool Holds(int partition)
+            {
+                return partition % 2 == 0;
+            }
 
             // First pass: even partitions are skipped once (held), odd ones processed in order.
             var processed = new List<long>();
@@ -1011,8 +1017,10 @@ public sealed class ConsumeBatchSkipTests
             .GetValue(pending)!).IsEqualTo(0);
         pending.Dispose();
 
-        static object Field(PendingFetchData p, string name) =>
-            typeof(PendingFetchData).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!;
+        static object Field(PendingFetchData p, string name)
+        {
+            return typeof(PendingFetchData).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!;
+        }
 
         await Assert.That((int)Field(pending, "_yieldBatchIndex")).IsEqualTo(-1);
         await Assert.That((int)Field(pending, "_yieldRecordIndex")).IsEqualTo(-1);

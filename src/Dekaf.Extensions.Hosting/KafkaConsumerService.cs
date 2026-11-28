@@ -1742,9 +1742,6 @@ public static class HostingExtensions
         TValue>(this IHostBuilder builder)
         where TService : KafkaConsumerService<TKey, TValue>
     {
-        return builder.ConfigureServices((context, services) =>
-        {
-            services.AddHostedService<TService>();
-        });
+        return builder.ConfigureServices((context, services) => services.AddHostedService<TService>());
     }
 }

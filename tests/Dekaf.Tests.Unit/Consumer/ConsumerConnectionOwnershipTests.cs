@@ -22,10 +22,7 @@ public sealed class ConsumerConnectionOwnershipTests
         var scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
         var oldFetchCanComplete = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () =>
-        {
-            await oldFetchCanComplete.Task.ConfigureAwait(false);
-        });
+        scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await oldFetchCanComplete.Task.ConfigureAwait(false));
 
         var scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
         TriggerScaleUp(scaler);
@@ -90,10 +87,7 @@ public sealed class ConsumerConnectionOwnershipTests
         var scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
         var oldFetchCanComplete = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () =>
-        {
-            await oldFetchCanComplete.Task.ConfigureAwait(false);
-        });
+        scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await oldFetchCanComplete.Task.ConfigureAwait(false));
         SetField(consumer, "_appliedConnectionCount", 3);
 
         try

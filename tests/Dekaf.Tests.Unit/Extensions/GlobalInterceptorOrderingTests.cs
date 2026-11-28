@@ -96,10 +96,7 @@ public sealed class GlobalInterceptorOrderingTests
         {
             builder.AddGlobalProducerInterceptor(typeof(OrderTrackingProducerInterceptor<,>));
             builder.AddGlobalProducerInterceptor(typeof(SecondOrderTrackingProducerInterceptor<,>));
-            builder.AddProducer<string, string>(p =>
-            {
-                p.WithBootstrapServers("localhost:9092");
-            });
+            builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092"));
         });
 
         services.AddSingleton(callOrder);
@@ -169,13 +166,7 @@ public sealed class GlobalInterceptorOrderingTests
     public async Task NoGlobalInterceptors_ProducerHasNoInterceptors()
     {
         var services = new ServiceCollection();
-        services.AddDekaf(builder =>
-        {
-            builder.AddProducer<string, string>(p =>
-            {
-                p.WithBootstrapServers("localhost:9092");
-            });
-        });
+        services.AddDekaf(builder => builder.AddProducer<string, string>(p => p.WithBootstrapServers("localhost:9092")));
 
         var sp = services.BuildServiceProvider();
         var producer = sp.GetRequiredService<IKafkaProducer<string, string>>();

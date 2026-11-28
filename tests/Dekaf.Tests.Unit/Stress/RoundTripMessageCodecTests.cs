@@ -701,30 +701,33 @@ public class RoundTripMessageCodecTests
         await Assert.That(markdown).Contains("125,000");
         await Assert.That(markdown).Contains("1,000,000");
 
-        static StressTestResult WithValidation(StressTestResult source) => new()
+        static StressTestResult WithValidation(StressTestResult source)
         {
-            Scenario = source.Scenario,
-            Client = source.Client,
-            DurationMinutes = source.DurationMinutes,
-            MessageSizeBytes = source.MessageSizeBytes,
-            StartedAtUtc = source.StartedAtUtc,
-            CompletedAtUtc = source.CompletedAtUtc,
-            Throughput = source.Throughput,
-            GcStats = source.GcStats,
-            RoundTripPhases = source.RoundTripPhases,
-            RoundTripValidation = new RoundTripValidationSnapshot
+            return new()
             {
-                ExpectedMessages = 250_000,
-                ConsumedMessages = 250_000,
-                MissingMessages = 0,
-                DuplicateMessages = 0,
-                CorruptMessages = 0,
-                OutOfOrderMessages = 0,
-                MispartitionedMessages = 0,
-                UnexpectedMessages = 0,
-                TimedOut = false
-            }
-        };
+                Scenario = source.Scenario,
+                Client = source.Client,
+                DurationMinutes = source.DurationMinutes,
+                MessageSizeBytes = source.MessageSizeBytes,
+                StartedAtUtc = source.StartedAtUtc,
+                CompletedAtUtc = source.CompletedAtUtc,
+                Throughput = source.Throughput,
+                GcStats = source.GcStats,
+                RoundTripPhases = source.RoundTripPhases,
+                RoundTripValidation = new RoundTripValidationSnapshot
+                {
+                    ExpectedMessages = 250_000,
+                    ConsumedMessages = 250_000,
+                    MissingMessages = 0,
+                    DuplicateMessages = 0,
+                    CorruptMessages = 0,
+                    OutOfOrderMessages = 0,
+                    MispartitionedMessages = 0,
+                    UnexpectedMessages = 0,
+                    TimedOut = false
+                }
+            };
+        }
     }
 
     [Test]

@@ -56,7 +56,10 @@ public sealed class ResponseFrameReaderTests
         using var stream = new ScriptedReadStream([chunk]);
         using var reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        ResponseFrameAdmission GetAdmission(int _) => new(pool, Discard: false);
+        ResponseFrameAdmission GetAdmission(int _)
+        {
+            return new(pool, Discard: false);
+        }
 
         var first = await reader.ReadBoundedFrameAsync(GetAdmission);
         await Assert.That(pool.UsedBytes).IsEqualTo(60);
@@ -104,7 +107,10 @@ public sealed class ResponseFrameReaderTests
         var waits = new List<bool>();
         using var reader = CreateAdmissionReader(stream, waits);
 
-        ResponseFrameAdmission GetAdmission(int _) => new(pool, Discard: false);
+        ResponseFrameAdmission GetAdmission(int _)
+        {
+            return new(pool, Discard: false);
+        }
 
         var first = await reader.ReadBoundedFrameAsync(GetAdmission);
         await Assert.That(string.Join(",", waits)).IsEqualTo("False");
@@ -191,9 +197,12 @@ public sealed class ResponseFrameReaderTests
         using var stream = new ScriptedReadStream([chunk]);
         using var reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        ResponseFrameAdmission GetAdmission(int correlationId) => correlationId == 1
+        ResponseFrameAdmission GetAdmission(int correlationId)
+        {
+            return correlationId == 1
                 ? ResponseFrameAdmission.Discarded
                 : ResponseFrameAdmission.Unrestricted;
+        }
 
         var discarded = await reader.ReadBoundedFrameAsync(GetAdmission);
         var next = await reader.ReadBoundedFrameAsync(GetAdmission);

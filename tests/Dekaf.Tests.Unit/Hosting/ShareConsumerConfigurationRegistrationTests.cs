@@ -31,8 +31,10 @@ public class ShareConsumerConfigurationRegistrationTests
         services.AddSingleton(new Settings("from-provider"));
         services.AddDekaf(builder =>
         {
-            void Configure(IServiceProvider provider, ShareConsumerBuilder<string, string> consumer) =>
+            void Configure(IServiceProvider provider, ShareConsumerBuilder<string, string> consumer)
+            {
                 consumer.WithClientId(provider.GetRequiredService<Settings>().ClientId).WithMaxPollRecords(3);
+            }
 
             if (keyed)
             {
@@ -197,8 +199,10 @@ public class ShareConsumerConfigurationRegistrationTests
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
-            void Configure(IServiceProvider _, ShareConsumerBuilder<string, string> consumer) =>
+            void Configure(IServiceProvider _, ShareConsumerBuilder<string, string> consumer)
+            {
                 consumer.WithBootstrapServers("code:9092").WithGroupId("from-code");
+            }
 
             if (keyed)
             {
@@ -230,7 +234,10 @@ public class ShareConsumerConfigurationRegistrationTests
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
-            void Configure(IServiceProvider _, ShareConsumerBuilder<string, string> consumer) => calls++;
+            void Configure(IServiceProvider _, ShareConsumerBuilder<string, string> consumer)
+            {
+                calls++;
+            }
 
             if (keyed)
             {
@@ -506,8 +513,10 @@ public class ShareConsumerConfigurationRegistrationTests
         services.AddSingleton(new Settings("worker-client"));
         services.AddDekaf(builder =>
         {
-            void Configure(IServiceProvider provider, ShareConsumerBuilder<string, string> consumer) =>
+            void Configure(IServiceProvider provider, ShareConsumerBuilder<string, string> consumer)
+            {
                 consumer.WithClientId(provider.GetRequiredService<Settings>().ClientId);
+            }
 
             if (keyed)
             {

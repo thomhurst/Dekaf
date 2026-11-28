@@ -38,9 +38,6 @@ public sealed class TopicProducerInitializationTests
             .WithBootstrapServers("localhost:9092")
             .BuildForTopic("test-topic");
 
-        await Assert.That(async () =>
-        {
-            await producer.FlushAsync();
-        }).Throws<InvalidOperationException>();
+        await Assert.That(async () => await producer.FlushAsync()).Throws<InvalidOperationException>();
     }
 }

@@ -122,10 +122,7 @@ public class ProducerCancellationTests
             cts.Cancel(); // Pre-cancel
 
             // Act & Assert - Should throw immediately without waiting
-            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            {
-                await accumulator.FlushAsync(cts.Token);
-            });
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await accumulator.FlushAsync(cts.Token));
         }
         finally
         {
@@ -217,10 +214,7 @@ public class ProducerCancellationTests
         cts.Cancel(); // Pre-cancel
 
         // Act & Assert - WriteAsync should throw immediately
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await channel.Writer.WriteAsync(42, cts.Token);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await channel.Writer.WriteAsync(42, cts.Token));
     }
 
     [Test]
@@ -241,10 +235,7 @@ public class ProducerCancellationTests
         cts.Cancel();
 
         // Assert - Should throw OperationCanceledException
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await writeTask;
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await writeTask);
     }
 
     [Test]
@@ -255,10 +246,7 @@ public class ProducerCancellationTests
         cts.Cancel();
 
         // Act & Assert - Should throw immediately
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await Task.Run(() => cts.Token.ThrowIfCancellationRequested());
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await Task.Run(() => cts.Token.ThrowIfCancellationRequested()));
     }
 
     [Test]
@@ -276,10 +264,7 @@ public class ProducerCancellationTests
         cts.Cancel();
 
         // Assert - Should throw OperationCanceledException
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await waitTask;
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await waitTask);
     }
 
     [Test]

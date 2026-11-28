@@ -35,9 +35,12 @@ internal static class BufferedConsumerHarness
     {
         var consumerType = consumer.GetType();
 
-        MethodInfo RequireMethod(string name) => consumerType.GetMethod(name,
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException($"{name} method not found.");
+        MethodInfo RequireMethod(string name)
+        {
+            return consumerType.GetMethod(name,
+                BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"{name} method not found.");
+        }
 
         fetch = RequireMethod("FetchFromBrokerAsync")
             .CreateDelegate<Func<int, List<TopicPartition>, int, CancellationToken, ValueTask<List<PendingFetchData>?>>>(consumer);

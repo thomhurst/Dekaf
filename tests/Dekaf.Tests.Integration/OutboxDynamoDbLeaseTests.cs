@@ -521,7 +521,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         var live = new List<string>();
         var nextPod = 0;
 
-        string NewPod() => $"pod-{random.Next(100):D2}-{nextPod++}";
+        string NewPod()
+        {
+            return $"pod-{random.Next(100):D2}-{nextPod++}";
+        }
 
         for (var index = 0; index < 9; index++)
         {
@@ -785,7 +788,10 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
         var live = new List<string>();
         var nextPod = 0;
 
-        string NewPod() => $"pod-{random.Next(100):D2}-{nextPod++}";
+        string NewPod()
+        {
+            return $"pod-{random.Next(100):D2}-{nextPod++}";
+        }
 
         for (var index = 0; index < 5; index++)
         {

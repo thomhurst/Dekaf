@@ -255,14 +255,8 @@ public class ProducerConcurrencyTests
             var result0 = 0;
             var result1 = 0;
 
-            var t1 = Task.Run(() =>
-            {
-                Volatile.Write(ref result0, source.TrySetResult(1) ? 1 : 0);
-            });
-            var t2 = Task.Run(() =>
-            {
-                Volatile.Write(ref result1, source.TrySetResult(2) ? 1 : 0);
-            });
+            var t1 = Task.Run(() => Volatile.Write(ref result0, source.TrySetResult(1) ? 1 : 0));
+            var t2 = Task.Run(() => Volatile.Write(ref result1, source.TrySetResult(2) ? 1 : 0));
 
             await Task.WhenAll(t1, t2);
 

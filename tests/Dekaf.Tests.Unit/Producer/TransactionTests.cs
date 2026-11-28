@@ -533,7 +533,10 @@ public sealed class TransactionTests
         var transaction = new Transaction<string, string>(harness.Producer);
         var reportTaken = true;
 
-        void ReportFence() => reportTaken = harness.Producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ProducerFenced);
+        void ReportFence()
+        {
+            reportTaken = harness.Producer.OnTransactionalBatchFailed(42, 5, ErrorCode.ProducerFenced);
+        }
 
         if (transactionFeatureVersion >= 2)
         {
@@ -1122,10 +1125,7 @@ public sealed class TransactionTests
         SetInstanceField(kafkaProducer, "_initialized", true);
         kafkaProducer._transactionState = TransactionState.InTransaction;
 
-        await Assert.That(async () =>
-        {
-            await producer.PurgeAsync(PurgeOptions.All);
-        }).Throws<InvalidOperationException>();
+        await Assert.That(async () => await producer.PurgeAsync(PurgeOptions.All)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -1397,10 +1397,7 @@ public sealed class TransactionTests
     {
         await using var producer = BuildInitializedTransactionalProducer(enableTwoPhaseCommit: true);
 
-        await Assert.That(async () =>
-        {
-            await producer.CompletePreparedTransactionAsync(PreparedTransactionState.Empty, committed: true);
-        }).Throws<ArgumentException>();
+        await Assert.That(async () => await producer.CompletePreparedTransactionAsync(PreparedTransactionState.Empty, committed: true)).Throws<ArgumentException>();
     }
 
     [Test]
@@ -2227,8 +2224,10 @@ public sealed class TransactionTests
         // An unawaited produce can still be enrolling its partition when CommitAsync starts.
         // If that enrollment fails while the commit flushes, the partition's batches are failed
         // and EndTxn(commit) would commit the transaction without them.
-        ValueTask AddPartitions(IReadOnlyList<TopicPartition> partitions, CancellationToken token) =>
-            ValueTask.FromException(new AuthenticationException("Invalid credentials."));
+        ValueTask AddPartitions(IReadOnlyList<TopicPartition> partitions, CancellationToken token)
+        {
+            return ValueTask.FromException(new AuthenticationException("Invalid credentials."));
+        }
 
         await using var harness = BuildPreparedCompletionHarness(
             PreparedTransactionState.Empty,

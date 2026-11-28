@@ -788,10 +788,7 @@ public sealed partial class KafkaConnectionTests
             await ReadRequestFrameAsync(serverClient.GetStream(), cancellationToken);
             await callerCancellation.CancelAsync();
 
-            var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            {
-                await sendTask.ConfigureAwait(false);
-            });
+            var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await sendTask.ConfigureAwait(false));
             await Assert.That(thrown!.CancellationToken).IsEqualTo(callerCancellation.Token);
         }
         finally
@@ -1207,10 +1204,7 @@ public sealed partial class KafkaConnectionTests
             await ReadRequestFrameAsync(serverClient.GetStream(), cancellationToken);
             await callerCancellation.CancelAsync();
 
-            var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            {
-                await sendTask.ConfigureAwait(false);
-            });
+            var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await sendTask.ConfigureAwait(false));
             await Assert.That(thrown!.CancellationToken).IsEqualTo(callerCancellation.Token);
 
             // Completion of the cancelled send synchronously removes its pending request.
@@ -1240,10 +1234,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(connection.IsConnected).IsTrue();
 
             await secondCancellation.CancelAsync();
-            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            {
-                await secondSend.ConfigureAwait(false);
-            });
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await secondSend.ConfigureAwait(false));
             await connection.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
         }
         finally
@@ -1454,10 +1445,7 @@ public sealed partial class KafkaConnectionTests
         await using var stream = new SaslResponseStream(responseSize);
         SetPrivateField(connection, "_stream", stream);
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
-        {
-            await InvokeSaslHandshakeAsync(connection, CancellationToken.None).ConfigureAwait(false);
-        });
+        var exception = await Assert.ThrowsAsync<KafkaException>(async () => await InvokeSaslHandshakeAsync(connection, CancellationToken.None).ConfigureAwait(false));
 
         await Assert.That(exception!.Message).Contains($"Invalid response frame size {responseSize}");
         await Assert.That(stream.BytesWritten).IsGreaterThan(0);

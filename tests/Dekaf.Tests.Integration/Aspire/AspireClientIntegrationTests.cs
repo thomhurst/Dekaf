@@ -192,9 +192,12 @@ public sealed class AspireSchemaRegistryIntegrationTests(KafkaWithSchemaRegistry
             ("Aspire:Dekaf:Consumer:Config:GroupId", $"aspire-sr-{Guid.NewGuid():N}"),
             ("Aspire:Dekaf:Consumer:Config:AutoOffsetReset", "Earliest"));
 
-        ISchemaRegistryClient Registry(IServiceProvider services) => keyed
-            ? services.GetRequiredKeyedService<ISchemaRegistryClient>("registry")
-            : services.GetRequiredService<ISchemaRegistryClient>();
+        ISchemaRegistryClient Registry(IServiceProvider services)
+        {
+            return keyed
+                ? services.GetRequiredKeyedService<ISchemaRegistryClient>("registry")
+                : services.GetRequiredService<ISchemaRegistryClient>();
+        }
 
         if (keyed)
         {

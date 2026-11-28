@@ -1658,7 +1658,10 @@ public sealed class AdminClientStreamsGroupManagementTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Act() => await admin.DeleteStreamsGroupsAsync([FirstGroup]);
+        async Task Act()
+        {
+            await admin.DeleteStreamsGroupsAsync([FirstGroup]);
+        }
 
         await Assert.That(Act).Throws<NotSupportedException>();
     }

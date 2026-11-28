@@ -259,10 +259,7 @@ public class PooledPendingRequestTests
 
         await Assert.That(result).IsTrue();
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await request.AsValueTask().ConfigureAwait(false));
 
         await Assert.That(thrown!.Message).IsEqualTo("Test error");
 
@@ -300,10 +297,7 @@ public class PooledPendingRequestTests
 
         await Assert.That(result).IsTrue();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
 
         pool.Return(request);
     }
@@ -340,10 +334,7 @@ public class PooledPendingRequestTests
         // Cancel before completion — callback fires synchronously
         cts.Cancel();
 
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
 
         pool.Return(request);
@@ -600,10 +591,7 @@ public class PooledPendingRequestTests
         // Cancel via registered token — callback fires synchronously
         cts.Cancel();
 
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
 
         pool.Return(request);
@@ -679,10 +667,7 @@ public class PooledPendingRequestTests
         request.RegisterCancellation(cts.Token);
 
         // Await - should be woken up when the timer fires
-        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
 
         await Assert.That(thrown).IsNotNull();
         await Assert.That(thrown!.CancellationToken).IsEqualTo(cts.Token);
@@ -999,10 +984,7 @@ public class PooledPendingRequestTests
 
         var canceled = request.TrySetCanceled();
         await Assert.That(canceled).IsTrue();
-        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-        {
-            await request.AsValueTask().ConfigureAwait(false);
-        });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask().ConfigureAwait(false));
         pool.Return(request);
 
         var reused = pool.Rent();

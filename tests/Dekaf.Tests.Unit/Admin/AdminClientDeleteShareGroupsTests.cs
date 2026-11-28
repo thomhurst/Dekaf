@@ -253,7 +253,10 @@ public sealed class AdminClientDeleteShareGroupsTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Act() => await admin.DeleteShareGroupsAsync([FirstGroupId]);
+        async Task Act()
+        {
+            await admin.DeleteShareGroupsAsync([FirstGroupId]);
+        }
 
         await Assert.That(Act).Throws<NotSupportedException>();
     }

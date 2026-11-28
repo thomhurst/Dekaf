@@ -103,10 +103,13 @@ public class AdminDetailedConsumerGroupMutationBenchmarks
             result.Add("group", Response("group"));
             return result;
 
-            static FindCoordinatorResponse Response(string groupId) => new()
+            static FindCoordinatorResponse Response(string groupId)
             {
-                Coordinators = [new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092 }]
-            };
+                return new()
+                {
+                    Coordinators = [new() { Key = groupId, NodeId = 1, Host = "localhost", Port = 9092 }]
+                };
+            }
         }
         public int BrokerId => 1;
         public string Host => "localhost";
