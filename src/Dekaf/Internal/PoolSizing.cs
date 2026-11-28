@@ -221,8 +221,10 @@ internal static class PoolSizing
             MaxConsumerResponseBuffers);
     }
 
-    private static long CeilingDivide(long value, long divisor) =>
-        (value + divisor - 1L) / divisor;
+    private static long CeilingDivide(long value, long divisor)
+    {
+        return (value + divisor - 1L) / divisor;
+    }
 
     /// <summary>
     /// Pool sizes that scale with the number of brokers sharing a global/shared pool.
@@ -361,8 +363,10 @@ internal static class PoolSizing
         };
     }
 
-    private static int ClampPoolDepth(long value, int floor, int ceiling) =>
-        (int)Math.Clamp(value, floor, (long)ceiling);
+    private static int ClampPoolDepth(long value, int floor, int ceiling)
+    {
+        return (int)Math.Clamp(value, floor, (long)ceiling);
+    }
 
     private static long SaturatingMultiply(long left, long right)
     {

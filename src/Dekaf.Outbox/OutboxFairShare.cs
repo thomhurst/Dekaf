@@ -30,8 +30,10 @@ public static class OutboxFairShare
     /// <param name="activeRelayIds">Ids of relays currently considered active. Sorted
     /// in place (ordinal); <paramref name="relayId"/> is added if missing.</param>
     /// <param name="relayId">The requesting relay's id.</param>
-    public static int Compute(int bucketCount, List<string> activeRelayIds, string relayId) =>
-        Compute(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+    public static int Compute(int bucketCount, List<string> activeRelayIds, string relayId)
+    {
+        return Compute(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+    }
 
     /// <summary>
     /// Computes this relay's share of <paramref name="bucketCount"/> buckets, leaving the
@@ -95,8 +97,10 @@ public static class OutboxFairShare
     /// <param name="relayId">The requesting relay's id.</param>
     /// <returns>The assigned buckets in ascending order; as many as <see cref="Compute(int, List{string}, string)"/>
     /// returns for the same arguments.</returns>
-    public static IReadOnlyList<int> Assign(int bucketCount, List<string> activeRelayIds, string relayId) =>
-        Assign(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+    public static IReadOnlyList<int> Assign(int bucketCount, List<string> activeRelayIds, string relayId)
+    {
+        return Assign(bucketCount, activeRelayIds, relayId, NoHeldBuckets);
+    }
 
     /// <summary>
     /// Computes which buckets this relay should try to claim first: the contiguous range

@@ -38,33 +38,45 @@ public static class AdminClientDetailedTopicMutationExtensions
 {
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> CreateTopicsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<NewTopic> topics, CreateTopicsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).CreateTopicsDetailedAsync(topics, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).CreateTopicsDetailedAsync(topics, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> DeleteTopicsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<string> topicNames, DeleteTopicsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteTopicsDetailedAsync(topicNames, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteTopicsDetailedAsync(topicNames, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<Guid, AdminMutationResult>> DeleteTopicsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<Guid> topicIds, DeleteTopicsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteTopicsDetailedAsync(topicIds, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteTopicsDetailedAsync(topicIds, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> CreatePartitionsDetailedAsync(
         this IAdminClient adminClient, IReadOnlyDictionary<string, int> newPartitionCounts,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).CreatePartitionsDetailedAsync(newPartitionCounts, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).CreatePartitionsDetailedAsync(newPartitionCounts, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> CreatePartitionsDetailedAsync(
         this IAdminClient adminClient, IReadOnlyDictionary<string, NewPartitions> newPartitions,
-        CreatePartitionsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).CreatePartitionsDetailedAsync(newPartitions, options, cancellationToken);
+        CreatePartitionsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).CreatePartitionsDetailedAsync(newPartitions, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> AlterPartitionReassignmentsDetailedAsync(
         this IAdminClient adminClient, IReadOnlyDictionary<TopicPartition, Optional<NewPartitionReassignment>> reassignments,
-        AlterPartitionReassignmentsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterPartitionReassignmentsDetailedAsync(reassignments, options, cancellationToken);
+        AlterPartitionReassignmentsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterPartitionReassignmentsDetailedAsync(reassignments, options, cancellationToken);
+    }
 
     private static IDetailedTopicMutationAdminClient GetCapability(IAdminClient adminClient)
     {

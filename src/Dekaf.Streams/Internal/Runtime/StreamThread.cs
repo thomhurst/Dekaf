@@ -841,14 +841,17 @@ internal sealed partial class StreamThread
     /// Failures that an abort and a fresh start from the committed state can get past. Anything else,
     /// such as a fenced producer or a record the broker rejects for good, stops the thread.
     /// </summary>
-    private static bool IsRecoverable(Exception exception) => exception switch
+    private static bool IsRecoverable(Exception exception)
     {
-        FatalTransactionException => false,
-        AbortableTransactionException => true,
-        KafkaException kafka => kafka.IsRetriable
-            || kafka.ErrorCode is ErrorCode.StaleMemberEpoch or ErrorCode.FencedMemberEpoch or ErrorCode.UnknownMemberId,
-        _ => false
-    };
+        return exception switch
+        {
+            FatalTransactionException => false,
+            AbortableTransactionException => true,
+            KafkaException kafka => kafka.IsRetriable
+                || kafka.ErrorCode is ErrorCode.StaleMemberEpoch or ErrorCode.FencedMemberEpoch or ErrorCode.UnknownMemberId,
+            _ => false
+        };
+    }
 
     /// <summary>
     /// Gives up everything since the last commit: aborts the open transaction and drops every task with

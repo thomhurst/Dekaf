@@ -153,7 +153,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
     }
 
-    internal void MarkInitializedForTesting() => _initialized = true;
+    internal void MarkInitializedForTesting()
+    {
+        _initialized = true;
+    }
 
     internal ValueTask<StreamsGroupHeartbeatResult> SuspendHeartbeatsForTestingAsync(
         CancellationToken cancellationToken = default)
@@ -163,7 +166,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         return QueueOperationAsync(MemberCommand.ForUpdate(new StreamsGroupMemberUpdate()), cancellationToken);
     }
 
-    internal bool QueueHeartbeatForTesting() => QueueHeartbeat();
+    internal bool QueueHeartbeatForTesting()
+    {
+        return QueueHeartbeat();
+    }
 
     public ValueTask<StreamsGroupHeartbeatResult> JoinAsync(
         StreamsGroupMemberUpdate initialState,
@@ -328,8 +334,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
     }
 
-    public ValueTask CloseAsync(CancellationToken cancellationToken = default) =>
-        CloseAsync(new StreamsGroupCloseOptions(), cancellationToken);
+    public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return CloseAsync(new StreamsGroupCloseOptions(), cancellationToken);
+    }
 
     public async ValueTask CloseAsync(
         StreamsGroupCloseOptions options,
@@ -442,10 +450,12 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         }
     }
 
-    private void CompleteRejectedClose() =>
+    private void CompleteRejectedClose()
+    {
         Volatile.Read(ref _closeCommand)?.Completion.TrySetException(
             Volatile.Read(ref _backgroundFailure) ??
             new ObjectDisposedException(nameof(StreamsGroupMember)));
+    }
 
     private async ValueTask<StreamsGroupHeartbeatResult> QueueOperationAsync(
         MemberCommand command,
@@ -833,8 +843,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
             cancellation);
     }
 
-    private void CancelTopologyDescriptionPublication() =>
+    private void CancelTopologyDescriptionPublication()
+    {
         _topologyDescriptionPublication?.Cancellation.Cancel();
+    }
 
     private async ValueTask StopTopologyDescriptionPublicationAsync()
     {
@@ -1252,7 +1264,10 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         ResetTaskAssignment(markUnjoined: true);
     }
 
-    private void MarkRequestWriteStarted() => _requestWriteStarted = true;
+    private void MarkRequestWriteStarted()
+    {
+        _requestWriteStarted = true;
+    }
 
     private void ResetTaskAssignment(bool markUnjoined)
     {
@@ -1373,47 +1388,60 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
     }
 
     // A connection retired by pool churn is retriable only while this member is alive.
-    private bool IsRetriableConnectionFailure(Exception exception) =>
-        TransportFailureClassifier.IsRetriable(
+    private bool IsRetriableConnectionFailure(Exception exception)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.Request,
             ownerDisposed: Volatile.Read(ref _disposed) != 0);
+    }
 
-    private Task DelayForRetryAsync(int failureCount, CancellationToken cancellationToken) =>
-        Task.Delay(
+    private Task DelayForRetryAsync(int failureCount, CancellationToken cancellationToken)
+    {
+        return Task.Delay(
             ExponentialRetryBackoff.CalculateDelayMilliseconds(
                 _retryBackoffMs,
                 _retryBackoffMaxMs,
                 failureCount),
             cancellationToken);
+    }
 
-    private static bool IsFatalHeartbeatFailure(Exception? exception) => exception switch
+    private static bool IsFatalHeartbeatFailure(Exception? exception)
     {
-        BrokerVersionException => true,
-        AuthenticationException or AuthorizationException => true,
-        GroupException { ErrorCode: ErrorCode.UnknownServerError } => false,
-        GroupException { ErrorCode: { } errorCode } => !errorCode.IsRetriable(),
-        _ => false
-    };
+        return exception switch
+        {
+            BrokerVersionException => true,
+            AuthenticationException or AuthorizationException => true,
+            GroupException { ErrorCode: ErrorCode.UnknownServerError } => false,
+            GroupException { ErrorCode: { } errorCode } => !errorCode.IsRetriable(),
+            _ => false
+        };
+    }
 
-    private Exception CreateBackgroundFailureException(Exception exception) => exception switch
+    private Exception CreateBackgroundFailureException(Exception exception)
     {
-        BrokerVersionException => new BrokerVersionException(
-            "The Streams group heartbeat loop stopped because the broker does not support the protocol.",
-            exception),
-        GroupException { ErrorCode: { } errorCode } => new GroupException(
-            errorCode,
-            "The Streams group heartbeat loop failed.",
-            exception)
-        { GroupId = GroupId },
-        _ => new GroupException("The Streams group heartbeat loop failed.", exception)
-        { GroupId = GroupId }
-    };
+        return exception switch
+        {
+            BrokerVersionException => new BrokerVersionException(
+                "The Streams group heartbeat loop stopped because the broker does not support the protocol.",
+                exception),
+            GroupException { ErrorCode: { } errorCode } => new GroupException(
+                errorCode,
+                "The Streams group heartbeat loop failed.",
+                exception)
+            { GroupId = GroupId },
+            _ => new GroupException("The Streams group heartbeat loop failed.", exception)
+            { GroupId = GroupId }
+        };
+    }
 
-    private GroupException CreateGroupException(StreamsGroupHeartbeatResponse response) => new(
+    private GroupException CreateGroupException(StreamsGroupHeartbeatResponse response)
+    {
+        return new(
         response.ErrorCode,
         $"StreamsGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}")
-    { GroupId = GroupId };
+        { GroupId = GroupId };
+    }
 
     private StreamsGroupHeartbeatResult? ApplyResponse(
         StreamsGroupHeartbeatResponse response,
@@ -1601,7 +1629,9 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         _steadyRequestCache.Invalidate();
     }
 
-    private OperationState CaptureOperationState() => new(
+    private OperationState CaptureOperationState()
+    {
+        return new(
         _topology,
         _topologyDescription,
         _activeTasks,
@@ -1613,6 +1643,7 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         _taskOffsets,
         _taskEndOffsets,
         _endpointInformationEpoch);
+    }
 
     private void RestoreOperationState(in OperationState state)
     {
@@ -1630,90 +1661,106 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         _steadyRequestCache.Invalidate();
     }
 
-    private StreamsGroupHeartbeatRequest CreateJoinRequest(bool shutdownApplication) => new()
+    private StreamsGroupHeartbeatRequest CreateJoinRequest(bool shutdownApplication)
     {
-        GroupId = GroupId,
-        MemberId = _memberId,
-        MemberEpoch = 0,
-        EndpointInformationEpoch = _endpointInformationEpoch,
-        InstanceId = InstanceId,
-        RackId = _options.RackId,
-        RebalanceTimeoutMs = checked((int)_options.RebalanceTimeout.TotalMilliseconds),
-        Topology = _topology,
-        ActiveTasks = [],
-        StandbyTasks = [],
-        WarmupTasks = [],
-        ProcessId = _processId,
-        UserEndpoint = _userEndpoint,
-        ClientTags = _clientTags,
-        TaskOffsets = _taskOffsets,
-        TaskEndOffsets = _taskEndOffsets,
-        ShutdownApplication = shutdownApplication
-    };
+        return new()
+        {
+            GroupId = GroupId,
+            MemberId = _memberId,
+            MemberEpoch = 0,
+            EndpointInformationEpoch = _endpointInformationEpoch,
+            InstanceId = InstanceId,
+            RackId = _options.RackId,
+            RebalanceTimeoutMs = checked((int)_options.RebalanceTimeout.TotalMilliseconds),
+            Topology = _topology,
+            ActiveTasks = [],
+            StandbyTasks = [],
+            WarmupTasks = [],
+            ProcessId = _processId,
+            UserEndpoint = _userEndpoint,
+            ClientTags = _clientTags,
+            TaskOffsets = _taskOffsets,
+            TaskEndOffsets = _taskEndOffsets,
+            ShutdownApplication = shutdownApplication
+        };
+    }
 
     private StreamsGroupHeartbeatRequest CreateRecoveryRequest(
         bool rejoin,
-        bool shutdownApplication) =>
-        rejoin || _memberEpoch <= 0
+        bool shutdownApplication)
+    {
+        return rejoin || _memberEpoch <= 0
             ? CreateJoinRequest(shutdownApplication)
             : CreateFullRequest(shutdownApplication);
+    }
 
-    private StreamsGroupHeartbeatRequest CreateDeltaRequest(StreamsGroupMemberUpdate update) => new()
+    private StreamsGroupHeartbeatRequest CreateDeltaRequest(StreamsGroupMemberUpdate update)
     {
-        GroupId = GroupId,
-        MemberId = _memberId,
-        MemberEpoch = _memberEpoch,
-        EndpointInformationEpoch = update.EndpointInformationEpoch,
-        InstanceId = InstanceId,
-        ActiveTasks = update.ActiveTasks is null ? null : _activeTasks,
-        StandbyTasks = update.StandbyTasks is null ? null : _standbyTasks,
-        WarmupTasks = update.WarmupTasks is null ? null : _warmupTasks,
-        ProcessId = update.ProcessId,
-        UserEndpoint = update.UserEndpoint is null ? null : _userEndpoint,
-        ClientTags = update.ClientTags is null ? null : _clientTags,
-        TaskOffsets = update.TaskOffsets is null ? null : _taskOffsets,
-        TaskEndOffsets = update.TaskEndOffsets is null ? null : _taskEndOffsets,
-        ShutdownApplication = update.ShutdownApplication
-    };
+        return new()
+        {
+            GroupId = GroupId,
+            MemberId = _memberId,
+            MemberEpoch = _memberEpoch,
+            EndpointInformationEpoch = update.EndpointInformationEpoch,
+            InstanceId = InstanceId,
+            ActiveTasks = update.ActiveTasks is null ? null : _activeTasks,
+            StandbyTasks = update.StandbyTasks is null ? null : _standbyTasks,
+            WarmupTasks = update.WarmupTasks is null ? null : _warmupTasks,
+            ProcessId = update.ProcessId,
+            UserEndpoint = update.UserEndpoint is null ? null : _userEndpoint,
+            ClientTags = update.ClientTags is null ? null : _clientTags,
+            TaskOffsets = update.TaskOffsets is null ? null : _taskOffsets,
+            TaskEndOffsets = update.TaskEndOffsets is null ? null : _taskEndOffsets,
+            ShutdownApplication = update.ShutdownApplication
+        };
+    }
 
-    private StreamsGroupHeartbeatRequest CreateOffsetRequest() => new()
+    private StreamsGroupHeartbeatRequest CreateOffsetRequest()
     {
-        GroupId = GroupId,
-        MemberId = _memberId,
-        MemberEpoch = _memberEpoch,
-        EndpointInformationEpoch = _endpointInformationEpoch,
-        InstanceId = InstanceId,
-        TaskOffsets = _taskOffsets,
-        TaskEndOffsets = _taskEndOffsets
-    };
+        return new()
+        {
+            GroupId = GroupId,
+            MemberId = _memberId,
+            MemberEpoch = _memberEpoch,
+            EndpointInformationEpoch = _endpointInformationEpoch,
+            InstanceId = InstanceId,
+            TaskOffsets = _taskOffsets,
+            TaskEndOffsets = _taskEndOffsets
+        };
+    }
 
-    private StreamsGroupHeartbeatRequest CreateFullRequest(bool shutdownApplication) => new()
+    private StreamsGroupHeartbeatRequest CreateFullRequest(bool shutdownApplication)
     {
-        GroupId = GroupId,
-        MemberId = _memberId,
-        MemberEpoch = _memberEpoch,
-        EndpointInformationEpoch = _endpointInformationEpoch,
-        InstanceId = InstanceId,
-        RackId = _options.RackId,
-        RebalanceTimeoutMs = checked((int)_options.RebalanceTimeout.TotalMilliseconds),
-        ActiveTasks = _activeTasks,
-        StandbyTasks = _standbyTasks,
-        WarmupTasks = _warmupTasks,
-        ProcessId = _processId,
-        UserEndpoint = _userEndpoint,
-        ClientTags = _clientTags,
-        TaskOffsets = _taskOffsets,
-        TaskEndOffsets = _taskEndOffsets,
-        ShutdownApplication = shutdownApplication
-    };
+        return new()
+        {
+            GroupId = GroupId,
+            MemberId = _memberId,
+            MemberEpoch = _memberEpoch,
+            EndpointInformationEpoch = _endpointInformationEpoch,
+            InstanceId = InstanceId,
+            RackId = _options.RackId,
+            RebalanceTimeoutMs = checked((int)_options.RebalanceTimeout.TotalMilliseconds),
+            ActiveTasks = _activeTasks,
+            StandbyTasks = _standbyTasks,
+            WarmupTasks = _warmupTasks,
+            ProcessId = _processId,
+            UserEndpoint = _userEndpoint,
+            ClientTags = _clientTags,
+            TaskOffsets = _taskOffsets,
+            TaskEndOffsets = _taskEndOffsets,
+            ShutdownApplication = shutdownApplication
+        };
+    }
 
-    internal StreamsGroupHeartbeatRequest GetOrCreateSteadyRequest() =>
-        _steadyRequestCache.Get(
+    internal StreamsGroupHeartbeatRequest GetOrCreateSteadyRequest()
+    {
+        return _steadyRequestCache.Get(
             GroupId,
             _memberId,
             _memberEpoch,
             _endpointInformationEpoch,
             InstanceId);
+    }
 
     private bool QueueHeartbeat()
     {
@@ -1823,15 +1870,18 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         return new StreamsTopologyDescriptionData { Subtopologies = subtopologies, GlobalStores = globalStores };
     }
 
-    private static StreamsTopologyDescriptionNodeData MapTopologyNode(Admin.StreamsGroupTopologyNode source) => new()
+    private static StreamsTopologyDescriptionNodeData MapTopologyNode(Admin.StreamsGroupTopologyNode source)
     {
-        Name = source.Name,
-        NodeType = (sbyte)source.NodeType,
-        SourceTopics = Copy(source.SourceTopics),
-        SinkTopic = source.SinkTopic,
-        Stores = Copy(source.Stores),
-        Successors = Copy(source.Successors)
-    };
+        return new()
+        {
+            Name = source.Name,
+            NodeType = (sbyte)source.NodeType,
+            SourceTopics = Copy(source.SourceTopics),
+            SinkTopic = source.SinkTopic,
+            Stores = Copy(source.Stores),
+            Successors = Copy(source.Successors)
+        };
+    }
 
     private static StreamsGroupHeartbeatTopicInfo[] MapTopicInfo(IReadOnlyList<StreamsGroupTopicInfo> source)
     {
@@ -1931,11 +1981,14 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         return result;
     }
 
-    private static StreamsGroupHeartbeatEndpoint MapEndpoint(StreamsGroupEndpoint source) => new()
+    private static StreamsGroupHeartbeatEndpoint MapEndpoint(StreamsGroupEndpoint source)
     {
-        Host = source.Host,
-        Port = source.Port
-    };
+        return new()
+        {
+            Host = source.Host,
+            Port = source.Port
+        };
+    }
 
     private static StreamsGroupStatus[] MapStatus(IReadOnlyList<StreamsGroupHeartbeatStatus> source)
     {
@@ -2071,22 +2124,33 @@ internal sealed partial class StreamsGroupMember : IStreamsGroupMember, IStreams
         } = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal static MemberCommand Join(StreamsGroupMemberUpdate update) => new(MemberCommandKind.Join)
+        internal static MemberCommand Join(StreamsGroupMemberUpdate update)
         {
-            Update = update
-        };
+            return new(MemberCommandKind.Join)
+            {
+                Update = update
+            };
+        }
 
-        internal static MemberCommand ForUpdate(StreamsGroupMemberUpdate update) => new(MemberCommandKind.Update)
+        internal static MemberCommand ForUpdate(StreamsGroupMemberUpdate update)
         {
-            Update = update
-        };
+            return new(MemberCommandKind.Update)
+            {
+                Update = update
+            };
+        }
 
-        internal static MemberCommand ReportOffsets(StreamsGroupTaskOffsetReport report) =>
-            new(MemberCommandKind.ReportOffsets) { OffsetReport = report };
-
-        internal static MemberCommand Close(StreamsGroupCloseOptions options) => new(MemberCommandKind.Close)
+        internal static MemberCommand ReportOffsets(StreamsGroupTaskOffsetReport report)
         {
-            CloseOptions = options
-        };
+            return new(MemberCommandKind.ReportOffsets) { OffsetReport = report };
+        }
+
+        internal static MemberCommand Close(StreamsGroupCloseOptions options)
+        {
+            return new(MemberCommandKind.Close)
+            {
+                CloseOptions = options
+            };
+        }
     }
 }

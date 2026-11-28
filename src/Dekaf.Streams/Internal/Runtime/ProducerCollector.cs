@@ -23,8 +23,10 @@ internal sealed class NullableBytesSerde : ISerializer<ReadOnlyMemory<byte>?>, I
         }
     }
 
-    public ReadOnlyMemory<byte>? Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        context.IsNull ? (ReadOnlyMemory<byte>?)null : data;
+    public ReadOnlyMemory<byte>? Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return context.IsNull ? (ReadOnlyMemory<byte>?)null : data;
+    }
 }
 
 /// <summary>
@@ -189,7 +191,10 @@ internal sealed class ProducerCollector : IRecordCollector, IDisposable
         Volatile.Write(ref _failure, null);
     }
 
-    public void Dispose() => _arena.Dispose();
+    public void Dispose()
+    {
+        _arena.Dispose();
+    }
 
     // Runs on a producer thread.
     private void OnDelivery(RecordMetadata metadata, Exception? exception)

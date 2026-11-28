@@ -322,8 +322,10 @@ public static class DekafBuilderHostingExtensions
         return service;
     }
 
-    private static string DeadLetterOptionsNotForwardedMessage<TService>() =>
-        $"{typeof(TService).Name} was registered with a dead letter queue, but its constructor " +
+    private static string DeadLetterOptionsNotForwardedMessage<TService>()
+    {
+        return $"{typeof(TService).Name} was registered with a dead letter queue, but its constructor " +
         "did not pass DeadLetterOptions through to the KafkaConsumerService base constructor. " +
         "Add a DeadLetterOptions parameter to the constructor and forward it to base(...).";
+    }
 }

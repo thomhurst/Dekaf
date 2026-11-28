@@ -425,7 +425,10 @@ internal sealed class MpscFetchBuffer
     /// Wakes the single reader for a control-plane change that may make externally
     /// retained data readable without publishing a new buffer item.
     /// </summary>
-    internal void SignalReader() => SignalConsumerWaitingForData();
+    internal void SignalReader()
+    {
+        SignalConsumerWaitingForData();
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool HasDataAvailable()
@@ -435,8 +438,10 @@ internal sealed class MpscFetchBuffer
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool HasSpaceAvailable() =>
-        Volatile.Read(ref _headReserved.Value) - Volatile.Read(ref _tail.Value) < _buffer.Length;
+    private bool HasSpaceAvailable()
+    {
+        return Volatile.Read(ref _headReserved.Value) - Volatile.Read(ref _tail.Value) < _buffer.Length;
+    }
 
     private void SignalConsumerWaitingForData()
     {
@@ -525,9 +530,15 @@ internal sealed class MpscFetchBuffer
 
         public bool IsDisposed => _disposed;
 
-        public bool TryClaim() => Interlocked.CompareExchange(ref _claimed, 1, 0) == 0;
+        public bool TryClaim()
+        {
+            return Interlocked.CompareExchange(ref _claimed, 1, 0) == 0;
+        }
 
-        public void ReleaseClaim() => Volatile.Write(ref _claimed, 0);
+        public void ReleaseClaim()
+        {
+            Volatile.Write(ref _claimed, 0);
+        }
 
         public bool TrySetCancellationToken(CancellationToken cancellationToken)
         {
@@ -640,7 +651,10 @@ internal sealed class MpscFetchBuffer
         }
 
 #if NET10_0_OR_GREATER
-        void IThreadPoolWorkItem.Execute() => ExecuteQueuedCompletion();
+        void IThreadPoolWorkItem.Execute()
+        {
+            ExecuteQueuedCompletion();
+        }
 #endif
 
         private void OnCancellation()
@@ -724,14 +738,19 @@ internal sealed class MpscFetchBuffer
             }
         }
 
-        ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token) => _core.GetStatus(token);
+        ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token)
+        {
+            return _core.GetStatus(token);
+        }
 
         void IValueTaskSource<bool>.OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) =>
+            ValueTaskSourceOnCompletedFlags flags)
+        {
             _core.OnCompleted(continuation, state, token, flags);
+        }
 
         public void Dispose()
         {

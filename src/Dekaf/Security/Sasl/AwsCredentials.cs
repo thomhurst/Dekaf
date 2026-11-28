@@ -84,7 +84,9 @@ public sealed class StaticAwsCredentialsProvider : IAwsCredentialsProvider
 
     /// <inheritdoc />
     public ValueTask<AwsCredentials> GetCredentialsAsync(CancellationToken cancellationToken = default)
-        => new(_credentials);
+    {
+        return new(_credentials);
+    }
 }
 
 internal sealed class DelegateAwsCredentialsProvider : IAwsCredentialsProvider
@@ -97,5 +99,7 @@ internal sealed class DelegateAwsCredentialsProvider : IAwsCredentialsProvider
     }
 
     public ValueTask<AwsCredentials> GetCredentialsAsync(CancellationToken cancellationToken = default)
-        => _provider(cancellationToken);
+    {
+        return _provider(cancellationToken);
+    }
 }

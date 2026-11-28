@@ -196,7 +196,10 @@ public sealed class FetchResponse : IKafkaResponse
 
     private sealed class FetchResponsePool() : ObjectPool<FetchResponse>(maxPoolSize: 16)
     {
-        protected override FetchResponse Create() => new();
+        protected override FetchResponse Create()
+        {
+            return new();
+        }
 
         protected override void Reset(FetchResponse item)
         {
@@ -211,9 +214,15 @@ public sealed class FetchResponse : IKafkaResponse
 
     private sealed class FetchResponseTopicListPool() : ObjectPool<List<FetchResponseTopic>>(maxPoolSize: 32)
     {
-        protected override List<FetchResponseTopic> Create() => [];
+        protected override List<FetchResponseTopic> Create()
+        {
+            return [];
+        }
 
-        protected override void Reset(List<FetchResponseTopic> item) => item.Clear();
+        protected override void Reset(List<FetchResponseTopic> item)
+        {
+            item.Clear();
+        }
     }
 }
 
@@ -371,7 +380,10 @@ public sealed class FetchResponseTopic
 
     private sealed class FetchResponseTopicPool() : ObjectPool<FetchResponseTopic>(maxPoolSize: 32)
     {
-        protected override FetchResponseTopic Create() => new();
+        protected override FetchResponseTopic Create()
+        {
+            return new();
+        }
 
         protected override void Reset(FetchResponseTopic item)
         {
@@ -383,9 +395,15 @@ public sealed class FetchResponseTopic
 
     private sealed class FetchResponsePartitionListPool() : ObjectPool<List<FetchResponsePartition>>(maxPoolSize: 64)
     {
-        protected override List<FetchResponsePartition> Create() => [];
+        protected override List<FetchResponsePartition> Create()
+        {
+            return [];
+        }
 
-        protected override void Reset(List<FetchResponsePartition> item) => item.Clear();
+        protected override void Reset(List<FetchResponsePartition> item)
+        {
+            item.Clear();
+        }
     }
 }
 
@@ -407,9 +425,15 @@ public sealed class FetchResponsePartition
     private IReadOnlyList<RecordBatch>? _records;
     private IReadOnlyList<AbortedTransaction>? _abortedTransactions;
 
-    internal static List<RecordBatch> RentRecordBatchList() => s_recordBatchListPool.Rent();
+    internal static List<RecordBatch> RentRecordBatchList()
+    {
+        return s_recordBatchListPool.Rent();
+    }
 
-    internal static void ReturnRecordBatchList(List<RecordBatch> list) => s_recordBatchListPool.Return(list);
+    internal static void ReturnRecordBatchList(List<RecordBatch> list)
+    {
+        s_recordBatchListPool.Return(list);
+    }
 
     internal static void ReturnRecordBatchListAfterFailedParse(List<RecordBatch>? list)
     {
@@ -751,7 +775,10 @@ public sealed class FetchResponsePartition
 
     private sealed class FetchResponsePartitionPool() : ObjectPool<FetchResponsePartition>(maxPoolSize: 64)
     {
-        protected override FetchResponsePartition Create() => new();
+        protected override FetchResponsePartition Create()
+        {
+            return new();
+        }
 
         protected override void Reset(FetchResponsePartition item)
         {
@@ -772,16 +799,28 @@ public sealed class FetchResponsePartition
 
     private sealed class RecordBatchListPool() : ObjectPool<List<RecordBatch>>(maxPoolSize: 64)
     {
-        protected override List<RecordBatch> Create() => [];
+        protected override List<RecordBatch> Create()
+        {
+            return [];
+        }
 
-        protected override void Reset(List<RecordBatch> item) => item.Clear();
+        protected override void Reset(List<RecordBatch> item)
+        {
+            item.Clear();
+        }
     }
 
     private sealed class AbortedTransactionListPool() : ObjectPool<List<AbortedTransaction>>(maxPoolSize: 8)
     {
-        protected override List<AbortedTransaction> Create() => [];
+        protected override List<AbortedTransaction> Create()
+        {
+            return [];
+        }
 
-        protected override void Reset(List<AbortedTransaction> item) => item.Clear();
+        protected override void Reset(List<AbortedTransaction> item)
+        {
+            item.Clear();
+        }
     }
 }
 

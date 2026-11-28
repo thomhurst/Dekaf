@@ -115,7 +115,10 @@ internal sealed class PooledMemoryStream : Stream
     /// <summary>
     /// Gets the underlying buffer. For write-mode streams, valid bytes are from 0 to Position.
     /// </summary>
-    public byte[] GetBuffer() => _buffer;
+    public byte[] GetBuffer()
+    {
+        return _buffer;
+    }
 
     public int Capacity => _buffer.Length - _origin;
 

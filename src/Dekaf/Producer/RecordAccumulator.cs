@@ -170,8 +170,10 @@ internal static class ProducerDebugCounters
     }
 
     [Conditional("DEBUG")]
-    public static void RecordCompletionSourceStoredInBatch() =>
+    public static void RecordCompletionSourceStoredInBatch()
+    {
         Interlocked.Increment(ref _completionSourcesStoredInBatch);
+    }
 
     [Conditional("DEBUG")]
     public static void RecordBatchCompleted(int completionSourceCount)
@@ -181,49 +183,88 @@ internal static class ProducerDebugCounters
     }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchQueuedToReady() => Interlocked.Increment(ref _batchesQueuedToReadyChannel);
+    public static void RecordBatchQueuedToReady()
+    {
+        Interlocked.Increment(ref _batchesQueuedToReadyChannel);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchFailedToQueue() => Interlocked.Increment(ref _batchesFailedToQueue);
+    public static void RecordBatchFailedToQueue()
+    {
+        Interlocked.Increment(ref _batchesFailedToQueue);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchProcessedByCompletionLoop() => Interlocked.Increment(ref _batchesProcessedByCompletionLoop);
+    public static void RecordBatchProcessedByCompletionLoop()
+    {
+        Interlocked.Increment(ref _batchesProcessedByCompletionLoop);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchForwardedToSendable() => Interlocked.Increment(ref _batchesForwardedToSendable);
+    public static void RecordBatchForwardedToSendable()
+    {
+        Interlocked.Increment(ref _batchesForwardedToSendable);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchSentSuccessfully() => Interlocked.Increment(ref _batchesSentSuccessfully);
+    public static void RecordBatchSentSuccessfully()
+    {
+        Interlocked.Increment(ref _batchesSentSuccessfully);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchFailed() => Interlocked.Increment(ref _batchesFailed);
+    public static void RecordBatchFailed()
+    {
+        Interlocked.Increment(ref _batchesFailed);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordCompletionSourceCompleted(int count = 1) =>
+    public static void RecordCompletionSourceCompleted(int count = 1)
+    {
         Interlocked.Add(ref _completionSourcesCompleted, count);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordCompletionSourceFailed(int count = 1) =>
+    public static void RecordCompletionSourceFailed(int count = 1)
+    {
         Interlocked.Add(ref _completionSourcesFailed, count);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordInlineContinuationException() =>
+    public static void RecordInlineContinuationException()
+    {
         Interlocked.Increment(ref _inlineContinuationExceptions);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordReadyBatchRented() => Interlocked.Increment(ref _readyBatchesRented);
+    public static void RecordReadyBatchRented()
+    {
+        Interlocked.Increment(ref _readyBatchesRented);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordReadyBatchReturned() => Interlocked.Increment(ref _readyBatchesReturned);
+    public static void RecordReadyBatchReturned()
+    {
+        Interlocked.Increment(ref _readyBatchesReturned);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordReadyBatchDuplicateReturn() => Interlocked.Increment(ref _readyBatchDuplicateReturns);
+    public static void RecordReadyBatchDuplicateReturn()
+    {
+        Interlocked.Increment(ref _readyBatchDuplicateReturns);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordFlushCall() => Interlocked.Increment(ref _flushCalls);
+    public static void RecordFlushCall()
+    {
+        Interlocked.Increment(ref _flushCalls);
+    }
 
     [Conditional("DEBUG")]
-    public static void RecordBatchFlushedFromDictionary() => Interlocked.Increment(ref _batchesFlushedFromDictionary);
+    public static void RecordBatchFlushedFromDictionary()
+    {
+        Interlocked.Increment(ref _batchesFlushedFromDictionary);
+    }
 
     [Conditional("DEBUG")]
     public static void Reset()
@@ -314,7 +355,10 @@ internal static class ProducerDebugCounters
     }
 
     [Conditional("DEBUG")]
-    public static void DumpToConsole() => Console.WriteLine(GetSummary());
+    public static void DumpToConsole()
+    {
+        Console.WriteLine(GetSummary());
+    }
 }
 
 internal readonly record struct ProducerDebugCounterSnapshot
@@ -409,8 +453,10 @@ internal static class ProducerDataPool
     internal static int CurrentArraysPerBucket => s_pool.CurrentArraysPerBucket;
 
     /// <inheritdoc cref="RatchetableArrayPool{T}.RatchetBucketCapacity"/>
-    internal static void RatchetBucketCapacity(int arraysPerBucket) =>
+    internal static void RatchetBucketCapacity(int arraysPerBucket)
+    {
         s_pool.RatchetBucketCapacity(arraysPerBucket);
+    }
 }
 
 /// <summary>
@@ -464,8 +510,10 @@ internal static class ProducerContainerPools
     internal static int CurrentHeaderArraysPerBucket => s_headers.CurrentArraysPerBucket;
 
     /// <inheritdoc cref="RatchetableArrayPool{T}.RatchetBucketCapacity"/>
-    internal static void RatchetHeaderBucketCapacity(int arraysPerBucket) =>
+    internal static void RatchetHeaderBucketCapacity(int arraysPerBucket)
+    {
         s_headers.RatchetBucketCapacity(arraysPerBucket);
+    }
 
     /// <summary>Pool for callback arrays (Send with callback pattern).</summary>
     internal static readonly ArrayPool<Action<RecordMetadata, Exception?>?> Callbacks =
@@ -626,8 +674,10 @@ internal static class PooledCompletionSource
         Diagnostics.DekafMetrics.InlineContinuationExceptions.Add(1);
     }
 
-    private static void RecordCompletionSourceFault() =>
+    private static void RecordCompletionSourceFault()
+    {
         Diagnostics.DekafMetrics.CompletionSourceFaults.Add(1);
+    }
 }
 
 /// <summary>
@@ -958,7 +1008,9 @@ internal sealed class BatchArena
     /// released and producers re-rent within the new limit.
     /// </summary>
     internal static bool ShouldReleasePooledArenas(long previousLimit, long currentLimit)
-        => previousLimit == 0 || currentLimit == 0 || currentLimit < previousLimit;
+    {
+        return previousLimit == 0 || currentLimit == 0 || currentLimit < previousLimit;
+    }
 
     /// <summary>A producer's registration with the arena pool limits.</summary>
     internal sealed class ArenaPoolRegistration(ArenaPoolLimits.Registration registration) : IDisposable
@@ -1126,7 +1178,9 @@ internal sealed class BatchArena
     /// Pooled arenas retain their POH buffers for the pool's lifetime - no ArrayPool rent/return overhead.
     /// </summary>
     public static BatchArena RentOrCreate(int capacity)
-        => RentOrCreate(capacity, capacity);
+    {
+        return RentOrCreate(capacity, capacity);
+    }
 
     public static BatchArena RentOrCreate(int capacity, int maxPooledCapacity)
     {
@@ -1307,7 +1361,9 @@ internal sealed class BatchArena
     internal int Capacity => _buffer.Length;
 
     internal void SetMaxPooledCapacity(int maxPooledCapacity)
-        => _maxPooledCapacity = maxPooledCapacity;
+    {
+        _maxPooledCapacity = maxPooledCapacity;
+    }
 
     internal void Grow(int capacity, int maxPooledCapacity)
     {
@@ -1441,7 +1497,10 @@ internal readonly struct ArenaSlice
     /// Gets the data from the specified arena.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ReadOnlySpan<byte> GetSpan(BatchArena arena) => arena.GetSpan(Offset, Length);
+    public ReadOnlySpan<byte> GetSpan(BatchArena arena)
+    {
+        return arena.GetSpan(Offset, Length);
+    }
 }
 
 /// <summary>
@@ -1576,7 +1635,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal int BatchPoolRetentionLimitForTest => _batchPool.RetentionLimit;
     internal int ReadyBatchPoolMaxSizeForTest => _readyBatchPool.MaxPoolSize;
     internal int BatchPoolRetainedCountForTest => _batchPool.RetainedCount;
-    internal void ResizeBatchStorageForTest() => ResizeBatchStorage();
+    internal void ResizeBatchStorageForTest()
+    {
+        ResizeBatchStorage();
+    }
     internal ProducerOptions OptionsForTest => _options;
     private readonly ReadyBatchPool _readyBatchPool; // Pool for ReadyBatch objects to eliminate per-batch allocations
     private readonly CompressionRatioEstimator _compressionRatioEstimator = new();
@@ -1930,7 +1992,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// without touching any counter: partitions restart under it lazily on their next send.
     /// </summary>
     internal void PublishProducerState(ProducerIdAndEpoch state)
-        => Volatile.Write(ref _currentProducerState, state);
+    {
+        Volatile.Write(ref _currentProducerState, state);
+    }
 
     /// <summary>
     /// Gets the next base sequence number for a partition and increments by the record count,
@@ -1938,7 +2002,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// counter directly.
     /// </summary>
     internal int GetAndIncrementSequence(TopicPartition topicPartition, int recordCount)
-        => GetAndIncrementSequence(topicPartition, recordCount, null, out _);
+    {
+        return GetAndIncrementSequence(topicPartition, recordCount, null, out _);
+    }
 
     /// <summary>
     /// Gets the next base sequence number for a partition and increments by the record count,
@@ -1951,9 +2017,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetAndIncrementSequence(
         TopicPartition topicPartition, int recordCount, ProducerIdAndEpoch? state, out bool restarted)
-        => ClaimSequence(
+    {
+        return ClaimSequence(
             _sequenceNumbers.GetOrAdd(topicPartition, static _ => new PartitionSequence()),
             recordCount, previousBaseSequence: -1, inflight: null, ref state, out restarted);
+    }
 
     /// <summary>
     /// Claims the next base sequence of a partition for a batch and registers the batch in
@@ -2074,14 +2142,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int IncrementSequence(PartitionSequence sequence, int recordCount)
-        => unchecked(Interlocked.Add(ref sequence.Next, recordCount) - recordCount) & int.MaxValue;
+    {
+        return unchecked(Interlocked.Add(ref sequence.Next, recordCount) - recordCount) & int.MaxValue;
+    }
 
     /// <summary>
     /// The sequence <paramref name="offset"/> records after <paramref name="baseSequence"/>,
     /// wrapping to 0 after int.MaxValue.
     /// </summary>
     internal static int AdvanceSequence(int baseSequence, int offset)
-        => unchecked(baseSequence + offset) & int.MaxValue;
+    {
+        return unchecked(baseSequence + offset) & int.MaxValue;
+    }
 
     /// <summary>
     /// True when <paramref name="sequence"/> is <paramref name="other"/> or comes after it in the
@@ -2089,7 +2161,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// the space apart, so the shorter way round decides.
     /// </summary>
     internal static bool IsSequenceAtOrAfter(int sequence, int other)
-        => (unchecked(sequence - other) & int.MaxValue) < (1 << 30);
+    {
+        return (unchecked(sequence - other) & int.MaxValue) < (1 << 30);
+    }
 
     /// <summary>
     /// True when the partition has assigned sequences before and its counter was last restarted
@@ -2098,8 +2172,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Does not create the counter.
     /// </summary>
     internal bool HasStaleSequenceState(TopicPartition topicPartition, ProducerIdAndEpoch state)
-        => _sequenceNumbers.TryGetValue(topicPartition, out var sequence)
+    {
+        return _sequenceNumbers.TryGetValue(topicPartition, out var sequence)
             && !ReferenceEquals(Volatile.Read(ref sequence.ResetState), state);
+    }
 
     /// <summary>
     /// The counter belongs to a state other than <paramref name="state"/>. Restarts it under
@@ -2168,7 +2244,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// The dictionary is intentionally append-only — entries are never removed, only zeroed.
     /// This avoids Node/counter churn that causes Gen2 GC pressure under high throughput.
     /// </remarks>
-    internal void ResetSequenceNumbers() => ResetSequenceNumbers(null);
+    internal void ResetSequenceNumbers()
+    {
+        ResetSequenceNumbers(null);
+    }
 
     /// <summary>
     /// Restarts every partition's sequences. With a <paramref name="state"/> (the producer ID was
@@ -2543,7 +2622,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     private PartitionDeque GetOrCreateDeque(TopicPartition tp)
-        => _partitionDeques.GetOrAdd(tp, static (key, owner) => new PartitionDeque(key, owner), this);
+    {
+        return _partitionDeques.GetOrAdd(tp, static (key, owner) => new PartitionDeque(key, owner), this);
+    }
 
     /// <summary>
     /// Drains the push-based notification queue to find partitions with sendable data.
@@ -3016,7 +3097,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// The source delivery deadline and idempotent sequence range are retained.
     /// </summary>
     internal bool SplitAndReenqueue(ReadyBatch source, int expectedGeneration)
-        => SplitBatch(source, expectedGeneration, reenqueue: true, senderWakeup: null) is not null;
+    {
+        return SplitBatch(source, expectedGeneration, reenqueue: true, senderWakeup: null) is not null;
+    }
 
     /// <summary>
     /// KIP-126 split used for a broker rejection. Returns the ordered children to the
@@ -3027,7 +3110,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ReadyBatch source,
         int expectedGeneration,
         Action senderWakeup)
-        => SplitBatch(source, expectedGeneration, reenqueue: false, senderWakeup);
+    {
+        return SplitBatch(source, expectedGeneration, reenqueue: false, senderWakeup);
+    }
 
     private List<ReadyBatch>? SplitBatch(
         ReadyBatch source,
@@ -3313,13 +3398,20 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     internal bool IsMuted(TopicPartition tp)
-        => _partitionDeques.TryGetValue(tp, out var pd) && IsMuted(pd);
+    {
+        return _partitionDeques.TryGetValue(tp, out var pd) && IsMuted(pd);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsMuted(PartitionDeque pd) => Volatile.Read(ref pd.MuteCount) != 0;
+    private static bool IsMuted(PartitionDeque pd)
+    {
+        return Volatile.Read(ref pd.MuteCount) != 0;
+    }
 
     internal bool HasQueuedBatches(TopicPartition tp)
-        => _partitionDeques.TryGetValue(tp, out var pd) && HasQueuedBatches(pd);
+    {
+        return _partitionDeques.TryGetValue(tp, out var pd) && HasQueuedBatches(pd);
+    }
 
     private static bool HasQueuedBatches(PartitionDeque pd)
     {
@@ -3799,8 +3891,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         return _wakeupSignal.WaitAsync(timeoutMs);
     }
 
-    internal ValueTask<bool> WaitForLingerWakeupAsync(int timeoutMs) =>
-        _lingerWakeupSignal.WaitAsync(timeoutMs);
+    internal ValueTask<bool> WaitForLingerWakeupAsync(int timeoutMs)
+    {
+        return _lingerWakeupSignal.WaitAsync(timeoutMs);
+    }
 
     internal bool HasPendingLingerBatches => HasUnsealedBatches();
 
@@ -3849,8 +3943,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         _wakeupSignal.RegisterShutdownToken(cancellationToken);
     }
 
-    internal void RegisterLingerWakeupShutdownToken(CancellationToken cancellationToken) =>
+    internal void RegisterLingerWakeupShutdownToken(CancellationToken cancellationToken)
+    {
         _lingerWakeupSignal.RegisterShutdownToken(cancellationToken);
+    }
 
     internal long GetPartitionQueueBytes(string topic, int partition)
     {
@@ -3859,12 +3955,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             : 0;
     }
 
-    internal void SetPartitionQueueBytesForTest(string topic, int partition, long bytes) =>
+    internal void SetPartitionQueueBytesForTest(string topic, int partition, long bytes)
+    {
         Volatile.Write(ref GetOrCreateDeque(topic, partition).QueueBytes, bytes);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal int ResolvePartitionDequeForTest(string topic, int partition) =>
-        GetOrCreateDeque(topic, partition).Partition + 1;
+    internal int ResolvePartitionDequeForTest(string topic, int partition)
+    {
+        return GetOrCreateDeque(topic, partition).Partition + 1;
+    }
 
     public RecordAccumulator(
         ProducerOptions options,
@@ -3993,10 +4093,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         ulong bufferMemory,
         int poolSize,
         long availableMemoryBytes)
-        => new(
+    {
+        return new(
             poolSize,
             ComputeMemoryBoundedPoolSize(options, bufferMemory, availableMemoryBytes),
             ComputeRetainedArenaBytes(options, bufferMemory, availableMemoryBytes));
+    }
 
     /// <summary>
     /// Registers, then runs <paramref name="afterRegistration"/>; disposes the registration and
@@ -4041,7 +4143,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// See <see cref="ComputeBatchPoolSize"/> for the batch pools.
     /// </summary>
     internal static int ComputePoolSize(ProducerOptions options)
-        => ComputePoolSize(options, GetAvailableMemoryBytes());
+    {
+        return ComputePoolSize(options, GetAvailableMemoryBytes());
+    }
 
     /// <inheritdoc cref="ComputePoolSize(ProducerOptions)"/>
     /// <param name="options">Producer options.</param>
@@ -4049,7 +4153,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Memory available to the GC, or 0 when unknown. See <see cref="ComputeMemoryBoundedPoolSize(ProducerOptions, long)"/>.
     /// </param>
     internal static int ComputePoolSize(ProducerOptions options, long availableMemoryBytes)
-        => ComputePoolSize(options, options.BufferMemory, availableMemoryBytes);
+    {
+        return ComputePoolSize(options, options.BufferMemory, availableMemoryBytes);
+    }
 
     /// <summary>
     /// Pool size for <paramref name="bufferMemory"/>, which differs from
@@ -4107,7 +4213,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// batches return their chunks before pooling, so no arena bound applies to them.
     /// </remarks>
     internal static int ComputeMemoryBoundedPoolSize(ProducerOptions options, long availableMemoryBytes)
-        => ComputeMemoryBoundedPoolSize(options, options.BufferMemory, availableMemoryBytes);
+    {
+        return ComputeMemoryBoundedPoolSize(options, options.BufferMemory, availableMemoryBytes);
+    }
 
     private static int ComputeMemoryBoundedPoolSize(
         ProducerOptions options,
@@ -4131,13 +4239,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// but at least one arena so batch rotation can reuse storage.
     /// </summary>
     internal static long ComputeRetainedArenaBytes(ProducerOptions options, long availableMemoryBytes)
-        => ComputeRetainedArenaBytes(options, options.BufferMemory, availableMemoryBytes);
+    {
+        return ComputeRetainedArenaBytes(options, options.BufferMemory, availableMemoryBytes);
+    }
 
     private static long ComputeRetainedArenaBytes(
         ProducerOptions options,
         ulong bufferMemory,
         long availableMemoryBytes)
-        => Math.Max(ComputeRetainedBudgetBytes(bufferMemory, availableMemoryBytes), GetPooledArenaCapacity(options));
+    {
+        return Math.Max(ComputeRetainedBudgetBytes(bufferMemory, availableMemoryBytes), GetPooledArenaCapacity(options));
+    }
 
     /// <summary>
     /// Idle-storage budget: the smaller of <paramref name="bufferMemory"/> and
@@ -4156,9 +4268,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     private static int GetPooledArenaCapacity(ProducerOptions options)
-        => ProducerOptions.GetEffectiveArenaCapacity(Math.Max(options.BatchSize, 1), options.ArenaCapacity);
+    {
+        return ProducerOptions.GetEffectiveArenaCapacity(Math.Max(options.BatchSize, 1), options.ArenaCapacity);
+    }
 
-    private static long GetAvailableMemoryBytes() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+    private static long GetAvailableMemoryBytes()
+    {
+        return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+    }
 
     /// <summary>
     /// Drains one ReadyBatch from any non-empty partition deque.
@@ -4918,7 +5035,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal Action? AfterRentBatchForTest;
 
     /// <summary>Test seam: replaces the live-arena budget before the first append.</summary>
-    internal void UseLiveArenaBudgetForTest(LiveArenaBudget budget) => _liveArenaBudget = budget;
+    internal void UseLiveArenaBudgetForTest(LiveArenaBudget budget)
+    {
+        _liveArenaBudget = budget;
+    }
 
     /// <summary>BufferMemory bytes currently charged for arenas created over the allowance.</summary>
     internal long ArenaChargedBytes => Volatile.Read(ref _arenaChargedBytes);
@@ -5127,12 +5247,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PartitionDeque pd,
         TopicPartition topicPartition,
         bool signalLingerLoop)
-        => QueueLingerPartition(
+    {
+        QueueLingerPartition(
             pd,
             topicPartition,
             signalLingerLoop,
             signalOnConcurrentSweep: false,
             observedSweepVersion: 0);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void QueueLingerPartition(
@@ -5736,13 +5858,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     private static ProduceException CreateBufferMemoryExceededException(
-        string topic, int partition, int recordSize, ulong maxBufferMemory) =>
-        new(ErrorCode.MessageTooLarge,
+        string topic, int partition, int recordSize, ulong maxBufferMemory)
+    {
+        return new(ErrorCode.MessageTooLarge,
             $"Record reservation size {recordSize} bytes exceeds BufferMemory of {maxBufferMemory} bytes.")
         {
             Topic = topic,
             Partition = partition
         };
+    }
 
     /// <summary>
     /// Writes a pending append to the worker channel that owns its partition, behind the
@@ -7116,12 +7240,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsAppLimitedAwaitedAppend(PartitionBatch batch, PooledValueTaskSource<RecordMetadata>? completionSource)
-        => completionSource is not null
+    {
+        return completionSource is not null
             && batch.RecordCount == 1
             && Volatile.Read(ref _pendingAwaitedProduceCount) == 1
             && Volatile.Read(ref _unsealedBatchCount) == 1
             && Volatile.Read(ref _undeliveredBatchCount) == 0
             && Volatile.Read(ref _bulkProduceScopeCount) == 0;
+    }
 
     /// <summary>
     /// Opens a bulk produce scope so aggregate-awaited registrations (ProduceAllAsync) are
@@ -7167,11 +7293,13 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         bool serializeBatchesPerPartition,
         bool hasPipelineBatch,
         int currentBatchSize,
-        int maximumBatchSize) =>
-        isMuted
+        int maximumBatchSize)
+    {
+        return isMuted
         || (hasPipelineBatch
             && (serializeBatchesPerPartition
                 || currentBatchSize < maximumBatchSize));
+    }
 
     /// <summary>
     /// Completes a detached batch, enqueues it and publishes it (<see cref="StartPreSerialization"/>).
@@ -7714,7 +7842,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>Test-only synchronous reservation helper.</summary>
-    internal bool TryReserveMemoryForTest(int size) => TryReserveMemory(size);
+    internal bool TryReserveMemoryForTest(int size)
+    {
+        return TryReserveMemory(size);
+    }
 
     /// <summary>
     /// Gets the cumulative count of buffer pressure events (slow-path entries in memory reservation).
@@ -7724,8 +7855,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     internal int PendingAppendCountForTest => _pendingAppends.Count;
 
-    internal PendingAppend? PeekPendingAppendForTest() =>
-        _pendingAppends.TryPeek(out var head) ? head.Operation : null;
+    internal PendingAppend? PeekPendingAppendForTest()
+    {
+        return _pendingAppends.TryPeek(out var head) ? head.Operation : null;
+    }
 
     internal long PendingAppendDrainEntryCountForTest =>
         Volatile.Read(ref _pendingAppendDrainEntryCount);
@@ -7924,14 +8057,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// distinguish a batch stranded in the accumulator (queued &gt; 0 with no notification —
     /// a lost publish, run 29612262949) from one stuck at a broker sender (queued == 0).
     /// </summary>
-    internal string BuildBufferTimeoutMessage(int recordSize) =>
-        $"Failed to allocate buffer within max.block.ms ({_options.MaxBlockMs}ms). " +
+    internal string BuildBufferTimeoutMessage(int recordSize)
+    {
+        return $"Failed to allocate buffer within max.block.ms ({_options.MaxBlockMs}ms). " +
         $"Requested {recordSize} bytes, current usage: {BufferedBytes}/{MaxBufferMemory} bytes, " +
         $"in-flight batches: {InFlightBatchCount}, unsealed batches: {UnsealedBatchCount}, " +
         $"dispatch-queued batches: {DispatchQueuedBatchCount}, ready notifications: {_readyPartitions.Count}. " +
         BuildArenaBackpressureMessage() +
         $"Producer is generating messages faster than the network can send them. " +
         $"Consider: increasing BufferMemory, increasing MaxBlockMs, reducing production rate, or checking network connectivity.";
+    }
 
     /// <summary>
     /// Explains BufferMemory held for batch arenas rather than records, or empty when none is.
@@ -8170,7 +8305,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool HasUnsealedBatches()
-        => Volatile.Read(ref _unsealedBatchCount) > 0;
+    {
+        return Volatile.Read(ref _unsealedBatchCount) > 0;
+    }
 
     /// <summary>
     /// Unified batch-sealing method used by both linger timer and flush.
@@ -8295,7 +8432,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     private ValueTask ExpireLingerAsyncCore(CancellationToken cancellationToken)
-        => SealBatchesAsync(sealAll: false, cancellationToken);
+    {
+        return SealBatchesAsync(sealAll: false, cancellationToken);
+    }
 
     private bool TrySealCurrentBatch(
         TopicPartition topicPartition,
@@ -8733,7 +8872,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int partition,
         int recordSize,
         out AdmissionReservation admissionReservation)
-        => TryReserveForAppend(
+    {
+        return TryReserveForAppend(
             partitionDeque,
             topic,
             partition,
@@ -8741,6 +8881,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             enforceFifo: true,
             out admissionReservation,
             out _);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryReserveForAppend(
@@ -8898,15 +9039,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private static bool NeedsAdmissionLease(
         PartitionBatch? currentBatch,
         BrokerUnackedByteBudget? budget,
-        int recordSize) =>
-        budget is not null
+        int recordSize)
+    {
+        return budget is not null
         && (currentBatch is null
             || !currentBatch.CanFitEstimatedRecord(recordSize)
             || !currentBatch.HasAdmissionCapacity(budget, recordSize));
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int GetAdmissionLeaseBytes(int recordSize) =>
-        Math.Max(_admissionLeaseQuantumBytes, recordSize);
+    private int GetAdmissionLeaseBytes(int recordSize)
+    {
+        return Math.Max(_admissionLeaseQuantumBytes, recordSize);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReleaseAdmissionReservation(in AdmissionReservation reservation)
@@ -9014,7 +9159,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     internal void IncrementSlowPathAppendCount(string topic, int partition)
-        => Interlocked.Increment(ref GetOrCreateDeque(topic, partition).SlowPathAppendCount);
+    {
+        Interlocked.Increment(ref GetOrCreateDeque(topic, partition).SlowPathAppendCount);
+    }
 
     internal void DecrementSlowPathAppendCount(string topic, int partition)
     {
@@ -9480,7 +9627,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int brokerId,
         BrokerUnackedByteBudget budget,
         DateTimeOffset capturedAtUtc,
-        bool includeHistograms) => new()
+        bool includeHistograms)
+    {
+        return new()
         {
             CapturedAtUtc = capturedAtUtc,
             BrokerId = brokerId,
@@ -9501,6 +9650,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             CurrentAdmissionBlockMicros = budget.GetCurrentAdmissionBlockDurationMicros(
                 Stopwatch.GetTimestamp())
         };
+    }
 
     /// <summary>
     /// Sweeps the in-flight batch list for batches whose delivery timeout has expired
@@ -9707,14 +9857,19 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// admitted before the commit or prepare that has not appended yet is rejected instead of
     /// being sent after EndTxn or joining a prepared transaction. A few times per transaction at most.
     /// </summary>
-    internal void AdvanceTransactionalAppendGeneration() =>
+    internal void AdvanceTransactionalAppendGeneration()
+    {
         Interlocked.Increment(ref _transactionalAppendGeneration);
+    }
 
     /// <summary>True while a transaction abort has the accumulator closed to appends.</summary>
     internal bool TransactionalAppendsClosed => Volatile.Read(ref _transactionalAppendsClosed) != 0;
 
     /// <summary>Ends <see cref="CloseTransactionalAppends"/>.</summary>
-    internal void ReopenTransactionalAppends() => Volatile.Write(ref _transactionalAppendsClosed, 0);
+    internal void ReopenTransactionalAppends()
+    {
+        Volatile.Write(ref _transactionalAppendsClosed, 0);
+    }
 
     /// <summary>
     /// Advances once per transaction begin, prepare, commit and abort (<see cref="CloseTransactionalAppends"/>,
@@ -9732,26 +9887,34 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <see cref="NoTransactionalGeneration"/>: one constant comparison and no shared read.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsStaleTransactionalGeneration(int transactionalGeneration) =>
-        transactionalGeneration != NoTransactionalGeneration
+    private bool IsStaleTransactionalGeneration(int transactionalGeneration)
+    {
+        return transactionalGeneration != NoTransactionalGeneration
         && transactionalGeneration != Volatile.Read(ref _transactionalAppendGeneration);
+    }
 
-    internal static ProduceException CreateStaleTransactionalAppendException() =>
-        CreateTransactionAbortedException(
+    internal static ProduceException CreateStaleTransactionalAppendException()
+    {
+        return CreateTransactionAbortedException(
             "The transaction ended (it was aborted, or committed without this record) while this record was waiting to be appended.");
+    }
 
-    internal static ProduceException CreateTransactionAbortedException(string message) =>
-        new(ProduceErrorKind.TransactionAborted, message);
+    internal static ProduceException CreateTransactionAbortedException(string message)
+    {
+        return new(ProduceErrorKind.TransactionAborted, message);
+    }
 
     /// <summary>
     /// The failure of a sealed batch that an append commit point rejected: disposal wins over a
     /// transaction abort.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Exception CreateAppendRejectedException() =>
-        Volatile.Read(ref _disposed) != 0
+    private Exception CreateAppendRejectedException()
+    {
+        return Volatile.Read(ref _disposed) != 0
             ? new ObjectDisposedException(nameof(RecordAccumulator))
             : CreateTransactionAbortedException("The transaction was aborted before this record's batch was sent.");
+    }
 
     /// <summary>
     /// An append commit point rejected the record: disposal reports it by returning false, a
@@ -10211,9 +10374,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Returns the entry sequence of the newest batch in the in-flight list. Every batch that
     /// entered the pipeline before this call has an entry sequence at or below it.
     /// </summary>
-    private long CaptureFlushCheckpoint() => Volatile.Read(ref _inFlightEntrySequence);
+    private long CaptureFlushCheckpoint()
+    {
+        return Volatile.Read(ref _inFlightEntrySequence);
+    }
 
-    internal long CaptureFlushCheckpointForTest() => CaptureFlushCheckpoint();
+    internal long CaptureFlushCheckpointForTest()
+    {
+        return CaptureFlushCheckpoint();
+    }
 
     internal long FlushCheckpointWakeSequenceForTest => Volatile.Read(ref _flushCheckpointWakeSequence);
 
@@ -10868,7 +11037,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     private static bool DisposeAppendInProgressWaitTimedOut(long startTicks)
-        => Stopwatch.GetTimestamp() - startTicks >= DisposeAppendInProgressWaitTicks;
+    {
+        return Stopwatch.GetTimestamp() - startTicks >= DisposeAppendInProgressWaitTicks;
+    }
 
     private void DrainReadyBatchesForDisposeUnderLock(PartitionDeque pd, Exception disposedException)
     {
@@ -11158,7 +11329,10 @@ internal sealed class PartitionBatchPool
     private sealed class BatchStorage(PartitionBatchPool owner, int maxPoolSize)
         : ObjectPool<PartitionBatch>(maxPoolSize)
     {
-        protected override PartitionBatch Create() => owner.CreateBatch();
+        protected override PartitionBatch Create()
+        {
+            return owner.CreateBatch();
+        }
 
         protected override void Reset(PartitionBatch item)
         {
@@ -11166,7 +11340,10 @@ internal sealed class PartitionBatchPool
             item.PrepareForPooling(owner._options, owner._arrayReuseQueue);
         }
 
-        protected override void Destroy(PartitionBatch item) => owner.DestroyBatch(item);
+        protected override void Destroy(PartitionBatch item)
+        {
+            owner.DestroyBatch(item);
+        }
     }
 }
 
@@ -11187,8 +11364,10 @@ internal sealed class PartitionBatch
     /// The shortened linger window applied to a batch once it holds an awaited produce:
     /// min(2ms, LingerMs/2). Shared with the linger loop's deadline-wait computation.
     /// </summary>
-    internal static double GetAwaitedLingerWindowMilliseconds(int lingerMs) =>
-        Math.Min(MaximumAwaitedLingerMilliseconds, lingerMs * AwaitedLingerFraction);
+    internal static double GetAwaitedLingerWindowMilliseconds(int lingerMs)
+    {
+        return Math.Min(MaximumAwaitedLingerMilliseconds, lingerMs * AwaitedLingerFraction);
+    }
 
     private TopicPartition _topicPartition;
     private int _partitionCount;
@@ -11215,7 +11394,10 @@ internal sealed class PartitionBatch
     // and a pooled batch has a single owner at a time.
     private bool _poolRetained;
 
-    internal void MarkPoolRetention() => _poolRetained = true;
+    internal void MarkPoolRetention()
+    {
+        _poolRetained = true;
+    }
 
     internal bool ClearPoolRetention()
     {
@@ -11266,13 +11448,17 @@ internal sealed class PartitionBatch
     /// ArenaCapacity. Records encode directly into the arena, so explicit values below
     /// the BatchSize-derived minimum are rejected during producer construction.
     /// </summary>
-    private static int GetNormalArenaCapacity(ProducerOptions options) =>
-        ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, options.ArenaCapacity);
+    private static int GetNormalArenaCapacity(ProducerOptions options)
+    {
+        return ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, options.ArenaCapacity);
+    }
 
-    private static int GetEffectiveArenaCapacity(ProducerOptions options, int effectiveBatchSizeLimit) =>
-        Math.Max(
+    private static int GetEffectiveArenaCapacity(ProducerOptions options, int effectiveBatchSizeLimit)
+    {
+        return Math.Max(
             GetNormalArenaCapacity(options),
             Math.Max(1, effectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize));
+    }
 
     public PartitionBatch(TopicPartition topicPartition, ProducerOptions options)
         : this(topicPartition, options, compressionRatioEstimator: null)
@@ -11308,9 +11494,11 @@ internal sealed class PartitionBatch
 
     /// <summary>Initial completion-array length for a batch with these options.</summary>
     internal static int GetInitialRecordCapacity(ProducerOptions options)
-        => options.InitialBatchRecordCapacity > 0
+    {
+        return options.InitialBatchRecordCapacity > 0
             ? Math.Clamp(options.InitialBatchRecordCapacity, 16, 16384)
             : ComputeInitialRecordCapacity(options.BatchSize);
+    }
 
     private static int ComputeInitialRecordCapacity(int batchSize)
     {
@@ -11622,9 +11810,11 @@ internal sealed class PartitionBatch
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool HasAdmissionCapacity(
         BrokerUnackedByteBudget budget,
-        int estimatedRecordSize) =>
-        ReferenceEquals(_admissionBudget, budget)
+        int estimatedRecordSize)
+    {
+        return ReferenceEquals(_admissionBudget, budget)
         && (long)_admissionReservedBytes - _estimatedSize >= estimatedRecordSize;
+    }
 
     /// <summary>
     /// Adds fixed broker-window credit to this batch. A leader change transfers existing
@@ -12771,8 +12961,14 @@ internal sealed class ReadyBatchPool(
         ProducerDebugCounters.RecordReadyBatchReturned();
     }
 
-    protected override ReadyBatch Create() => failureObserver is null ? new() : new(failureObserver);
-    protected override void Reset(ReadyBatch item) => item.Reset();
+    protected override ReadyBatch Create()
+    {
+        return failureObserver is null ? new() : new(failureObserver);
+    }
+    protected override void Reset(ReadyBatch item)
+    {
+        item.Reset();
+    }
 }
 
 /// <summary>
@@ -12869,16 +13065,25 @@ internal sealed class BatchArrayReuseQueue
     }
 
     /// <summary>Returns all retained arrays to the dedicated array pool.</summary>
-    public void Clear() => _pool.Clear();
+    public void Clear()
+    {
+        _pool.Clear();
+    }
 
     private readonly struct CompletionSourceArrayPolicy(BatchArrayReuseQueue owner)
         : Reservoir.IPooledObjectDestroyPolicy<PooledValueTaskSource<RecordMetadata>[]>,
           Reservoir.INonThrowingResetPolicy
     {
         // Empty singleton represents a cache miss without allocating or renting an unusable array.
-        public PooledValueTaskSource<RecordMetadata>[] Create() => [];
+        public PooledValueTaskSource<RecordMetadata>[] Create()
+        {
+            return [];
+        }
 
-        public bool TryReset(PooledValueTaskSource<RecordMetadata>[] completionSources) => true;
+        public bool TryReset(PooledValueTaskSource<RecordMetadata>[] completionSources)
+        {
+            return true;
+        }
 
         public void Destroy(PooledValueTaskSource<RecordMetadata>[] completionSources)
         {
@@ -13031,19 +13236,25 @@ internal sealed class ReadyBatch
     }
 
     internal Action<RecordMetadata, Exception?>? GetCallback(int recordIndex)
-        => _callbacks?[recordIndex];
+    {
+        return _callbacks?[recordIndex];
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetCompletionSourceRecordIndex(int deliveryIndex)
-        => deliveryIndex < _completionSourceDenseCount
+    {
+        return deliveryIndex < _completionSourceDenseCount
             ? deliveryIndex
             : _completionSourceIndexes![deliveryIndex - _completionSourceDenseCount];
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetCallbackRecordIndex(int deliveryIndex)
-        => deliveryIndex < _callbackDenseCount
+    {
+        return deliveryIndex < _callbackDenseCount
             ? deliveryIndex
             : _callbackIndexes![deliveryIndex - _callbackDenseCount];
+    }
 
     internal bool IsSplitBatch
     {
@@ -13113,8 +13324,10 @@ internal sealed class ReadyBatch
 
     internal int PipelineGeneration => Volatile.Read(ref _pipelineGeneration);
 
-    internal void EnableDeliveryDiagnostics() =>
+    internal void EnableDeliveryDiagnostics()
+    {
         Volatile.Write(ref _pipelineGeneration, Generation);
+    }
 
     /// <summary>
     /// Lightweight lifecycle trace for diagnosing orphaned batches in Release builds.
@@ -13223,7 +13436,8 @@ internal sealed class ReadyBatch
     private ProducerBatchDeliveryDiagnostic CreateStaleDeliveryDiagnostic(
         TopicPartition capturedTopicPartition,
         int expectedGeneration)
-        => new()
+    {
+        return new()
         {
             Topic = capturedTopicPartition.Topic ?? string.Empty,
             Partition = capturedTopicPartition.Partition,
@@ -13246,6 +13460,7 @@ internal sealed class ReadyBatch
             IsReturnedToPool = false,
             InFlightLinked = false
         };
+    }
 
     private static string GetLifecycleState(
         bool isReturnedToPool,
@@ -13310,9 +13525,15 @@ internal sealed class ReadyBatch
     /// Replaces the record batch with a rewritten one (updated PID/epoch/sequence).
     /// Only called during epoch bump recovery — not in the hot path.
     /// </summary>
-    internal void RewriteRecordBatch(RecordBatch newRecordBatch) => _recordBatch = newRecordBatch;
+    internal void RewriteRecordBatch(RecordBatch newRecordBatch)
+    {
+        _recordBatch = newRecordBatch;
+    }
 
-    internal void SetEncodedSize(int encodedSize) => EncodedSize = encodedSize;
+    internal void SetEncodedSize(int encodedSize)
+    {
+        EncodedSize = encodedSize;
+    }
 
     /// <summary>
     /// Whether the batch's records have been pre-serialized (and compressed, when
@@ -13337,7 +13558,10 @@ internal sealed class ReadyBatch
     /// (and compressed, when configured).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void MarkPreSerialized() => Volatile.Write(ref _preSerialized, 1);
+    internal void MarkPreSerialized()
+    {
+        Volatile.Write(ref _preSerialized, 1);
+    }
 
     internal void SetPreSerializationTask(Task task)
     {
@@ -13415,7 +13639,9 @@ internal sealed class ReadyBatch
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CompleteMemoryRelease()
-        => Volatile.Write(ref _memoryReleased, MemoryReleaseComplete);
+    {
+        Volatile.Write(ref _memoryReleased, MemoryReleaseComplete);
+    }
 
     internal void WaitForMemoryReleaseIfStarted()
     {
@@ -13451,11 +13677,15 @@ internal sealed class ReadyBatch
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryRegisterLoopExitRecovery()
-        => Interlocked.CompareExchange(ref _loopExitRecoveryRegistered, 1, 0) == 0;
+    {
+        return Interlocked.CompareExchange(ref _loopExitRecoveryRegistered, 1, 0) == 0;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryCompleteLoopExitRecovery()
-        => Interlocked.CompareExchange(ref _loopExitRecoveryRegistered, 0, 1) == 1;
+    {
+        return Interlocked.CompareExchange(ref _loopExitRecoveryRegistered, 0, 1) == 1;
+    }
 
     /// <summary>Replacement-sender FIFO position for loop-exit recovery ordering.</summary>
     internal long LoopExitRedeliveryOrder
@@ -13633,7 +13863,9 @@ internal sealed class ReadyBatch
     /// opposite order reintroduces the window where both checks pass on a recycled batch.
     /// </remarks>
     internal bool IsCurrentIncarnation(int expectedGeneration)
-        => !IsReturnedToPool && Generation == expectedGeneration;
+    {
+        return !IsReturnedToPool && Generation == expectedGeneration;
+    }
 
     internal bool TryAcquireResourcePin(int expectedGeneration)
     {
@@ -14026,10 +14258,14 @@ internal sealed class ReadyBatch
     /// DoneTask completes with false (no exception) to avoid UnobservedTaskException.
     /// </summary>
     public void Fail(Exception exception)
-        => FailCore(exception, waitForPreSerialization: true);
+    {
+        FailCore(exception, waitForPreSerialization: true);
+    }
 
     internal bool FailFromPreSerialization(Exception exception)
-        => FailCore(exception, waitForPreSerialization: false);
+    {
+        return FailCore(exception, waitForPreSerialization: false);
+    }
 
     /// <summary>
     /// Claims terminal completion for the expected incarnation while its caller holds a
@@ -14079,7 +14315,9 @@ internal sealed class ReadyBatch
     }
 
     internal void CompleteTerminalBookkeeping()
-        => Volatile.Write(ref _terminalBookkeepingCompleted, 1);
+    {
+        Volatile.Write(ref _terminalBookkeepingCompleted, 1);
+    }
 
     internal void WaitForTerminalBookkeeping()
     {
@@ -14097,7 +14335,9 @@ internal sealed class ReadyBatch
     }
 
     internal void FailAfterSendCompletionClaimed(Exception exception)
-        => CompleteFailure(exception, waitForPreSerialization: true);
+    {
+        CompleteFailure(exception, waitForPreSerialization: true);
+    }
 
     private bool FailCore(Exception exception, bool waitForPreSerialization)
     {
@@ -14119,16 +14359,20 @@ internal sealed class ReadyBatch
     /// Error paths only.
     /// </summary>
     internal Exception FailAndGetDeliveredException(Exception exception)
-        => Interlocked.Exchange(ref _sendCompleted, 1) != 0
+    {
+        return Interlocked.Exchange(ref _sendCompleted, 1) != 0
             ? exception
             : CompleteFailure(exception, waitForPreSerialization: true);
+    }
 
     /// <summary>
     /// <see cref="FailAfterSendCompletionClaimed"/>, returning the exception the records were
     /// failed with (see <see cref="FailAndGetDeliveredException"/>).
     /// </summary>
     internal Exception FailAfterSendCompletionClaimedAndGetDeliveredException(Exception exception)
-        => CompleteFailure(exception, waitForPreSerialization: true);
+    {
+        return CompleteFailure(exception, waitForPreSerialization: true);
+    }
 
     private Exception CompleteFailure(Exception exception, bool waitForPreSerialization)
     {
@@ -14338,7 +14582,9 @@ internal sealed class ReadyBatch
     }
 
     private static long PackDoneTaskCompletion(int generation, int completion)
-        => ((long)generation << 32) | (uint)completion;
+    {
+        return ((long)generation << 32) | (uint)completion;
+    }
 
     /// <summary>
     /// If CompleteSend/Fail has been called but Cleanup hasn't finished yet, spin-waits

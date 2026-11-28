@@ -55,9 +55,11 @@ public sealed partial class SchemaRegistryClient
     }
 
     // Called while holding _cacheLock, which also serializes deletion and cache population.
-    private bool IsSubjectCacheRequestCurrent(string subject, long? generation) =>
-        generation is null ||
+    private bool IsSubjectCacheRequestCurrent(string subject, long? generation)
+    {
+        return generation is null ||
         (_subjectCacheRequests.TryGetValue(subject, out var state) && state.Generation == generation.Value);
+    }
 
     private void InvalidateSubjectCaches(string subject)
     {
@@ -105,6 +107,9 @@ public sealed partial class SchemaRegistryClient
             get;
         } = generation;
 
-        public void Dispose() => owner?.EndSubjectCacheRequest(subject!);
+        public void Dispose()
+        {
+            owner?.EndSubjectCacheRequest(subject!);
+        }
     }
 }

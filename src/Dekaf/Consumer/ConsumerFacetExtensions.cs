@@ -220,7 +220,9 @@ public static class ConsumerFacetExtensions
         return consumer.Offsets.QueryWatermarkOffsetsAsync(topicPartition, cancellationToken);
     }
 
-    private static IConsumerLag GetLagCapability<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer) =>
-        consumer as IConsumerLag
+    private static IConsumerLag GetLagCapability<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
+    {
+        return consumer as IConsumerLag
         ?? throw new NotSupportedException("The consumer does not expose partition lag");
+    }
 }

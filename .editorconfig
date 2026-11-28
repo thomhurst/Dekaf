@@ -172,8 +172,3 @@ dotnet_diagnostic.IDE1006.severity = suggestion
 # Dekaf: tests/ and tools/ do not yet follow IDE2003 (#4230); src/ and samples/ do.
 [{tests,tools}/**.cs]
 dotnet_diagnostic.IDE2003.severity = suggestion
-
-# Dekaf: IDE0022 (block bodies for methods) is enforced everywhere except src/, whose
-# violations #4228 tracks. Delete this section once src/ follows it.
-[src/**.cs]
-dotnet_diagnostic.IDE0022.severity = suggestion

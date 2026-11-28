@@ -14,8 +14,10 @@ public sealed partial class AdminClient : IGroupListingAdminClient
 
     public ValueTask<IReadOnlyList<GroupListing>> ListGroupsAsync(
         ListGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, options?.Types, options?.ProtocolTypes, typesOptional: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, options?.Types, options?.ProtocolTypes, typesOptional: false, cancellationToken);
+    }
 
     private async ValueTask<IReadOnlyList<GroupListing>> ListGroupsCoreAsync(
         IReadOnlyList<string>? states,

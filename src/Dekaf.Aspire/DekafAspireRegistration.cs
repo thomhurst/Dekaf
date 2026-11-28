@@ -75,16 +75,22 @@ internal static class DekafAspireRegistration
             .Build();
     }
 
-    internal static bool IsPathOrChild(string key, string path) =>
-        key.Equals(path, StringComparison.OrdinalIgnoreCase)
+    internal static bool IsPathOrChild(string key, string path)
+    {
+        return key.Equals(path, StringComparison.OrdinalIgnoreCase)
         || key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Gets a health check name that distinguishes roles, message types and service keys.</summary>
-    internal static string HealthCheckName(string role, string? serviceKey) =>
-        serviceKey is null ? $"Dekaf_{role}" : $"Dekaf_{role}_{serviceKey}";
+    internal static string HealthCheckName(string role, string? serviceKey)
+    {
+        return serviceKey is null ? $"Dekaf_{role}" : $"Dekaf_{role}_{serviceKey}";
+    }
 
-    internal static string HealthCheckName<TKey, TValue>(string role, string? serviceKey) =>
-        HealthCheckName($"{role}<{typeof(TKey)},{typeof(TValue)}>", serviceKey);
+    internal static string HealthCheckName<TKey, TValue>(string role, string? serviceKey)
+    {
+        return HealthCheckName($"{role}<{typeof(TKey)},{typeof(TValue)}>", serviceKey);
+    }
 
     /// <summary>Adds a health check once per name, so repeated registrations do not duplicate it.</summary>
     /// <returns><see langword="true"/> when the check was added.</returns>
@@ -123,6 +129,8 @@ internal static class DekafAspireRegistration
         }
     }
 
-    internal static T Resolve<T>(IServiceProvider services, object? serviceKey) where T : notnull =>
-        serviceKey is null ? services.GetRequiredService<T>() : services.GetRequiredKeyedService<T>(serviceKey);
+    internal static T Resolve<T>(IServiceProvider services, object? serviceKey) where T : notnull
+    {
+        return serviceKey is null ? services.GetRequiredService<T>() : services.GetRequiredKeyedService<T>(serviceKey);
+    }
 }

@@ -58,7 +58,10 @@ internal sealed class ConsumerConnectionScaler : IDisposable
         _currentConnectionCount = initialConnectionCount;
     }
 
-    private long GetTimestamp() => Stopwatch.GetTimestamp() + _testTimeOffsetTicks;
+    private long GetTimestamp()
+    {
+        return Stopwatch.GetTimestamp() + _testTimeOffsetTicks;
+    }
 
     /// <summary>
     /// Reports current pipeline utilization. Call this each time a fetch completes or is dispatched.
@@ -158,7 +161,9 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     /// When > 1, the last connection is reserved for coordination.
     /// </summary>
     internal static int GetFetchConnectionCount(int connectionsPerBroker)
-        => connectionsPerBroker > 1 ? connectionsPerBroker - 1 : 1;
+    {
+        return connectionsPerBroker > 1 ? connectionsPerBroker - 1 : 1;
+    }
 
     private void StartReservedOperation(
         Func<CancellationToken, ValueTask> action,
@@ -243,7 +248,10 @@ internal sealed class ConsumerConnectionScaler : IDisposable
         }
     }
 
-    internal ValueTask StopAndDrainAsync() => StopAndDrainCoreAsync();
+    internal ValueTask StopAndDrainAsync()
+    {
+        return StopAndDrainCoreAsync();
+    }
 
     private async ValueTask StopAndDrainCoreAsync()
     {
@@ -276,7 +284,10 @@ internal sealed class ConsumerConnectionScaler : IDisposable
         }
     }
 
-    public void Dispose() => _operationCancellationSource.Dispose();
+    public void Dispose()
+    {
+        _operationCancellationSource.Dispose();
+    }
 
     /// <summary>
     /// Splits partitions across fetch connections using chunked distribution.
@@ -315,14 +326,20 @@ internal sealed class ConsumerConnectionScaler : IDisposable
     }
 
     internal void TestAdvanceTime(TimeSpan duration)
-        => _testTimeOffsetTicks += (long)(duration.TotalSeconds * Stopwatch.Frequency);
+    {
+        _testTimeOffsetTicks += (long)(duration.TotalSeconds * Stopwatch.Frequency);
+    }
 
     internal void TestSetConnectionCount(int count)
-        => _currentConnectionCount = count;
+    {
+        _currentConnectionCount = count;
+    }
 
     internal void RollbackFailedScaleUp(int failedTargetCount)
-        => Interlocked.CompareExchange(
+    {
+        Interlocked.CompareExchange(
             ref _currentConnectionCount,
             failedTargetCount - 1,
             failedTargetCount);
+    }
 }

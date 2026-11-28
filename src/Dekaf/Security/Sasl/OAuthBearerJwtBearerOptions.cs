@@ -167,26 +167,29 @@ public sealed class OAuthBearerJwtBearerOptions
         };
     }
 
-    private OAuthBearerJwtBearerOptions Clone() => new()
+    private OAuthBearerJwtBearerOptions Clone()
     {
-        TokenEndpoint = TokenEndpoint,
-        ClientId = ClientId,
-        PrivateKey = PrivateKey,
-        Audience = Audience,
-        Issuer = Issuer,
-        Subject = Subject,
-        KeyId = KeyId,
-        Scopes = Scopes is null ? null : Scopes.ToArray(),
-        AdditionalClaims = AdditionalClaims is null
-            ? null
-            : AdditionalClaims.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value, StringComparer.Ordinal),
-        AdditionalParameters = AdditionalParameters is null
-            ? null
-            : AdditionalParameters.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value, StringComparer.Ordinal),
-        AssertionLifetime = AssertionLifetime,
-        TokenRefreshBufferSeconds = TokenRefreshBufferSeconds,
-        SigningAlgorithm = SigningAlgorithm
-    };
+        return new()
+        {
+            TokenEndpoint = TokenEndpoint,
+            ClientId = ClientId,
+            PrivateKey = PrivateKey,
+            Audience = Audience,
+            Issuer = Issuer,
+            Subject = Subject,
+            KeyId = KeyId,
+            Scopes = Scopes is null ? null : Scopes.ToArray(),
+            AdditionalClaims = AdditionalClaims is null
+                ? null
+                : AdditionalClaims.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value, StringComparer.Ordinal),
+            AdditionalParameters = AdditionalParameters is null
+                ? null
+                : AdditionalParameters.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value, StringComparer.Ordinal),
+            AssertionLifetime = AssertionLifetime,
+            TokenRefreshBufferSeconds = TokenRefreshBufferSeconds,
+            SigningAlgorithm = SigningAlgorithm
+        };
+    }
 }
 
 /// <summary>

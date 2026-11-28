@@ -167,10 +167,14 @@ internal sealed class StickyPartitionTracker
 
 #if NETSTANDARD2_0
     private int NextSequentialPartition(int partitionCount)
-        => (int)((uint)Interlocked.Increment(ref _counter) % (uint)partitionCount);
+    {
+        return (int)((uint)Interlocked.Increment(ref _counter) % (uint)partitionCount);
+    }
 #else
     private int NextSequentialPartition(int partitionCount)
-        => (int)(Interlocked.Increment(ref _counter) % (uint)partitionCount);
+    {
+        return (int)(Interlocked.Increment(ref _counter) % (uint)partitionCount);
+    }
 #endif
 
     private int NextPartition(string topic, int partitionCount, int? currentPartition)
@@ -559,9 +563,11 @@ internal sealed class StickyPartitionTracker
     }
 
     private int[] GetAvailablePartitions(string topic, int partitionCount)
-        => _availablePartitions is { } availablePartitions
+    {
+        return _availablePartitions is { } availablePartitions
             ? availablePartitions(topic, partitionCount)
             : Array.Empty<int>();
+    }
 
     private StickyPartitionState GetOrCreateAssignedState(string topic, int partitionCount)
     {
@@ -613,11 +619,15 @@ internal sealed class StickyPartitionTracker
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CacheState(string topic, StickyPartitionState state)
-        => Volatile.Write(ref _stateCache[GetStateCacheIndex(topic)], state);
+    {
+        Volatile.Write(ref _stateCache[GetStateCacheIndex(topic)], state);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetStateCacheIndex(string topic)
-        => RuntimeHelpers.GetHashCode(topic) & StateCacheMask;
+    {
+        return RuntimeHelpers.GetHashCode(topic) & StateCacheMask;
+    }
 
     private bool IsUnavailable(string topic, int partition, long queueSize)
     {
@@ -641,19 +651,29 @@ internal sealed class StickyPartitionTracker
     // Weights are summed as long, so the target must span the full 64-bit range; a 32-bit
     // draw leaves every cumulative interval above Int32.MaxValue unreachable.
     private long PositiveRandomLong(long upperExclusive)
-        => (long)(_randomPartitionSelector.NextUInt64() % (ulong)upperExclusive);
+    {
+        return (long)(_randomPartitionSelector.NextUInt64() % (ulong)upperExclusive);
+    }
 
     private static long PackState(int partition, int producedBytes)
-        => ((long)partition << 32) | (uint)producedBytes;
+    {
+        return ((long)partition << 32) | (uint)producedBytes;
+    }
 
     private static int UnpackPartition(long packedState)
-        => (int)(packedState >> 32);
+    {
+        return (int)(packedState >> 32);
+    }
 
     private static int UnpackProducedBytes(long packedState)
-        => (int)(packedState & 0x7fff_ffff);
+    {
+        return (int)(packedState & 0x7fff_ffff);
+    }
 
     private static int SaturatingAdd(int left, int right)
-        => left > int.MaxValue - right ? int.MaxValue : left + right;
+    {
+        return left > int.MaxValue - right ? int.MaxValue : left + right;
+    }
 
     private static long SaturatingAdd(long left, long right)
     {
@@ -738,7 +758,9 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
     }
 
     bool IUniformStickyPartitioner.UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
-        => UsesStickyPartition(key, keyIsNull);
+    {
+        return UsesStickyPartition(key, keyIsNull);
+    }
 
     void IUniformStickyPartitioner.OnRecordAppended(string topic, int partition, int bytes, int partitionCount)
     {
@@ -761,7 +783,9 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
     }
 
     private bool UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
-        => _ignoreKeys || keyIsNull || key.Length == 0;
+    {
+        return _ignoreKeys || keyIsNull || key.Length == 0;
+    }
 }
 
 /// <summary>
@@ -828,7 +852,9 @@ public sealed class StickyPartitioner : IPartitioner, IBatchCompletionAwareParti
     }
 
     bool IUniformStickyPartitioner.UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
-        => UsesStickyPartition(key, keyIsNull);
+    {
+        return UsesStickyPartition(key, keyIsNull);
+    }
 
     void IUniformStickyPartitioner.OnRecordAppended(string topic, int partition, int bytes, int partitionCount)
     {
@@ -851,7 +877,9 @@ public sealed class StickyPartitioner : IPartitioner, IBatchCompletionAwareParti
     }
 
     private bool UsesStickyPartition(ReadOnlySpan<byte> key, bool keyIsNull)
-        => _ignoreKeys || keyIsNull || key.Length == 0;
+    {
+        return _ignoreKeys || keyIsNull || key.Length == 0;
+    }
 }
 
 /// <summary>

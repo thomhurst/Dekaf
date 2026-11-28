@@ -214,14 +214,22 @@ internal sealed class KafkaConnectionCapabilities
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Pack(short minVersion, short maxVersion)
+    {
         // Kafka API versions are non-negative; -1 is reserved as MissingRange.
-        => (minVersion << 16) | (ushort)maxVersion;
+        return (minVersion << 16) | (ushort)maxVersion;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static short UnpackMin(int range) => (short)(range >> 16);
+    private static short UnpackMin(int range)
+    {
+        return (short)(range >> 16);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static short UnpackMax(int range) => (short)range;
+    private static short UnpackMax(int range)
+    {
+        return (short)range;
+    }
 
     private static Dictionary<string, SupportedFeature> CopySupportedFeatures(
         IReadOnlyList<SupportedFeature>? source)

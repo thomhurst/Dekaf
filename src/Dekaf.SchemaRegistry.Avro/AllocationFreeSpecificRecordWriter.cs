@@ -199,44 +199,54 @@ internal sealed unsafe class AllocationFreeSpecificRecordWriter<
         return match;
     }
 
-    private static FieldKind GetFieldKind(global::Avro.Field field, Type recordType) => field.Schema.Tag switch
+    private static FieldKind GetFieldKind(global::Avro.Field field, Type recordType)
     {
-        global::Avro.Schema.Type.Null => FieldKind.Null,
-        global::Avro.Schema.Type.Boolean => FieldKind.Boolean,
-        global::Avro.Schema.Type.Int => FieldKind.Int,
-        global::Avro.Schema.Type.Long => FieldKind.Long,
-        global::Avro.Schema.Type.Float => FieldKind.Float,
-        global::Avro.Schema.Type.Double => FieldKind.Double,
-        global::Avro.Schema.Type.String => FieldKind.String,
-        global::Avro.Schema.Type.Bytes => FieldKind.Bytes,
-        _ => throw UnsupportedField(recordType, field, $"schema type {field.Schema.Tag} is not supported")
-    };
+        return field.Schema.Tag switch
+        {
+            global::Avro.Schema.Type.Null => FieldKind.Null,
+            global::Avro.Schema.Type.Boolean => FieldKind.Boolean,
+            global::Avro.Schema.Type.Int => FieldKind.Int,
+            global::Avro.Schema.Type.Long => FieldKind.Long,
+            global::Avro.Schema.Type.Float => FieldKind.Float,
+            global::Avro.Schema.Type.Double => FieldKind.Double,
+            global::Avro.Schema.Type.String => FieldKind.String,
+            global::Avro.Schema.Type.Bytes => FieldKind.Bytes,
+            _ => throw UnsupportedField(recordType, field, $"schema type {field.Schema.Tag} is not supported")
+        };
+    }
 
-    private static Type GetExpectedType(FieldKind kind) => kind switch
+    private static Type GetExpectedType(FieldKind kind)
     {
-        FieldKind.Boolean => typeof(bool),
-        FieldKind.Int => typeof(int),
-        FieldKind.Long => typeof(long),
-        FieldKind.Float => typeof(float),
-        FieldKind.Double => typeof(double),
-        FieldKind.String => typeof(string),
-        FieldKind.Bytes => typeof(byte[]),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
-    };
+        return kind switch
+        {
+            FieldKind.Boolean => typeof(bool),
+            FieldKind.Int => typeof(int),
+            FieldKind.Long => typeof(long),
+            FieldKind.Float => typeof(float),
+            FieldKind.Double => typeof(double),
+            FieldKind.String => typeof(string),
+            FieldKind.Bytes => typeof(byte[]),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
+        };
+    }
 
     private static NotSupportedException UnsupportedField(
         Type recordType,
         global::Avro.Field field,
-        string reason) =>
-        new(
+        string reason)
+    {
+        return new(
             $"SpecificRecord field '{field.Name}' on {recordType} cannot use allocation-free serialization: " +
             $"{reason}. Use GenericRecord or a supported scalar SpecificRecord shape.");
+    }
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowNullValue(FieldKind kind) =>
+    private static void ThrowNullValue(FieldKind kind)
+    {
         throw new global::Avro.AvroTypeException(
             $"SpecificRecord {kind} fields cannot be null when the Avro schema is non-nullable.");
+    }
 
     private readonly record struct FieldPlan(FieldKind Kind, nint Getter);
 

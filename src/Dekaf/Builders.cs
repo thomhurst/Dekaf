@@ -2036,9 +2036,11 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// <see cref="IKafkaConsumer{TKey,TValue}.StoreOffset(ConsumeResult{TKey,TValue})"/>.
     /// </remarks>
     public ConsumerBuilder<TKey, TValue> WithAtLeastOnceProcessing()
-        => WithOffsetCommitMode(OffsetCommitMode.Auto)
+    {
+        return WithOffsetCommitMode(OffsetCommitMode.Auto)
             .WithAutoOffsetStore(true)
             .WithOffsetStoreTiming(OffsetStoreTiming.AfterProcessing);
+    }
 
     /// <summary>
     /// Configures at-most-once processing: a record's offset is staged for background commit
@@ -2053,9 +2055,11 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// processing.
     /// </remarks>
     public ConsumerBuilder<TKey, TValue> WithAtMostOnceProcessing()
-        => WithOffsetCommitMode(OffsetCommitMode.Auto)
+    {
+        return WithOffsetCommitMode(OffsetCommitMode.Auto)
             .WithAutoOffsetStore(true)
             .WithOffsetStoreTiming(OffsetStoreTiming.OnDelivery);
+    }
 
     /// <summary>
     /// Controls when automatically stored offsets become committable. Prefer the intent-level
@@ -4249,7 +4253,9 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     public ShareConsumerBuilder<TKey, TValue> WithSaslScramSha256DelegationToken(string tokenId, string tokenHmac)
-        => WithSaslScram256DelegationToken(tokenId, tokenHmac);
+    {
+        return WithSaslScram256DelegationToken(tokenId, tokenHmac);
+    }
 
     public ShareConsumerBuilder<TKey, TValue> WithSaslScram256DelegationToken(string tokenId, string tokenHmac)
     {
@@ -4263,7 +4269,9 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     public ShareConsumerBuilder<TKey, TValue> WithSaslScramSha512DelegationToken(string tokenId, string tokenHmac)
-        => WithSaslScram512DelegationToken(tokenId, tokenHmac);
+    {
+        return WithSaslScram512DelegationToken(tokenId, tokenHmac);
+    }
 
     public ShareConsumerBuilder<TKey, TValue> WithSaslScram512DelegationToken(string tokenId, string tokenHmac)
     {

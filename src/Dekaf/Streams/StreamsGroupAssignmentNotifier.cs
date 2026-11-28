@@ -84,7 +84,10 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     /// Stops accepting changes but keeps delivering the queued ones, for a member whose worker stopped without
     /// being closed. A later <see cref="StopAsync"/> still drops what is left.
     /// </summary>
-    internal void Complete() => _notifications.Writer.TryComplete();
+    internal void Complete()
+    {
+        _notifications.Writer.TryComplete();
+    }
 
     /// <summary>
     /// Stops delivery: queued notifications are dropped and the running callback's token is cancelled. Waits for
@@ -136,8 +139,10 @@ internal sealed partial class StreamsGroupAssignmentNotifier
     [LoggerMessage(Level = LogLevel.Error, Message = "Streams group assignment listener failed handling {Kind} tasks")]
     private partial void LogListenerFailed(Exception exception, NotificationKind kind);
 
-    private static bool IsEmpty(StreamsGroupAssignment assignment) =>
-        assignment.ActiveTasks.Count == 0 && assignment.StandbyTasks.Count == 0 && assignment.WarmupTasks.Count == 0;
+    private static bool IsEmpty(StreamsGroupAssignment assignment)
+    {
+        return assignment.ActiveTasks.Count == 0 && assignment.StandbyTasks.Count == 0 && assignment.WarmupTasks.Count == 0;
+    }
 
     private static StreamsGroupAssignment Union(StreamsGroupAssignment left, StreamsGroupAssignment right)
     {

@@ -866,7 +866,8 @@ public interface ITransaction<TKey, TValue> : IAsyncDisposable
         TValue value,
         CancellationToken cancellationToken = default)
 #if NET
-        => ProduceAsync(
+    {
+        return ProduceAsync(
             new ProducerMessage<TKey, TValue>
             {
                 Topic = topic,
@@ -874,6 +875,7 @@ public interface ITransaction<TKey, TValue> : IAsyncDisposable
                 Value = value,
             },
             cancellationToken);
+    }
 #else
         ;
 #endif
@@ -972,6 +974,8 @@ public readonly record struct PreparedTransactionState(long ProducerId, short Pr
     }
 
     public override string ToString()
-        => HasTransaction ? $"{ProducerId}:{ProducerEpoch}" : string.Empty;
+    {
+        return HasTransaction ? $"{ProducerId}:{ProducerEpoch}" : string.Empty;
+    }
 }
 #endif

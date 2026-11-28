@@ -251,10 +251,13 @@ internal static class TraceContextPropagator
         return true;
     }
 
-    private static int HexCharToNibble(char c) => c switch
+    private static int HexCharToNibble(char c)
     {
-        >= '0' and <= '9' => c - '0',
-        >= 'a' and <= 'f' => c - 'a' + 10,
-        _ => -1
-    };
+        return c switch
+        {
+            >= '0' and <= '9' => c - '0',
+            >= 'a' and <= 'f' => c - 'a' + 10,
+            _ => -1
+        };
+    }
 }

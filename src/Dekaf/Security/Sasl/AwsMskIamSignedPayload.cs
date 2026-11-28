@@ -126,7 +126,9 @@ internal static class AwsMskIamSignedPayload
     }
 
     private static byte[] Hmac(byte[] key, string message)
-        => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(message));
+    {
+        return HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(message));
+    }
 
     private static string Hex(ReadOnlySpan<byte> bytes)
     {

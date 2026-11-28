@@ -30,10 +30,12 @@ internal static class ApiVersionNegotiator
     }
 
     [DoesNotReturn]
-    public static void ThrowApiAbsent(ApiKey apiKey, short clientMinVersion, short clientMaxVersion) =>
+    public static void ThrowApiAbsent(ApiKey apiKey, short clientMinVersion, short clientMaxVersion)
+    {
         throw new BrokerVersionException(
             $"Broker does not support {apiKey} (API key {(short)apiKey}) for client " +
             $"[{clientMinVersion}, {clientMaxVersion}]: API absent.");
+    }
 
     [DoesNotReturn]
     public static void ThrowDisjointRange(
@@ -41,8 +43,10 @@ internal static class ApiVersionNegotiator
         short brokerMinVersion,
         short brokerMaxVersion,
         short clientMinVersion,
-        short clientMaxVersion) =>
+        short clientMaxVersion)
+    {
         throw new BrokerVersionException(
             $"Broker does not support {apiKey} (API key {(short)apiKey}) for client " +
             $"[{clientMinVersion}, {clientMaxVersion}]: broker [{brokerMinVersion}, {brokerMaxVersion}].");
+    }
 }

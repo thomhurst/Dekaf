@@ -19,13 +19,15 @@ internal static class ExponentialRetryBackoff
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CalculateDelayMilliseconds(int initialDelayMs, int maximumDelayMs, int failureCount)
-        => (int)Math.Min(
+    {
+        return (int)Math.Min(
             int.MaxValue,
             CalculateDelayMilliseconds(
                 initialDelayMs,
                 maximumDelayMs,
                 failureCount,
                 Random.Shared.NextDouble()));
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static double CalculateDelayMilliseconds(

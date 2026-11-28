@@ -35,7 +35,9 @@ public static class AspireDekafAdminClientExtensions
         string connectionName,
         Action<DekafAdminClientSettings>? configureSettings = null,
         Action<IServiceProvider, AdminClientServiceBuilder>? configureBuilder = null)
-        => AddAdminClient(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddAdminClient(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <summary>Registers <see cref="IAdminClient"/> as a keyed singleton with a broker connectivity health check.</summary>
     /// <param name="builder">The host application builder.</param>

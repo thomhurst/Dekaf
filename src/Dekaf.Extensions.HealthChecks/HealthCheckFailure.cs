@@ -15,6 +15,8 @@ internal static class HealthCheckFailure
     /// Returns the status configured for failures of this registration, or
     /// <see cref="HealthStatus.Unhealthy"/> when the context carries no registration.
     /// </summary>
-    public static HealthStatus GetFailureStatus(this HealthCheckContext context) =>
-        context.Registration?.FailureStatus ?? HealthStatus.Unhealthy;
+    public static HealthStatus GetFailureStatus(this HealthCheckContext context)
+    {
+        return context.Registration?.FailureStatus ?? HealthStatus.Unhealthy;
+    }
 }

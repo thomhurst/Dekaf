@@ -15,9 +15,11 @@ internal sealed class CompressionRatioEstimator
     private readonly ConcurrentDictionary<(string Topic, CompressionType Type), Estimate> _estimates = new();
 
     internal double Get(string topic, CompressionType type)
-        => type == CompressionType.None
+    {
+        return type == CompressionType.None
             ? 1.0
             : _estimates.GetOrAdd((topic, type), static _ => new Estimate()).Value;
+    }
 
     internal double Update(string topic, CompressionType type, double observedRatio)
     {

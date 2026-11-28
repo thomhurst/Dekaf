@@ -29,8 +29,9 @@ internal static class AutoOffsetResetStrategy
         };
     }
 
-    private static string GetOffsetResetNoneMessage(TopicPartition? partition, string? groupId) =>
-        (partition, groupId) switch
+    private static string GetOffsetResetNoneMessage(TopicPartition? partition, string? groupId)
+    {
+        return (partition, groupId) switch
         {
             ({ } tp, { Length: > 0 } group) =>
                 $"No committed offset for group '{group}', partition {tp.Topic}-{tp.Partition} and auto.offset.reset is 'none'",
@@ -40,6 +41,7 @@ internal static class AutoOffsetResetStrategy
                 $"No committed offset for group '{group}' and auto.offset.reset is 'none'",
             _ => "No committed offset and auto.offset.reset is 'none'"
         };
+    }
 
     public static long GetByDurationTimestamp(TimeSpan? duration, DateTimeOffset now)
     {

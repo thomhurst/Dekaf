@@ -219,7 +219,10 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
             DestinationThrewInvalidOperationException = false;
         }
 
-        internal void Release() => _destination = null;
+        internal void Release()
+        {
+            _destination = null;
+        }
 
         public void Advance(int count)
         {

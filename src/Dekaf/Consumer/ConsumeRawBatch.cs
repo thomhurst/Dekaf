@@ -146,8 +146,10 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
     /// </remarks>
     /// <param name="checkpoint">A value snapshot suitable for explicit or transactional offset commits.</param>
     /// <returns>Whether this window has a checkpoint that can currently be captured.</returns>
-    public bool TryGetNextOffset(out TopicPartitionOffset checkpoint) =>
-        BatchCheckpointAccess.TryGetNextOffset(_pendingFetchData, _iterationGuard, this, out checkpoint);
+    public bool TryGetNextOffset(out TopicPartitionOffset checkpoint)
+    {
+        return BatchCheckpointAccess.TryGetNextOffset(_pendingFetchData, _iterationGuard, this, out checkpoint);
+    }
 
     /// <summary>
     /// Indicates whether this zero-record batch marks the current end offset of its partition.
@@ -291,7 +293,10 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
             return true;
         }
 
-        public readonly void Reset() => throw new NotSupportedException();
+        public readonly void Reset()
+        {
+            throw new NotSupportedException();
+        }
 
         public readonly void Dispose()
         {

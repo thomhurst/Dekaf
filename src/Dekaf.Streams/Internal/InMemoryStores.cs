@@ -9,9 +9,15 @@ internal sealed class InMemoryStateStoreEngine : IStateStoreEngine
         get;
     } = new();
 
-    public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context) => new InMemoryKeyValueBytesStore();
+    public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context)
+    {
+        return new InMemoryKeyValueBytesStore();
+    }
 
-    public IWindowBytesStore CreateWindowStore(StateStoreContext context) => new InMemoryWindowBytesStore();
+    public IWindowBytesStore CreateWindowStore(StateStoreContext context)
+    {
+        return new InMemoryWindowBytesStore();
+    }
 }
 
 /// <summary>Byte-array keys that can be looked up by span without allocating.</summary>
@@ -22,11 +28,20 @@ internal sealed class BytesComparer : IEqualityComparer<byte[]>, IAlternateEqual
         get;
     } = new();
 
-    public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+    public bool Equals(byte[]? x, byte[]? y)
+    {
+        return x.AsSpan().SequenceEqual(y);
+    }
 
-    public int GetHashCode([DisallowNull] byte[] obj) => GetHashCode(obj.AsSpan());
+    public int GetHashCode([DisallowNull] byte[] obj)
+    {
+        return GetHashCode(obj.AsSpan());
+    }
 
-    public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
+    public bool Equals(ReadOnlySpan<byte> alternate, byte[] other)
+    {
+        return alternate.SequenceEqual(other);
+    }
 
     public int GetHashCode(ReadOnlySpan<byte> alternate)
     {
@@ -35,12 +50,18 @@ internal sealed class BytesComparer : IEqualityComparer<byte[]>, IAlternateEqual
         return hash.ToHashCode();
     }
 
-    public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
+    public byte[] Create(ReadOnlySpan<byte> alternate)
+    {
+        return alternate.ToArray();
+    }
 }
 
 internal static class BytesDictionary
 {
-    public static Dictionary<byte[], byte[]> Create() => new(BytesComparer.Instance);
+    public static Dictionary<byte[], byte[]> Create()
+    {
+        return new(BytesComparer.Instance);
+    }
 
     /// <summary>
     /// Writes a value. A value of unchanged length overwrites the stored array, so a steady stream of
@@ -86,11 +107,20 @@ internal sealed class InMemoryKeyValueBytesStore : IKeyValueBytesStore
         return false;
     }
 
-    public void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => BytesDictionary.Put(_entries, key, value);
+    public void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+    {
+        BytesDictionary.Put(_entries, key, value);
+    }
 
-    public bool Delete(ReadOnlySpan<byte> key) => _entries.GetAlternateLookup<ReadOnlySpan<byte>>().Remove(key);
+    public bool Delete(ReadOnlySpan<byte> key)
+    {
+        return _entries.GetAlternateLookup<ReadOnlySpan<byte>>().Remove(key);
+    }
 
-    public void Dispose() => _entries.Clear();
+    public void Dispose()
+    {
+        _entries.Clear();
+    }
 }
 
 internal sealed class InMemoryWindowBytesStore : IWindowBytesStore

@@ -40,7 +40,10 @@ internal readonly struct PartitionMessageKey<TKey> : IEquatable<PartitionMessage
         HasBinaryHashCode = true;
     }
 
-    internal PartitionMessageKey<TKey> WithBinaryHashCode(int hashCode) => new(this, hashCode);
+    internal PartitionMessageKey<TKey> WithBinaryHashCode(int hashCode)
+    {
+        return new(this, hashCode);
+    }
 
     public static PartitionMessageKey<TKey> From(TKey? value, bool isKeyNull = false)
     {
@@ -64,7 +67,10 @@ internal readonly struct PartitionMessageKey<TKey> : IEquatable<PartitionMessage
         return !HasValue || EqualityComparer<TKey>.Default.Equals(_value!, other._value!);
     }
 
-    public override bool Equals(object? obj) => obj is PartitionMessageKey<TKey> other && Equals(other);
+    public override bool Equals(object? obj)
+    {
+        return obj is PartitionMessageKey<TKey> other && Equals(other);
+    }
 
     public override int GetHashCode()
     {
@@ -74,12 +80,19 @@ internal readonly struct PartitionMessageKey<TKey> : IEquatable<PartitionMessage
     }
 
     internal bool Equals(PartitionMessageKey<TKey> other, IEqualityComparer<TKey> comparer)
-        => HasSameKind(other) && (!HasValue || comparer.Equals(_value!, other._value!));
+    {
+        return HasSameKind(other) && (!HasValue || comparer.Equals(_value!, other._value!));
+    }
 
     internal int GetHashCode(IEqualityComparer<TKey> comparer)
-        => HasValue ? comparer.GetHashCode(_value!) : 0;
+    {
+        return HasValue ? comparer.GetHashCode(_value!) : 0;
+    }
 
-    internal bool HasSameKind(PartitionMessageKey<TKey> other) => _kind == other._kind;
+    internal bool HasSameKind(PartitionMessageKey<TKey> other)
+    {
+        return _kind == other._kind;
+    }
 
     // Scalar dictionary entries do not need the binary hash retained by a lane.
     // Keep the kind independent of the value so wire null never aliases default(TKey).
@@ -88,19 +101,34 @@ internal readonly struct PartitionMessageKey<TKey> : IEquatable<PartitionMessage
         private readonly TKey? _value = key._value;
         private readonly KeyKind _kind = key._kind;
 
-        public bool Equals(Uncached other) => _kind == other._kind
+        public bool Equals(Uncached other)
+        {
+            return _kind == other._kind
             && (_kind != KeyKind.Value || EqualityComparer<TKey>.Default.Equals(_value!, other._value!));
+        }
 
-        public override bool Equals(object? obj) => obj is Uncached other && Equals(other);
+        public override bool Equals(object? obj)
+        {
+            return obj is Uncached other && Equals(other);
+        }
 
-        public override int GetHashCode() => _kind == KeyKind.Value
+        public override int GetHashCode()
+        {
+            return _kind == KeyKind.Value
             ? EqualityComparer<TKey>.Default.GetHashCode(_value!) : 0;
+        }
 
-        internal bool Equals(Uncached other, IEqualityComparer<TKey> comparer) => _kind == other._kind
+        internal bool Equals(Uncached other, IEqualityComparer<TKey> comparer)
+        {
+            return _kind == other._kind
             && (_kind != KeyKind.Value || comparer.Equals(_value!, other._value!));
+        }
 
-        internal int GetHashCode(IEqualityComparer<TKey> comparer) => _kind == KeyKind.Value
+        internal int GetHashCode(IEqualityComparer<TKey> comparer)
+        {
+            return _kind == KeyKind.Value
             ? comparer.GetHashCode(_value!) : 0;
+        }
     }
 }
 
@@ -186,7 +214,10 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
         return ComputeHashCode(obj);
     }
 
-    internal int ComputeHashCode(PartitionMessageKey<TKey> obj) => ComputeHashCode(obj, out _);
+    internal int ComputeHashCode(PartitionMessageKey<TKey> obj)
+    {
+        return ComputeHashCode(obj, out _);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int ComputeHashCode(PartitionMessageKey<TKey> obj, out bool sampled)
@@ -286,7 +317,10 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
     private sealed class CollisionStatePool() : ObjectPool<CollisionState>(maxPoolSize: 64)
     {
         internal static readonly CollisionStatePool Instance = new();
-        protected override CollisionState Create() => new();
+        protected override CollisionState Create()
+        {
+            return new();
+        }
         protected override void Reset(CollisionState state)
         {
             if (state.Keys is { } keys)
@@ -344,16 +378,27 @@ internal sealed class BinaryPartitionMessageKeyComparer<TKey> : IEqualityCompare
 internal sealed class CustomPartitionMessageKeyComparer<TKey>(IEqualityComparer<TKey> comparer)
     : IEqualityComparer<PartitionMessageKey<TKey>>
 {
-    public bool Equals(PartitionMessageKey<TKey> x, PartitionMessageKey<TKey> y) => x.Equals(y, comparer);
+    public bool Equals(PartitionMessageKey<TKey> x, PartitionMessageKey<TKey> y)
+    {
+        return x.Equals(y, comparer);
+    }
 
-    public int GetHashCode(PartitionMessageKey<TKey> obj) => obj.GetHashCode(comparer);
+    public int GetHashCode(PartitionMessageKey<TKey> obj)
+    {
+        return obj.GetHashCode(comparer);
+    }
 }
 
 internal sealed class CustomUncachedPartitionMessageKeyComparer<TKey>(IEqualityComparer<TKey> comparer)
     : IEqualityComparer<PartitionMessageKey<TKey>.Uncached>
 {
     public bool Equals(PartitionMessageKey<TKey>.Uncached x, PartitionMessageKey<TKey>.Uncached y)
-        => x.Equals(y, comparer);
+    {
+        return x.Equals(y, comparer);
+    }
 
-    public int GetHashCode(PartitionMessageKey<TKey>.Uncached obj) => obj.GetHashCode(comparer);
+    public int GetHashCode(PartitionMessageKey<TKey>.Uncached obj)
+    {
+        return obj.GetHashCode(comparer);
+    }
 }

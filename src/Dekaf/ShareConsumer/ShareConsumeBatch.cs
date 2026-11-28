@@ -27,7 +27,10 @@ public readonly struct ShareBatchHeaders
     }
 
     /// <summary>Returns a struct enumerator over headers in wire order.</summary>
-    public Enumerator GetEnumerator() => new(_bytes, Count);
+    public Enumerator GetEnumerator()
+    {
+        return new(_bytes, Count);
+    }
 
     /// <summary>Enumerates borrowed header fields without decoding UTF-8 keys.</summary>
     public struct Enumerator
@@ -160,7 +163,10 @@ public sealed class ShareConsumeBatch<TKey, TValue> : IDisposable
     public int DeliveredCount => _nextIndex & int.MaxValue;
     internal ShareBatchStorage<TKey, TValue> Storage => _storage;
     /// <summary>Returns a struct enumerator that resumes at the next undelivered record.</summary>
-    public Enumerator GetEnumerator() => new(this);
+    public Enumerator GetEnumerator()
+    {
+        return new(this);
+    }
 
     internal ref readonly ShareBatchEntry<TKey, TValue> GetEntry(int index)
     {
@@ -343,7 +349,10 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         OpenLeases++;
     }
 
-    internal void Retain() => Interlocked.Increment(ref _references);
+    internal void Retain()
+    {
+        Interlocked.Increment(ref _references);
+    }
 
     internal void Release()
     {

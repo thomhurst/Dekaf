@@ -423,15 +423,19 @@ public sealed class SchemaRegistrySerializer<T> :
     }
 
     private static SerializerPreparationAdmission ToAdmission(
-        in ResolvedSchemaContext context) =>
-        new(context.Subject, context.SchemaId, context.Schema);
+        in ResolvedSchemaContext context)
+    {
+        return new(context.Subject, context.SchemaId, context.Schema);
+    }
 
-    private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContext(string topic, bool isKey) =>
-        Volatile.Read(ref _subjectSchemaIdCache).GetOrAdd(
+    private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContext(string topic, bool isKey)
+    {
+        return Volatile.Read(ref _subjectSchemaIdCache).GetOrAdd(
             topic,
             isKey,
             this,
             static (serializer, topic, isKey) => serializer.ResolveSchemaForContext(topic, isKey));
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry ResolveSchemaForContext(string topic, bool isKey)
@@ -934,33 +938,39 @@ public sealed class SchemaRegistrySerializer<T> :
     }
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheValue ResolveSchemaCached(string subject, Schema schema)
-        => _schemaResolutionCache.Resolve(
+    {
+        return _schemaResolutionCache.Resolve(
             subject,
             schema,
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
             SchemaRegistryTimeout);
+    }
 
     private ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
         string subject,
         Schema schema,
-        CancellationToken cancellationToken) =>
-        _schemaResolutionCache.ResolveAsync(
+        CancellationToken cancellationToken)
+    {
+        return _schemaResolutionCache.ResolveAsync(
             subject,
             schema,
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
             cancellationToken);
+    }
 
     private Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaWithTimeoutAsync(
         string subject,
-        Schema schema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        Schema schema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
             SchemaRegistryTimeout,
             "Schema Registry resolution timed out.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaAsync(
         string subject,
@@ -995,8 +1005,10 @@ public sealed class SchemaRegistrySerializer<T> :
     }
 
     private static ResolvedSchemaContext ToResolvedContext(
-        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry) =>
-        new(entry.Subject!, entry.SchemaId, entry.Schema!);
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+    {
+        return new(entry.Subject!, entry.SchemaId, entry.Schema!);
+    }
 
     private readonly record struct ResolvedSubjectSchema(string Subject, Schema Schema);
 
@@ -1017,10 +1029,12 @@ public sealed class SchemaRegistrySerializer<T> :
 
     private static IAsyncSubjectNameStrategy? CreateAsyncSubjectNameStrategy(
         ISchemaRegistryClient schemaRegistry,
-        SubjectNameStrategy strategy) =>
-        strategy == SubjectNameStrategy.AssociatedName
+        SubjectNameStrategy strategy)
+    {
+        return strategy == SubjectNameStrategy.AssociatedName
             ? new AssociatedNameStrategy(schemaRegistry)
             : null;
+    }
 
     private void RegisterAssociatedNameInvalidation()
     {
@@ -1411,7 +1425,9 @@ public static class SchemaRegistryDeserializer
         Func<ReadOnlyMemory<byte>, Schema, T> deserialize,
         bool ownsClient = false,
         ISchemaRegistryRuleExecutor? ruleExecutor = null)
-        => new(schemaRegistry, deserialize, ownsClient, ruleExecutor);
+    {
+        return new(schemaRegistry, deserialize, ownsClient, ruleExecutor);
+    }
 
     /// <summary>
     /// Creates a zero-copy Schema Registry deserializer with subject-name configuration for read rules.

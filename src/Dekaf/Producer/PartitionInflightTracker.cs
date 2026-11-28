@@ -241,10 +241,16 @@ internal sealed class InflightEntryPool
     public long Misses => Volatile.Read(ref _misses);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public InflightEntry Rent() => _pool.Rent();
+    public InflightEntry Rent()
+    {
+        return _pool.Rent();
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Return(InflightEntry item) => _pool.Return(item);
+    public void Return(InflightEntry item)
+    {
+        _pool.Return(item);
+    }
 
     public void PreWarm(int count)
     {
@@ -884,7 +890,9 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// fence is up.
     /// </summary>
     public bool IsRestartFencedBefore(TopicPartition topicPartition, int baseSequence)
-        => _partitions.TryGetValue(topicPartition, out var state) && IsRestartFenced(state, baseSequence);
+    {
+        return _partitions.TryGetValue(topicPartition, out var state) && IsRestartFenced(state, baseSequence);
+    }
 
     private static bool IsRestartFenced(PartitionState state, int baseSequence)
     {
@@ -958,7 +966,10 @@ internal sealed class PartitionInflightTracker : IDisposable
     /// <summary>
     /// Gets the number of tracked partitions in the dictionary. Diagnostic/testing only.
     /// </summary>
-    public int GetTrackedPartitionCount() => _partitions.Count;
+    public int GetTrackedPartitionCount()
+    {
+        return _partitions.Count;
+    }
 
     /// <summary>
     /// Prunes partition states that have been idle for longer than the TTL.

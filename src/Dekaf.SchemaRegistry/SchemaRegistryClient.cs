@@ -219,10 +219,12 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
     }
 
-    private static SchemaRegistryTlsConfig? ResolveTlsConfig(SchemaRegistryConfig config) =>
-        config.Tls ?? (config.ClientCertificate is null
+    private static SchemaRegistryTlsConfig? ResolveTlsConfig(SchemaRegistryConfig config)
+    {
+        return config.Tls ?? (config.ClientCertificate is null
             ? null
             : new SchemaRegistryTlsConfig { ClientCertificate = config.ClientCertificate });
+    }
 
     private static void ConfigureTls(
         SocketsHttpHandler handler,
@@ -429,34 +431,47 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         builder.Append(Uri.EscapeDataString(value));
     }
 
-    private static string? BoolQuery(bool value) => value ? "true" : null;
+    private static string? BoolQuery(bool value)
+    {
+        return value ? "true" : null;
+    }
 
-    private static string? IntQuery(int? value) =>
-        value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : null;
+    private static string? IntQuery(int? value)
+    {
+        return value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : null;
+    }
 
-    private Task<HttpResponseMessage> GetWithFailoverAsync(string path, CancellationToken cancellationToken) =>
-        SendWithFailoverAsync(baseUri => _httpClient.GetAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+    private Task<HttpResponseMessage> GetWithFailoverAsync(string path, CancellationToken cancellationToken)
+    {
+        return SendWithFailoverAsync(baseUri => _httpClient.GetAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+    }
 
-    private Task<HttpResponseMessage> DeleteWithFailoverAsync(string path, CancellationToken cancellationToken) =>
-        SendWithFailoverAsync(baseUri => _httpClient.DeleteAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+    private Task<HttpResponseMessage> DeleteWithFailoverAsync(string path, CancellationToken cancellationToken)
+    {
+        return SendWithFailoverAsync(baseUri => _httpClient.DeleteAsync(new Uri(baseUri, path), cancellationToken), cancellationToken);
+    }
 
     private Task<HttpResponseMessage> PostAsJsonWithFailoverAsync<T>(
         string path,
         T value,
         JsonTypeInfo<T> jsonTypeInfo,
-        CancellationToken cancellationToken) =>
-        SendWithFailoverAsync(
+        CancellationToken cancellationToken)
+    {
+        return SendWithFailoverAsync(
             baseUri => _httpClient.PostAsJsonAsync(new Uri(baseUri, path), value, jsonTypeInfo, cancellationToken),
             cancellationToken);
+    }
 
     private Task<HttpResponseMessage> PutAsJsonWithFailoverAsync<T>(
         string path,
         T value,
         JsonTypeInfo<T> jsonTypeInfo,
-        CancellationToken cancellationToken) =>
-        SendWithFailoverAsync(
+        CancellationToken cancellationToken)
+    {
+        return SendWithFailoverAsync(
             baseUri => _httpClient.PutAsJsonAsync(new Uri(baseUri, path), value, jsonTypeInfo, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<HttpResponseMessage> SendWithFailoverAsync(
         Func<Uri, Task<HttpResponseMessage>> sendAsync,
@@ -498,19 +513,25 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         throw new SchemaRegistryException(0, "Schema Registry request failed before receiving a response.");
     }
 
-    private static bool IsRetriableStatus(HttpStatusCode statusCode) =>
-        statusCode is HttpStatusCode.RequestTimeout or (HttpStatusCode)429 ||
+    private static bool IsRetriableStatus(HttpStatusCode statusCode)
+    {
+        return statusCode is HttpStatusCode.RequestTimeout or (HttpStatusCode)429 ||
         (int)statusCode >= 500;
+    }
 
-    private static bool IsRetriableException(Exception exception, CancellationToken cancellationToken) =>
-        exception is HttpRequestException ||
+    private static bool IsRetriableException(Exception exception, CancellationToken cancellationToken)
+    {
+        return exception is HttpRequestException ||
         (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
+    }
 
     public Task<int> RegisterSchemaAsync(
         string subject,
         Schema schema,
-        CancellationToken cancellationToken = default) =>
-        RegisterSchemaAsync(subject, schema, normalize: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return RegisterSchemaAsync(subject, schema, normalize: false, cancellationToken);
+    }
 
     public async Task<int> RegisterSchemaAsync(
         string subject,
@@ -618,23 +639,31 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     }
 
     public bool TryGetCachedSchema(int id, out Schema schema)
-        => _schemaByIdCache.TryGetValue(id, out schema!);
+    {
+        return _schemaByIdCache.TryGetValue(id, out schema!);
+    }
 
     public bool TryGetCachedSchema(Guid guid, string? format, out Schema schema)
-        => _schemaByGuidCache.TryGetValue((guid, NormalizeFormat(format)), out schema!);
+    {
+        return _schemaByGuidCache.TryGetValue((guid, NormalizeFormat(format)), out schema!);
+    }
 
     public Task<Schema> GetSchemaAsync(
         int id,
         string subject,
         CancellationToken cancellationToken = default)
-        => GetSchemaAsync(id, subject, format: null, cancellationToken);
+    {
+        return GetSchemaAsync(id, subject, format: null, cancellationToken);
+    }
 
     Task<Schema> IFormattedSchemaRegistryClient.GetSchemaWithFormatAsync(
         int id,
         string subject,
         string format,
-        CancellationToken cancellationToken) =>
-        GetSchemaAsync(id, subject, format, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return GetSchemaAsync(id, subject, format, cancellationToken);
+    }
 
     internal async Task<Schema> GetSchemaAsync(
         int id,
@@ -673,33 +702,41 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     }
 
     public bool TryGetCachedSchema(int id, string subject, out Schema schema)
-        => _schemaBySubjectAndIdCache.TryGetValue((id, subject, null), out schema!);
+    {
+        return _schemaBySubjectAndIdCache.TryGetValue((id, subject, null), out schema!);
+    }
 
     public Task<RegisteredSchema> GetSchemaBySubjectAsync(
         string subject,
         string version = "latest",
-        CancellationToken cancellationToken = default) =>
-        GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas: true, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas: true, cancellationToken);
+    }
 
     public Task<RegisteredSchema> GetSchemaBySubjectAsync(
         string subject,
         string version,
         bool ignoreDeletedSchemas,
         CancellationToken cancellationToken = default)
-        => GetSchemaBySubjectAsync(
+    {
+        return GetSchemaBySubjectAsync(
             subject,
             version,
             ignoreDeletedSchemas,
             format: null,
             cancellationToken);
+    }
 
     Task<RegisteredSchema> IFormattedSchemaRegistryClient.GetSchemaBySubjectWithFormatAsync(
         string subject,
         string version,
         bool ignoreDeletedSchemas,
         string format,
-        CancellationToken cancellationToken) =>
-        GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas, format, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return GetSchemaBySubjectAsync(subject, version, ignoreDeletedSchemas, format, cancellationToken);
+    }
 
     internal async Task<RegisteredSchema> GetSchemaBySubjectAsync(
         string subject,
@@ -814,8 +851,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
     public Task<int> GetOrRegisterSchemaAsync(
         string subject,
         Schema schema,
-        CancellationToken cancellationToken = default) =>
-        GetOrRegisterSchemaAsync(subject, schema, normalize: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetOrRegisterSchemaAsync(subject, schema, normalize: false, cancellationToken);
+    }
 
     public async Task<int> GetOrRegisterSchemaAsync(
         string subject,
@@ -953,8 +992,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
     }
 
-    private static string? NormalizeFormat(string? format) =>
-        string.IsNullOrEmpty(format) ? null : format;
+    private static string? NormalizeFormat(string? format)
+    {
+        return string.IsNullOrEmpty(format) ? null : format;
+    }
 
     private void ClearCachesIfFull()
     {
@@ -1012,8 +1053,10 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         string subject,
         Schema schema,
         string version = "latest",
-        CancellationToken cancellationToken = default) =>
-        IsCompatibleAsync(subject, schema, version, normalize: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return IsCompatibleAsync(subject, schema, version, normalize: false, cancellationToken);
+    }
 
     public async Task<bool> IsCompatibleAsync(
         string subject,
@@ -1226,31 +1269,37 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         return $"config/{Uri.EscapeDataString(subject)}";
     }
 
-    private static string GetCompatibilityWireValue(SchemaCompatibilityLevel level) => level switch
+    private static string GetCompatibilityWireValue(SchemaCompatibilityLevel level)
     {
-        SchemaCompatibilityLevel.None => "NONE",
-        SchemaCompatibilityLevel.Backward => "BACKWARD",
-        SchemaCompatibilityLevel.BackwardTransitive => "BACKWARD_TRANSITIVE",
-        SchemaCompatibilityLevel.Forward => "FORWARD",
-        SchemaCompatibilityLevel.ForwardTransitive => "FORWARD_TRANSITIVE",
-        SchemaCompatibilityLevel.Full => "FULL",
-        SchemaCompatibilityLevel.FullTransitive => "FULL_TRANSITIVE",
-        _ => throw new ArgumentOutOfRangeException(nameof(level), level, "Unknown compatibility level.")
-    };
+        return level switch
+        {
+            SchemaCompatibilityLevel.None => "NONE",
+            SchemaCompatibilityLevel.Backward => "BACKWARD",
+            SchemaCompatibilityLevel.BackwardTransitive => "BACKWARD_TRANSITIVE",
+            SchemaCompatibilityLevel.Forward => "FORWARD",
+            SchemaCompatibilityLevel.ForwardTransitive => "FORWARD_TRANSITIVE",
+            SchemaCompatibilityLevel.Full => "FULL",
+            SchemaCompatibilityLevel.FullTransitive => "FULL_TRANSITIVE",
+            _ => throw new ArgumentOutOfRangeException(nameof(level), level, "Unknown compatibility level.")
+        };
+    }
 
-    private static SchemaCompatibilityLevel ParseCompatibilityLevel(string? compatibility) => compatibility switch
+    private static SchemaCompatibilityLevel ParseCompatibilityLevel(string? compatibility)
     {
-        "NONE" => SchemaCompatibilityLevel.None,
-        "BACKWARD" => SchemaCompatibilityLevel.Backward,
-        "BACKWARD_TRANSITIVE" => SchemaCompatibilityLevel.BackwardTransitive,
-        "FORWARD" => SchemaCompatibilityLevel.Forward,
-        "FORWARD_TRANSITIVE" => SchemaCompatibilityLevel.ForwardTransitive,
-        "FULL" => SchemaCompatibilityLevel.Full,
-        "FULL_TRANSITIVE" => SchemaCompatibilityLevel.FullTransitive,
-        _ => throw new SchemaRegistryException(
-            0,
-            $"Schema Registry returned unknown compatibility level '{compatibility ?? "<null>"}'.")
-    };
+        return compatibility switch
+        {
+            "NONE" => SchemaCompatibilityLevel.None,
+            "BACKWARD" => SchemaCompatibilityLevel.Backward,
+            "BACKWARD_TRANSITIVE" => SchemaCompatibilityLevel.BackwardTransitive,
+            "FORWARD" => SchemaCompatibilityLevel.Forward,
+            "FORWARD_TRANSITIVE" => SchemaCompatibilityLevel.ForwardTransitive,
+            "FULL" => SchemaCompatibilityLevel.Full,
+            "FULL_TRANSITIVE" => SchemaCompatibilityLevel.FullTransitive,
+            _ => throw new SchemaRegistryException(
+                0,
+                $"Schema Registry returned unknown compatibility level '{compatibility ?? "<null>"}'.")
+        };
+    }
 
     public async Task<IReadOnlyList<string>> GetKekNamesAsync(
         bool deleted = false,
@@ -1517,14 +1566,17 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
-    private static RegisterSchemaRequest CreateRegisterSchemaRequest(Schema schema) => new()
+    private static RegisterSchemaRequest CreateRegisterSchemaRequest(Schema schema)
     {
-        Schema = schema.SchemaString,
-        SchemaType = schema.SchemaType == SchemaType.Avro ? null : schema.SchemaType.ToString().ToUpperInvariant(),
-        References = schema.References?.Select(ToReferenceDto).ToList(),
-        Metadata = ToMetadataDto(schema.Metadata),
-        RuleSet = ToRuleSetDto(schema.RuleSet)
-    };
+        return new()
+        {
+            Schema = schema.SchemaString,
+            SchemaType = schema.SchemaType == SchemaType.Avro ? null : schema.SchemaType.ToString().ToUpperInvariant(),
+            References = schema.References?.Select(ToReferenceDto).ToList(),
+            Metadata = ToMetadataDto(schema.Metadata),
+            RuleSet = ToRuleSetDto(schema.RuleSet)
+        };
+    }
 
     private static AssociationCreateOrUpdateRequestDto ToAssociationRequestDto(
         AssociationCreateOrUpdateRequest request,
@@ -1557,18 +1609,21 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         };
     }
 
-    private static Association ToAssociation(AssociationDto association) => new()
+    private static Association ToAssociation(AssociationDto association)
     {
-        Subject = association.Subject,
-        Guid = association.Guid,
-        ResourceName = association.ResourceName,
-        ResourceNamespace = association.ResourceNamespace,
-        ResourceId = association.ResourceId,
-        ResourceType = association.ResourceType,
-        AssociationType = association.AssociationType,
-        Lifecycle = association.Lifecycle,
-        Frozen = association.Frozen
-    };
+        return new()
+        {
+            Subject = association.Subject,
+            Guid = association.Guid,
+            ResourceName = association.ResourceName,
+            ResourceNamespace = association.ResourceNamespace,
+            ResourceId = association.ResourceId,
+            ResourceType = association.ResourceType,
+            AssociationType = association.AssociationType,
+            Lifecycle = association.Lifecycle,
+            Frozen = association.Frozen
+        };
+    }
 
     private static AssociationResponse ToAssociationResponse(AssociationResponseDto response)
     {
@@ -1596,37 +1651,49 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         };
     }
 
-    private static Schema CreateSchema(GetSchemaResponse response) => new()
+    private static Schema CreateSchema(GetSchemaResponse response)
     {
-        SchemaString = response.Schema,
-        SchemaType = ParseSchemaType(response.SchemaType),
-        References = response.References?.Select(ToReference).ToList(),
-        Metadata = ToMetadata(response.Metadata),
-        RuleSet = ToRuleSet(response.RuleSet)
-    };
+        return new()
+        {
+            SchemaString = response.Schema,
+            SchemaType = ParseSchemaType(response.SchemaType),
+            References = response.References?.Select(ToReference).ToList(),
+            Metadata = ToMetadata(response.Metadata),
+            RuleSet = ToRuleSet(response.RuleSet)
+        };
+    }
 
-    private static Schema CreateSchema(GetSubjectVersionResponse response) => new()
+    private static Schema CreateSchema(GetSubjectVersionResponse response)
     {
-        SchemaString = response.Schema,
-        SchemaType = ParseSchemaType(response.SchemaType),
-        References = response.References?.Select(ToReference).ToList(),
-        Metadata = ToMetadata(response.Metadata),
-        RuleSet = ToRuleSet(response.RuleSet)
-    };
+        return new()
+        {
+            SchemaString = response.Schema,
+            SchemaType = ParseSchemaType(response.SchemaType),
+            References = response.References?.Select(ToReference).ToList(),
+            Metadata = ToMetadata(response.Metadata),
+            RuleSet = ToRuleSet(response.RuleSet)
+        };
+    }
 
-    private static SchemaReferenceDto ToReferenceDto(SchemaReference reference) => new()
+    private static SchemaReferenceDto ToReferenceDto(SchemaReference reference)
     {
-        Name = reference.Name,
-        Subject = reference.Subject,
-        Version = reference.Version
-    };
+        return new()
+        {
+            Name = reference.Name,
+            Subject = reference.Subject,
+            Version = reference.Version
+        };
+    }
 
-    private static SchemaReference ToReference(SchemaReferenceDto reference) => new()
+    private static SchemaReference ToReference(SchemaReferenceDto reference)
     {
-        Name = reference.Name,
-        Subject = reference.Subject,
-        Version = reference.Version
-    };
+        return new()
+        {
+            Name = reference.Name,
+            Subject = reference.Subject,
+            Version = reference.Version
+        };
+    }
 
     private static SchemaMetadataDto? ToMetadataDto(SchemaMetadata? metadata)
     {
@@ -1700,90 +1767,110 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         };
     }
 
-    private static IReadOnlyList<SchemaRule>? ToReadOnlyRules(IReadOnlyList<SchemaRuleDto>? rules) =>
-        rules is null
+    private static IReadOnlyList<SchemaRule>? ToReadOnlyRules(IReadOnlyList<SchemaRuleDto>? rules)
+    {
+        return rules is null
             ? null
             : Array.AsReadOnly(rules.Select(ToRule).ToArray());
+    }
 
-    private static SchemaRuleDto ToRuleDto(SchemaRule rule) => new()
+    private static SchemaRuleDto ToRuleDto(SchemaRule rule)
     {
-        Name = rule.Name,
-        Doc = rule.Doc,
-        Kind = FormatRuleKind(rule.Kind),
-        Mode = FormatRuleMode(rule.Mode),
-        Type = rule.Type,
-        Tags = rule.Tags?.ToHashSet(StringComparer.Ordinal),
-        Params = rule.Parameters?.ToDictionary(
-            static kvp => kvp.Key,
-            static kvp => kvp.Value,
-            StringComparer.Ordinal),
-        Expr = rule.Expr,
-        OnSuccess = rule.OnSuccess,
-        OnFailure = rule.OnFailure,
-        Disabled = rule.Disabled
-    };
+        return new()
+        {
+            Name = rule.Name,
+            Doc = rule.Doc,
+            Kind = FormatRuleKind(rule.Kind),
+            Mode = FormatRuleMode(rule.Mode),
+            Type = rule.Type,
+            Tags = rule.Tags?.ToHashSet(StringComparer.Ordinal),
+            Params = rule.Parameters?.ToDictionary(
+                static kvp => kvp.Key,
+                static kvp => kvp.Value,
+                StringComparer.Ordinal),
+            Expr = rule.Expr,
+            OnSuccess = rule.OnSuccess,
+            OnFailure = rule.OnFailure,
+            Disabled = rule.Disabled
+        };
+    }
 
-    private static RegisterKekRequestDto ToRegisterKekRequestDto(RegisterKekRequest request) => new()
+    private static RegisterKekRequestDto ToRegisterKekRequestDto(RegisterKekRequest request)
     {
-        Name = request.Name,
-        KmsType = request.KmsType,
-        KmsKeyId = request.KmsKeyId,
-        KmsProps = request.KmsProps?.ToDictionary(
-            static kvp => kvp.Key,
-            static kvp => kvp.Value,
-            StringComparer.Ordinal),
-        Doc = request.Doc,
-        Shared = request.Shared,
-        Deleted = request.Deleted
-    };
+        return new()
+        {
+            Name = request.Name,
+            KmsType = request.KmsType,
+            KmsKeyId = request.KmsKeyId,
+            KmsProps = request.KmsProps?.ToDictionary(
+                static kvp => kvp.Key,
+                static kvp => kvp.Value,
+                StringComparer.Ordinal),
+            Doc = request.Doc,
+            Shared = request.Shared,
+            Deleted = request.Deleted
+        };
+    }
 
-    private static Kek ToKek(KekDto dto) => new()
+    private static Kek ToKek(KekDto dto)
     {
-        Name = dto.Name ?? string.Empty,
-        KmsType = dto.KmsType ?? string.Empty,
-        KmsKeyId = dto.KmsKeyId ?? string.Empty,
-        KmsProps = dto.KmsProps,
-        Doc = dto.Doc,
-        Shared = dto.Shared,
-        Deleted = dto.Deleted,
-        Timestamp = ReadTimestamp(dto.Ts)
-    };
+        return new()
+        {
+            Name = dto.Name ?? string.Empty,
+            KmsType = dto.KmsType ?? string.Empty,
+            KmsKeyId = dto.KmsKeyId ?? string.Empty,
+            KmsProps = dto.KmsProps,
+            Doc = dto.Doc,
+            Shared = dto.Shared,
+            Deleted = dto.Deleted,
+            Timestamp = ReadTimestamp(dto.Ts)
+        };
+    }
 
-    private static RegisterDekRequestDto ToRegisterDekRequestDto(RegisterDekRequest request) => new()
+    private static RegisterDekRequestDto ToRegisterDekRequestDto(RegisterDekRequest request)
     {
-        Subject = request.Subject,
-        Version = request.Version,
-        Algorithm = FormatDekAlgorithm(request.Algorithm),
-        EncryptedKeyMaterial = request.EncryptedKeyMaterial,
-        Deleted = request.Deleted
-    };
+        return new()
+        {
+            Subject = request.Subject,
+            Version = request.Version,
+            Algorithm = FormatDekAlgorithm(request.Algorithm),
+            EncryptedKeyMaterial = request.EncryptedKeyMaterial,
+            Deleted = request.Deleted
+        };
+    }
 
-    private static Dek ToDek(DekDto dto) => new()
+    private static Dek ToDek(DekDto dto)
     {
-        KekName = dto.KekName ?? string.Empty,
-        Subject = dto.Subject ?? string.Empty,
-        Version = dto.Version,
-        Algorithm = ParseDekAlgorithm(dto.Algorithm),
-        EncryptedKeyMaterial = dto.EncryptedKeyMaterial,
-        KeyMaterial = dto.KeyMaterial,
-        Deleted = dto.Deleted,
-        Timestamp = ReadTimestamp(dto.Ts)
-    };
+        return new()
+        {
+            KekName = dto.KekName ?? string.Empty,
+            Subject = dto.Subject ?? string.Empty,
+            Version = dto.Version,
+            Algorithm = ParseDekAlgorithm(dto.Algorithm),
+            EncryptedKeyMaterial = dto.EncryptedKeyMaterial,
+            KeyMaterial = dto.KeyMaterial,
+            Deleted = dto.Deleted,
+            Timestamp = ReadTimestamp(dto.Ts)
+        };
+    }
 
-    private static SchemaRule ToRule(SchemaRuleDto rule) => new()
+    private static SchemaRule ToRule(SchemaRuleDto rule)
     {
-        Name = rule.Name ?? string.Empty,
-        Doc = rule.Doc,
-        Kind = ParseRuleKind(rule.Kind),
-        Mode = ParseRuleMode(rule.Mode),
-        Type = rule.Type ?? string.Empty,
-        Tags = rule.Tags,
-        Parameters = rule.Params,
-        Expr = rule.Expr,
-        OnSuccess = rule.OnSuccess,
-        OnFailure = rule.OnFailure,
-        Disabled = rule.Disabled
-    };
+        return new()
+        {
+            Name = rule.Name ?? string.Empty,
+            Doc = rule.Doc,
+            Kind = ParseRuleKind(rule.Kind),
+            Mode = ParseRuleMode(rule.Mode),
+            Type = rule.Type ?? string.Empty,
+            Tags = rule.Tags,
+            Parameters = rule.Params,
+            Expr = rule.Expr,
+            OnSuccess = rule.OnSuccess,
+            OnFailure = rule.OnFailure,
+            Disabled = rule.Disabled
+        };
+    }
 
     private static SchemaType ParseSchemaType(string? schemaType)
     {
@@ -1795,56 +1882,75 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         };
     }
 
-    private static string FormatRuleKind(SchemaRuleKind kind) => kind switch
+    private static string FormatRuleKind(SchemaRuleKind kind)
     {
-        SchemaRuleKind.Condition => "CONDITION",
-        _ => "TRANSFORM"
-    };
+        return kind switch
+        {
+            SchemaRuleKind.Condition => "CONDITION",
+            _ => "TRANSFORM"
+        };
+    }
 
     private static SchemaRuleKind ParseRuleKind(string? kind)
-        => string.Equals(kind, "CONDITION", StringComparison.OrdinalIgnoreCase)
+    {
+        return string.Equals(kind, "CONDITION", StringComparison.OrdinalIgnoreCase)
             ? SchemaRuleKind.Condition
             : SchemaRuleKind.Transform;
+    }
 
-    private static string FormatRuleMode(SchemaRuleMode mode) => mode switch
+    private static string FormatRuleMode(SchemaRuleMode mode)
     {
-        SchemaRuleMode.Upgrade => "UPGRADE",
-        SchemaRuleMode.Downgrade => "DOWNGRADE",
-        SchemaRuleMode.UpDown => "UPDOWN",
-        SchemaRuleMode.Read => "READ",
-        SchemaRuleMode.Write => "WRITE",
-        SchemaRuleMode.WriteRead => "WRITEREAD",
-        _ => "WRITE"
-    };
+        return mode switch
+        {
+            SchemaRuleMode.Upgrade => "UPGRADE",
+            SchemaRuleMode.Downgrade => "DOWNGRADE",
+            SchemaRuleMode.UpDown => "UPDOWN",
+            SchemaRuleMode.Read => "READ",
+            SchemaRuleMode.Write => "WRITE",
+            SchemaRuleMode.WriteRead => "WRITEREAD",
+            _ => "WRITE"
+        };
+    }
 
-    private static SchemaRuleMode ParseRuleMode(string? mode) => mode?.ToUpperInvariant() switch
+    private static SchemaRuleMode ParseRuleMode(string? mode)
     {
-        "UPGRADE" => SchemaRuleMode.Upgrade,
-        "DOWNGRADE" => SchemaRuleMode.Downgrade,
-        "UPDOWN" => SchemaRuleMode.UpDown,
-        "READ" => SchemaRuleMode.Read,
-        "WRITEREAD" => SchemaRuleMode.WriteRead,
-        _ => SchemaRuleMode.Write
-    };
+        return mode?.ToUpperInvariant() switch
+        {
+            "UPGRADE" => SchemaRuleMode.Upgrade,
+            "DOWNGRADE" => SchemaRuleMode.Downgrade,
+            "UPDOWN" => SchemaRuleMode.UpDown,
+            "READ" => SchemaRuleMode.Read,
+            "WRITEREAD" => SchemaRuleMode.WriteRead,
+            _ => SchemaRuleMode.Write
+        };
+    }
 
     private static string? FormatDekAlgorithm(DekAlgorithm? algorithm)
-        => algorithm.HasValue ? FormatDekAlgorithm(algorithm.Value) : null;
-
-    private static string FormatDekAlgorithm(DekAlgorithm algorithm) => algorithm switch
     {
-        DekAlgorithm.Aes128Gcm => "AES128_GCM",
-        DekAlgorithm.Aes256Gcm => "AES256_GCM",
-        DekAlgorithm.Aes256Siv => "AES256_SIV",
-        _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Unsupported DEK algorithm.")
-    };
+        return algorithm.HasValue ? FormatDekAlgorithm(algorithm.Value) : null;
+    }
 
-    private static DekAlgorithm ParseDekAlgorithm(string? algorithm) => algorithm?.ToUpperInvariant() switch
+    private static string FormatDekAlgorithm(DekAlgorithm algorithm)
     {
-        "AES128_GCM" => DekAlgorithm.Aes128Gcm,
-        "AES256_GCM" => DekAlgorithm.Aes256Gcm,
-        "AES256_SIV" => DekAlgorithm.Aes256Siv,
-        _ => DekAlgorithm.Unknown
-    };
+        return algorithm switch
+        {
+            DekAlgorithm.Aes128Gcm => "AES128_GCM",
+            DekAlgorithm.Aes256Gcm => "AES256_GCM",
+            DekAlgorithm.Aes256Siv => "AES256_SIV",
+            _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Unsupported DEK algorithm.")
+        };
+    }
+
+    private static DekAlgorithm ParseDekAlgorithm(string? algorithm)
+    {
+        return algorithm?.ToUpperInvariant() switch
+        {
+            "AES128_GCM" => DekAlgorithm.Aes128Gcm,
+            "AES256_GCM" => DekAlgorithm.Aes256Gcm,
+            "AES256_SIV" => DekAlgorithm.Aes256Siv,
+            _ => DekAlgorithm.Unknown
+        };
+    }
 
     private static long? ReadTimestamp(JsonElement? value)
     {

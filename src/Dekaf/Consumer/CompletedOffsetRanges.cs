@@ -75,7 +75,10 @@ internal sealed class OffsetCompletionBatch
         return index;
     }
 
-    internal void PublishRecord() => _publishedRecords++;
+    internal void PublishRecord()
+    {
+        _publishedRecords++;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void InitializeNextChunk(int start)
@@ -90,7 +93,10 @@ internal sealed class OffsetCompletionBatch
         }
     }
 
-    internal CompletedOffsetNode GetCompletionNode(int index) => Nodes![index];
+    internal CompletedOffsetNode GetCompletionNode(int index)
+    {
+        return Nodes![index];
+    }
 
     internal CompletedOffsetNode Allocate(CompletedOffsetNode node, long offset, int epoch)
     {
@@ -130,7 +136,10 @@ internal sealed class OffsetCompletionBatch
         TryReturn();
     }
 
-    internal void AddRange() => _ranges++;
+    internal void AddRange()
+    {
+        _ranges++;
+    }
 
     internal void RemoveRange(CompletedOffsetNode node)
     {
@@ -170,7 +179,10 @@ internal sealed class OffsetCompletionBatch
         ReturnStorage();
     }
 
-    internal void Join(OffsetCompletionPair pair) => _owner = pair;
+    internal void Join(OffsetCompletionPair pair)
+    {
+        _owner = pair;
+    }
 
     internal void Reclaim(CompletedOffsetRanges lane)
     {
@@ -484,8 +496,10 @@ internal sealed class CompletedOffsetRanges
         _reservationState |= FinishedReservationFlag;
     }
 
-    private object GetReservation(int index) =>
-        _reservations![index] ?? _weakReservations![index].Target!;
+    private object GetReservation(int index)
+    {
+        return _reservations![index] ?? _weakReservations![index].Target!;
+    }
 
     // Retire after the processor exits, or when its automatic coordinator takes
     // ownership of progress before processing records. Publishing batches retain
@@ -698,10 +712,15 @@ internal sealed class CompletedOffsetRanges
         return Balance(root);
     }
 
-    private static int Height(CompletedOffsetNode? node) => node is null ? 0 : node.Height;
+    private static int Height(CompletedOffsetNode? node)
+    {
+        return node is null ? 0 : node.Height;
+    }
 
-    private static void UpdateHeight(CompletedOffsetNode node) =>
+    private static void UpdateHeight(CompletedOffsetNode node)
+    {
         node.Height = 1 + Math.Max(Height(node.Left), Height(node.Right));
+    }
 
     private static CompletedOffsetNode Balance(CompletedOffsetNode node)
     {

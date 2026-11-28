@@ -33,12 +33,16 @@ public sealed class ZoneTreeStateStoreEngine : IStateStoreEngine
     } = new();
 
     /// <inheritdoc />
-    public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context) =>
-        new ZoneTreeKeyValueStore(ZoneTreeStore.Open(context));
+    public IKeyValueBytesStore CreateKeyValueStore(StateStoreContext context)
+    {
+        return new ZoneTreeKeyValueStore(ZoneTreeStore.Open(context));
+    }
 
     /// <inheritdoc />
-    public IWindowBytesStore CreateWindowStore(StateStoreContext context) =>
-        new ZoneTreeWindowStore(ZoneTreeStore.Open(context));
+    public IWindowBytesStore CreateWindowStore(StateStoreContext context)
+    {
+        return new ZoneTreeWindowStore(ZoneTreeStore.Open(context));
+    }
 }
 
 /// <summary>
@@ -109,11 +113,20 @@ internal sealed class ZoneTreeStore : IDisposable
     }
 
     /// <summary>Deletes a key. The tree keeps <paramref name="key"/>, so it must not be reused.</summary>
-    public void Delete(Memory<byte> key) => _tree.ForceDelete(in key);
+    public void Delete(Memory<byte> key)
+    {
+        _tree.ForceDelete(in key);
+    }
 
-    public IZoneTreeIterator<Memory<byte>, Memory<byte>> CreateIterator() => _tree.CreateIterator();
+    public IZoneTreeIterator<Memory<byte>, Memory<byte>> CreateIterator()
+    {
+        return _tree.CreateIterator();
+    }
 
-    public static ReadOnlyMemory<byte> ValueOf(Memory<byte> stored) => stored[1..];
+    public static ReadOnlyMemory<byte> ValueOf(Memory<byte> stored)
+    {
+        return stored[1..];
+    }
 
     public void Dispose()
     {
@@ -134,7 +147,10 @@ internal sealed class ZoneTreeKeyValueStore(ZoneTreeStore store) : IKeyValueByte
         return store.TryGet(lookup, out value);
     }
 
-    public void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value) => store.Put(key.ToArray(), value);
+    public void Put(ReadOnlySpan<byte> key, ReadOnlySpan<byte> value)
+    {
+        store.Put(key.ToArray(), value);
+    }
 
     public bool Delete(ReadOnlySpan<byte> key)
     {
@@ -147,7 +163,10 @@ internal sealed class ZoneTreeKeyValueStore(ZoneTreeStore store) : IKeyValueByte
         return existed;
     }
 
-    public void Dispose() => store.Dispose();
+    public void Dispose()
+    {
+        store.Dispose();
+    }
 }
 
 /// <summary>
@@ -244,7 +263,10 @@ internal sealed class ZoneTreeWindowStore : IWindowBytesStore
         }
     }
 
-    public void Dispose() => _store.Dispose();
+    public void Dispose()
+    {
+        _store.Dispose();
+    }
 
     private static Memory<byte> Compose(ReadOnlySpan<byte> key, long windowStart)
     {

@@ -71,7 +71,10 @@ public sealed class ClientQuotaFilter
     /// <summary>
     /// Creates a filter that matches all client quota entities.
     /// </summary>
-    public static ClientQuotaFilter All() => new() { Components = [] };
+    public static ClientQuotaFilter All()
+    {
+        return new() { Components = [] };
+    }
 }
 
 /// <summary>
@@ -106,20 +109,26 @@ public sealed class ClientQuotaFilterComponent
     /// <summary>
     /// Creates an exact entity-name match.
     /// </summary>
-    public static ClientQuotaFilterComponent Exact(ClientQuotaEntityType entityType, string name) =>
-        new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Exact, Match = name };
+    public static ClientQuotaFilterComponent Exact(ClientQuotaEntityType entityType, string name)
+    {
+        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Exact, Match = name };
+    }
 
     /// <summary>
     /// Creates a default-entity match.
     /// </summary>
-    public static ClientQuotaFilterComponent Default(ClientQuotaEntityType entityType) =>
-        new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Default };
+    public static ClientQuotaFilterComponent Default(ClientQuotaEntityType entityType)
+    {
+        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.Default };
+    }
 
     /// <summary>
     /// Creates a match for any specified entity name.
     /// </summary>
-    public static ClientQuotaFilterComponent AnySpecified(ClientQuotaEntityType entityType) =>
-        new() { EntityType = entityType, MatchType = ClientQuotaMatchType.AnySpecified };
+    public static ClientQuotaFilterComponent AnySpecified(ClientQuotaEntityType entityType)
+    {
+        return new() { EntityType = entityType, MatchType = ClientQuotaMatchType.AnySpecified };
+    }
 
     /// <summary>
     /// Validates this filter component before sending it to Kafka.
@@ -172,20 +181,26 @@ public sealed class ClientQuotaEntityComponent
     /// <summary>
     /// Creates a user entity component.
     /// </summary>
-    public static ClientQuotaEntityComponent User(string? name) =>
-        new() { EntityType = ClientQuotaEntityType.User, Name = name };
+    public static ClientQuotaEntityComponent User(string? name)
+    {
+        return new() { EntityType = ClientQuotaEntityType.User, Name = name };
+    }
 
     /// <summary>
     /// Creates a client-id entity component.
     /// </summary>
-    public static ClientQuotaEntityComponent ClientId(string? name) =>
-        new() { EntityType = ClientQuotaEntityType.ClientId, Name = name };
+    public static ClientQuotaEntityComponent ClientId(string? name)
+    {
+        return new() { EntityType = ClientQuotaEntityType.ClientId, Name = name };
+    }
 
     /// <summary>
     /// Creates an IP entity component.
     /// </summary>
-    public static ClientQuotaEntityComponent Ip(string? name) =>
-        new() { EntityType = ClientQuotaEntityType.Ip, Name = name };
+    public static ClientQuotaEntityComponent Ip(string? name)
+    {
+        return new() { EntityType = ClientQuotaEntityType.Ip, Name = name };
+    }
 }
 
 /// <summary>
@@ -204,26 +219,34 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
     /// <summary>
     /// Creates a user quota entity.
     /// </summary>
-    public static ClientQuotaEntity ForUser(string? user) =>
-        For(ClientQuotaEntityComponent.User(user));
+    public static ClientQuotaEntity ForUser(string? user)
+    {
+        return For(ClientQuotaEntityComponent.User(user));
+    }
 
     /// <summary>
     /// Creates a client-id quota entity.
     /// </summary>
-    public static ClientQuotaEntity ForClientId(string? clientId) =>
-        For(ClientQuotaEntityComponent.ClientId(clientId));
+    public static ClientQuotaEntity ForClientId(string? clientId)
+    {
+        return For(ClientQuotaEntityComponent.ClientId(clientId));
+    }
 
     /// <summary>
     /// Creates an IP quota entity.
     /// </summary>
-    public static ClientQuotaEntity ForIp(string? ip) =>
-        For(ClientQuotaEntityComponent.Ip(ip));
+    public static ClientQuotaEntity ForIp(string? ip)
+    {
+        return For(ClientQuotaEntityComponent.Ip(ip));
+    }
 
     /// <summary>
     /// Creates a quota entity from one or more components.
     /// </summary>
-    public static ClientQuotaEntity For(params ClientQuotaEntityComponent[] components) =>
-        new() { Components = components.ToList() };
+    public static ClientQuotaEntity For(params ClientQuotaEntityComponent[] components)
+    {
+        return new() { Components = components.ToList() };
+    }
 
     public bool Equals(ClientQuotaEntity? other)
     {
@@ -300,10 +323,15 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
         return true;
     }
 
-    private static bool ComponentEquals(ClientQuotaEntityComponent left, ClientQuotaEntityComponent right) =>
-        left.EntityType == right.EntityType && string.Equals(left.Name, right.Name, StringComparison.Ordinal);
+    private static bool ComponentEquals(ClientQuotaEntityComponent left, ClientQuotaEntityComponent right)
+    {
+        return left.EntityType == right.EntityType && string.Equals(left.Name, right.Name, StringComparison.Ordinal);
+    }
 
-    public override bool Equals(object? obj) => Equals(obj as ClientQuotaEntity);
+    public override bool Equals(object? obj)
+    {
+        return Equals(obj as ClientQuotaEntity);
+    }
 
     public override int GetHashCode()
     {
@@ -318,8 +346,10 @@ public sealed class ClientQuotaEntity : IEquatable<ClientQuotaEntity>
         return hash;
     }
 
-    public override string ToString() =>
-        string.Join(",", Components.Select(c => $"{c.EntityType}:{c.Name ?? "<default>"}"));
+    public override string ToString()
+    {
+        return string.Join(",", Components.Select(c => $"{c.EntityType}:{c.Name ?? "<default>"}"));
+    }
 }
 
 /// <summary>
@@ -354,14 +384,18 @@ public sealed class ClientQuotaOperation
     /// <summary>
     /// Creates a set operation.
     /// </summary>
-    public static ClientQuotaOperation Set(string key, double value) =>
-        new() { Key = key, Value = value };
+    public static ClientQuotaOperation Set(string key, double value)
+    {
+        return new() { Key = key, Value = value };
+    }
 
     /// <summary>
     /// Creates a remove operation.
     /// </summary>
-    public static ClientQuotaOperation RemoveValue(string key) =>
-        new() { Key = key, Remove = true };
+    public static ClientQuotaOperation RemoveValue(string key)
+    {
+        return new() { Key = key, Remove = true };
+    }
 }
 
 /// <summary>
@@ -388,14 +422,18 @@ public sealed class ClientQuotaAlteration
     /// <summary>
     /// Creates an alteration that sets one quota key.
     /// </summary>
-    public static ClientQuotaAlteration Set(ClientQuotaEntity entity, string key, double value) =>
-        new() { Entity = entity, Operations = [ClientQuotaOperation.Set(key, value)] };
+    public static ClientQuotaAlteration Set(ClientQuotaEntity entity, string key, double value)
+    {
+        return new() { Entity = entity, Operations = [ClientQuotaOperation.Set(key, value)] };
+    }
 
     /// <summary>
     /// Creates an alteration that removes one quota key.
     /// </summary>
-    public static ClientQuotaAlteration Remove(ClientQuotaEntity entity, string key) =>
-        new() { Entity = entity, Operations = [ClientQuotaOperation.RemoveValue(key)] };
+    public static ClientQuotaAlteration Remove(ClientQuotaEntity entity, string key)
+    {
+        return new() { Entity = entity, Operations = [ClientQuotaOperation.RemoveValue(key)] };
+    }
 
     /// <summary>
     /// Validates this alteration before sending it to Kafka.
@@ -466,21 +504,27 @@ public sealed class AlterClientQuotasOptions
 
 internal static class ClientQuotaEntityTypeNames
 {
-    public static string ToProtocolName(ClientQuotaEntityType entityType) => entityType switch
+    public static string ToProtocolName(ClientQuotaEntityType entityType)
     {
-        ClientQuotaEntityType.User => "user",
-        ClientQuotaEntityType.ClientId => "client-id",
-        ClientQuotaEntityType.Ip => "ip",
-        ClientQuotaEntityType.Unknown => throw new KafkaException(
-            "Unknown client quota entity types cannot be sent to Kafka because the original protocol name is not available."),
-        _ => throw new ArgumentOutOfRangeException(nameof(entityType), entityType, "Unsupported client quota entity type.")
-    };
+        return entityType switch
+        {
+            ClientQuotaEntityType.User => "user",
+            ClientQuotaEntityType.ClientId => "client-id",
+            ClientQuotaEntityType.Ip => "ip",
+            ClientQuotaEntityType.Unknown => throw new KafkaException(
+                "Unknown client quota entity types cannot be sent to Kafka because the original protocol name is not available."),
+            _ => throw new ArgumentOutOfRangeException(nameof(entityType), entityType, "Unsupported client quota entity type.")
+        };
+    }
 
-    public static ClientQuotaEntityType FromProtocolName(string entityType) => entityType switch
+    public static ClientQuotaEntityType FromProtocolName(string entityType)
     {
-        "user" => ClientQuotaEntityType.User,
-        "client-id" => ClientQuotaEntityType.ClientId,
-        "ip" => ClientQuotaEntityType.Ip,
-        _ => ClientQuotaEntityType.Unknown
-    };
+        return entityType switch
+        {
+            "user" => ClientQuotaEntityType.User,
+            "client-id" => ClientQuotaEntityType.ClientId,
+            "ip" => ClientQuotaEntityType.Ip,
+            _ => ClientQuotaEntityType.Unknown
+        };
+    }
 }

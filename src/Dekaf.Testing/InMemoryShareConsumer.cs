@@ -400,7 +400,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     }
 
     public ValueTask CommitAsync(CancellationToken cancellationToken = default)
-        => CommitAsync(allowDisposed: false, cancellationToken);
+    {
+        return CommitAsync(allowDisposed: false, cancellationToken);
+    }
 
     private ValueTask CommitAsync(bool allowDisposed, CancellationToken cancellationToken)
     {
@@ -861,13 +863,15 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool HasPotentialFault(KafkaFaultOperation operation, TopicPartition partition) =>
-        _cluster.FaultPlan is not KafkaFaultPlan indexedPlan ||
+    private bool HasPotentialFault(KafkaFaultOperation operation, TopicPartition partition)
+    {
+        return _cluster.FaultPlan is not KafkaFaultPlan indexedPlan ||
         indexedPlan.HasPotentialShareMatch(
             operation,
             partition.Topic,
             partition.Partition,
             _options.GroupId);
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool RefreshShareFaultIndex(KafkaFaultPlan faultPlan, KafkaFaultOperation operation)
@@ -973,12 +977,14 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
     /// </summary>
     private void ReleaseAcquiredRecord(
         InMemoryRecord record,
-        ShareGroupMemberRegistration registration) =>
+        ShareGroupMemberRegistration registration)
+    {
         _cluster.ReleaseShareRecords(
             _options.GroupId,
             _memberId,
             registration,
             [record]);
+    }
 
     private ShareConsumeResult<TKey, TValue>? RegisterPending(
         TopicPartition partition,
@@ -1105,9 +1111,11 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         };
     }
 
-    private bool IsCurrentRecord(PendingShareRecord record) =>
-        _registration is { } registration &&
+    private bool IsCurrentRecord(PendingShareRecord record)
+    {
+        return _registration is { } registration &&
         _cluster.IsCurrentShareRecord(_options.GroupId, registration, record.Record);
+    }
 
     private void RemoveInvalidPendingUnderLock()
     {
@@ -1233,8 +1241,9 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
         Headers? headers,
         bool isNull,
         ReadOnlyMemory<byte> keyData = default,
-        bool isKeyNull = false) =>
-        new()
+        bool isKeyNull = false)
+    {
+        return new()
         {
             Topic = topic,
             Component = component,
@@ -1242,6 +1251,7 @@ public sealed class InMemoryShareConsumer<TKey, TValue> : IKafkaShareConsumer<TK
             KeyData = SerializationContext.NormalizeKeyData(keyData, isKeyNull),
             IsNull = isNull
         };
+    }
 
     private void ThrowIfDisposed()
     {

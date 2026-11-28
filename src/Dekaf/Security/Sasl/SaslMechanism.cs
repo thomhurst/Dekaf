@@ -54,14 +54,17 @@ public static class SaslMechanismExtensions
     /// <summary>
     /// Gets the Kafka protocol mechanism name.
     /// </summary>
-    public static string ToProtocolName(this SaslMechanism mechanism) => mechanism switch
+    public static string ToProtocolName(this SaslMechanism mechanism)
     {
-        SaslMechanism.Plain => "PLAIN",
-        SaslMechanism.ScramSha256 => "SCRAM-SHA-256",
-        SaslMechanism.ScramSha512 => "SCRAM-SHA-512",
-        SaslMechanism.Gssapi => "GSSAPI",
-        SaslMechanism.OAuthBearer => "OAUTHBEARER",
-        SaslMechanism.AwsMskIam => "AWS_MSK_IAM",
-        _ => throw new ArgumentOutOfRangeException(nameof(mechanism), mechanism, "Unsupported SASL mechanism")
-    };
+        return mechanism switch
+        {
+            SaslMechanism.Plain => "PLAIN",
+            SaslMechanism.ScramSha256 => "SCRAM-SHA-256",
+            SaslMechanism.ScramSha512 => "SCRAM-SHA-512",
+            SaslMechanism.Gssapi => "GSSAPI",
+            SaslMechanism.OAuthBearer => "OAUTHBEARER",
+            SaslMechanism.AwsMskIam => "AWS_MSK_IAM",
+            _ => throw new ArgumentOutOfRangeException(nameof(mechanism), mechanism, "Unsupported SASL mechanism")
+        };
+    }
 }

@@ -11,8 +11,10 @@ public sealed partial class InMemoryAdminClient : IGroupListingAdminClient
 
     public ValueTask<IReadOnlyList<GroupListing>> ListGroupsAsync(
         ListGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, options?.Types, options?.ProtocolTypes, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, options?.Types, options?.ProtocolTypes, cancellationToken);
+    }
 
     private async ValueTask<IReadOnlyList<GroupListing>> ListGroupsCoreAsync(
         IReadOnlyList<string>? states, IReadOnlyList<string>? types, IReadOnlyList<string>? protocols,

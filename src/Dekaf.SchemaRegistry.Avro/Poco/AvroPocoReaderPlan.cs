@@ -37,7 +37,10 @@ public sealed class AvroPocoReaderPlan
     }
 
     /// <summary>Gets the cached operation for a writer field.</summary>
-    public AvroPocoReadOperation GetOperation(int writerFieldIndex) => Operations[writerFieldIndex];
+    public AvroPocoReadOperation GetOperation(int writerFieldIndex)
+    {
+        return Operations[writerFieldIndex];
+    }
 }
 
 /// <summary>One cached writer-field decoding operation.</summary>

@@ -19,8 +19,10 @@ internal static class InMemorySerdeResolver
     /// where the argument arrives as a nullable parameter and would otherwise lose its name.
     /// </summary>
     public static T Required<T>(T? value, string paramName)
-        where T : class =>
-        value ?? throw new ArgumentNullException(paramName);
+        where T : class
+    {
+        return value ?? throw new ArgumentNullException(paramName);
+    }
 
     private static ISerde<T> Serde<T>()
     {

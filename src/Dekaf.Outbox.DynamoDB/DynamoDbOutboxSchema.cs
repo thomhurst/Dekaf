@@ -85,42 +85,67 @@ internal sealed class DynamoDbOutboxSchema
         get;
     }
 
-    public string MessagePartition(int bucket) =>
-        _messagePartitionPrefix + bucket.ToString(CultureInfo.InvariantCulture);
+    public string MessagePartition(int bucket)
+    {
+        return _messagePartitionPrefix + bucket.ToString(CultureInfo.InvariantCulture);
+    }
 
     /// <summary>Fixed width, so the string order of sort keys is the numeric order.</summary>
-    public static string MessageSortKey(long sequence) => sequence.ToString("D19", CultureInfo.InvariantCulture);
-
-    public static string LeaseSortKey(int bucket) =>
-        LeaseSortKeyPrefix + bucket.ToString("D10", CultureInfo.InvariantCulture);
-
-    public static string RelaySortKey(string relayId) => RelaySortKeyPrefix + relayId;
-
-    public Dictionary<string, AttributeValue> MessageKey(int bucket, long sequence) =>
-        ItemKey(MessagePartition(bucket), MessageSortKey(sequence));
-
-    public Dictionary<string, AttributeValue> SequenceKey(int bucket) =>
-        ItemKey(_sequencePartitionPrefix + bucket.ToString(CultureInfo.InvariantCulture), SequenceSortKey);
-
-    public Dictionary<string, AttributeValue> LeaseKey(int bucket) =>
-        ItemKey(CoordinationPartition, LeaseSortKey(bucket));
-
-    public Dictionary<string, AttributeValue> RelayKey(string relayId) =>
-        ItemKey(CoordinationPartition, RelaySortKey(relayId));
-
-    public Dictionary<string, AttributeValue> ItemKey(string partitionKey, string sortKey) => new(2)
+    public static string MessageSortKey(long sequence)
     {
-        [PartitionKeyName] = new AttributeValue { S = partitionKey },
-        [SortKeyName] = new AttributeValue { S = sortKey }
-    };
+        return sequence.ToString("D19", CultureInfo.InvariantCulture);
+    }
 
-    public static AttributeValue Number(long value) =>
-        new() { N = value.ToString(CultureInfo.InvariantCulture) };
+    public static string LeaseSortKey(int bucket)
+    {
+        return LeaseSortKeyPrefix + bucket.ToString("D10", CultureInfo.InvariantCulture);
+    }
 
-    public static long ReadNumber(Dictionary<string, AttributeValue> item, string attribute) =>
-        TryReadNumber(item, attribute, out var value)
+    public static string RelaySortKey(string relayId)
+    {
+        return RelaySortKeyPrefix + relayId;
+    }
+
+    public Dictionary<string, AttributeValue> MessageKey(int bucket, long sequence)
+    {
+        return ItemKey(MessagePartition(bucket), MessageSortKey(sequence));
+    }
+
+    public Dictionary<string, AttributeValue> SequenceKey(int bucket)
+    {
+        return ItemKey(_sequencePartitionPrefix + bucket.ToString(CultureInfo.InvariantCulture), SequenceSortKey);
+    }
+
+    public Dictionary<string, AttributeValue> LeaseKey(int bucket)
+    {
+        return ItemKey(CoordinationPartition, LeaseSortKey(bucket));
+    }
+
+    public Dictionary<string, AttributeValue> RelayKey(string relayId)
+    {
+        return ItemKey(CoordinationPartition, RelaySortKey(relayId));
+    }
+
+    public Dictionary<string, AttributeValue> ItemKey(string partitionKey, string sortKey)
+    {
+        return new(2)
+        {
+            [PartitionKeyName] = new AttributeValue { S = partitionKey },
+            [SortKeyName] = new AttributeValue { S = sortKey }
+        };
+    }
+
+    public static AttributeValue Number(long value)
+    {
+        return new() { N = value.ToString(CultureInfo.InvariantCulture) };
+    }
+
+    public static long ReadNumber(Dictionary<string, AttributeValue> item, string attribute)
+    {
+        return TryReadNumber(item, attribute, out var value)
             ? value
             : throw new InvalidOperationException($"The outbox item has no numeric '{attribute}' attribute.");
+    }
 
     public static bool TryReadNumber(Dictionary<string, AttributeValue> item, string attribute, out long value)
     {
@@ -204,8 +229,13 @@ internal sealed class DynamoDbOutboxSchema
         }
     }
 
-    private static AttributeValue Binary(byte[] bytes) => new() { B = new MemoryStream(bytes, writable: false) };
+    private static AttributeValue Binary(byte[] bytes)
+    {
+        return new() { B = new MemoryStream(bytes, writable: false) };
+    }
 
-    private static byte[]? ReadBinary(Dictionary<string, AttributeValue> item, string attribute) =>
-        item.TryGetValue(attribute, out var value) && value.B is { } stream ? stream.ToArray() : null;
+    private static byte[]? ReadBinary(Dictionary<string, AttributeValue> item, string attribute)
+    {
+        return item.TryGetValue(attribute, out var value) && value.B is { } stream ? stream.ToArray() : null;
+    }
 }

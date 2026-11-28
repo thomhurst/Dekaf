@@ -37,13 +37,17 @@ public static class AdminClientDetailedShareGroupOffsetExtensions
 {
     public static ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> AlterShareGroupOffsetsDetailedAsync(
         this IAdminClient adminClient, string groupId, IEnumerable<ShareGroupOffsetAlteration> offsets,
-        ShareGroupOffsetMutationOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterShareGroupOffsetsDetailedAsync(groupId, offsets, options, cancellationToken);
+        ShareGroupOffsetMutationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterShareGroupOffsetsDetailedAsync(groupId, offsets, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> DeleteShareGroupOffsetsDetailedAsync(
         this IAdminClient adminClient, string groupId, IEnumerable<string> topics,
-        ShareGroupOffsetMutationOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteShareGroupOffsetsDetailedAsync(groupId, topics, options, cancellationToken);
+        ShareGroupOffsetMutationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteShareGroupOffsetsDetailedAsync(groupId, topics, options, cancellationToken);
+    }
 
     private static IDetailedShareGroupOffsetAdminClient GetCapability(IAdminClient adminClient)
     {

@@ -275,6 +275,8 @@ public sealed partial class AdminClient : IClassicGroupDescriptionAdminClient
         };
     }
 
-    internal static ClassicGroupDescriptionResult ClassicGroupError(string groupId, ErrorCode code, string? message = null) =>
-        new() { GroupId = groupId, ErrorCode = code, ErrorMessage = message };
+    internal static ClassicGroupDescriptionResult ClassicGroupError(string groupId, ErrorCode code, string? message = null)
+    {
+        return new() { GroupId = groupId, ErrorCode = code, ErrorMessage = message };
+    }
 }

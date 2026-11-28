@@ -26,25 +26,29 @@ internal static class AvroSchemaReferenceResolver
     internal static Task<AvroSchemaNames> ResolveAsync(
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
-        CancellationToken cancellationToken) =>
-        ResolveAsync(
+        CancellationToken cancellationToken)
+    {
+        return ResolveAsync(
             schemaRegistry,
             schema,
             new AvroSchemaNames(),
             static (json, names) => _ = AvroSchema.Parse(json, names),
             cancellationToken);
+    }
 
     /// <summary>Resolves references into the System.Text.Json schema model used by generated POCO preparation.</summary>
     internal static Task<AvroWriterSchemaNames> ResolveWriterSchemaNamesAsync(
         ISchemaRegistryClient schemaRegistry,
         RegistrySchema schema,
-        CancellationToken cancellationToken) =>
-        ResolveAsync(
+        CancellationToken cancellationToken)
+    {
+        return ResolveAsync(
             schemaRegistry,
             schema,
             new AvroWriterSchemaNames(),
             static (json, names) => _ = AvroWriterSchema.Parse(json, names),
             cancellationToken);
+    }
 
     private static async Task<TNames> ResolveAsync<TNames>(
         ISchemaRegistryClient schemaRegistry,

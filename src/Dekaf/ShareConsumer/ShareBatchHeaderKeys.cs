@@ -55,8 +55,17 @@ internal sealed class ShareBatchHeaderKeys
         private readonly ReadOnlyMemory<byte> _bytes = bytes;
         private readonly int _hashCode = unchecked((int)hash);
 
-        public bool Equals(HashedName other) => _bytes.Span.SequenceEqual(other._bytes.Span);
-        public override bool Equals(object? obj) => obj is HashedName other && Equals(other);
-        public override int GetHashCode() => _hashCode;
+        public bool Equals(HashedName other)
+        {
+            return _bytes.Span.SequenceEqual(other._bytes.Span);
+        }
+        public override bool Equals(object? obj)
+        {
+            return obj is HashedName other && Equals(other);
+        }
+        public override int GetHashCode()
+        {
+            return _hashCode;
+        }
     }
 }

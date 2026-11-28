@@ -55,11 +55,17 @@ public ref struct AvroValueWriter
 
     /// <summary>Writes an Avro int.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteInt32(int value) => WriteInt64(value);
+    public void WriteInt32(int value)
+    {
+        WriteInt64(value);
+    }
 
     /// <summary>Tries to write an Avro int.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryWriteInt32(int value) => TryWriteInt64(value);
+    public bool TryWriteInt32(int value)
+    {
+        return TryWriteInt64(value);
+    }
 
     /// <summary>Writes an Avro long.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -209,11 +215,17 @@ public ref struct AvroValueWriter
 
     /// <summary>Writes an enum or union branch index.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteIndex(int value) => WriteInt32(value);
+    public void WriteIndex(int value)
+    {
+        WriteInt32(value);
+    }
 
     /// <summary>Tries to write an enum or union branch index.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryWriteIndex(int value) => TryWriteInt32(value);
+    public bool TryWriteIndex(int value)
+    {
+        return TryWriteInt32(value);
+    }
 
     /// <summary>Starts a single-block array or map.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -241,7 +253,10 @@ public ref struct AvroValueWriter
 
     /// <summary>Ends an array or map.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteBlockEnd() => WriteInt64(0);
+    public void WriteBlockEnd()
+    {
+        WriteInt64(0);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool Ensure(int required)

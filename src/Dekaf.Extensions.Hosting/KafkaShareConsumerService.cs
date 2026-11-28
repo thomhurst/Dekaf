@@ -107,7 +107,9 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     /// </summary>
     protected virtual ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
         ShareMessageFailureContext<TKey, TValue> context, CancellationToken cancellationToken)
-        => new(MessageFailureDisposition.Redeliver);
+    {
+        return new(MessageFailureDisposition.Redeliver);
+    }
 
     /// <summary>Observes a failed durable retry-topic write.</summary>
     protected virtual ValueTask OnRetryTopicRoutingFailedAsync(Exception exception, ShareConsumeResult<TKey, TValue> result, CancellationToken cancellationToken)
@@ -521,14 +523,18 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
         }
     }
 
-    private bool IsRenewing(TopicPartition topicPartition) =>
-        _renewingRecord is { } renewing && renewing.Partition == topicPartition.Partition &&
+    private bool IsRenewing(TopicPartition topicPartition)
+    {
+        return _renewingRecord is { } renewing && renewing.Partition == topicPartition.Partition &&
         string.Equals(renewing.Topic, topicPartition.Topic, StringComparison.Ordinal);
+    }
 
-    private bool IsAcquisitionLockExpired() =>
-        _acquisitionLost ||
+    private bool IsAcquisitionLockExpired()
+    {
+        return _acquisitionLost ||
         _consumer.AcquisitionLockTimeoutMs is > 0 and var timeout &&
         Stopwatch.GetElapsedTime(_lastRenewal).TotalMilliseconds >= timeout;
+    }
 
     private void AbandonExpiredAcquisition(ShareConsumeResult<TKey, TValue> record)
     {
@@ -551,9 +557,11 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     // INVALID_RECORD_STATE: the broker no longer holds the acquisition for this member, usually
     // because its lock expired. CommitAsync reports a partition failure as the inner exception.
-    private static bool IsStaleAcquisitionFailure(Exception exception) =>
-        exception is KafkaException { ErrorCode: ErrorCode.InvalidRecordState } or
+    private static bool IsStaleAcquisitionFailure(Exception exception)
+    {
+        return exception is KafkaException { ErrorCode: ErrorCode.InvalidRecordState } or
             KafkaException { ErrorCode: null, InnerException: KafkaException { ErrorCode: ErrorCode.InvalidRecordState } };
+    }
 
     // A failure no acknowledgement decision is lost to. The consumer keeps the acknowledgements of a
     // transient failure pending and resends them. Once the member or share session that acquired the

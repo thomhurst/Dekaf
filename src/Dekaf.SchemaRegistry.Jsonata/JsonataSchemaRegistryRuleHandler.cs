@@ -35,18 +35,27 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
     /// <inheritdoc />
     public ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleHandlerContext context) => Transform(payload, context, out _);
+        SchemaRegistryRuleHandlerContext context)
+    {
+        return Transform(payload, context, out _);
+    }
 
     /// <inheritdoc />
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleHandlerContext context) => Transform(payload, context, out _);
+        SchemaRegistryRuleHandlerContext context)
+    {
+        return Transform(payload, context, out _);
+    }
 
     /// <inheritdoc />
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
         SchemaRegistryRuleHandlerContext context,
-        out bool payloadChanged) => Transform(payload, context, out payloadChanged);
+        out bool payloadChanged)
+    {
+        return Transform(payload, context, out payloadChanged);
+    }
 
     private ReadOnlyMemory<byte> Transform(
         ReadOnlyMemory<byte> payload,
@@ -171,11 +180,15 @@ public sealed class JsonataSchemaRegistryRuleHandler : ISchemaRegistryRuleTransf
     private static SchemaRegistryRuleException Failure(
         SchemaRule rule,
         string reason,
-        Exception exception) =>
-        new($"JSONata rule '{rule.Name}' {reason}.", exception);
+        Exception exception)
+    {
+        return new($"JSONata rule '{rule.Name}' {reason}.", exception);
+    }
 
-    private static string FormatType(JTokenType type) =>
-        type.ToString().ToLowerInvariant();
+    private static string FormatType(JTokenType type)
+    {
+        return type.ToString().ToLowerInvariant();
+    }
 
     private sealed record CompiledRule(JsonataQuery Query, bool PreservesPayloadRepresentation);
 }

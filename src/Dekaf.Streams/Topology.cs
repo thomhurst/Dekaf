@@ -68,10 +68,16 @@ public sealed class Topology
     }
 
     /// <summary>Whether <paramref name="topic"/> is an internal repartition topic of this topology.</summary>
-    internal bool IsRepartitionTopic(string topic) => _repartitionTopics.Contains(topic);
+    internal bool IsRepartitionTopic(string topic)
+    {
+        return _repartitionTopics.Contains(topic);
+    }
 
     /// <summary>Returns the index of the subtopology that reads <paramref name="topic"/>, or -1.</summary>
-    internal int SubtopologyOfSourceTopic(string topic) => _subtopologyBySourceTopic.GetValueOrDefault(topic, -1);
+    internal int SubtopologyOfSourceTopic(string topic)
+    {
+        return _subtopologyBySourceTopic.GetValueOrDefault(topic, -1);
+    }
 
     /// <summary>
     /// Returns the topology in the form a streams group member sends to the coordinator when it joins,
@@ -367,27 +373,36 @@ public sealed class Topology
 
     // Partition count and replication factor stay unset: the coordinator derives the count from the
     // source topics and uses the broker's default replication factor.
-    private static StreamsGroupTopicInfo ChangelogTopic(string name, long windowRetentionMs) => new()
+    private static StreamsGroupTopicInfo ChangelogTopic(string name, long windowRetentionMs)
     {
-        Name = name,
-        TopicConfigs = windowRetentionMs == 0
-            ? [Config("cleanup.policy", "compact")]
-            :
-            [
-                Config("cleanup.policy", "compact,delete"),
+        return new()
+        {
+            Name = name,
+            TopicConfigs = windowRetentionMs == 0
+                ? [Config("cleanup.policy", "compact")]
+                :
+                [
+                    Config("cleanup.policy", "compact,delete"),
                 Config("retention.ms", (windowRetentionMs + WindowChangelogAdditionalRetentionMs)
                     .ToString(System.Globalization.CultureInfo.InvariantCulture))
-            ]
-    };
+                ]
+        };
+    }
 
     // Repartition records are deleted once consumed, never by age.
-    private static StreamsGroupTopicInfo RepartitionTopic(string name) => new()
+    private static StreamsGroupTopicInfo RepartitionTopic(string name)
     {
-        Name = name,
-        TopicConfigs = [Config("cleanup.policy", "delete"), Config("retention.ms", "-1")]
-    };
+        return new()
+        {
+            Name = name,
+            TopicConfigs = [Config("cleanup.policy", "delete"), Config("retention.ms", "-1")]
+        };
+    }
 
-    private static StreamsGroupKeyValue Config(string key, string value) => new() { Key = key, Value = value };
+    private static StreamsGroupKeyValue Config(string key, string value)
+    {
+        return new() { Key = key, Value = value };
+    }
 }
 
 /// <summary>The topics and stores of one subtopology.</summary>

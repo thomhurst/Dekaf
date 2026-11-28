@@ -433,8 +433,10 @@ public sealed class ProtobufSchemaRegistrySerializer<
     }
 
     private static SerializerPreparationAdmission ToAdmission(
-        in ResolvedSchemaContext context) =>
-        new(context.Subject, context.SchemaId, context.Schema, context.SchemaGuidFrame);
+        in ResolvedSchemaContext context)
+    {
+        return new(context.Subject, context.SchemaId, context.Schema, context.SchemaGuidFrame);
+    }
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheEntry GetSchemaForContext(string topic, bool isKey)
     {
@@ -587,8 +589,9 @@ public sealed class ProtobufSchemaRegistrySerializer<
         string subject,
         string topic,
         bool isKey,
-        CancellationToken cancellationToken) =>
-        _schemaResolutionCache.ResolveAsync(
+        CancellationToken cancellationToken)
+    {
+        return _schemaResolutionCache.ResolveAsync(
             subject,
             _resolutionIdentitySchema,
             GetSchemaResolutionScope(topic, isKey),
@@ -598,13 +601,15 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 state.Topic,
                 state.IsKey),
             cancellationToken);
+    }
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheValue ResolveSchemaShared(
         string subject,
         string topic,
         bool isKey,
-        TimeSpan timeout) =>
-        _schemaResolutionCache.Resolve(
+        TimeSpan timeout)
+    {
+        return _schemaResolutionCache.Resolve(
             subject,
             _resolutionIdentitySchema,
             GetSchemaResolutionScope(topic, isKey),
@@ -614,22 +619,27 @@ public sealed class ProtobufSchemaRegistrySerializer<
                 state.Topic,
                 state.IsKey),
             timeout);
+    }
 
-    private SchemaResolutionScope GetSchemaResolutionScope(string topic, bool isKey) =>
-        _config.UseSchemaReferences &&
+    private SchemaResolutionScope GetSchemaResolutionScope(string topic, bool isKey)
+    {
+        return _config.UseSchemaReferences &&
         _schemaSelectionMode is SchemaSelectionMode.AutoRegister or SchemaSelectionMode.Lookup &&
         _config.CustomReferenceSubjectNameStrategy is not null
             ? new SchemaResolutionScope(topic, isKey)
             : default;
+    }
 
     private Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaWithTimeoutAsync(
         string subject,
         string topic,
-        bool isKey) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        bool isKey)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => ResolveSchemaAsync(subject, topic, isKey, cancellationToken),
             SchemaRegistryTimeout,
             "Schema Registry resolution timed out.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
         string subject,
@@ -883,30 +893,36 @@ public sealed class ProtobufSchemaRegistrySerializer<
     private Task<Schema> GetSerializedSchemaAsync(
         int schemaId,
         string subject,
-        CancellationToken cancellationToken) =>
-        GetFormattedSchemaRegistryClient().GetSchemaWithFormatAsync(
+        CancellationToken cancellationToken)
+    {
+        return GetFormattedSchemaRegistryClient().GetSchemaWithFormatAsync(
             schemaId,
             subject,
             SerializedSchemaFormat,
             cancellationToken);
+    }
 
     private Task<RegisteredSchema> GetSerializedSchemaBySubjectAsync(
         string subject,
         string version,
-        CancellationToken cancellationToken) =>
-        GetFormattedSchemaRegistryClient().GetSchemaBySubjectWithFormatAsync(
+        CancellationToken cancellationToken)
+    {
+        return GetFormattedSchemaRegistryClient().GetSchemaBySubjectWithFormatAsync(
             subject,
             version,
             ignoreDeletedSchemas: true,
             SerializedSchemaFormat,
             cancellationToken);
+    }
 
-    private IFormattedSchemaRegistryClient GetFormattedSchemaRegistryClient() =>
-        _schemaRegistry as IFormattedSchemaRegistryClient
+    private IFormattedSchemaRegistryClient GetFormattedSchemaRegistryClient()
+    {
+        return _schemaRegistry as IFormattedSchemaRegistryClient
         ?? throw new NotSupportedException(
             $"{_schemaRegistry.GetType().Name} does not support formatted schema lookup. " +
             $"Implement {nameof(IFormattedSchemaRegistryClient)} to use explicit Protobuf schema IDs " +
             "or latest Protobuf schemas returned as .proto text.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> CreateResolvedValueAsync(
         string subject,
@@ -1195,11 +1211,13 @@ public sealed class ProtobufSchemaRegistrySerializer<
 
     private Task<RegisteredDependency> ResolveDependencyWithTimeoutAsync(
         string subject,
-        Schema schema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        Schema schema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => ResolveDependencyAsync(subject, schema, cancellationToken),
             SchemaRegistryTimeout,
             "Schema Registry reference resolution timed out.");
+    }
 
     private async Task<RegisteredDependency> ResolveDependencyAsync(
         string subject,
@@ -1257,8 +1275,9 @@ public sealed class ProtobufSchemaRegistrySerializer<
     }
 
     // Keep this exact set aligned with Schema Registry's ProtobufSchema.KNOWN_DEPENDENCIES.
-    private static bool IsKnownType(string referenceName) =>
-        referenceName is
+    private static bool IsKnownType(string referenceName)
+    {
+        return referenceName is
             "confluent/meta.proto" or
             "confluent/type/decimal.proto" or
             "confluent/type/variant.proto" or
@@ -1289,13 +1308,16 @@ public sealed class ProtobufSchemaRegistrySerializer<
             "google/protobuf/timestamp.proto" or
             "google/protobuf/type.proto" or
             "google/protobuf/wrappers.proto";
+    }
 
     private static ResolvedSchemaContext ToResolvedContext(
-        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry) =>
-        new(entry.Subject!, entry.SchemaId, entry.Schema!)
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+    {
+        return new(entry.Subject!, entry.SchemaId, entry.Schema!)
         {
             SchemaGuidFrame = entry.SchemaGuidFrame
         };
+    }
 
     private readonly record struct SchemaResolutionState(
         ProtobufSchemaRegistrySerializer<T> Serializer,

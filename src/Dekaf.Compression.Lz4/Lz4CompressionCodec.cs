@@ -36,7 +36,10 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
     public CompressionType Type => CompressionType.Lz4;
 
     /// <inheritdoc />
-    public ICompressionCodec WithCompressionLevel(int compressionLevel) => CreateWithLevel(compressionLevel);
+    public ICompressionCodec WithCompressionLevel(int compressionLevel)
+    {
+        return CreateWithLevel(compressionLevel);
+    }
 
     internal static Lz4CompressionCodec CreateWithLevel(int compressionLevel)
     {
@@ -146,7 +149,10 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
             DestinationThrewNotImplementedException = false;
         }
 
-        internal void Release() => _destination = null;
+        internal void Release()
+        {
+            _destination = null;
+        }
 
         public void Advance(int count)
         {

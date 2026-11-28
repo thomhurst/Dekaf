@@ -129,7 +129,10 @@ public static class Serializers
     /// <summary>
     /// Creates a null serializer that returns default values.
     /// </summary>
-    public static ISerde<T?> Null<T>() where T : class => new NullSerde<T>();
+    public static ISerde<T?> Null<T>() where T : class
+    {
+        return new NullSerde<T>();
+    }
 
     /// <summary>
     /// Creates a void serializer that ignores values.

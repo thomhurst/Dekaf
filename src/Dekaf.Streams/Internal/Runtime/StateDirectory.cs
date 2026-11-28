@@ -114,7 +114,10 @@ internal sealed class TaskDirectory(string path, FileStream lockFile, Dictionary
     } = path;
 
     /// <summary>The offset to resume restoring <paramref name="topic"/> from, or -1 to restore from the start.</summary>
-    public long CheckpointOf(string topic) => checkpoint.GetValueOrDefault(topic, -1);
+    public long CheckpointOf(string topic)
+    {
+        return checkpoint.GetValueOrDefault(topic, -1);
+    }
 
     /// <summary>
     /// Releases the directory. Call after the stores are closed. A non-null <paramref name="offsets"/>

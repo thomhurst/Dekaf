@@ -13,9 +13,11 @@ internal static class ClientTelemetryRequestExtensions
         ClientTelemetryMetricCollector? collector, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => connection is KafkaConnection kafkaConnection && collector is not null
+    {
+        return connection is KafkaConnection kafkaConnection && collector is not null
             ? kafkaConnection.SendWithTelemetryAsync<TRequest, TResponse>(request, apiVersion, collector, cancellationToken)
             : connection.SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+    }
 
     internal static ValueTask<TResponse> SendWithClientTelemetryAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -24,9 +26,11 @@ internal static class ClientTelemetryRequestExtensions
         Action requestWriteStarted, ClientTelemetryMetricCollector? collector, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => connection is KafkaConnection kafkaConnection && collector is not null
+    {
+        return connection is KafkaConnection kafkaConnection && collector is not null
             ? kafkaConnection.SendWithTelemetryAsync<TRequest, TResponse>(request, apiVersion, collector, requestWriteStarted, cancellationToken)
             : connection.SendWithWriteObservationAsync<TRequest, TResponse>(request, apiVersion, requestWriteStarted, cancellationToken);
+    }
 
     internal static ValueTask<PipelinedResponse<TResponse>> SendPipelinedWithClientTelemetryAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -35,7 +39,9 @@ internal static class ClientTelemetryRequestExtensions
         Action requestWriteStarted, ClientTelemetryMetricCollector? collector, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => connection is KafkaConnection kafkaConnection && collector is not null
+    {
+        return connection is KafkaConnection kafkaConnection && collector is not null
             ? kafkaConnection.SendPipelinedWithTelemetryAfterWriteAsync<TRequest, TResponse>(request, apiVersion, collector, requestWriteStarted, cancellationToken)
             : connection.SendPipelinedWithWriteObservationAfterWriteAsync<TRequest, TResponse>(request, apiVersion, requestWriteStarted, cancellationToken);
+    }
 }

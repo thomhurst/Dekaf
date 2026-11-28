@@ -58,7 +58,9 @@ public sealed record TopicProducerMessage<TKey, TValue>
 #pragma warning disable CA1000 // Do not declare static members on generic types - factory method pattern
     public static TopicProducerMessage<TKey, TValue> Create(TKey? key, TValue value)
 #pragma warning restore CA1000
-        => new() { Key = key, Value = value };
+    {
+        return new() { Key = key, Value = value };
+    }
 
     /// <summary>
     /// Creates a new topic producer message with headers.
@@ -70,7 +72,9 @@ public sealed record TopicProducerMessage<TKey, TValue>
 #pragma warning disable CA1000 // Do not declare static members on generic types - factory method pattern
     public static TopicProducerMessage<TKey, TValue> Create(TKey? key, TValue value, Headers headers)
 #pragma warning restore CA1000
-        => new() { Key = key, Value = value, Headers = headers };
+    {
+        return new() { Key = key, Value = value, Headers = headers };
+    }
 
     /// <summary>
     /// Creates a new topic producer message with a specific partition.
@@ -82,5 +86,7 @@ public sealed record TopicProducerMessage<TKey, TValue>
 #pragma warning disable CA1000 // Do not declare static members on generic types - factory method pattern
     public static TopicProducerMessage<TKey, TValue> Create(int partition, TKey? key, TValue value)
 #pragma warning restore CA1000
-        => new() { Partition = partition, Key = key, Value = value };
+    {
+        return new() { Partition = partition, Key = key, Value = value };
+    }
 }

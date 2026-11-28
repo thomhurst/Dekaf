@@ -74,8 +74,10 @@ internal sealed class SubjectSchemaIdCache
     internal bool TryGet(
         string topic,
         bool isKey,
-        out SubjectSchemaIdCacheEntry entry) =>
-        TryGetCached(new SubjectSchemaIdCacheKey(topic, isKey), out entry);
+        out SubjectSchemaIdCacheEntry entry)
+    {
+        return TryGetCached(new SubjectSchemaIdCacheKey(topic, isKey), out entry);
+    }
 
     // Avro serialization benefits from expanding this outer lookup; forcing the
     // same expansion on every serializer regresses their measured fast paths.
@@ -83,8 +85,10 @@ internal sealed class SubjectSchemaIdCache
     internal bool TryGetInline(
         string topic,
         bool isKey,
-        out SubjectSchemaIdCacheEntry entry) =>
-        TryGetCached(new SubjectSchemaIdCacheKey(topic, isKey), out entry);
+        out SubjectSchemaIdCacheEntry entry)
+    {
+        return TryGetCached(new SubjectSchemaIdCacheKey(topic, isKey), out entry);
+    }
 
     // Preserve the four-slot fast path before the dictionary. Keep the secondary
     // and turnover tiers out of this method so common-path code size stays fixed.
@@ -217,13 +221,15 @@ internal sealed class SubjectSchemaIdCache
         string topic,
         bool isKey,
         string subject,
-        in SubjectSchemaIdCacheValue value) =>
-        Cache(
+        in SubjectSchemaIdCacheValue value)
+    {
+        return Cache(
             new SubjectSchemaIdCacheKey(topic, isKey),
             subject,
             value.SchemaId,
             value.Schema,
             value.SchemaGuidFrame);
+    }
 
     internal SubjectSchemaIdCacheEntry CacheEntry(
         string topic,
@@ -231,19 +237,23 @@ internal sealed class SubjectSchemaIdCache
         string subject,
         int schemaId,
         Schema schema,
-        byte[]? schemaGuidFrame = null) =>
-        Cache(new SubjectSchemaIdCacheKey(topic, isKey), subject, schemaId, schema, schemaGuidFrame);
+        byte[]? schemaGuidFrame = null)
+    {
+        return Cache(new SubjectSchemaIdCacheKey(topic, isKey), subject, schemaId, schema, schemaGuidFrame);
+    }
 
     internal static SubjectSchemaIdCacheEntry FromAdmission(
         string topic,
         bool isKey,
-        in SerializerPreparationAdmission admission) =>
-        new(
+        in SerializerPreparationAdmission admission)
+    {
+        return new(
             new SubjectSchemaIdCacheKey(topic, isKey),
             admission.Subject!,
             admission.SchemaId,
             (Schema)admission.Schema!,
             admission.SchemaGuidFrame);
+    }
 
     private SubjectSchemaIdCacheEntry Cache(
         SubjectSchemaIdCacheKey key,

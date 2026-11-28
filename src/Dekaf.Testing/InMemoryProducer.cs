@@ -467,8 +467,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
     }
 
-    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default) =>
-        InitTransactionsAsync(keepPreparedTransaction: false, cancellationToken);
+    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default)
+    {
+        return InitTransactionsAsync(keepPreparedTransaction: false, cancellationToken);
+    }
 
     public async ValueTask InitTransactionsAsync(bool keepPreparedTransaction, CancellationToken cancellationToken = default)
     {
@@ -657,8 +659,9 @@ public sealed class InMemoryProducer<TKey, TValue> :
         TValue value,
         Headers? headers,
         DateTimeOffset timestamp,
-        CancellationToken cancellationToken) =>
-        ProduceCoreAsync(
+        CancellationToken cancellationToken)
+    {
+        return ProduceCoreAsync(
             topic,
             partition,
             key,
@@ -668,6 +671,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             KafkaFaultOperation.Produce,
             transactionMarker: null,
             cancellationToken);
+    }
 
     private ValueTask<RecordMetadata> ProduceCoreAsync(
         string topic,
@@ -823,8 +827,9 @@ public sealed class InMemoryProducer<TKey, TValue> :
         string topic,
         TKey? key,
         TValue value,
-        CancellationToken cancellationToken) =>
-        ProduceCoreAsync(
+        CancellationToken cancellationToken)
+    {
+        return ProduceCoreAsync(
             topic,
             partition: null,
             key,
@@ -834,6 +839,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
             KafkaFaultOperation.TransactionProduce,
             transaction.TransactionMarker,
             cancellationToken);
+    }
 
     private async ValueTask ApplyFaultAsync(KafkaFaultScope scope, CancellationToken cancellationToken)
     {
@@ -847,10 +853,12 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
     }
 
-    private ValueTask<T> ObserveFatalAsync<T>(ValueTask<T> operation) =>
-        operation.IsCompletedSuccessfully
+    private ValueTask<T> ObserveFatalAsync<T>(ValueTask<T> operation)
+    {
+        return operation.IsCompletedSuccessfully
             ? operation
             : ObserveFatalSlowAsync(operation);
+    }
 
     private async ValueTask<T> ObserveFatalSlowAsync<T>(ValueTask<T> operation)
     {
@@ -864,20 +872,28 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
     }
 
-    private FatalTransactionException CaptureFatalTransactionException(FatalTransactionException exception) =>
-        Interlocked.CompareExchange(ref _fatalTransactionException, exception, null) ?? exception;
+    private FatalTransactionException CaptureFatalTransactionException(FatalTransactionException exception)
+    {
+        return Interlocked.CompareExchange(ref _fatalTransactionException, exception, null) ?? exception;
+    }
 
-    void IInMemoryTransactionRecoveryContext.ThrowIfFatalTransactionError() =>
+    void IInMemoryTransactionRecoveryContext.ThrowIfFatalTransactionError()
+    {
         ThrowIfFatalTransactionError();
+    }
 
     ValueTask IInMemoryTransactionRecoveryContext.ApplyFaultAsync(
         KafkaFaultScope scope,
-        CancellationToken cancellationToken) =>
-        ApplyFaultAsync(scope, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return ApplyFaultAsync(scope, cancellationToken);
+    }
 
     FatalTransactionException IInMemoryTransactionRecoveryContext.CaptureFatalTransactionException(
-        FatalTransactionException exception) =>
-        CaptureFatalTransactionException(exception);
+        FatalTransactionException exception)
+    {
+        return CaptureFatalTransactionException(exception);
+    }
 
     private void ThrowIfFatalTransactionError()
     {
@@ -1147,8 +1163,10 @@ public sealed class InMemoryProducer<TKey, TValue> :
             return new ValueTask<RecordMetadata>(Task.FromCanceled<RecordMetadata>(canceledToken));
         }
 
-        private static ValueTask<RecordMetadata> FaultedProduce(Exception exception) =>
-            new(Task.FromException<RecordMetadata>(exception));
+        private static ValueTask<RecordMetadata> FaultedProduce(Exception exception)
+        {
+            return new(Task.FromException<RecordMetadata>(exception));
+        }
 
         private async ValueTask<RecordMetadata> CompleteProduceAsync(
             ValueTask<RecordMetadata> operation)
@@ -1687,7 +1705,9 @@ public sealed class InMemoryProducer<TKey, TValue> :
         }
 
         private void ThrowForState(string operation, TransactionLifecycleState state)
-            => throw ExceptionForState(operation, state);
+        {
+            throw ExceptionForState(operation, state);
+        }
 
         private Exception ExceptionForState(string operation, TransactionLifecycleState state)
         {
@@ -1712,10 +1732,15 @@ public sealed class InMemoryProducer<TKey, TValue> :
             });
         }
 
-        private static long Pack(TransactionLifecycleState state) => (long)state << 32;
+        private static long Pack(TransactionLifecycleState state)
+        {
+            return (long)state << 32;
+        }
 
-        private static TransactionLifecycleState GetState(long lifecycle) =>
-            (TransactionLifecycleState)(lifecycle >> 32);
+        private static TransactionLifecycleState GetState(long lifecycle)
+        {
+            return (TransactionLifecycleState)(lifecycle >> 32);
+        }
 
         private enum TransactionLifecycleState : byte
         {
@@ -1743,21 +1768,26 @@ public sealed class InMemoryProducer<TKey, TValue> :
             get;
         }
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) =>
-            _producer.InitializeAsync(cancellationToken);
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return _producer.InitializeAsync(cancellationToken);
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             TKey? key,
             TValue value,
-            CancellationToken cancellationToken = default) =>
-            _producer.ProduceAsync(Topic, key, value, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return _producer.ProduceAsync(Topic, key, value, cancellationToken);
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             TKey? key,
             TValue value,
             Headers headers,
-            CancellationToken cancellationToken = default) =>
-            _producer.ProduceAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return _producer.ProduceAsync(
                 new ProducerMessage<TKey, TValue>
                 {
                     Topic = Topic,
@@ -1766,13 +1796,15 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     Headers = headers
                 },
                 cancellationToken);
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             int partition,
             TKey? key,
             TValue value,
-            CancellationToken cancellationToken = default) =>
-            _producer.ProduceAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return _producer.ProduceAsync(
                 new ProducerMessage<TKey, TValue>
                 {
                     Topic = Topic,
@@ -1781,6 +1813,7 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     Value = value
                 },
                 cancellationToken);
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             TopicProducerMessage<TKey, TValue> message,
@@ -1800,11 +1833,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
                 cancellationToken);
         }
 
-        public ValueTask FireAsync(TKey? key, TValue value) =>
-            _producer.FireAsync(Topic, key, value);
+        public ValueTask FireAsync(TKey? key, TValue value)
+        {
+            return _producer.FireAsync(Topic, key, value);
+        }
 
-        public ValueTask FireAsync(TKey? key, TValue value, Headers headers) =>
-            _producer.FireAsync(
+        public ValueTask FireAsync(TKey? key, TValue value, Headers headers)
+        {
+            return _producer.FireAsync(
                 new ProducerMessage<TKey, TValue>
                 {
                     Topic = Topic,
@@ -1812,12 +1848,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     Value = value,
                     Headers = headers
                 });
+        }
 
         public ValueTask FireAsync(
             TKey? key,
             TValue value,
-            Action<RecordMetadata, Exception?> deliveryHandler) =>
-            _producer.FireAsync(
+            Action<RecordMetadata, Exception?> deliveryHandler)
+        {
+            return _producer.FireAsync(
                 new ProducerMessage<TKey, TValue>
                 {
                     Topic = Topic,
@@ -1825,11 +1863,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
                     Value = value
                 },
                 deliveryHandler);
+        }
 
         public Task<RecordMetadata[]> ProduceAllAsync(
             IEnumerable<(TKey? Key, TValue Value)> messages,
-            CancellationToken cancellationToken = default) =>
-            _producer.ProduceAllAsync(Topic, messages, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return _producer.ProduceAllAsync(Topic, messages, cancellationToken);
+        }
 
         public Task<RecordMetadata[]> ProduceAllAsync(
             IEnumerable<TopicProducerMessage<TKey, TValue>> messages,
@@ -1850,9 +1891,14 @@ public sealed class InMemoryProducer<TKey, TValue> :
             return _producer.ProduceAllAsync(producerMessages, cancellationToken);
         }
 
-        public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
-            _producer.FlushAsync(cancellationToken);
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        {
+            return _producer.FlushAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -32,10 +32,16 @@ internal sealed class TelemetryWriteObservationState
 
     private readonly struct PoolPolicy : Reservoir.IPooledObjectPolicy<TelemetryWriteObservationState>, Reservoir.INonThrowingResetPolicy
     {
-        public TelemetryWriteObservationState Create() => new();
+        public TelemetryWriteObservationState Create()
+        {
+            return new();
+        }
         public void Destroy(TelemetryWriteObservationState state)
         {
         }
-        public bool TryReset(TelemetryWriteObservationState state) => true;
+        public bool TryReset(TelemetryWriteObservationState state)
+        {
+            return true;
+        }
     }
 }

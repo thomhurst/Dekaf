@@ -144,20 +144,23 @@ public sealed class DeadLetterQueueBuilder
     /// Builds the dead letter queue options.
     /// </summary>
     /// <returns>The configured <see cref="DeadLetterOptions"/> instance.</returns>
-    internal DeadLetterOptions Build() => new()
+    internal DeadLetterOptions Build()
     {
-        TopicSuffix = _topicSuffix,
-        MaxFailures = _maxFailures,
-        IncludeExceptionInHeaders = _includeExceptionInHeaders,
-        AwaitDelivery = _awaitDelivery,
-        BootstrapServers = _bootstrapServers,
-        ConfigureProducer = _configureProducer,
-        RetryTopics = _retryTopicDelays.Count == 0
-            ? null
-            : new RetryTopicOptions
-            {
-                Delays = _retryTopicDelays.ToArray(),
-                TopicSuffixFormat = _retryTopicSuffixFormat
-            }
-    };
+        return new()
+        {
+            TopicSuffix = _topicSuffix,
+            MaxFailures = _maxFailures,
+            IncludeExceptionInHeaders = _includeExceptionInHeaders,
+            AwaitDelivery = _awaitDelivery,
+            BootstrapServers = _bootstrapServers,
+            ConfigureProducer = _configureProducer,
+            RetryTopics = _retryTopicDelays.Count == 0
+                ? null
+                : new RetryTopicOptions
+                {
+                    Delays = _retryTopicDelays.ToArray(),
+                    TopicSuffixFormat = _retryTopicSuffixFormat
+                }
+        };
+    }
 }

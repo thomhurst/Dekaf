@@ -394,8 +394,10 @@ public sealed partial class InMemoryKafkaCluster
         string groupId,
         string memberId,
         long registrationId,
-        out int generation) =>
-        GetConsumerGroupAssignment(groupId, memberId, registrationId, out generation, out _);
+        out int generation)
+    {
+        return GetConsumerGroupAssignment(groupId, memberId, registrationId, out generation, out _);
+    }
 
     internal IReadOnlySet<TopicPartition> GetConsumerGroupAssignment(
         string groupId,
@@ -460,9 +462,15 @@ public sealed partial class InMemoryKafkaCluster
         }
     }
 
-    internal static InMemoryTransactionMarker CreateTransactionMarker() => new();
+    internal static InMemoryTransactionMarker CreateTransactionMarker()
+    {
+        return new();
+    }
 
-    internal long AllocateProducerId() => Interlocked.Increment(ref _nextProducerId);
+    internal long AllocateProducerId()
+    {
+        return Interlocked.Increment(ref _nextProducerId);
+    }
 
     internal void RegisterPreparedTransaction(
         IInMemoryPreparedTransaction transaction)
@@ -779,36 +787,44 @@ public sealed partial class InMemoryKafkaCluster
         };
     }
 
-    internal bool TryRead(TopicPartition topicPartition, long offset, out InMemoryRecord record) =>
-        TryRead(topicPartition, offset, IsolationLevel.ReadCommitted, borrowStoredRecord: false, out record, out _);
+    internal bool TryRead(TopicPartition topicPartition, long offset, out InMemoryRecord record)
+    {
+        return TryRead(topicPartition, offset, IsolationLevel.ReadCommitted, borrowStoredRecord: false, out record, out _);
+    }
 
     internal bool TryRead(
         TopicPartition topicPartition,
         long offset,
         IsolationLevel isolationLevel,
-        out InMemoryRecord record) =>
-        TryRead(topicPartition, offset, isolationLevel, borrowStoredRecord: false, out record, out _);
+        out InMemoryRecord record)
+    {
+        return TryRead(topicPartition, offset, isolationLevel, borrowStoredRecord: false, out record, out _);
+    }
 
     internal bool TryRead(
         TopicPartition topicPartition,
         long offset,
         IsolationLevel isolationLevel,
         bool borrowStoredRecord,
-        out InMemoryRecord record) =>
-        TryRead(topicPartition, offset, isolationLevel, borrowStoredRecord, out record, out _);
+        out InMemoryRecord record)
+    {
+        return TryRead(topicPartition, offset, isolationLevel, borrowStoredRecord, out record, out _);
+    }
 
     internal bool TryRead(
         TopicPartition topicPartition,
         long offset,
         out InMemoryRecord record,
-        out bool blockedByOngoingTransaction) =>
-        TryRead(
+        out bool blockedByOngoingTransaction)
+    {
+        return TryRead(
             topicPartition,
             offset,
             IsolationLevel.ReadCommitted,
             borrowStoredRecord: false,
             out record,
             out blockedByOngoingTransaction);
+    }
 
     internal bool TryRead(
         TopicPartition topicPartition,
@@ -816,8 +832,9 @@ public sealed partial class InMemoryKafkaCluster
         IsolationLevel isolationLevel,
         bool borrowStoredRecord,
         out InMemoryRecord record,
-        out bool blockedByOngoingTransaction) =>
-        TryRead(
+        out bool blockedByOngoingTransaction)
+    {
+        return TryRead(
             topicPartition,
             offset,
             isolationLevel,
@@ -825,6 +842,7 @@ public sealed partial class InMemoryKafkaCluster
             out record,
             out blockedByOngoingTransaction,
             out _);
+    }
 
     internal bool TryRead(
         TopicPartition topicPartition,
@@ -1167,10 +1185,12 @@ public sealed partial class InMemoryKafkaCluster
         ShareRecordState state,
         string memberId,
         ShareGroupMemberRegistration registration,
-        long acquisitionId) =>
-        state.AcquisitionId == acquisitionId &&
+        long acquisitionId)
+    {
+        return state.AcquisitionId == acquisitionId &&
         ReferenceEquals(state.Registration, registration) &&
         StringComparer.Ordinal.Equals(registration.MemberId, memberId);
+    }
 
     internal string? GetTopicName(Guid topicId)
     {
@@ -1258,7 +1278,9 @@ public sealed partial class InMemoryKafkaCluster
     }
 
     internal WatermarkOffsets GetWatermarks(TopicPartition topicPartition)
-        => GetWatermarks(topicPartition, IsolationLevel.ReadUncommitted);
+    {
+        return GetWatermarks(topicPartition, IsolationLevel.ReadUncommitted);
+    }
 
     internal WatermarkOffsets GetWatermarks(
         TopicPartition topicPartition,
@@ -1996,9 +2018,11 @@ public sealed partial class InMemoryKafkaCluster
         return false;
     }
 
-    private static bool IsRecordVisibleUnderLock(InMemoryRecord record) =>
-        record.Transaction is not { } transaction ||
+    private static bool IsRecordVisibleUnderLock(InMemoryRecord record)
+    {
+        return record.Transaction is not { } transaction ||
         transaction.State == InMemoryTransactionState.Committed;
+    }
 
     private FatalTransactionException? ValidateConsumerGroupMetadataUnderLock(
         string groupId,
@@ -2143,8 +2167,10 @@ public sealed partial class InMemoryKafkaCluster
         while (enumerator.MoveNext());
     }
 
-    private bool ContainsTopicPartitionUnderLock(TopicPartition topicPartition) =>
-        GetTopicPartitionErrorUnderLock(topicPartition) == ErrorCode.None;
+    private bool ContainsTopicPartitionUnderLock(TopicPartition topicPartition)
+    {
+        return GetTopicPartitionErrorUnderLock(topicPartition) == ErrorCode.None;
+    }
 
     private ErrorCode GetTopicPartitionErrorUnderLock(TopicPartition topicPartition)
     {
@@ -2339,7 +2365,9 @@ public sealed partial class InMemoryKafkaCluster
     }
 
     private int SelectPartition(TopicState topic, int? requestedPartition, byte[] key, bool isKeyNull)
-        => SelectPartition(topic, requestedPartition, key, isKeyNull, _options.Partitioner);
+    {
+        return SelectPartition(topic, requestedPartition, key, isKeyNull, _options.Partitioner);
+    }
 
     private static int SelectPartition(
         TopicState topic,
@@ -2390,7 +2418,9 @@ public sealed partial class InMemoryKafkaCluster
     }
 
     private static IReadOnlyList<Header> CopyHeaders(IReadOnlyList<Header>? headers)
-        => headers is null ? Array.Empty<Header>() : LazyConsumeHeaders.CreateSnapshot(headers);
+    {
+        return headers is null ? Array.Empty<Header>() : LazyConsumeHeaders.CreateSnapshot(headers);
+    }
 
     private static InMemoryRecord CloneRecord(InMemoryRecord record, long shareAcquisitionId = 0)
     {
@@ -2428,8 +2458,10 @@ public sealed partial class InMemoryKafkaCluster
         };
     }
 
-    private static TaskCompletionSource NewRecordsChangedSource() =>
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewRecordsChangedSource()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class TopicState
     {

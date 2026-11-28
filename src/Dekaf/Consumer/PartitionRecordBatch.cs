@@ -38,9 +38,15 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
         Count = 0;
     }
 
-    public IEnumerator<ConsumeResult<TKey, TValue>> GetEnumerator() => new Enumerator(_records, Count);
+    public IEnumerator<ConsumeResult<TKey, TValue>> GetEnumerator()
+    {
+        return new Enumerator(_records, Count);
+    }
 
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     // Match the array enumerator's small per-enumeration object. A yield iterator
     // would additionally retain a full ConsumeResult in its Current field.
@@ -65,7 +71,10 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
             return _index < count;
         }
 
-        public void Reset() => _index = -1;
+        public void Reset()
+        {
+            _index = -1;
+        }
 
         public void Dispose()
         {

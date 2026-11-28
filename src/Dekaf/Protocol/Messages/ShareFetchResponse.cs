@@ -62,7 +62,10 @@ public sealed class ShareFetchResponse : IKafkaResponse, IDisposable
     {
         public string Message => message;
         public ReadOnlyMemory<byte> Memory => memory.Memory;
-        public void Dispose() => memory.Dispose();
+        public void Dispose()
+        {
+            memory.Dispose();
+        }
     }
 
     // Share-fetch entries echo one request/session. These deliberately generous caps

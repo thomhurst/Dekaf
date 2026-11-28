@@ -22,9 +22,11 @@ internal sealed class AsyncOnlySerializerPlaceholder<T> : ISerializer<T>
 #if NET9_0_OR_GREATER
         , allows ref struct
 #endif
-        => throw new InvalidOperationException(
+    {
+        throw new InvalidOperationException(
             "An asynchronous serializer is configured for this component, so the synchronous " +
             "serialization path must not be reached. This is a bug in Dekaf — please report it.");
+    }
 }
 
 /// <summary>
@@ -41,7 +43,9 @@ internal sealed class AsyncOnlyDeserializerPlaceholder<T> : IDeserializer<T>
     }
 
     public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
-        => throw new InvalidOperationException(
+    {
+        throw new InvalidOperationException(
             "An asynchronous deserializer is configured for this component, so the synchronous " +
             "deserialization path must not be reached. This is a bug in Dekaf — please report it.");
+    }
 }

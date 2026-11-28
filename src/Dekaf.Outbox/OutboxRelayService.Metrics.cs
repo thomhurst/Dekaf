@@ -64,8 +64,11 @@ public sealed partial class OutboxRelayService
         }
     }
 
-    private bool CanSample(MetricsLease? lease) => !_options.CollectMetricsOnBucketZeroOwnerOnly
+    private bool CanSample(MetricsLease? lease)
+    {
+        return !_options.CollectMetricsOnBucketZeroOwnerOnly
         || (lease is not null && _timeProvider.GetElapsedTime(Volatile.Read(ref lease.Timestamp)) < _options.LeaseDuration);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

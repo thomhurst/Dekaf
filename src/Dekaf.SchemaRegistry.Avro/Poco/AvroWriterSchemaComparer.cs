@@ -16,8 +16,10 @@ namespace Dekaf.SchemaRegistry.Avro.Poco;
 /// </remarks>
 internal static class AvroWriterSchemaComparer
 {
-    internal static bool SchemaEquals(AvroWriterSchema left, AvroWriterSchema right) =>
-        Equals(left, right, new HashSet<(AvroWriterSchema, AvroWriterSchema)>());
+    internal static bool SchemaEquals(AvroWriterSchema left, AvroWriterSchema right)
+    {
+        return Equals(left, right, new HashSet<(AvroWriterSchema, AvroWriterSchema)>());
+    }
 
     private static bool Equals(
         AvroWriterSchema left,
@@ -112,18 +114,22 @@ internal static class AvroWriterSchemaComparer
     private static bool FieldEquals(
         AvroWriterField left,
         AvroWriterField right,
-        HashSet<(AvroWriterSchema, AvroWriterSchema)> inProgress) =>
-        string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
+        HashSet<(AvroWriterSchema, AvroWriterSchema)> inProgress)
+    {
+        return string.Equals(left.Name, right.Name, StringComparison.Ordinal) &&
         string.Equals(left.Doc, right.Doc, StringComparison.Ordinal) &&
         string.Equals(left.Order, right.Order, StringComparison.Ordinal) &&
         DefaultEquals(left.DefaultValue, right.DefaultValue) &&
         Equals(left.Schema, right.Schema, inProgress) &&
         PropsEqual(left.Props, right.Props);
+    }
 
-    private static bool DefaultEquals(JsonElement? left, JsonElement? right) =>
-        left is { } l
+    private static bool DefaultEquals(JsonElement? left, JsonElement? right)
+    {
+        return left is { } l
             ? right is { } r && JsonEquals(l, r, orderedObjects: false)
             : right is null;
+    }
 
     private static bool PropsEqual(
         (string Name, JsonElement Value)[] left,
@@ -199,8 +205,10 @@ internal static class AvroWriterSchemaComparer
     }
 
     // True and False share one kind so a boolean mismatch compares values, not kinds.
-    private static JsonValueKind Normalize(JsonValueKind kind) =>
-        kind == JsonValueKind.False ? JsonValueKind.True : kind;
+    private static JsonValueKind Normalize(JsonValueKind kind)
+    {
+        return kind == JsonValueKind.False ? JsonValueKind.True : kind;
+    }
 
     private static bool OrderedObjectEquals(JsonElement left, JsonElement right)
     {
@@ -266,6 +274,8 @@ internal static class AvroWriterSchemaComparer
                BigInteger.Parse(right, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
     }
 
-    private static bool IsFloat(string number) => number.AsSpan().IndexOfAny('.', 'e', 'E') >= 0;
-
+    private static bool IsFloat(string number)
+    {
+        return number.AsSpan().IndexOfAny('.', 'e', 'E') >= 0;
+    }
 }

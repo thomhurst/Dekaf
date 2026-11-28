@@ -144,7 +144,10 @@ internal sealed class AvroWriterSchema
         return null;
     }
 
-    public override string ToString() => Fullname ?? LogicalTypeName ?? Tag.ToString();
+    public override string ToString()
+    {
+        return Fullname ?? LogicalTypeName ?? Tag.ToString();
+    }
 
     private static AvroWriterSchema Parse(
         JsonElement element,
@@ -517,10 +520,12 @@ internal sealed class AvroWriterSchema
         }
     }
 
-    private static int ParseDecimalProperty(string text, string name, string path) =>
-        int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
+    private static int ParseDecimalProperty(string text, string name, string path)
+    {
+        return int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
             ? value
             : throw new AvroTypeException($"'decimal' property '{name}' must be an integer at '{path}'");
+    }
 
     private static void RequireBase(bool valid, string logicalTypeName, string baseType)
     {
@@ -564,23 +569,28 @@ internal sealed class AvroWriterSchema
         }
     }
 
-    private static string GetTypeName(AvroWriterSchemaTag tag) => tag switch
+    private static string GetTypeName(AvroWriterSchemaTag tag)
     {
-        AvroWriterSchemaTag.Null => "null",
-        AvroWriterSchemaTag.Boolean => "boolean",
-        AvroWriterSchemaTag.Int => "int",
-        AvroWriterSchemaTag.Long => "long",
-        AvroWriterSchemaTag.Float => "float",
-        AvroWriterSchemaTag.Double => "double",
-        AvroWriterSchemaTag.Bytes => "bytes",
-        AvroWriterSchemaTag.String => "string",
-        AvroWriterSchemaTag.Array => "array",
-        AvroWriterSchemaTag.Map => "map",
-        _ => tag.ToString()
-    };
+        return tag switch
+        {
+            AvroWriterSchemaTag.Null => "null",
+            AvroWriterSchemaTag.Boolean => "boolean",
+            AvroWriterSchemaTag.Int => "int",
+            AvroWriterSchemaTag.Long => "long",
+            AvroWriterSchemaTag.Float => "float",
+            AvroWriterSchemaTag.Double => "double",
+            AvroWriterSchemaTag.Bytes => "bytes",
+            AvroWriterSchemaTag.String => "string",
+            AvroWriterSchemaTag.Array => "array",
+            AvroWriterSchemaTag.Map => "map",
+            _ => tag.ToString()
+        };
+    }
 
-    private static bool IsNamedTypeKeyword(string type) =>
-        type is "record" or "error" or "enum" or "fixed";
+    private static bool IsNamedTypeKeyword(string type)
+    {
+        return type is "record" or "error" or "enum" or "fixed";
+    }
 
     private static string ResolveFullname(string name, string? declaredNamespace, string? enclosingNamespace)
     {
@@ -672,11 +682,15 @@ internal sealed class AvroWriterSchema
         return aliases;
     }
 
-    private static (string Name, JsonElement Value)[] GetProps(JsonElement element) =>
-        CollectProps(element, IsReservedSchemaProperty);
+    private static (string Name, JsonElement Value)[] GetProps(JsonElement element)
+    {
+        return CollectProps(element, IsReservedSchemaProperty);
+    }
 
-    private static (string Name, JsonElement Value)[] GetFieldProps(JsonElement element) =>
-        CollectProps(element, IsReservedFieldProperty);
+    private static (string Name, JsonElement Value)[] GetFieldProps(JsonElement element)
+    {
+        return CollectProps(element, IsReservedFieldProperty);
+    }
 
     private static (string Name, JsonElement Value)[] CollectProps(JsonElement element, Func<string, bool> isReserved)
     {
@@ -692,12 +706,18 @@ internal sealed class AvroWriterSchema
         return props?.ToArray() ?? [];
     }
 
-    private static bool IsReservedSchemaProperty(string name) => name is
+    private static bool IsReservedSchemaProperty(string name)
+    {
+        return name is
         "type" or "name" or "namespace" or "fields" or "items" or "size" or "symbols" or "values" or
         "aliases" or "order" or "doc" or "default" or "logicalType";
+    }
 
-    private static bool IsReservedFieldProperty(string name) => name is
+    private static bool IsReservedFieldProperty(string name)
+    {
+        return name is
         "default" or "doc" or "name" or "order" or "type" or "aliases";
+    }
 }
 
 internal sealed class AvroWriterField(
@@ -744,8 +764,13 @@ internal sealed class AvroWriterSchemaNames
 {
     private readonly Dictionary<string, AvroWriterSchema> _names = new(StringComparer.Ordinal);
 
-    internal bool TryGet(string fullname, out AvroWriterSchema schema) =>
-        _names.TryGetValue(fullname, out schema!);
+    internal bool TryGet(string fullname, out AvroWriterSchema schema)
+    {
+        return _names.TryGetValue(fullname, out schema!);
+    }
 
-    internal bool TryAdd(AvroWriterSchema schema) => _names.TryAdd(schema.Fullname!, schema);
+    internal bool TryAdd(AvroWriterSchema schema)
+    {
+        return _names.TryAdd(schema.Fullname!, schema);
+    }
 }

@@ -1089,36 +1089,39 @@ internal sealed class KafkaClientInfrastructure : IAsyncDisposable
             options.SaslCredentialProvider is not null);
     }
 
-    private static ConnectionOptions CreateConnectionOptions(KafkaClientOptions options) => new()
+    private static ConnectionOptions CreateConnectionOptions(KafkaClientOptions options)
     {
-        UseTls = options.UseTls,
-        TlsConfig = options.TlsConfig,
-        RemoteCertificateValidationCallback = options.RemoteCertificateValidationCallback,
-        ConnectionTimeout = options.ConnectionTimeout,
-        ConnectionTimeoutMax = options.ConnectionTimeoutMax,
-        EnableTcpKeepAlive = options.EnableTcpKeepAlive,
-        TcpKeepAliveTime = options.TcpKeepAliveTime,
-        TcpKeepAliveInterval = options.TcpKeepAliveInterval,
-        TcpKeepAliveRetryCount = options.TcpKeepAliveRetryCount,
-        RequestTimeout = TimeSpan.FromMilliseconds(options.RequestTimeoutMs),
-        ReconnectBackoff = TimeSpan.FromMilliseconds(options.ReconnectBackoffMs),
-        ReconnectBackoffMax = TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs),
-        ConnectionsMaxIdleMs = options.ConnectionsMaxIdleMs,
-        SaslMechanism = options.SaslMechanism,
-        SaslUsername = options.SaslUsername,
-        SaslPassword = options.SaslPassword,
-        SaslCredentialProvider = options.SaslCredentialProvider,
-        SaslScramTokenAuth = options.SaslScramTokenAuth,
-        SaslScramMaxIterations = options.SaslScramMaxIterations,
-        GssapiConfig = options.GssapiConfig,
-        OAuthBearerConfig = options.OAuthBearerConfig,
-        OAuthBearerTokenProvider = options.OAuthBearerTokenProvider,
-        AwsMskIamConfig = options.AwsMskIamConfig,
-        SendBufferSize = options.SocketSendBufferBytes,
-        ReceiveBufferSize = options.SocketReceiveBufferBytes,
-        MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection ?? 5,
-        ClientDnsLookup = options.ClientDnsLookup
-    };
+        return new()
+        {
+            UseTls = options.UseTls,
+            TlsConfig = options.TlsConfig,
+            RemoteCertificateValidationCallback = options.RemoteCertificateValidationCallback,
+            ConnectionTimeout = options.ConnectionTimeout,
+            ConnectionTimeoutMax = options.ConnectionTimeoutMax,
+            EnableTcpKeepAlive = options.EnableTcpKeepAlive,
+            TcpKeepAliveTime = options.TcpKeepAliveTime,
+            TcpKeepAliveInterval = options.TcpKeepAliveInterval,
+            TcpKeepAliveRetryCount = options.TcpKeepAliveRetryCount,
+            RequestTimeout = TimeSpan.FromMilliseconds(options.RequestTimeoutMs),
+            ReconnectBackoff = TimeSpan.FromMilliseconds(options.ReconnectBackoffMs),
+            ReconnectBackoffMax = TimeSpan.FromMilliseconds(options.ReconnectBackoffMaxMs),
+            ConnectionsMaxIdleMs = options.ConnectionsMaxIdleMs,
+            SaslMechanism = options.SaslMechanism,
+            SaslUsername = options.SaslUsername,
+            SaslPassword = options.SaslPassword,
+            SaslCredentialProvider = options.SaslCredentialProvider,
+            SaslScramTokenAuth = options.SaslScramTokenAuth,
+            SaslScramMaxIterations = options.SaslScramMaxIterations,
+            GssapiConfig = options.GssapiConfig,
+            OAuthBearerConfig = options.OAuthBearerConfig,
+            OAuthBearerTokenProvider = options.OAuthBearerTokenProvider,
+            AwsMskIamConfig = options.AwsMskIamConfig,
+            SendBufferSize = options.SocketSendBufferBytes,
+            ReceiveBufferSize = options.SocketReceiveBufferBytes,
+            MaxInFlightRequestsPerConnection = options.MaxInFlightRequestsPerConnection ?? 5,
+            ClientDnsLookup = options.ClientDnsLookup
+        };
+    }
 
     public async ValueTask DisposeAsync()
     {

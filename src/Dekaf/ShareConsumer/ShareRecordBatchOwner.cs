@@ -80,9 +80,11 @@ internal sealed class ShareRecordBatchOwner
         return next;
     }
 
-    internal bool SharesStorageWith(ShareRecordBatchOwner owner) =>
-        ReferenceEquals(_batchStorage as ShareRecordBatchOwner ?? this,
+    internal bool SharesStorageWith(ShareRecordBatchOwner owner)
+    {
+        return ReferenceEquals(_batchStorage as ShareRecordBatchOwner ?? this,
             owner._batchStorage as ShareRecordBatchOwner ?? owner);
+    }
 
     internal void Retain()
     {
@@ -208,8 +210,14 @@ internal sealed class ShareRecordBatchOwner
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal void Return(ShareRecordBatchOwner owner) => _available[_availableCount++] = owner;
+        internal void Return(ShareRecordBatchOwner owner)
+        {
+            _available[_availableCount++] = owner;
+        }
 
-        internal void RetireOwner() => _ownerCount--;
+        internal void RetireOwner()
+        {
+            _ownerCount--;
+        }
     }
 }

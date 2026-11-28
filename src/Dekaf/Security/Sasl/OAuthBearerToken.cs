@@ -42,6 +42,8 @@ public sealed class OAuthBearerToken
     /// Returns true if the token has expired or is about to expire within the specified buffer.
     /// </summary>
     /// <param name="bufferSeconds">Number of seconds before actual expiration to consider the token expired.</param>
-    public bool IsExpired(int bufferSeconds = 0) =>
-        DateTimeOffset.UtcNow.AddSeconds(bufferSeconds) >= Expiration;
+    public bool IsExpired(int bufferSeconds = 0)
+    {
+        return DateTimeOffset.UtcNow.AddSeconds(bufferSeconds) >= Expiration;
+    }
 }

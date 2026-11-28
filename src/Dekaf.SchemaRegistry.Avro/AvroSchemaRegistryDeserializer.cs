@@ -145,15 +145,19 @@ public sealed class AvroSchemaRegistryDeserializer<
     ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+    }
 
     ValueTask IRecordHeaderAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+    }
 
     private ValueTask PrepareCoreAsync(
         ReadOnlyMemory<byte> data,
@@ -313,15 +317,19 @@ public sealed class AvroSchemaRegistryDeserializer<
     bool IAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        out T value) =>
-        TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         in RecordHeaderRoutingLookup headers,
-        out T value) =>
-        TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+    }
 
     private bool TryDeserializeCore(
         ReadOnlyMemory<byte> data,
@@ -419,22 +427,29 @@ public sealed class AvroSchemaRegistryDeserializer<
     /// for the same schema ID will use the cached value without blocking.
     /// For best performance, use <see cref="WarmupAsync"/> before starting consumption.
     /// </remarks>
-    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        DeserializeCore(data, context, FindCallerIdentityHeader(context), preparedSubject: null);
+    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return DeserializeCore(data, context, FindCallerIdentityHeader(context), preparedSubject: null);
+    }
 
     T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) => Deserialize(data, context);
+        SerializationContext context)
+    {
+        return Deserialize(data, context);
+    }
 
     T IRecordHeaderDeserializer<T>.Deserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        DeserializeCore(
+        in RecordHeaderRoutingLookup headers)
+    {
+        return DeserializeCore(
             data,
             context,
             FindRoutedIdentityHeader(context, in headers),
             preparedSubject: null);
+    }
 
     void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
     {
@@ -640,10 +655,12 @@ public sealed class AvroSchemaRegistryDeserializer<
             : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
-    private bool HasResolvedGuidSchema(GuidTopicKey key) =>
-        _guidSchemaCache.TryGetValue(key, out var lazy)
+    private bool HasResolvedGuidSchema(GuidTopicKey key)
+    {
+        return _guidSchemaCache.TryGetValue(key, out var lazy)
         && lazy.IsValueCreated
         && lazy.Value.IsCompletedSuccessfully;
+    }
 
     private Task<GuidResolvedSchema> GetGuidSchemaAsync(
         GuidTopicKey key,
@@ -656,8 +673,10 @@ public sealed class AvroSchemaRegistryDeserializer<
         return lazy.Value.WaitAsync(cancellationToken);
     }
 
-    private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key) =>
-        new(() => FetchGuidSchemaAsync(key));
+    private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key)
+    {
+        return new(() => FetchGuidSchemaAsync(key));
+    }
 
     private async Task<GuidResolvedSchema> FetchGuidSchemaAsync(GuidTopicKey key)
     {
@@ -763,12 +782,15 @@ public sealed class AvroSchemaRegistryDeserializer<
         }
     }
 
-    private static string GetIdentityHeaderName(SerializationComponent component) => component switch
+    private static string GetIdentityHeaderName(SerializationComponent component)
     {
-        SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
-        SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
-        _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
-    };
+        return component switch
+        {
+            SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
+            SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
+        };
+    }
 
     private Header? FindCallerIdentityHeader(SerializationContext context)
     {
@@ -785,11 +807,13 @@ public sealed class AvroSchemaRegistryDeserializer<
 
     private Header? FindRoutedIdentityHeader(
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
+        in RecordHeaderRoutingLookup headers)
+    {
+        return _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
         && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
             ? header
             : null;
+    }
 
     private SchemaIdentity ReadIdentity(
         ReadOnlyMemory<byte> data,
@@ -1031,8 +1055,10 @@ public sealed class AvroSchemaRegistryDeserializer<
             this);
     }
 
-    private Lazy<Task<AvroSchema>> CreateWriterSchemaLazy(int schemaId) =>
-        new(() => FetchWriterSchemaAsync(schemaId));
+    private Lazy<Task<AvroSchema>> CreateWriterSchemaLazy(int schemaId)
+    {
+        return new(() => FetchWriterSchemaAsync(schemaId));
+    }
 
     private async Task<AvroSchema> FetchWriterSchemaAsync(int schemaId)
     {

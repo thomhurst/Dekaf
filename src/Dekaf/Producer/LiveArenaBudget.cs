@@ -61,14 +61,18 @@ internal sealed class LiveArenaBudget
     /// Allowance for <paramref name="availableMemoryBytes"/> (0, unknown, means no allowance limit).
     /// </summary>
     internal static long ComputeLimit(long availableMemoryBytes)
-        => availableMemoryBytes > 0 ? availableMemoryBytes / AvailableMemoryDivisor : long.MaxValue;
+    {
+        return availableMemoryBytes > 0 ? availableMemoryBytes / AvailableMemoryDivisor : long.MaxValue;
+    }
 
     /// <summary>
     /// Sets the allowance from the memory available to the GC. Runs once per producer
     /// construction; every producer computes the same process-wide value.
     /// </summary>
     internal void SetLimitFromAvailableMemory(long availableMemoryBytes)
-        => Volatile.Write(ref _limit, ComputeLimit(availableMemoryBytes));
+    {
+        Volatile.Write(ref _limit, ComputeLimit(availableMemoryBytes));
+    }
 
     /// <summary>
     /// Counts an arena of <paramref name="bytes"/> as live. Returns false when live arenas now
@@ -76,8 +80,13 @@ internal sealed class LiveArenaBudget
     /// The bytes are counted either way and must be passed to <see cref="Release"/>.
     /// </summary>
     public bool Acquire(int bytes)
-        => Interlocked.Add(ref _liveBytes, bytes) <= Volatile.Read(ref _limit);
+    {
+        return Interlocked.Add(ref _liveBytes, bytes) <= Volatile.Read(ref _limit);
+    }
 
     /// <summary>Stops counting an arena passed to <see cref="Acquire"/>.</summary>
-    public void Release(int bytes) => Interlocked.Add(ref _liveBytes, -bytes);
+    public void Release(int bytes)
+    {
+        Interlocked.Add(ref _liveBytes, -bytes);
+    }
 }

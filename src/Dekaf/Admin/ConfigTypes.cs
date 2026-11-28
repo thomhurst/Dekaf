@@ -128,26 +128,34 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
     /// <summary>
     /// Creates a ConfigResource for a topic.
     /// </summary>
-    public static ConfigResource Topic(string topicName) =>
-        new() { Type = ConfigResourceType.Topic, Name = topicName };
+    public static ConfigResource Topic(string topicName)
+    {
+        return new() { Type = ConfigResourceType.Topic, Name = topicName };
+    }
 
     /// <summary>
     /// Creates a ConfigResource for a specific broker.
     /// </summary>
-    public static ConfigResource Broker(int brokerId) =>
-        new() { Type = ConfigResourceType.Broker, Name = brokerId.ToString() };
+    public static ConfigResource Broker(int brokerId)
+    {
+        return new() { Type = ConfigResourceType.Broker, Name = brokerId.ToString() };
+    }
 
     /// <summary>
     /// Creates a ConfigResource for cluster-wide broker configuration.
     /// </summary>
-    public static ConfigResource ClusterBroker() =>
-        new() { Type = ConfigResourceType.Broker, Name = string.Empty };
+    public static ConfigResource ClusterBroker()
+    {
+        return new() { Type = ConfigResourceType.Broker, Name = string.Empty };
+    }
 
     /// <summary>
     /// Creates a ConfigResource for a broker logger.
     /// </summary>
-    public static ConfigResource BrokerLogger(int brokerId) =>
-        new() { Type = ConfigResourceType.BrokerLogger, Name = brokerId.ToString() };
+    public static ConfigResource BrokerLogger(int brokerId)
+    {
+        return new() { Type = ConfigResourceType.BrokerLogger, Name = brokerId.ToString() };
+    }
 
     public bool Equals(ConfigResource? other)
     {
@@ -159,11 +167,20 @@ public sealed class ConfigResource : IEquatable<ConfigResource>
         return Type == other.Type && Name == other.Name;
     }
 
-    public override bool Equals(object? obj) => Equals(obj as ConfigResource);
+    public override bool Equals(object? obj)
+    {
+        return Equals(obj as ConfigResource);
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Type, Name);
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Type, Name);
+    }
 
-    public override string ToString() => $"{Type}:{Name}";
+    public override string ToString()
+    {
+        return $"{Type}:{Name}";
+    }
 }
 
 /// <summary>
@@ -298,26 +315,34 @@ public sealed class ConfigAlter
     /// <summary>
     /// Creates a Set operation.
     /// </summary>
-    public static ConfigAlter Set(string name, string? value) =>
-        new() { Name = name, Value = value, Operation = ConfigAlterOperation.Set };
+    public static ConfigAlter Set(string name, string? value)
+    {
+        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Set };
+    }
 
     /// <summary>
     /// Creates a Delete operation.
     /// </summary>
-    public static ConfigAlter Delete(string name) =>
-        new() { Name = name, Value = null, Operation = ConfigAlterOperation.Delete };
+    public static ConfigAlter Delete(string name)
+    {
+        return new() { Name = name, Value = null, Operation = ConfigAlterOperation.Delete };
+    }
 
     /// <summary>
     /// Creates an Append operation.
     /// </summary>
-    public static ConfigAlter Append(string name, string value) =>
-        new() { Name = name, Value = value, Operation = ConfigAlterOperation.Append };
+    public static ConfigAlter Append(string name, string value)
+    {
+        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Append };
+    }
 
     /// <summary>
     /// Creates a Subtract operation.
     /// </summary>
-    public static ConfigAlter Subtract(string name, string value) =>
-        new() { Name = name, Value = value, Operation = ConfigAlterOperation.Subtract };
+    public static ConfigAlter Subtract(string name, string value)
+    {
+        return new() { Name = name, Value = value, Operation = ConfigAlterOperation.Subtract };
+    }
 }
 
 /// <summary>

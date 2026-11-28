@@ -109,10 +109,12 @@ internal sealed class StreamsGroupHeartbeatRequest : IKafkaRequest<StreamsGroupH
 
     private static void WriteNullableTasks(
         ref KafkaProtocolWriter writer,
-        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? tasks) =>
+        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? tasks)
+    {
         writer.WriteCompactNullableArray(
             tasks,
             static (ref KafkaProtocolWriter w, StreamsGroupHeartbeatTaskIds item) => item.Write(ref w));
+    }
 }
 
 internal sealed class StreamsGroupHeartbeatTopology
@@ -192,10 +194,12 @@ internal sealed class StreamsGroupHeartbeatSubtopology
         writer.WriteEmptyTaggedFields();
     }
 
-    private static void WriteStrings(ref KafkaProtocolWriter writer, IReadOnlyList<string> items) =>
+    private static void WriteStrings(ref KafkaProtocolWriter writer, IReadOnlyList<string> items)
+    {
         writer.WriteCompactArray(
             items,
             static (ref KafkaProtocolWriter w, string item) => w.WriteCompactString(item));
+    }
 }
 
 internal sealed class StreamsGroupHeartbeatTopicInfo
@@ -252,10 +256,12 @@ internal sealed class StreamsGroupHeartbeatCopartitionGroup
         writer.WriteEmptyTaggedFields();
     }
 
-    private static void WriteIndexes(ref KafkaProtocolWriter writer, IReadOnlyList<short> indexes) =>
+    private static void WriteIndexes(ref KafkaProtocolWriter writer, IReadOnlyList<short> indexes)
+    {
         writer.WriteCompactArray(
             indexes,
             static (ref KafkaProtocolWriter w, short item) => w.WriteInt16(item));
+    }
 }
 
 internal sealed class StreamsGroupHeartbeatKeyValue

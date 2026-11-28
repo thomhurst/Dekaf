@@ -184,16 +184,20 @@ public sealed class TestInputTopic<TKey, TValue>
 
     /// <summary>Writes a record and processes it. A null key or value is written as a null.</summary>
     /// <param name="timestamp">The event timestamp in Unix milliseconds.</param>
-    public void Pipe(TKey key, TValue value, long timestamp = 0, Headers? headers = null) =>
+    public void Pipe(TKey key, TValue value, long timestamp = 0, Headers? headers = null)
+    {
         _driver.Pipe(_topic, new CapturedRecord(
             Serialize(_keySerializer, key, SerializationComponent.Key, headers),
             Serialize(_valueSerializer, value, SerializationComponent.Value, headers),
             timestamp,
             headers));
+    }
 
     /// <summary>Writes a record with a timestamp and processes it.</summary>
-    public void Pipe(TKey key, TValue value, DateTimeOffset timestamp, Headers? headers = null) =>
+    public void Pipe(TKey key, TValue value, DateTimeOffset timestamp, Headers? headers = null)
+    {
         Pipe(key, value, timestamp.ToUnixTimeMilliseconds(), headers);
+    }
 
     private byte[]? Serialize<T>(ISerializer<T> serializer, T value, SerializationComponent component, Headers? headers)
     {

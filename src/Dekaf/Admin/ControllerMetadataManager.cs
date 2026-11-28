@@ -51,8 +51,10 @@ internal sealed class ControllerMetadataManager : IDisposable
             : ValueTask.CompletedTask;
     }
 
-    internal ValueTask RefreshAsync(CancellationToken cancellationToken) =>
-        RefreshAsync(force: true, cancellationToken);
+    internal ValueTask RefreshAsync(CancellationToken cancellationToken)
+    {
+        return RefreshAsync(force: true, cancellationToken);
+    }
 
     private async ValueTask RefreshAsync(bool force, CancellationToken cancellationToken)
     {
@@ -347,9 +349,11 @@ internal sealed class ControllerMetadataManager : IDisposable
         return endpoints;
     }
 
-    private bool IsRefreshDue(ControllerMetadataSnapshot snapshot) =>
-        snapshot.LastRefreshed == default
+    private bool IsRefreshDue(ControllerMetadataSnapshot snapshot)
+    {
+        return snapshot.LastRefreshed == default
         || DateTimeOffset.UtcNow - snapshot.LastRefreshed >= _options.MetadataRefreshInterval;
+    }
 
     private KafkaTimeoutException CreateInitializationTimeout(long startedAt, Exception innerException)
     {
@@ -362,8 +366,10 @@ internal sealed class ControllerMetadataManager : IDisposable
             innerException);
     }
 
-    private static ArgumentException InvalidEndpoint(string? value) =>
-        new($"Invalid controller bootstrap endpoint '{value}'. Expected host:port.");
+    private static ArgumentException InvalidEndpoint(string? value)
+    {
+        return new($"Invalid controller bootstrap endpoint '{value}'. Expected host:port.");
+    }
 
     private static IReadOnlyList<ControllerEndpoint> BuildRefreshEndpoints(
         ControllerMetadataSnapshot snapshot,
@@ -418,9 +424,11 @@ internal sealed class ControllerMetadataManager : IDisposable
         return endpoint with { NodeId = -1 };
     }
 
-    private static bool HasSameAddress(ControllerEndpoint left, ControllerEndpoint right) =>
-        left.Port == right.Port
+    private static bool HasSameAddress(ControllerEndpoint left, ControllerEndpoint right)
+    {
+        return left.Port == right.Port
         && string.Equals(left.Host, right.Host, StringComparison.OrdinalIgnoreCase);
+    }
 
     private IReadOnlyDictionary<int, ConnectionStatusEndpointAlias[]> BuildDiscoveryConnections(
         ControllerMetadataSnapshot previous,

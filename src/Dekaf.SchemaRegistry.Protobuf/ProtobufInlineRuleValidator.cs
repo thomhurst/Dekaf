@@ -23,7 +23,10 @@ internal sealed class ProtobufInlineRuleExecutor(
         ReadOnlyMemory<byte> payload,
         int schemaId,
         Schema? schema,
-        bool failFast) => Validate(payload, schemaId, subject: null, schema, failFast);
+        bool failFast)
+    {
+        Validate(payload, schemaId, subject: null, schema, failFast);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool RequiresSubject(int schemaId, Schema? schema)
@@ -74,7 +77,10 @@ internal sealed class ProtobufInlineRuleExecutor(
         int schemaId,
         string? subject,
         Schema schema,
-        bool failFast) => Validate(payload, schemaId, subject, schema, failFast);
+        bool failFast)
+    {
+        Validate(payload, schemaId, subject, schema, failFast);
+    }
 
     private Schema? ResolveSchema(int schemaId, string? subject, Schema schema)
     {
@@ -979,13 +985,17 @@ internal sealed class ProtobufFieldRulePlan(
     internal bool AddsPresentRootMember(
         ValidationCelMemberValues values,
         ValidationCelSizeValues sizes,
-        int oneofOffset) =>
-        Descriptor.HasPresence &&
+        int oneofOffset)
+    {
+        return Descriptor.HasPresence &&
         !values.IsSet(RuntimeIndex) &&
         (oneofIndex < 0 || !sizes.TryGet(oneofOffset + oneofIndex, out _));
+    }
 
-    internal bool Matches(ProtobufValidationWireField field) =>
-        ProtobufValidationValueDecoder.MatchesField(Descriptor, field, _isClosedEnum);
+    internal bool Matches(ProtobufValidationWireField field)
+    {
+        return ProtobufValidationValueDecoder.MatchesField(Descriptor, field, _isClosedEnum);
+    }
 
     internal void GetMapValue(
         ReadOnlyMemory<byte> entryPayload,
@@ -1134,8 +1144,10 @@ internal sealed class ProtobufFieldRulePlan(
         }
     }
 
-    internal bool ShouldValidate(ValidationCelMemberValues values) =>
-        !Descriptor.HasPresence || values.IsPresent(RuntimeIndex);
+    internal bool ShouldValidate(ValidationCelMemberValues values)
+    {
+        return !Descriptor.HasPresence || values.IsPresent(RuntimeIndex);
+    }
 
     internal ReadOnlyMemory<byte> GetMessagePayload(ValidationCelMemberValues values)
     {
@@ -1804,8 +1816,10 @@ internal sealed class ProtobufCompiledRuleSet
             memberPaths.Count);
     }
 
-    internal static ProtobufCompiledRuleSet Compile(IReadOnlyList<ValidationRule> rules) =>
-        Compile(rules, valueDescriptor: null, valueFieldDescriptor: null);
+    internal static ProtobufCompiledRuleSet Compile(IReadOnlyList<ValidationRule> rules)
+    {
+        return Compile(rules, valueDescriptor: null, valueFieldDescriptor: null);
+    }
 
     internal void Evaluate(
         ValidationCelValue value,
@@ -1952,20 +1966,26 @@ internal sealed class ProtobufCompiledRuleSet
     private static ValidationCelValue GetValue(
         int valueIndex,
         ValidationCelValue rootValue,
-        ValidationCelMemberValues memberValues) =>
-        valueIndex == 0
+        ValidationCelMemberValues memberValues)
+    {
+        return valueIndex == 0
             ? rootValue
             : memberValues.GetValue(valueIndex - 1, default);
+    }
 
-    private MessageDescriptor? GetMessageDescriptor(int valueIndex) =>
-        valueIndex == 0
+    private MessageDescriptor? GetMessageDescriptor(int valueIndex)
+    {
+        return valueIndex == 0
             ? _valueDescriptor
             : _members?.GetMessageDescriptor(valueIndex - 1);
+    }
 
-    private FieldDescriptor? GetFieldDescriptor(int valueIndex) =>
-        valueIndex == 0
+    private FieldDescriptor? GetFieldDescriptor(int valueIndex)
+    {
+        return valueIndex == 0
             ? _valueFieldDescriptor
             : _members?.GetFieldDescriptor(valueIndex - 1);
+    }
 }
 
 internal sealed class ProtobufMemberResolver
@@ -2064,8 +2084,10 @@ internal sealed class ProtobufMemberResolver
             : null;
     }
 
-    internal FieldDescriptor? GetFieldDescriptor(int memberIndex) =>
-        _memberDescriptors[memberIndex];
+    internal FieldDescriptor? GetFieldDescriptor(int memberIndex)
+    {
+        return _memberDescriptors[memberIndex];
+    }
 
     internal void Resolve(
         ReadOnlyMemory<byte> payload,
@@ -2197,8 +2219,10 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
         get; set;
     }
 
-    internal bool Matches(ProtobufValidationWireField field) =>
-        ProtobufValidationValueDecoder.MatchesField(descriptor, field, _isClosedEnum);
+    internal bool Matches(ProtobufValidationWireField field)
+    {
+        return ProtobufValidationValueDecoder.MatchesField(descriptor, field, _isClosedEnum);
+    }
 
     internal void Observe(
         ProtobufValidationWireField field,
@@ -2421,7 +2445,10 @@ internal ref struct ProtobufNestedMemberPayloads
     internal ReadOnlyMemory<byte> Merge(
         int index,
         ReadOnlyMemory<byte> previous,
-        ReadOnlyMemory<byte> current) => _memberMerged.Merge(index, previous, current);
+        ReadOnlyMemory<byte> current)
+    {
+        return _memberMerged.Merge(index, previous, current);
+    }
 
     internal void Clear(int index)
     {
@@ -2526,10 +2553,13 @@ internal static class ProtobufValidationValueDecoder
     private static ValidationCelValue DecodeMergedMessage(
         MessageDescriptor descriptor,
         ValidationCelValue current,
-        ReadOnlyMemory<byte> mergedPayload) => descriptor.FullName is
+        ReadOnlyMemory<byte> mergedPayload)
+    {
+        return descriptor.FullName is
             "google.protobuf.Timestamp" or "google.protobuf.Duration"
         ? DecodeMessage(descriptor, mergedPayload)
         : current with { Utf8Literal = mergedPayload };
+    }
 
     internal static ValidationCelValue Decode(
         FieldDescriptor descriptor,
@@ -2564,17 +2594,20 @@ internal static class ProtobufValidationValueDecoder
         };
     }
 
-    internal static ValidationCelValue Default(FieldDescriptor descriptor) => descriptor.FieldType switch
+    internal static ValidationCelValue Default(FieldDescriptor descriptor)
     {
-        FieldType.Double or FieldType.Float => ValidationCelValue.FromFloating(0),
-        FieldType.Int64 or FieldType.UInt64 or FieldType.Int32 or FieldType.Fixed64 or
-            FieldType.Fixed32 or FieldType.UInt32 or FieldType.SFixed32 or FieldType.SFixed64 or
-            FieldType.SInt32 or FieldType.SInt64 or FieldType.Enum => ValidationCelValue.FromNumber(0),
-        FieldType.Bool => ValidationCelValue.False,
-        FieldType.String => ValidationCelValue.FromUtf8String(default),
-        FieldType.Bytes => ValidationCelValue.FromBytes(default),
-        _ => ValidationCelValue.Missing
-    };
+        return descriptor.FieldType switch
+        {
+            FieldType.Double or FieldType.Float => ValidationCelValue.FromFloating(0),
+            FieldType.Int64 or FieldType.UInt64 or FieldType.Int32 or FieldType.Fixed64 or
+                FieldType.Fixed32 or FieldType.UInt32 or FieldType.SFixed32 or FieldType.SFixed64 or
+                FieldType.SInt32 or FieldType.SInt64 or FieldType.Enum => ValidationCelValue.FromNumber(0),
+            FieldType.Bool => ValidationCelValue.False,
+            FieldType.String => ValidationCelValue.FromUtf8String(default),
+            FieldType.Bytes => ValidationCelValue.FromBytes(default),
+            _ => ValidationCelValue.Missing
+        };
+    }
 
     internal static bool IsImplicitDefault(
         FieldDescriptor descriptor,
@@ -2636,10 +2669,12 @@ internal static class ProtobufValidationValueDecoder
     }
 
     internal static int CountPacked(FieldDescriptor descriptor, ReadOnlyMemory<byte> payload)
-        => CountPacked(
+    {
+        return CountPacked(
             descriptor,
             payload,
             descriptor.FieldType == FieldType.Enum && IsClosedEnum(descriptor));
+    }
 
     internal static int CountPacked(
         FieldDescriptor descriptor,
@@ -2689,11 +2724,14 @@ internal static class ProtobufValidationValueDecoder
         return count;
     }
 
-    internal static bool IsPackable(FieldDescriptor descriptor) => descriptor.FieldType is
+    internal static bool IsPackable(FieldDescriptor descriptor)
+    {
+        return descriptor.FieldType is
         FieldType.Double or FieldType.Float or FieldType.Int64 or FieldType.UInt64 or
         FieldType.Int32 or FieldType.Fixed64 or FieldType.Fixed32 or FieldType.Bool or
         FieldType.UInt32 or FieldType.Enum or FieldType.SFixed32 or FieldType.SFixed64 or
         FieldType.SInt32 or FieldType.SInt64;
+    }
 
     internal static bool MatchesWireType(
         FieldDescriptor descriptor,
@@ -2717,36 +2755,48 @@ internal static class ProtobufValidationValueDecoder
 
     internal static bool MatchesField(
         FieldDescriptor descriptor,
-        ProtobufValidationWireField field) =>
-        MatchesField(
+        ProtobufValidationWireField field)
+    {
+        return MatchesField(
             descriptor,
             field,
             descriptor.FieldType == FieldType.Enum && IsClosedEnum(descriptor));
+    }
 
     internal static bool MatchesField(
         FieldDescriptor descriptor,
         ProtobufValidationWireField field,
-        bool isClosedEnum) =>
-        MatchesWireType(descriptor, field.WireType) &&
+        bool isClosedEnum)
+    {
+        return MatchesWireType(descriptor, field.WireType) &&
         !(isClosedEnum && field.WireType == ProtobufWireType.Varint &&
           descriptor.EnumType.FindValueByNumber(unchecked((int)field.Varint)) is null);
+    }
 
     internal static bool IsUnknownClosedEnumValue(
         FieldDescriptor descriptor,
-        ProtobufValidationWireField field) => IsUnknownClosedEnumValue(
+        ProtobufValidationWireField field)
+    {
+        return IsUnknownClosedEnumValue(
             descriptor,
             field,
             descriptor.FieldType == FieldType.Enum && IsClosedEnum(descriptor));
+    }
 
     internal static bool IsUnknownClosedEnumValue(
         FieldDescriptor descriptor,
         ProtobufValidationWireField field,
-        bool isClosedEnum) => isClosedEnum &&
+        bool isClosedEnum)
+    {
+        return isClosedEnum &&
         field.WireType == ProtobufWireType.Varint &&
         descriptor.EnumType.FindValueByNumber(unchecked((int)field.Varint)) is null;
+    }
 
-    internal static ulong NormalizeEnumVarint(ulong value) =>
-        unchecked((ulong)(long)(int)value);
+    internal static ulong NormalizeEnumVarint(ulong value)
+    {
+        return unchecked((ulong)(long)(int)value);
+    }
 
     internal static bool IsClosedEnum(FieldDescriptor descriptor)
     {
@@ -2840,13 +2890,16 @@ internal static class ProtobufValidationValueDecoder
         return false;
     }
 
-    private static double ParseFloating(string value) => value switch
+    private static double ParseFloating(string value)
     {
-        "inf" => double.PositiveInfinity,
-        "-inf" => double.NegativeInfinity,
-        "nan" => double.NaN,
-        _ => double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture)
-    };
+        return value switch
+        {
+            "inf" => double.PositiveInfinity,
+            "-inf" => double.NegativeInfinity,
+            "nan" => double.NaN,
+            _ => double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture)
+        };
+    }
 
     private static decimal ParseSignedInteger(string value)
     {
@@ -2856,8 +2909,10 @@ internal static class ProtobufValidationValueDecoder
         return negative ? -(decimal)magnitude : magnitude;
     }
 
-    private static decimal ParseUnsignedInteger(string value) =>
-        ParseUnsignedIntegerMagnitude(value.AsSpan(value.Length != 0 && value[0] == '+' ? 1 : 0));
+    private static decimal ParseUnsignedInteger(string value)
+    {
+        return ParseUnsignedIntegerMagnitude(value.AsSpan(value.Length != 0 && value[0] == '+' ? 1 : 0));
+    }
 
     private static ulong ParseUnsignedIntegerMagnitude(ReadOnlySpan<char> value)
     {
@@ -2985,7 +3040,9 @@ internal static class ProtobufValidationValueDecoder
         return seconds * 1_000m + nanos / 1_000_000m;
     }
 
-    private static bool IsWrapper(string fullName) => fullName is
+    private static bool IsWrapper(string fullName)
+    {
+        return fullName is
         "google.protobuf.DoubleValue" or
         "google.protobuf.FloatValue" or
         "google.protobuf.Int64Value" or
@@ -2995,6 +3052,7 @@ internal static class ProtobufValidationValueDecoder
         "google.protobuf.BoolValue" or
         "google.protobuf.StringValue" or
         "google.protobuf.BytesValue";
+    }
 
     private static int DecodeZigZag32(ulong value)
     {
@@ -3002,8 +3060,10 @@ internal static class ProtobufValidationValueDecoder
         return unchecked((int)(truncated >> 1) ^ -(int)(truncated & 1));
     }
 
-    private static long DecodeZigZag64(ulong value) =>
-        unchecked((long)((value >> 1) ^ (ulong)-(long)(value & 1)));
+    private static long DecodeZigZag64(ulong value)
+    {
+        return unchecked((long)((value >> 1) ^ (ulong)-(long)(value & 1)));
+    }
 }
 
 internal static class ProtobufSemanticEquality
@@ -3011,8 +3071,10 @@ internal static class ProtobufSemanticEquality
     internal static bool AreEqual(
         MessageDescriptor descriptor,
         ReadOnlyMemory<byte> left,
-        ReadOnlyMemory<byte> right) =>
-        AreEqual(descriptor, left, right, ProtobufInlineRuleValidator.MaximumValidationDepth);
+        ReadOnlyMemory<byte> right)
+    {
+        return AreEqual(descriptor, left, right, ProtobufInlineRuleValidator.MaximumValidationDepth);
+    }
 
     internal static bool AreRepeatedFieldValuesEqual(
         FieldDescriptor leftDescriptor,
@@ -3096,11 +3158,14 @@ internal static class ProtobufSemanticEquality
     internal static bool AreUnknownFieldsEqual(
         ReadOnlyMemory<byte> left,
         ReadOnlyMemory<byte> right,
-        int remainingDepth) => AreUnknownFieldsEqual(
+        int remainingDepth)
+    {
+        return AreUnknownFieldsEqual(
             descriptor: null,
             left,
             right,
             remainingDepth);
+    }
 
     private static bool AreUnknownFieldsEqual(
         MessageDescriptor? descriptor,
@@ -3270,12 +3335,15 @@ internal static class ProtobufSemanticEquality
         FieldDescriptor descriptor,
         in ProtobufSemanticFieldState left,
         in ProtobufSemanticFieldState right,
-        int remainingDepth) => AreSingularValuesEqual(
+        int remainingDepth)
+    {
+        return AreSingularValuesEqual(
             descriptor,
             left,
             descriptor,
             right,
             remainingDepth);
+    }
 
     private static bool AreSingularValuesEqual(
         FieldDescriptor leftDescriptor,
@@ -3321,12 +3389,15 @@ internal static class ProtobufSemanticEquality
         FieldDescriptor descriptor,
         ReadOnlyMemory<byte> left,
         ReadOnlyMemory<byte> right,
-        int remainingDepth) => AreRepeatedValuesEqual(
+        int remainingDepth)
+    {
+        return AreRepeatedValuesEqual(
             descriptor,
             left,
             descriptor,
             right,
             remainingDepth);
+    }
 
     private static bool AreRepeatedValuesEqual(
         FieldDescriptor leftDescriptor,
@@ -3371,11 +3442,14 @@ internal static class ProtobufSemanticEquality
     private static bool AreClosedEnumRepeatedValuesEqual(
         FieldDescriptor descriptor,
         ReadOnlyMemory<byte> left,
-        ReadOnlyMemory<byte> right) => AreClosedEnumRepeatedValuesEqual(
+        ReadOnlyMemory<byte> right)
+    {
+        return AreClosedEnumRepeatedValuesEqual(
             descriptor,
             left,
             descriptor,
             right);
+    }
 
     private static bool AreClosedEnumRepeatedValuesEqual(
         FieldDescriptor leftDescriptor,
@@ -3405,12 +3479,15 @@ internal static class ProtobufSemanticEquality
         FieldDescriptor descriptor,
         ReadOnlyMemory<byte> left,
         ReadOnlyMemory<byte> right,
-        int remainingDepth) => AreMapValuesEqual(
+        int remainingDepth)
+    {
+        return AreMapValuesEqual(
             descriptor,
             left,
             descriptor,
             right,
             remainingDepth);
+    }
 
     private static bool AreMapValuesEqual(
         FieldDescriptor leftDescriptor,
@@ -3462,7 +3539,9 @@ internal static class ProtobufSemanticEquality
 
     private static bool IsScalarDefaultValue(
         FieldDescriptor descriptor,
-        ProtobufValidationWireField field) => descriptor.FieldType switch
+        ProtobufValidationWireField field)
+    {
+        return descriptor.FieldType switch
         {
             FieldType.Double => field.Fixed64 == 0,
             FieldType.Float => field.Fixed32 == 0,
@@ -3470,21 +3549,27 @@ internal static class ProtobufSemanticEquality
                 ProtobufValidationValueDecoder.Decode(descriptor, field),
                 ProtobufValidationValueDecoder.Default(descriptor))
         };
+    }
 
     private static bool AreScalarFieldsEqual(
         FieldDescriptor descriptor,
         ProtobufValidationWireField left,
-        ProtobufValidationWireField right) => AreScalarFieldsEqual(
+        ProtobufValidationWireField right)
+    {
+        return AreScalarFieldsEqual(
             descriptor,
             left,
             descriptor,
             right);
+    }
 
     private static bool AreScalarFieldsEqual(
         FieldDescriptor leftDescriptor,
         ProtobufValidationWireField left,
         FieldDescriptor rightDescriptor,
-        ProtobufValidationWireField right) => leftDescriptor.FieldType switch
+        ProtobufValidationWireField right)
+    {
+        return leftDescriptor.FieldType switch
         {
             FieldType.Double => left.Fixed64 == right.Fixed64,
             FieldType.Float => left.Fixed32 == right.Fixed32,
@@ -3492,6 +3577,7 @@ internal static class ProtobufSemanticEquality
                 ProtobufValidationValueDecoder.Decode(leftDescriptor, left),
                 ProtobufValidationValueDecoder.Decode(rightDescriptor, right))
         };
+    }
 
     private static bool AreScalarValuesEqual(ValidationCelValue left, ValidationCelValue right)
     {
@@ -3998,8 +4084,10 @@ internal ref struct ProtobufUnknownFieldSetState
         _valueCapacity = valueCapacity;
     }
 
-    private readonly Entry GetEntry(int index) =>
-        _rentedEntries is null ? _initialEntries[index] : _rentedEntries[index];
+    private readonly Entry GetEntry(int index)
+    {
+        return _rentedEntries is null ? _initialEntries[index] : _rentedEntries[index];
+    }
 
     private void SetEntry(int index, Entry entry)
     {
@@ -4013,8 +4101,10 @@ internal ref struct ProtobufUnknownFieldSetState
         }
     }
 
-    private readonly int GetBucket(int index) =>
-        _rentedBuckets is null ? _initialBuckets[index] : _rentedBuckets[index];
+    private readonly int GetBucket(int index)
+    {
+        return _rentedBuckets is null ? _initialBuckets[index] : _rentedBuckets[index];
+    }
 
     private void SetBucket(int index, int value)
     {
@@ -4028,8 +4118,10 @@ internal ref struct ProtobufUnknownFieldSetState
         }
     }
 
-    private readonly Value GetValue(int index) =>
-        _rentedValues is null ? _initialValues[index] : _rentedValues[index];
+    private readonly Value GetValue(int index)
+    {
+        return _rentedValues is null ? _initialValues[index] : _rentedValues[index];
+    }
 
     private void SetValue(int index, Value value)
     {
@@ -4046,7 +4138,9 @@ internal ref struct ProtobufUnknownFieldSetState
     private static bool ValuesEqual(
         ProtobufValidationWireField left,
         ProtobufValidationWireField right,
-        int remainingDepth) => left.WireType switch
+        int remainingDepth)
+    {
+        return left.WireType switch
         {
             ProtobufWireType.Varint => left.Varint == right.Varint,
             ProtobufWireType.Fixed64 => left.Fixed64 == right.Fixed64,
@@ -4058,9 +4152,12 @@ internal ref struct ProtobufUnknownFieldSetState
             ProtobufWireType.Fixed32 => left.Fixed32 == right.Fixed32,
             _ => false
         };
+    }
 
-    private static uint Hash(int number, ProtobufWireType wireType) =>
-        unchecked((uint)number * 16777619u ^ (uint)wireType);
+    private static uint Hash(int number, ProtobufWireType wireType)
+    {
+        return unchecked((uint)number * 16777619u ^ (uint)wireType);
+    }
 
     public void Dispose()
     {
@@ -4364,9 +4461,12 @@ internal ref struct ProtobufSemanticMapState
         }
     }
 
-    private readonly int GetBucket(int index) => _rentedBuckets is null
+    private readonly int GetBucket(int index)
+    {
+        return _rentedBuckets is null
         ? _initialBuckets[index]
         : _rentedBuckets[index];
+    }
 
     private void SetBucket(int index, int value)
     {
@@ -4817,10 +4917,15 @@ internal ref struct ProtobufValidationWireReader
         }
     }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Protobuf validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Protobuf validation rules: {reason}.");
+    }
 
-    private static int ReadFieldNumber(uint tag) => (int)(tag >> 3);
+    private static int ReadFieldNumber(uint tag)
+    {
+        return (int)(tag >> 3);
+    }
 }
 
 internal ref struct ProtobufValidationPath
@@ -4940,9 +5045,15 @@ internal ref struct ProtobufValidationPath
         _buffer[Length++] = ']';
     }
 
-    internal void Truncate(int length) => Length = length;
+    internal void Truncate(int length)
+    {
+        Length = length;
+    }
 
-    public override string ToString() => new(_buffer[..Length]);
+    public override string ToString()
+    {
+        return new(_buffer[..Length]);
+    }
 
     internal void Dispose()
     {

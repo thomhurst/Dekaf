@@ -37,8 +37,10 @@ internal sealed class EmptyClientTelemetryPayloadProvider : IClientTelemetryPayl
     public ReadOnlyMemory<byte> Collect(
         ClientTelemetrySubscription subscription,
         ClientTelemetryMetricSnapshot metrics,
-        bool terminating) =>
-        ReadOnlyMemory<byte>.Empty;
+        bool terminating)
+    {
+        return ReadOnlyMemory<byte>.Empty;
+    }
 }
 
 internal sealed partial class ClientTelemetryManager : IAsyncDisposable
@@ -401,8 +403,10 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         Volatile.Write(ref _subscription, subscription);
     }
 
-    private TimeSpan GetSubscriptionRetryDelay(int failedAttempts) =>
-        ComputeSubscriptionRetryDelay(failedAttempts, SubscriptionRetryBackoff, SubscriptionRetryMaxBackoff);
+    private TimeSpan GetSubscriptionRetryDelay(int failedAttempts)
+    {
+        return ComputeSubscriptionRetryDelay(failedAttempts, SubscriptionRetryBackoff, SubscriptionRetryMaxBackoff);
+    }
 
     internal static TimeSpan ComputeSubscriptionRetryDelay(int failedAttempts, TimeSpan backoff, TimeSpan maxBackoff)
     {
@@ -628,8 +632,9 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         bool terminating,
         ReadOnlyMemory<byte> payload,
         short apiVersion,
-        CancellationToken cancellationToken) =>
-        connection.SendAsync<PushTelemetryRequest, PushTelemetryResponse>(
+        CancellationToken cancellationToken)
+    {
+        return connection.SendAsync<PushTelemetryRequest, PushTelemetryResponse>(
             new PushTelemetryRequest
             {
                 ClientInstanceId = subscription.ClientInstanceId,
@@ -640,12 +645,15 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
             },
             apiVersion,
             cancellationToken);
+    }
 
     // Java ClientTelemetryUtils.maybeFetchErrorIntervalMs: these errors turn telemetry off on
     // either response, because retrying the same request cannot succeed.
-    private static bool IsFatalTelemetryError(ErrorCode errorCode) =>
-        errorCode == ErrorCode.InvalidRequest ||
+    private static bool IsFatalTelemetryError(ErrorCode errorCode)
+    {
+        return errorCode == ErrorCode.InvalidRequest ||
         errorCode == ErrorCode.InvalidRecord;
+    }
 
     private async ValueTask<KafkaConnectionLease?> GetTelemetryConnectionAsync(CancellationToken cancellationToken)
     {
@@ -673,12 +681,14 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
         short lowestSupportedVersion,
         short highestSupportedVersion,
         out short apiVersion)
-        => _metadataManager.TryGetNegotiatedApiVersion(
+    {
+        return _metadataManager.TryGetNegotiatedApiVersion(
             connection,
             apiKey,
             lowestSupportedVersion,
             highestSupportedVersion,
             out apiVersion);
+    }
 
     private bool TrySelectCompression(IReadOnlyList<sbyte> acceptedCompressionTypes, out sbyte compressionType)
     {
