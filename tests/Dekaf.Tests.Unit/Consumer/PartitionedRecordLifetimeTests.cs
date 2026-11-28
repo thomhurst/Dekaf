@@ -623,8 +623,14 @@ public sealed class PartitionedRecordLifetimeTests
         }
         public override bool Equals(object? obj) => obj is BorrowedKey other && Equals(other);
         public override int GetHashCode() => Bytes.IsEmpty ? 0 : Bytes.Span[0];
-        public static bool operator ==(BorrowedKey left, BorrowedKey right) => left.Equals(right);
-        public static bool operator !=(BorrowedKey left, BorrowedKey right) => !left.Equals(right);
+        public static bool operator ==(BorrowedKey left, BorrowedKey right)
+        {
+            return left.Equals(right);
+        }
+        public static bool operator !=(BorrowedKey left, BorrowedKey right)
+        {
+            return !left.Equals(right);
+        }
     }
 
     private sealed class BorrowedKeyDeserializer(TaskCompletionSource sameKeyFound) : IDeserializer<BorrowedKey>

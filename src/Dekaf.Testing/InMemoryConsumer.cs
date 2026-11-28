@@ -1048,7 +1048,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         ThrowIfDisposed();
         var groupId = GetCommitGroupId();
         var faultPlan = _cluster.FaultPlan;
-        IReadOnlyList<TopicPartitionOffset>? offsetList = offsets as IReadOnlyList<TopicPartitionOffset>;
+        var offsetList = offsets as IReadOnlyList<TopicPartitionOffset>;
         if (faultPlan.Count == 0)
         {
             offsetList ??= offsets.ToArray();
