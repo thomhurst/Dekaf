@@ -41,7 +41,9 @@ internal static class OAuthBearerJwtAssertion
     internal static string Create(
         string clientId,
         OAuthBearerClientAssertionOptions options,
-        DateTimeOffset now) => Create(
+        DateTimeOffset now)
+    {
+        return Create(
         clientId,
         options.PrivateKey,
         options.Audience,
@@ -52,6 +54,7 @@ internal static class OAuthBearerJwtAssertion
         options.AssertionLifetime,
         options.SigningAlgorithm,
         now);
+    }
 
     private static string Create(
         string clientIdValue,
@@ -297,24 +300,29 @@ internal static class OAuthBearerJwtAssertion
         };
     }
 
-    private static string AlgorithmName(OAuthBearerJwtSigningAlgorithm algorithm) => algorithm switch
+    private static string AlgorithmName(OAuthBearerJwtSigningAlgorithm algorithm)
     {
-        OAuthBearerJwtSigningAlgorithm.Rs256 => "RS256",
-        OAuthBearerJwtSigningAlgorithm.Rs384 => "RS384",
-        OAuthBearerJwtSigningAlgorithm.Rs512 => "RS512",
-        OAuthBearerJwtSigningAlgorithm.Ps256 => "PS256",
-        OAuthBearerJwtSigningAlgorithm.Ps384 => "PS384",
-        OAuthBearerJwtSigningAlgorithm.Ps512 => "PS512",
-        OAuthBearerJwtSigningAlgorithm.Es256 => "ES256",
-        OAuthBearerJwtSigningAlgorithm.Es384 => "ES384",
-        OAuthBearerJwtSigningAlgorithm.Es512 => "ES512",
-        _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, null)
-    };
+        return algorithm switch
+        {
+            OAuthBearerJwtSigningAlgorithm.Rs256 => "RS256",
+            OAuthBearerJwtSigningAlgorithm.Rs384 => "RS384",
+            OAuthBearerJwtSigningAlgorithm.Rs512 => "RS512",
+            OAuthBearerJwtSigningAlgorithm.Ps256 => "PS256",
+            OAuthBearerJwtSigningAlgorithm.Ps384 => "PS384",
+            OAuthBearerJwtSigningAlgorithm.Ps512 => "PS512",
+            OAuthBearerJwtSigningAlgorithm.Es256 => "ES256",
+            OAuthBearerJwtSigningAlgorithm.Es384 => "ES384",
+            OAuthBearerJwtSigningAlgorithm.Es512 => "ES512",
+            _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, null)
+        };
+    }
 
     private static byte[] Sign(
         AsymmetricAlgorithm key,
         OAuthBearerJwtSigningAlgorithm algorithm,
-        byte[] signingInput) => algorithm switch
+        byte[] signingInput)
+    {
+        return algorithm switch
         {
             OAuthBearerJwtSigningAlgorithm.Rs256 => SignRsa(key, signingInput, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1),
             OAuthBearerJwtSigningAlgorithm.Rs384 => SignRsa(key, signingInput, HashAlgorithmName.SHA384, RSASignaturePadding.Pkcs1),
@@ -327,6 +335,7 @@ internal static class OAuthBearerJwtAssertion
             OAuthBearerJwtSigningAlgorithm.Es512 => SignEcdsa(key, signingInput, HashAlgorithmName.SHA512),
             _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, null)
         };
+    }
 
     private static byte[] SignRsa(
         AsymmetricAlgorithm key,

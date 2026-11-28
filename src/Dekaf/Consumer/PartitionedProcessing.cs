@@ -60,7 +60,9 @@ public static class PartitionedConsumerExtensions
         PartitionRecordProcessor<TKey, TValue> processor,
         PartitionedProcessingOptions? options = null,
         CancellationToken cancellationToken = default)
-        => RunRecordsCoreAsync(consumer, processor, options, null, cancellationToken);
+    {
+        return RunRecordsCoreAsync(consumer, processor, options, null, cancellationToken);
+    }
 
     /// <summary>
     /// Runs a record handler with a custom equality comparer for key-ordered processing.
@@ -119,7 +121,9 @@ public static class PartitionedConsumerExtensions
         PartitionBatchProcessor<TKey, TValue> processor,
         PartitionedProcessingOptions? options = null,
         CancellationToken cancellationToken = default)
-        => RunBatchesCoreAsync(consumer, processor, options, null, cancellationToken);
+    {
+        return RunBatchesCoreAsync(consumer, processor, options, null, cancellationToken);
+    }
 
     /// <summary>
     /// Runs a batch handler with a custom equality comparer for key-ordered processing.
@@ -494,7 +498,10 @@ public sealed class PartitionProcessorContext<TKey, TValue>
     /// <summary>Gets whether a record is queued for this processor, without reading it.</summary>
     internal bool HasQueuedMessage => _lane.HasQueuedMessage;
 
-    internal AutomaticPartitionProgress EnableAutomaticCompletion() => _lane.EnableAutomaticCompletion();
+    internal AutomaticPartitionProgress EnableAutomaticCompletion()
+    {
+        return _lane.EnableAutomaticCompletion();
+    }
 
     /// <summary>Gets the consumer-wide handler limit, or null when handlers are not limited across lanes.</summary>
     internal HandlerSlotLimiter? HandlerSlots => _lane.HandlerSlots;
@@ -519,14 +526,23 @@ public sealed class PartitionProcessorContext<TKey, TValue>
     /// Keeps records counted against the consumer-wide buffer after this lane's processor reads them.
     /// The caller releases them through the returned budget when a handler takes them.
     /// </summary>
-    internal PartitionedBufferBudget? DeferBufferRelease() => _lane.DeferBufferRelease();
+    internal PartitionedBufferBudget? DeferBufferRelease()
+    {
+        return _lane.DeferBufferRelease();
+    }
 
     internal bool IsDiscardingQueuedRecords => _lane.IsDiscardingQueuedRecords;
 
-    internal void WakeOnDiscard(AsyncAutoResetSignal signal) => _lane.WakeOnDiscard(signal);
+    internal void WakeOnDiscard(AsyncAutoResetSignal signal)
+    {
+        _lane.WakeOnDiscard(signal);
+    }
 
     /// <summary>Signals <see cref="StopRequestedToken"/> so parked handlers leave during failure cleanup.</summary>
-    internal Task RequestStopAsync() => _lane.RequestStopAsync();
+    internal Task RequestStopAsync()
+    {
+        return _lane.RequestStopAsync();
+    }
 }
 
 /// <summary>
@@ -1735,7 +1751,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     }
 
     private static InvalidOperationException CreateSeekStoppedException(TopicPartitionOffset offset)
-        => new($"Partitioned processing stopped before the seek of {offset.Topic}-{offset.Partition} to offset {offset.Offset} completed.");
+    {
+        return new($"Partitioned processing stopped before the seek of {offset.Topic}-{offset.Partition} to offset {offset.Offset} completed.");
+    }
 
     private async ValueTask SyncAssignmentAsync(CancellationToken cancellationToken)
     {
@@ -1804,8 +1822,10 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     }
 
     private bool IsAssigned(TopicPartition partition, TopicPartitionSet assignment)
-        => _assignedAheadOfSnapshot.Contains(partition)
+    {
+        return _assignedAheadOfSnapshot.Contains(partition)
             || (assignment.Contains(partition) && !_revokedAheadOfSnapshot.Contains(partition));
+    }
 
     private void RecordCallbackAssignment(TopicPartition[] partitions)
     {
@@ -2381,7 +2401,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
     // Records left in the lane precede the record a backpressured route still holds.
     private static TopicPartitionOffset? GetFirstUndeliveredOffset(PartitionLane<TKey, TValue> lane)
-        => lane.FirstUndeliveredOffset ?? lane.HeldRecordOffset;
+    {
+        return lane.FirstUndeliveredOffset ?? lane.HeldRecordOffset;
+    }
 
     private void RestartLaneIfStillAssigned(TopicPartition partition)
     {
@@ -2472,24 +2494,30 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     }
 
     private PartitionStopPolicy GetStopPolicy(PartitionStopReason reason)
-        => reason is PartitionStopReason.Failure or PartitionStopReason.Lost
+    {
+        return reason is PartitionStopReason.Failure or PartitionStopReason.Lost
             ? PartitionStopPolicy.Cancel
             : _options.StopPolicy;
+    }
 
     private ValueTask<Exception?> BeginLaneStop(
         PartitionLane<TKey, TValue> lane,
         PartitionStopReason reason,
         CancellationToken cancellationToken)
-        => lane.StopAsync(GetStopPolicy(reason), _options.StopTimeout,
+    {
+        return lane.StopAsync(GetStopPolicy(reason), _options.StopTimeout,
             reason == PartitionStopReason.Shutdown ? cancellationToken : CancellationToken.None);
+    }
 
     private async ValueTask<Exception?> WaitLaneStopAsync(
         PartitionStopReason reason,
         ValueTask<Exception?> stopping,
         CancellationToken cancellationToken)
-        => GetStopPolicy(reason) == PartitionStopPolicy.Drain && !stopping.IsCompleted
+    {
+        return GetStopPolicy(reason) == PartitionStopPolicy.Drain && !stopping.IsCompleted
             ? await DrainHandlerCommitsAsync(stopping.AsTask(), cancellationToken).ConfigureAwait(false)
             : await stopping.ConfigureAwait(false);
+    }
 
     private void FailOnLaneStopException(Exception? exception)
     {
@@ -2893,7 +2921,9 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
     // A commit that finished meanwhile may already cover more than this snapshot; report no negative count.
     private static long GetNewlyCompletedRecords(PartitionLane<TKey, TValue> lane, long completedRecords)
-        => Math.Max(0, completedRecords - lane.CommittedRecords);
+    {
+        return Math.Max(0, completedRecords - lane.CommittedRecords);
+    }
 
     /// <summary>
     /// Sends a commit the runtime decided on, wrapped in the configured observer's callbacks.
@@ -3299,7 +3329,10 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         StartLane(partition);
     }
 
-    private void BeginNextTransaction() => _transaction = _transactionalProducer!.BeginTransaction();
+    private void BeginNextTransaction()
+    {
+        _transaction = _transactionalProducer!.BeginTransaction();
+    }
 
     /// <summary>
     /// Aborts the open transaction, or one whose commit failed, giving up after
@@ -3337,12 +3370,17 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
 
     // CommitAsync reports a commit attempted outside an active membership with these codes.
     // The coordinator rejected it before anything changed, and polling rejoins the group.
-    private static bool IsMembershipLoss(GroupException exception) =>
-        exception.ErrorCode is ErrorCode.FencedMemberEpoch
+    private static bool IsMembershipLoss(GroupException exception)
+    {
+        return exception.ErrorCode is ErrorCode.FencedMemberEpoch
             or ErrorCode.UnknownMemberId
             or ErrorCode.StaleMemberEpoch;
+    }
 
-    private bool ShouldCommitOnPartitionStop() => _options.IsRuntimeManagedCommitPolicy && !IsTransactional && _hasConsumerGroup;
+    private bool ShouldCommitOnPartitionStop()
+    {
+        return _options.IsRuntimeManagedCommitPolicy && !IsTransactional && _hasConsumerGroup;
+    }
 
     private int RecordIgnoreRestartFailure(TopicPartition partition)
     {
@@ -3684,7 +3722,10 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     /// Wakes <paramref name="signal"/> when a seek marks this lane to discard its queued records,
     /// so a dispatcher waiting with no pending read observes the flag.
     /// </summary>
-    public void WakeOnDiscard(AsyncAutoResetSignal signal) => Interlocked.Exchange(ref _discardWake, signal);
+    public void WakeOnDiscard(AsyncAutoResetSignal signal)
+    {
+        Interlocked.Exchange(ref _discardWake, signal);
+    }
 
     public bool HasCapacity => Volatile.Read(ref _bufferedCount) < _capacity;
 
@@ -4074,7 +4115,10 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     /// <summary>
     /// Returns the commit offset when it is ahead of the last offset this lane committed.
     /// </summary>
-    public TopicPartitionOffset? GetUncommittedOffset() => GetUncommittedOffset(out _);
+    public TopicPartitionOffset? GetUncommittedOffset()
+    {
+        return GetUncommittedOffset(out _);
+    }
 
     /// <summary>
     /// Returns the commit offset when it is ahead of the last offset this lane committed, with the
@@ -4124,7 +4168,10 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     /// Adds a failed predecessor lane's uncommitted completed records to this lane's first commit:
     /// the restarted lane's commit covers them. Call before the lane starts.
     /// </summary>
-    public void InheritUncommittedRecords(long records) => _committedRecords = -records;
+    public void InheritUncommittedRecords(long records)
+    {
+        _committedRecords = -records;
+    }
 
     /// <summary>
     /// Records a successful commit. Commits may finish out of order, so only advance. The offset and
@@ -4150,7 +4197,10 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         }
     }
 
-    public TopicPartitionOffset? GetCommitOffset() => GetCommitOffset(out _);
+    public TopicPartitionOffset? GetCommitOffset()
+    {
+        return GetCommitOffset(out _);
+    }
 
     /// <summary>
     /// Returns the commit offset and the number of completed records it covers since the start of
@@ -4296,37 +4346,53 @@ internal readonly record struct RuntimeCommand<TKey, TValue>(
     TopicPartitionOffset SeekOffset = default)
 {
     public static RuntimeCommand<TKey, TValue> Resume(PartitionLane<TKey, TValue> lane)
-        => new(RuntimeCommandKind.Resume, lane, null, default, default, null, null, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.Resume, lane, null, default, default, null, null, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> Commit(
         PartitionLane<TKey, TValue> lane,
         TaskCompletionSource completion,
         CancellationToken cancellationToken)
-        => new(RuntimeCommandKind.Commit, lane, null, default, default, completion, null, cancellationToken);
+    {
+        return new(RuntimeCommandKind.Commit, lane, null, default, default, completion, null, cancellationToken);
+    }
 
     public static RuntimeCommand<TKey, TValue> StopFailed(
         PartitionLane<TKey, TValue> lane,
         Exception exception)
-        => new(RuntimeCommandKind.StopFailed, lane, null, default, default, null, exception, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.StopFailed, lane, null, default, default, null, exception, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> RestartLane(TopicPartition partition)
-        => new(RuntimeCommandKind.RestartLane, null, null, partition, default, null, null, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.RestartLane, null, null, partition, default, null, null, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> ResumeBudgetPaused()
-        => new(RuntimeCommandKind.ResumeBudgetPaused, null, null, default, default, null, null, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.ResumeBudgetPaused, null, null, default, default, null, null, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> AssignPartitions(TopicPartition[] partitions)
-        => new(RuntimeCommandKind.AssignPartitions, null, partitions, default, default, null, null, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.AssignPartitions, null, partitions, default, default, null, null, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> StopPartitions(
         TopicPartition[] partitions,
         PartitionStopReason stopReason,
         TaskCompletionSource? completion)
-        => new(RuntimeCommandKind.StopPartitions, null, partitions, default, stopReason, completion, null, CancellationToken.None);
+    {
+        return new(RuntimeCommandKind.StopPartitions, null, partitions, default, stopReason, completion, null, CancellationToken.None);
+    }
 
     public static RuntimeCommand<TKey, TValue> Seek(
         TopicPartitionOffset offset,
         TaskCompletionSource completion,
         CancellationToken cancellationToken)
-        => new(RuntimeCommandKind.Seek, null, null, default, default, completion, null, cancellationToken, offset);
+    {
+        return new(RuntimeCommandKind.Seek, null, null, default, default, completion, null, cancellationToken, offset);
+    }
 }

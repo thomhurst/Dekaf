@@ -194,8 +194,10 @@ public sealed partial class InMemoryAdminClient :
 
     public ValueTask<IReadOnlyDictionary<string, TopicDescription>> DescribeTopicsAsync(
         IEnumerable<string> topicNames,
-        CancellationToken cancellationToken = default) =>
-        DescribeTopicsCoreAsync(topicNames, allowAutoCreate: true, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeTopicsCoreAsync(topicNames, allowAutoCreate: true, cancellationToken);
+    }
 
     /// <remarks>
     /// Setting <see cref="DescribeTopicsOptions.AllowAutoTopicCreation"/> to <see langword="false"/> stops a
@@ -398,8 +400,10 @@ public sealed partial class InMemoryAdminClient :
 
     public ValueTask<IReadOnlyList<GroupListing>> ListConsumerGroupsAsync(
         ListConsumerGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, ConsumerGroupTypes, ConsumerProtocolTypes, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, ConsumerGroupTypes, ConsumerProtocolTypes, cancellationToken);
+    }
 
     public async ValueTask DeleteConsumerGroupsAsync(
         IEnumerable<string> groupIds,
@@ -1540,8 +1544,10 @@ public sealed partial class InMemoryAdminClient :
 
     public ValueTask<IReadOnlyDictionary<string, StreamsGroupDescription>> DescribeStreamsGroupsAsync(
         IEnumerable<string> groupIds,
-        CancellationToken cancellationToken = default) =>
-        DescribeStreamsGroupsAsync(groupIds, options: null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return DescribeStreamsGroupsAsync(groupIds, options: null, cancellationToken);
+    }
 
     /// <summary>
     /// Describes streams groups. The in-memory cluster stores no topology descriptions, so a requested
@@ -1586,8 +1592,10 @@ public sealed partial class InMemoryAdminClient :
 
     public ValueTask<IReadOnlyList<GroupListing>> ListStreamsGroupsAsync(
         ListStreamsGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, StreamsGroupTypes, null, cancellationToken);
+    }
 
     public async ValueTask<IReadOnlyDictionary<string, ShareGroupDescription>> DescribeShareGroupsAsync(
         IEnumerable<string> groupIds,
@@ -1628,8 +1636,10 @@ public sealed partial class InMemoryAdminClient :
 
     public ValueTask<IReadOnlyList<GroupListing>> ListShareGroupsAsync(
         ListShareGroupsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ListGroupsCoreAsync(options?.States, ShareGroupTypes, null, cancellationToken);
+    }
 
     public async ValueTask<IReadOnlyDictionary<string, DeleteShareGroupResult>> DeleteShareGroupsAsync(
         IEnumerable<string> groupIds,
@@ -1814,15 +1824,18 @@ public sealed partial class InMemoryAdminClient :
         CancellationToken cancellationToken,
         string? topic = null,
         int? partition = null,
-        string? groupId = null) =>
-        _cluster.FaultPlan.ApplyAsync(
+        string? groupId = null)
+    {
+        return _cluster.FaultPlan.ApplyAsync(
             new KafkaFaultScope(KafkaFaultOperation.Admin, topic, partition, groupId),
             cancellationToken);
+    }
 
     private ValueTask ApplyAdminResourceFaultAsync(
         ConfigResource resource,
-        CancellationToken cancellationToken) =>
-        resource.Type switch
+        CancellationToken cancellationToken)
+    {
+        return resource.Type switch
         {
             ConfigResourceType.Topic =>
                 ApplyAdminFaultAsync(cancellationToken, topic: resource.Name),
@@ -1830,12 +1843,14 @@ public sealed partial class InMemoryAdminClient :
                 ApplyAdminFaultAsync(cancellationToken, groupId: resource.Name),
             _ => ApplyAdminFaultAsync(cancellationToken)
         };
+    }
 
     private ValueTask ApplyAdminAclResourceFaultAsync(
         ResourceType resourceType,
         string? resourceName,
-        CancellationToken cancellationToken) =>
-        resourceType switch
+        CancellationToken cancellationToken)
+    {
+        return resourceType switch
         {
             ResourceType.Topic when !string.IsNullOrWhiteSpace(resourceName) =>
                 ApplyAdminFaultAsync(cancellationToken, topic: resourceName),
@@ -1843,6 +1858,7 @@ public sealed partial class InMemoryAdminClient :
                 ApplyAdminFaultAsync(cancellationToken, groupId: resourceName),
             _ => ApplyAdminFaultAsync(cancellationToken)
         };
+    }
 
     private void ThrowIfDisposed()
     {
@@ -1890,8 +1906,9 @@ public sealed partial class InMemoryAdminClient :
         return filter.Components.All(component => MatchesClientQuotaFilterComponent(entity, component));
     }
 
-    private static bool MatchesClientQuotaFilterComponent(ClientQuotaEntity entity, ClientQuotaFilterComponent filterComponent) =>
-        entity.Components.Any(component =>
+    private static bool MatchesClientQuotaFilterComponent(ClientQuotaEntity entity, ClientQuotaFilterComponent filterComponent)
+    {
+        return entity.Components.Any(component =>
             component.EntityType == filterComponent.EntityType &&
             filterComponent.MatchType switch
             {
@@ -1900,17 +1917,21 @@ public sealed partial class InMemoryAdminClient :
                 ClientQuotaMatchType.AnySpecified => component.Name is not null,
                 _ => false
             });
+    }
 
-    private static ClientQuotaEntity CloneClientQuotaEntity(ClientQuotaEntity entity) => new()
+    private static ClientQuotaEntity CloneClientQuotaEntity(ClientQuotaEntity entity)
     {
-        Components = entity.Components
-            .Select(component => new ClientQuotaEntityComponent
-            {
-                EntityType = component.EntityType,
-                Name = component.Name
-            })
-            .ToArray()
-    };
+        return new()
+        {
+            Components = entity.Components
+                .Select(component => new ClientQuotaEntityComponent
+                {
+                    EntityType = component.EntityType,
+                    Name = component.Name
+                })
+                .ToArray()
+        };
+    }
 
     private static void ValidateNames(
         IReadOnlyList<string> names,
@@ -2040,7 +2061,10 @@ public sealed partial class InMemoryAdminClient :
         }
     }
 
-    private static string DelegationTokenKey(byte[] hmac) => Convert.ToBase64String(hmac);
+    private static string DelegationTokenKey(byte[] hmac)
+    {
+        return Convert.ToBase64String(hmac);
+    }
 
     private static DelegationToken CloneDelegationToken(
         DelegationToken token,

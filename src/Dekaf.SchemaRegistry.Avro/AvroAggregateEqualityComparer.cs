@@ -89,8 +89,10 @@ internal sealed class AvroAggregateEqualityComparer(
     object? IValidationCelAggregateComparer.RawEqualityToken =>
         _requiresSemanticEquality || !rawEqualityCompatible ? null : _schemaToken;
 
-    int IValidationCelAggregateComparer.GetSize(ReadOnlyMemory<byte> value) =>
-        AvroValidationValueDecoder.Count(_schema, value);
+    int IValidationCelAggregateComparer.GetSize(ReadOnlyMemory<byte> value)
+    {
+        return AvroValidationValueDecoder.Count(_schema, value);
+    }
 
     bool IValidationCelAggregateComparer.AreEqual(
         ReadOnlyMemory<byte> left,
@@ -122,8 +124,10 @@ internal sealed class AvroAggregateEqualityComparer(
 
     internal AvroSchema Schema => _schema;
 
-    internal void AddCompatible(AvroAggregateEqualityComparer comparer) =>
+    internal void AddCompatible(AvroAggregateEqualityComparer comparer)
+    {
         _compatibleSchemas.Add(comparer._schema);
+    }
 
     private static bool AreEqual(
         AvroSchema leftSchema,
@@ -273,9 +277,11 @@ internal sealed class AvroAggregateEqualityComparer(
         };
     }
 
-    private static bool IsAggregate(AvroSchema.Type type) =>
-        type is AvroSchema.Type.Record or AvroSchema.Type.Error or
+    private static bool IsAggregate(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.Record or AvroSchema.Type.Error or
             AvroSchema.Type.Array or AvroSchema.Type.Map;
+    }
 
     private static bool RecordsAreEqualInOrder(
         global::Avro.RecordSchema schema,
@@ -428,13 +434,17 @@ internal sealed class AvroAggregateEqualityComparer(
         }
     }
 
-    private static bool IsNumber(AvroSchema.Type type) =>
-        type is AvroSchema.Type.Int or AvroSchema.Type.Long or
+    private static bool IsNumber(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.Int or AvroSchema.Type.Long or
             AvroSchema.Type.Float or AvroSchema.Type.Double;
+    }
 
     private static ValidationCelValue ReadNumber(
         AvroSchema.Type type,
-        ref AvroValidationReader reader) => type switch
+        ref AvroValidationReader reader)
+    {
+        return type switch
         {
             AvroSchema.Type.Int or AvroSchema.Type.Long =>
                 ValidationCelValue.FromNumber(reader.ReadLong()),
@@ -444,18 +454,26 @@ internal sealed class AvroAggregateEqualityComparer(
                 BinaryPrimitives.ReadDoubleLittleEndian(reader.Read(sizeof(double)).Span)),
             _ => throw new InvalidOperationException("Numeric Avro schema expected.")
         };
+    }
 
-    private static bool IsBytes(AvroSchema.Type type) =>
-        type is AvroSchema.Type.Bytes or AvroSchema.Type.Fixed;
+    private static bool IsBytes(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.Bytes or AvroSchema.Type.Fixed;
+    }
 
     private static ReadOnlyMemory<byte> ReadBytes(
         AvroSchema schema,
-        ref AvroValidationReader reader) => schema.Tag == AvroSchema.Type.Bytes
+        ref AvroValidationReader reader)
+    {
+        return schema.Tag == AvroSchema.Type.Bytes
         ? reader.ReadLengthPrefixed()
         : reader.Read(((global::Avro.FixedSchema)schema).Size);
+    }
 
-    private static bool IsString(AvroSchema.Type type) =>
-        type is AvroSchema.Type.String or AvroSchema.Type.Enumeration;
+    private static bool IsString(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.String or AvroSchema.Type.Enumeration;
+    }
 
     private static bool StringValuesAreEqual(
         AvroSchema leftSchema,
@@ -572,13 +590,18 @@ internal sealed class AvroAggregateEqualityComparer(
         return false;
     }
 
-    internal static bool IsRecursive(AvroSchema schema) =>
-        ContainsRecursion(
+    internal static bool IsRecursive(AvroSchema schema)
+    {
+        return ContainsRecursion(
             schema,
             new HashSet<AvroSchema>(AvroSchemaReferenceComparer.Instance),
             new HashSet<AvroSchema>(AvroSchemaReferenceComparer.Instance));
+    }
 
-    private static bool RequiresSemanticEquality(AvroSchema schema) => ContainsFloating(schema, []);
+    private static bool RequiresSemanticEquality(AvroSchema schema)
+    {
+        return ContainsFloating(schema, []);
+    }
 
     private static bool ContainsRecursion(
         AvroSchema schema,
@@ -1168,8 +1191,10 @@ internal sealed class AvroAggregateEqualityComparer(
         return hash;
     }
 
-    private static SchemaRegistryRuleException InvalidPayload(string reason) =>
-        new($"Could not evaluate Avro validation rules: {reason}.");
+    private static SchemaRegistryRuleException InvalidPayload(string reason)
+    {
+        return new($"Could not evaluate Avro validation rules: {reason}.");
+    }
 
     private struct MapEntry(
         int keyStart,
@@ -1433,15 +1458,21 @@ internal static class AvroValueSchemaComparer
         return false;
     }
 
-    private static bool IsNumber(AvroSchema.Type type) =>
-        type is AvroSchema.Type.Int or AvroSchema.Type.Long or
+    private static bool IsNumber(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.Int or AvroSchema.Type.Long or
             AvroSchema.Type.Float or AvroSchema.Type.Double;
+    }
 
-    private static bool IsBytes(AvroSchema.Type type) =>
-        type is AvroSchema.Type.Bytes or AvroSchema.Type.Fixed;
+    private static bool IsBytes(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.Bytes or AvroSchema.Type.Fixed;
+    }
 
-    private static bool IsString(AvroSchema.Type type) =>
-        type is AvroSchema.Type.String or AvroSchema.Type.Enumeration;
+    private static bool IsString(AvroSchema.Type type)
+    {
+        return type is AvroSchema.Type.String or AvroSchema.Type.Enumeration;
+    }
 
     private static bool RecordsAreEqual(
         global::Avro.RecordSchema left,

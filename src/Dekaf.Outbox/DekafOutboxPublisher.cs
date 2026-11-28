@@ -38,7 +38,9 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
     }
 
     public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
-        => _producer.InitializeAsync(cancellationToken);
+    {
+        return _producer.InitializeAsync(cancellationToken);
+    }
 
     public async ValueTask<OutboxPublishResult> PublishAsync(
         IReadOnlyList<OutboxMessage> messages,

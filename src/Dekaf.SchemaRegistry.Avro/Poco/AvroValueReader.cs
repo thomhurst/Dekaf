@@ -180,7 +180,10 @@ public ref struct AvroValueReader
 
     /// <summary>Reads an enum, union, array, or map block index/count.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int ReadIndex() => ReadLength();
+    public int ReadIndex()
+    {
+        return ReadLength();
+    }
 
     /// <summary>Reads and validates an enum, union, array, or map block index/count.</summary>
     public int ReadIndex(int exclusiveUpperBound)
@@ -222,7 +225,10 @@ public ref struct AvroValueReader
 
     /// <summary>Gets a collection capacity bounded by the remaining encoded payload.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public readonly int GetCollectionCapacity(int count) => Math.Min(count, _source.Length - _position);
+    public readonly int GetCollectionCapacity(int count)
+    {
+        return Math.Min(count, _source.Length - _position);
+    }
 
     /// <summary>Gets a geometrically expanded generated-array capacity bounded by the item-count limit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -311,8 +317,10 @@ public ref struct AvroValueReader
 
     /// <summary>Validates that a generated collection's backing storage stays within its byte limit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void ValidateCollectionAllocation<T>(int count) =>
+    public static void ValidateCollectionAllocation<T>(int count)
+    {
         ValidateCollectionAllocation<T>(count, 0);
+    }
 
     /// <summary>Validates that a generated collection's backing storage and decoded items stay within their byte limit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -338,8 +346,10 @@ public ref struct AvroValueReader
 
     /// <summary>Validates that a generated map's backing storage stays within its byte limit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void ValidateMapAllocation<T>(int count) =>
+    public static void ValidateMapAllocation<T>(int count)
+    {
         ValidateMapAllocation<T>(count, 0);
+    }
 
     /// <summary>Validates that a generated map's backing storage and decoded values stay within their byte limit.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -386,14 +396,18 @@ public ref struct AvroValueReader
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowCollectionLimit() =>
+    internal static void ThrowCollectionLimit()
+    {
         throw new InvalidDataException(
             $"Avro collection exceeds the supported limit of {MaxCollectionItemCount} items.");
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowCollectionAllocationLimit() =>
+    private static void ThrowCollectionAllocationLimit()
+    {
         throw new InvalidDataException(
             $"Avro collection allocation exceeds the supported limit of {MaxCollectionAllocationBytes} bytes.");
+    }
 
     /// <summary>Skips a value described by a cached writer-schema node.</summary>
     public void Skip(AvroPocoReadNode node)

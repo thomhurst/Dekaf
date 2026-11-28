@@ -114,6 +114,9 @@ internal static class ResponseParsingContext
     /// </summary>
     public readonly struct ParsingScope : IDisposable
     {
-        public void Dispose() => Reset();
+        public void Dispose()
+        {
+            Reset();
+        }
     }
 }

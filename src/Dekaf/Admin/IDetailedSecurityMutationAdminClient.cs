@@ -41,13 +41,17 @@ public static class AdminClientDetailedSecurityMutationExtensions
 {
     public static ValueTask<IReadOnlyList<AclCreationOutcome>> CreateAclsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<AclBinding> aclBindings, CreateAclsOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).CreateAclsDetailedAsync(aclBindings, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).CreateAclsDetailedAsync(aclBindings, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> AlterUserScramCredentialsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<UserScramCredentialAlteration> alterations,
-        AlterUserScramCredentialsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterUserScramCredentialsDetailedAsync(alterations, options, cancellationToken);
+        AlterUserScramCredentialsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterUserScramCredentialsDetailedAsync(alterations, options, cancellationToken);
+    }
 
     private static IDetailedSecurityMutationAdminClient GetCapability(IAdminClient adminClient)
     {

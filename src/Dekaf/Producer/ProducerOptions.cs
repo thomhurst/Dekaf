@@ -804,8 +804,10 @@ public sealed class ProducerOptions
 
     internal const int ArenaOverflowMarginDivisor = 8;
 
-    internal static int GetMinimumArenaCapacity(int batchSize) =>
-        (int)Math.Min((long)batchSize + batchSize / ArenaOverflowMarginDivisor, int.MaxValue);
+    internal static int GetMinimumArenaCapacity(int batchSize)
+    {
+        return (int)Math.Min((long)batchSize + batchSize / ArenaOverflowMarginDivisor, int.MaxValue);
+    }
 
     internal static int GetEffectiveArenaCapacity(int batchSize, int arenaCapacity)
     {

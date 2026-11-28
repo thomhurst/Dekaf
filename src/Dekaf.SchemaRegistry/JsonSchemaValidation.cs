@@ -60,7 +60,10 @@ public interface IJsonSchemaValidator
     /// </summary>
     /// <param name="payload">The plaintext JSON payload without Schema Registry framing.</param>
     /// <param name="schemaId">The Schema Registry schema ID carried by the message.</param>
-    void Validate(ReadOnlyMemory<byte> payload, int schemaId) => Validate(payload.Span, schemaId);
+    void Validate(ReadOnlyMemory<byte> payload, int schemaId)
+    {
+        Validate(payload.Span, schemaId);
+    }
 
     /// <summary>
     /// Evaluates inline <c>confluent:rules</c> CHECK constraints.
@@ -68,8 +71,10 @@ public interface IJsonSchemaValidator
     /// <param name="payload">The plaintext UTF-8 JSON payload.</param>
     /// <param name="schemaId">The Schema Registry schema ID.</param>
     /// <param name="failFast">Whether to stop after the first violation.</param>
-    void ValidateRules(ReadOnlyMemory<byte> payload, int schemaId, bool failFast) =>
+    void ValidateRules(ReadOnlyMemory<byte> payload, int schemaId, bool failFast)
+    {
         throw new NotSupportedException("This JSON Schema validator does not support inline validation rules.");
+    }
 }
 
 /// <summary>
@@ -155,8 +160,11 @@ public sealed class JsonSchemaValidationOptions
         }
     }
 
-    private IJsonSchemaValidatorFactory GetValidatorFactory() => ValidatorFactory
+    private IJsonSchemaValidatorFactory GetValidatorFactory()
+    {
+        return ValidatorFactory
         ?? throw new InvalidOperationException("A JSON Schema validator factory is required.");
+    }
 
     private void ValidateMode()
     {
@@ -189,15 +197,19 @@ internal sealed class JsonSchemaValidationPipelineFactory : IJsonSchemaValidator
         _createValidator = CreateValidator;
     }
 
-    public IJsonSchemaValidator GetOrCreate(Schema schema) =>
-        _validators.GetValue(schema, _createValidator);
+    public IJsonSchemaValidator GetOrCreate(Schema schema)
+    {
+        return _validators.GetValue(schema, _createValidator);
+    }
 
-    private IJsonSchemaValidator CreateValidator(Schema schema) =>
-        new JsonSchemaValidationPipelineValidator(
+    private IJsonSchemaValidator CreateValidator(Schema schema)
+    {
+        return new JsonSchemaValidationPipelineValidator(
             _schemaValidationFactory?.GetOrCreate(schema),
             _rulesFactory.GetOrCreate(schema),
             _execution,
             _failFast);
+    }
 }
 
 internal readonly struct JsonInlineValidationRuleExecutor(IJsonSchemaValidatorFactory factory)
@@ -208,8 +220,10 @@ internal readonly struct JsonInlineValidationRuleExecutor(IJsonSchemaValidatorFa
         int schemaId,
         string? subject,
         Schema schema,
-        bool failFast) =>
+        bool failFast)
+    {
         factory.GetOrCreate(schema).ValidateRules(payload, schemaId, failFast);
+    }
 }
 
 internal sealed class JsonSchemaValidationPipelineValidator(
@@ -218,11 +232,15 @@ internal sealed class JsonSchemaValidationPipelineValidator(
     ValidationRulesExecution execution,
     bool failFast) : IJsonSchemaValidator
 {
-    public void Validate(ReadOnlySpan<byte> payload, int schemaId) =>
+    public void Validate(ReadOnlySpan<byte> payload, int schemaId)
+    {
         throw new NotSupportedException("The validation pipeline requires a memory-backed JSON payload.");
+    }
 
-    public void ValidateRules(ReadOnlyMemory<byte> payload, int schemaId, bool validationFailFast) =>
+    public void ValidateRules(ReadOnlyMemory<byte> payload, int schemaId, bool validationFailFast)
+    {
         rulesValidator.ValidateRules(payload, schemaId, validationFailFast);
+    }
 
     public void Validate(ReadOnlyMemory<byte> payload, int schemaId)
     {

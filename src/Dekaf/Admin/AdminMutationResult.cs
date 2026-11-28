@@ -39,33 +39,42 @@ public sealed class AdminMutationResult
     }
     public bool IsSuccess => Outcome == AdminMutationOutcome.Succeeded;
 
-    internal static AdminMutationResult FromResponse(ErrorCode code, string? message) => new()
+    internal static AdminMutationResult FromResponse(ErrorCode code, string? message)
     {
-        Outcome = code switch
+        return new()
         {
-            Protocol.ErrorCode.None => AdminMutationOutcome.Succeeded,
-            Protocol.ErrorCode.RequestTimedOut or Protocol.ErrorCode.NetworkException or
-                Protocol.ErrorCode.UnknownServerError or Protocol.ErrorCode.LeaderNotAvailable => AdminMutationOutcome.Unknown,
-            _ => AdminMutationOutcome.Failed
-        },
-        ErrorCode = code,
-        ErrorMessage = message
-    };
+            Outcome = code switch
+            {
+                Protocol.ErrorCode.None => AdminMutationOutcome.Succeeded,
+                Protocol.ErrorCode.RequestTimedOut or Protocol.ErrorCode.NetworkException or
+                    Protocol.ErrorCode.UnknownServerError or Protocol.ErrorCode.LeaderNotAvailable => AdminMutationOutcome.Unknown,
+                _ => AdminMutationOutcome.Failed
+            },
+            ErrorCode = code,
+            ErrorMessage = message
+        };
+    }
 
-    internal static AdminMutationResult Unconfirmed(AdminMutationOutcome outcome, string message, Exception? exception = null) => new()
+    internal static AdminMutationResult Unconfirmed(AdminMutationOutcome outcome, string message, Exception? exception = null)
     {
-        Outcome = outcome,
-        ErrorMessage = message,
-        Exception = exception
-    };
+        return new()
+        {
+            Outcome = outcome,
+            ErrorMessage = message,
+            Exception = exception
+        };
+    }
 
-    internal static bool IsSafeControllerRetry(AdminMutationResult result) =>
-        result.Outcome == AdminMutationOutcome.Failed &&
+    internal static bool IsSafeControllerRetry(AdminMutationResult result)
+    {
+        return result.Outcome == AdminMutationOutcome.Failed &&
         result.ErrorCode is { } code && code.IsRetriable() &&
         code is Protocol.ErrorCode.NotController or Protocol.ErrorCode.ThrottlingQuotaExceeded;
+    }
 
-    internal static bool IsSafeCoordinatorRetry(AdminMutationResult result) =>
-        result.Outcome == AdminMutationOutcome.Failed && result.ErrorCode is { } code && code.IsRetriable() &&
+    internal static bool IsSafeCoordinatorRetry(AdminMutationResult result)
+    {
+        return result.Outcome == AdminMutationOutcome.Failed && result.ErrorCode is { } code && code.IsRetriable() &&
         code is Protocol.ErrorCode.NotCoordinator or Protocol.ErrorCode.CoordinatorNotAvailable or Protocol.ErrorCode.CoordinatorLoadInProgress;
-
+    }
 }

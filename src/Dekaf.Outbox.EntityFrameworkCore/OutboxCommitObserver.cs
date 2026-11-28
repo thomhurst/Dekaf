@@ -135,7 +135,9 @@ internal sealed class OutboxCommitObserver
     }
 
     internal void ObserveAmbientCommit(Transaction transaction, HashSet<int>? buckets = null)
-        => _ambientTransactions.GetValue(transaction, _createAmbientCommit).Pending.Add(buckets);
+    {
+        _ambientTransactions.GetValue(transaction, _createAmbientCommit).Pending.Add(buckets);
+    }
 
     private void Failed(DbContext? context)
     {
@@ -180,10 +182,19 @@ internal sealed class OutboxCommitObserver
             HasRows = HasAddedOutboxRows(_stateManager, Buckets);
         }
 
-        public void Start(DbContext context) => context.ChangeTracker.DetectedAllChanges += _detected;
-        public void Stop(DbContext context) => context.ChangeTracker.DetectedAllChanges -= _detected;
+        public void Start(DbContext context)
+        {
+            context.ChangeTracker.DetectedAllChanges += _detected;
+        }
+        public void Stop(DbContext context)
+        {
+            context.ChangeTracker.DetectedAllChanges -= _detected;
+        }
 
-        private void OnDetected(object? sender, DetectedChangesEventArgs args) => Refresh();
+        private void OnDetected(object? sender, DetectedChangesEventArgs args)
+        {
+            Refresh();
+        }
     }
 #pragma warning restore EF1001
 
@@ -274,7 +285,9 @@ internal sealed class OutboxCommitObserver
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)
-            => new(SavingChanges(eventData, result));
+        {
+            return new(SavingChanges(eventData, result));
+        }
 
         public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
         {
@@ -283,9 +296,15 @@ internal sealed class OutboxCommitObserver
         }
 
         public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
-            CancellationToken cancellationToken = default) => new(SavedChanges(eventData, result));
+            CancellationToken cancellationToken = default)
+        {
+            return new(SavedChanges(eventData, result));
+        }
 
-        public override void SaveChangesFailed(DbContextErrorEventData eventData) => owner.Failed(eventData.Context);
+        public override void SaveChangesFailed(DbContextErrorEventData eventData)
+        {
+            owner.Failed(eventData.Context);
+        }
         public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData,
             CancellationToken cancellationToken = default)
         {
@@ -293,7 +312,10 @@ internal sealed class OutboxCommitObserver
             return Task.CompletedTask;
         }
 
-        public override void SaveChangesCanceled(DbContextEventData eventData) => owner.Failed(eventData.Context);
+        public override void SaveChangesCanceled(DbContextEventData eventData)
+        {
+            owner.Failed(eventData.Context);
+        }
         public override Task SaveChangesCanceledAsync(DbContextEventData eventData,
             CancellationToken cancellationToken = default)
         {
@@ -305,7 +327,9 @@ internal sealed class OutboxCommitObserver
     private sealed class TransactionObserver(OutboxCommitObserver owner) : DbTransactionInterceptor
     {
         public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)
-            => owner.Committed(transaction);
+        {
+            owner.Committed(transaction);
+        }
 
         public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)
@@ -315,7 +339,9 @@ internal sealed class OutboxCommitObserver
         }
 
         public override void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData)
-            => owner._transactions.Remove(transaction);
+        {
+            owner._transactions.Remove(transaction);
+        }
 
         public override Task TransactionRolledBackAsync(DbTransaction transaction, TransactionEndEventData eventData,
             CancellationToken cancellationToken = default)

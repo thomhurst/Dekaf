@@ -14,7 +14,10 @@ internal sealed class JsonBufferWriter : IBufferWriter<byte>
 
     public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
 
-    public void ResetWrittenCount() => _written = 0;
+    public void ResetWrittenCount()
+    {
+        _written = 0;
+    }
 
     public void ReleaseBuffer()
     {

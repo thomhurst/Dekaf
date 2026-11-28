@@ -70,14 +70,20 @@ internal sealed class FixedMemoryStream : Stream
     {
     }
 
-    public override int Read(byte[] buffer, int offset, int count) =>
+    public override int Read(byte[] buffer, int offset, int count)
+    {
         throw new NotSupportedException();
+    }
 
-    public override long Seek(long offset, SeekOrigin origin) =>
+    public override long Seek(long offset, SeekOrigin origin)
+    {
         throw new NotSupportedException();
+    }
 
-    public override void SetLength(long value) =>
+    public override void SetLength(long value)
+    {
         throw new NotSupportedException();
+    }
 }
 
 internal sealed class FixedMemoryStreamOverflowException(int requiredCapacity) : Exception

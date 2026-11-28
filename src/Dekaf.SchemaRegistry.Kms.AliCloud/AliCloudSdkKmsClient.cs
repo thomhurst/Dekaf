@@ -115,11 +115,23 @@ internal sealed class AliCloudSdkKmsClient(Client client) : IAliCloudKmsClient
 
 internal static class AliCloudKmsWireEncoding
 {
-    internal static string EncodePlaintext(ReadOnlySpan<byte> plaintext) => Convert.ToBase64String(plaintext);
+    internal static string EncodePlaintext(ReadOnlySpan<byte> plaintext)
+    {
+        return Convert.ToBase64String(plaintext);
+    }
 
-    internal static byte[] DecodePlaintext(string plaintext) => Convert.FromBase64String(plaintext);
+    internal static byte[] DecodePlaintext(string plaintext)
+    {
+        return Convert.FromBase64String(plaintext);
+    }
 
-    internal static byte[] EncodeCiphertext(string ciphertext) => Encoding.UTF8.GetBytes(ciphertext);
+    internal static byte[] EncodeCiphertext(string ciphertext)
+    {
+        return Encoding.UTF8.GetBytes(ciphertext);
+    }
 
-    internal static string DecodeCiphertext(ReadOnlySpan<byte> ciphertext) => Encoding.UTF8.GetString(ciphertext);
+    internal static string DecodeCiphertext(ReadOnlySpan<byte> ciphertext)
+    {
+        return Encoding.UTF8.GetString(ciphertext);
+    }
 }

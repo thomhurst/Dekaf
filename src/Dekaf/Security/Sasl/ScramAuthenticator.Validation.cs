@@ -155,30 +155,36 @@ public sealed partial class ScramAuthenticator
         return Convert.FromBase64String(value.ToString());
     }
 
-    private static int Base64Value(char value) => value switch
+    private static int Base64Value(char value)
     {
-        >= 'A' and <= 'Z' => value - 'A',
-        >= 'a' and <= 'z' => value - 'a' + 26,
-        >= '0' and <= '9' => value - '0' + 52,
-        '+' => 62,
-        '/' => 63,
-        _ => -1
-    };
+        return value switch
+        {
+            >= 'A' and <= 'Z' => value - 'A',
+            >= 'a' and <= 'z' => value - 'a' + 26,
+            >= '0' and <= '9' => value - '0' + 52,
+            '+' => 62,
+            '/' => 63,
+            _ => -1
+        };
+    }
 
-    private static string GetServerError(ReadOnlySpan<char> error) => error switch
+    private static string GetServerError(ReadOnlySpan<char> error)
     {
-        "invalid-encoding" => "invalid-encoding",
-        "extensions-not-supported" => "extensions-not-supported",
-        "invalid-proof" => "invalid-proof",
-        "channel-bindings-dont-match" => "channel-bindings-dont-match",
-        "server-does-support-channel-binding" => "server-does-support-channel-binding",
-        "channel-binding-not-supported" => "channel-binding-not-supported",
-        "unsupported-channel-binding-type" => "unsupported-channel-binding-type",
-        "unknown-user" => "unknown-user",
-        "invalid-username-encoding" => "invalid-username-encoding",
-        "no-resources" => "no-resources",
-        _ => "other-error"
-    };
+        return error switch
+        {
+            "invalid-encoding" => "invalid-encoding",
+            "extensions-not-supported" => "extensions-not-supported",
+            "invalid-proof" => "invalid-proof",
+            "channel-bindings-dont-match" => "channel-bindings-dont-match",
+            "server-does-support-channel-binding" => "server-does-support-channel-binding",
+            "channel-binding-not-supported" => "channel-binding-not-supported",
+            "unsupported-channel-binding-type" => "unsupported-channel-binding-type",
+            "unknown-user" => "unknown-user",
+            "invalid-username-encoding" => "invalid-username-encoding",
+            "no-resources" => "no-resources",
+            _ => "other-error"
+        };
+    }
 
     private ref struct ParsedMessage
     {

@@ -244,9 +244,15 @@ internal sealed class OutstandingRecordTimeline
         return false;
     }
 
-    private void BeginWrite() => Interlocked.Increment(ref _sequence);
+    private void BeginWrite()
+    {
+        Interlocked.Increment(ref _sequence);
+    }
 
-    private void EndWrite() => Volatile.Write(ref _sequence, _sequence + 1);
+    private void EndWrite()
+    {
+        Volatile.Write(ref _sequence, _sequence + 1);
+    }
 
     private Entry[] Grow(Entry[] entries)
     {

@@ -31,7 +31,9 @@ public static class AspireDekafProducerExtensions
         string connectionName,
         Action<DekafProducerSettings>? configureSettings = null,
         Action<IServiceProvider, ProducerBuilder<TKey, TValue>>? configureBuilder = null)
-        => AddProducer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddProducer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <inheritdoc cref="AddDekafProducer{TKey, TValue}(IHostApplicationBuilder, string, Action{DekafProducerSettings}?, Action{IServiceProvider, ProducerBuilder{TKey, TValue}}?)"/>
     [RequiresDynamicCode(DekafAspireRegistration.RequiresDynamicCodeMessage)]

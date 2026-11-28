@@ -7,8 +7,10 @@ internal static class AvroPocoReaderPlanBuilder
     internal static AvroPocoReaderPlan Build<T, TCodec>(
         string writerSchemaJson,
         AvroWriterSchemaNames? names = null)
-        where TCodec : struct, IAvroPocoCodec<T> =>
-        Build<T, TCodec>(AvroWriterSchema.Parse(writerSchemaJson, names));
+        where TCodec : struct, IAvroPocoCodec<T>
+    {
+        return Build<T, TCodec>(AvroWriterSchema.Parse(writerSchemaJson, names));
+    }
 
     internal static AvroPocoReaderPlan Build<T, TCodec>(AvroWriterSchema writerSchema)
         where TCodec : struct, IAvroPocoCodec<T>
@@ -217,8 +219,10 @@ internal static class AvroPocoReaderPlanBuilder
         };
     }
 
-    private static int GetFixedSize(AvroWriterSchema schema) =>
-        schema.Tag == AvroWriterSchemaTag.Fixed ? schema.Size : 0;
+    private static int GetFixedSize(AvroWriterSchema schema)
+    {
+        return schema.Tag == AvroWriterSchemaTag.Fixed ? schema.Size : 0;
+    }
 
     private static int FindCompatibleReaderIndex(
         AvroWriterSchema writer,
@@ -329,8 +333,9 @@ internal static class AvroPocoReaderPlanBuilder
         };
     }
 
-    private static bool IsPrimitiveCompatible(AvroWriterSchemaTag writer, AvroPocoTypeKind reader) =>
-        writer switch
+    private static bool IsPrimitiveCompatible(AvroWriterSchemaTag writer, AvroPocoTypeKind reader)
+    {
+        return writer switch
         {
             AvroWriterSchemaTag.Null => reader == AvroPocoTypeKind.Null,
             AvroWriterSchemaTag.Boolean => reader == AvroPocoTypeKind.Boolean,
@@ -347,11 +352,14 @@ internal static class AvroPocoReaderPlanBuilder
                 AvroPocoTypeKind.Uuid,
             _ => false
         };
+    }
 
-    private static AvroPocoReadNode BuildSkipNode(AvroWriterSchema writer) =>
-        BuildSkipNode(
+    private static AvroPocoReadNode BuildSkipNode(AvroWriterSchema writer)
+    {
+        return BuildSkipNode(
             writer,
             new Dictionary<AvroWriterSchema, AvroPocoReadNode>(ReferenceEqualityComparer.Instance));
+    }
 
     private static AvroPocoReadNode BuildSkipNode(
         AvroWriterSchema writer,
@@ -477,42 +485,54 @@ internal static class AvroPocoReaderPlanBuilder
         return map;
     }
 
-    private static AvroPocoTypeKind ToKind(AvroWriterSchemaTag type) => type switch
+    private static AvroPocoTypeKind ToKind(AvroWriterSchemaTag type)
     {
-        AvroWriterSchemaTag.Null => AvroPocoTypeKind.Null,
-        AvroWriterSchemaTag.Boolean => AvroPocoTypeKind.Boolean,
-        AvroWriterSchemaTag.Int => AvroPocoTypeKind.Int,
-        AvroWriterSchemaTag.Long => AvroPocoTypeKind.Long,
-        AvroWriterSchemaTag.Float => AvroPocoTypeKind.Float,
-        AvroWriterSchemaTag.Double => AvroPocoTypeKind.Double,
-        AvroWriterSchemaTag.Bytes => AvroPocoTypeKind.Bytes,
-        AvroWriterSchemaTag.String => AvroPocoTypeKind.String,
-        _ => throw new InvalidOperationException($"Unsupported Avro writer type '{type}'.")
-    };
+        return type switch
+        {
+            AvroWriterSchemaTag.Null => AvroPocoTypeKind.Null,
+            AvroWriterSchemaTag.Boolean => AvroPocoTypeKind.Boolean,
+            AvroWriterSchemaTag.Int => AvroPocoTypeKind.Int,
+            AvroWriterSchemaTag.Long => AvroPocoTypeKind.Long,
+            AvroWriterSchemaTag.Float => AvroPocoTypeKind.Float,
+            AvroWriterSchemaTag.Double => AvroPocoTypeKind.Double,
+            AvroWriterSchemaTag.Bytes => AvroPocoTypeKind.Bytes,
+            AvroWriterSchemaTag.String => AvroPocoTypeKind.String,
+            _ => throw new InvalidOperationException($"Unsupported Avro writer type '{type}'.")
+        };
+    }
 
-    private static InvalidOperationException Incompatible(AvroWriterSchema writer, AvroPocoType reader) =>
-        new($"Writer Avro type '{writer.Tag}' is incompatible with generated POCO type '{reader.Kind}'.");
-
-    private static AvroPocoTypeKind? GetLogicalKind(string logicalTypeName) => logicalTypeName switch
+    private static InvalidOperationException Incompatible(AvroWriterSchema writer, AvroPocoType reader)
     {
-        "date" => AvroPocoTypeKind.Date,
-        "time-millis" => AvroPocoTypeKind.TimeMilliseconds,
-        "time-micros" => AvroPocoTypeKind.TimeMicroseconds,
-        "timestamp-millis" => AvroPocoTypeKind.TimestampMilliseconds,
-        "timestamp-micros" => AvroPocoTypeKind.TimestampMicroseconds,
-        "uuid" => AvroPocoTypeKind.Uuid,
-        "decimal" => AvroPocoTypeKind.Decimal,
-        _ => null
-    };
+        return new($"Writer Avro type '{writer.Tag}' is incompatible with generated POCO type '{reader.Kind}'.");
+    }
 
-    private static bool IsLogicalKind(AvroPocoTypeKind kind) =>
-        kind is AvroPocoTypeKind.Date or
+    private static AvroPocoTypeKind? GetLogicalKind(string logicalTypeName)
+    {
+        return logicalTypeName switch
+        {
+            "date" => AvroPocoTypeKind.Date,
+            "time-millis" => AvroPocoTypeKind.TimeMilliseconds,
+            "time-micros" => AvroPocoTypeKind.TimeMicroseconds,
+            "timestamp-millis" => AvroPocoTypeKind.TimestampMilliseconds,
+            "timestamp-micros" => AvroPocoTypeKind.TimestampMicroseconds,
+            "uuid" => AvroPocoTypeKind.Uuid,
+            "decimal" => AvroPocoTypeKind.Decimal,
+            _ => null
+        };
+    }
+
+    private static bool IsLogicalKind(AvroPocoTypeKind kind)
+    {
+        return kind is AvroPocoTypeKind.Date or
             AvroPocoTypeKind.TimeMilliseconds or AvroPocoTypeKind.TimeMicroseconds or
             AvroPocoTypeKind.TimestampMilliseconds or AvroPocoTypeKind.TimestampMicroseconds or
             AvroPocoTypeKind.Decimal or AvroPocoTypeKind.Uuid;
+    }
 
-    private static bool DecimalMatches(AvroWriterSchema writer, AvroPocoType reader) =>
-        int.TryParse(writer.GetPropertyText("precision"), NumberStyles.None, CultureInfo.InvariantCulture, out var precision) &&
+    private static bool DecimalMatches(AvroWriterSchema writer, AvroPocoType reader)
+    {
+        return int.TryParse(writer.GetPropertyText("precision"), NumberStyles.None, CultureInfo.InvariantCulture, out var precision) &&
         int.TryParse(writer.GetPropertyText("scale") ?? "0", NumberStyles.None, CultureInfo.InvariantCulture, out var scale) &&
         precision == reader.Precision && scale == reader.Scale;
+    }
 }

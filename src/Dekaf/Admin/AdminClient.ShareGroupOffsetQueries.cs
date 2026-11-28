@@ -195,11 +195,15 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         return ordered;
     }
 
-    private static bool IsShareOffsetQueryFailure(Exception exception, CancellationToken token) =>
-        !token.IsCancellationRequested && (exception is KafkaException || RetryHelper.IsRetriableRequestFailure(exception));
+    private static bool IsShareOffsetQueryFailure(Exception exception, CancellationToken token)
+    {
+        return !token.IsCancellationRequested && (exception is KafkaException || RetryHelper.IsRetriableRequestFailure(exception));
+    }
 
-    private static ErrorCode ShareOffsetQueryErrorCode(Exception exception) =>
-        exception is BrokerVersionException ? ErrorCode.UnsupportedVersion : GetRetryErrorCode(exception);
+    private static ErrorCode ShareOffsetQueryErrorCode(Exception exception)
+    {
+        return exception is BrokerVersionException ? ErrorCode.UnsupportedVersion : GetRetryErrorCode(exception);
+    }
 
     internal static void ThrowIfShareOffsetQueryDeadlineExpired(int timeoutMs)
     {
@@ -210,8 +214,10 @@ public sealed partial class AdminClient : IShareGroupOffsetQueryAdminClient
         }
     }
 
-    internal static ShareGroupOffsetsResult ShareGroupOffsetsError(string groupId, ErrorCode errorCode, string? message = null) =>
-        new() { GroupId = groupId, ErrorCode = errorCode, ErrorMessage = message, Offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>() };
+    internal static ShareGroupOffsetsResult ShareGroupOffsetsError(string groupId, ErrorCode errorCode, string? message = null)
+    {
+        return new() { GroupId = groupId, ErrorCode = errorCode, ErrorMessage = message, Offsets = new Dictionary<TopicPartition, ShareGroupOffsetDescription>() };
+    }
 
     private static ShareGroupOffsetsResult MapShareGroupOffsets(DescribeShareGroupOffsetsResponseGroup group,
         IReadOnlyList<TopicPartition>? selected, short version)

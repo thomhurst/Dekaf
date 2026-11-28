@@ -10,8 +10,10 @@ public sealed partial class InMemoryKafkaCluster
     private readonly Dictionary<string, IsolationLevel> _shareIsolationLevels = new(StringComparer.Ordinal);
 
     // Call only while holding _gate, including acquisition and configuration reads.
-    private IsolationLevel GetShareIsolationUnderLock(string groupId) =>
-        _shareIsolationLevels.GetValueOrDefault(groupId, IsolationLevel.ReadUncommitted);
+    private IsolationLevel GetShareIsolationUnderLock(string groupId)
+    {
+        return _shareIsolationLevels.GetValueOrDefault(groupId, IsolationLevel.ReadUncommitted);
+    }
 
     internal bool TryReadShareRecord(
         string groupId,

@@ -740,13 +740,22 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 #endif
     {
 #if NET
-        internal override void OnGranted() => ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+        internal override void OnGranted()
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+        }
 
-        void IThreadPoolWorkItem.Execute() => signal.Signal();
+        void IThreadPoolWorkItem.Execute()
+        {
+            signal.Signal();
+        }
 #else
         private static readonly WaitCallback SignalCallback = static state => ((AsyncAutoResetSignal)state!).Signal();
 
-        internal override void OnGranted() => ThreadPool.UnsafeQueueUserWorkItem(SignalCallback, signal);
+        internal override void OnGranted()
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(SignalCallback, signal);
+        }
 #endif
     }
 

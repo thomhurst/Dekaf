@@ -216,10 +216,13 @@ public sealed class DekafConsumerHealthCheck<TKey, TValue> : IHealthCheck
         return null;
     }
 
-    private HealthCheckResult CreateStandbyResult(Dictionary<string, object> data) => new(
+    private HealthCheckResult CreateStandbyResult(Dictionary<string, object> data)
+    {
+        return new(
         _options.NoAssignmentStatus,
         "Consumer is a live standby group member with no partition assignment.",
         data: data);
+    }
 
     private static TimeSpan GetHeartbeatStaleThreshold(TimeSpan heartbeatInterval)
     {

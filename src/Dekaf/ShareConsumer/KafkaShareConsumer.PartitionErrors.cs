@@ -171,12 +171,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private bool TryApplyLeaderHint(TopicPartition topicPartition, int leaderId, int leaderEpoch, NodeEndpoint? endpoint)
-        => _metadataManager.TryUpdatePartitionLeader(
+    {
+        return _metadataManager.TryUpdatePartitionLeader(
             topicPartition.Topic,
             topicPartition.Partition,
             leaderId,
             leaderEpoch,
             endpoint);
+    }
 
     private static NodeEndpoint? FindNodeEndpoint(IReadOnlyList<ShareFetchNodeEndpoint> endpoints, int nodeId)
     {
@@ -205,12 +207,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private static bool IsLeaderChangeError(ErrorCode errorCode)
-        => errorCode is ErrorCode.NotLeaderOrFollower or ErrorCode.FencedLeaderEpoch;
+    {
+        return errorCode is ErrorCode.NotLeaderOrFollower or ErrorCode.FencedLeaderEpoch;
+    }
 
     private static string? LeaderChangeAcknowledgementHint(ErrorCode errorCode)
-        => IsLeaderChangeError(errorCode)
+    {
+        return IsLeaderChangeError(errorCode)
             ? " The partition leader changed, so this acquisition is lost; the new leader redelivers the records."
             : null;
+    }
 
     /// <summary>
     /// Errors after which the broker no longer holds the partition's acquisitions for this member.
@@ -218,15 +224,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     /// in-flight records available again, so resending these acknowledgements can never succeed.
     /// </summary>
     private static bool IsAcquisitionLostError(ErrorCode errorCode)
-        => errorCode is ErrorCode.InvalidRecordState
+    {
+        return errorCode is ErrorCode.InvalidRecordState
             or ErrorCode.NotLeaderOrFollower
             or ErrorCode.FencedLeaderEpoch
             or ErrorCode.UnknownTopicOrPartition
             or ErrorCode.UnknownTopicId;
+    }
 
     private static bool IsPartitionFetchSuspended(
         Dictionary<TopicPartition, PartitionFetchError> errors, TopicPartition topicPartition, long now)
-        => errors.TryGetValue(topicPartition, out var error) && error.RetryAtTimestamp > now;
+    {
+        return errors.TryGetValue(topicPartition, out var error) && error.RetryAtTimestamp > now;
+    }
 
     /// <summary>
     /// Keeps the acknowledgements of partitions that are backing off for the request that fetches
@@ -319,9 +329,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private ValueTask RefreshMetadataForPartitionErrorsAsync(CancellationToken cancellationToken)
-        => _partitionMetadataRefreshRequested
+    {
+        return _partitionMetadataRefreshRequested
             ? RefreshMetadataForPartitionErrorsCoreAsync(cancellationToken)
             : default;
+    }
 
     private async ValueTask RefreshMetadataForPartitionErrorsCoreAsync(CancellationToken cancellationToken)
     {

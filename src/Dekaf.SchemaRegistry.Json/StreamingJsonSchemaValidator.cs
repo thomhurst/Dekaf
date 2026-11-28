@@ -194,8 +194,10 @@ internal sealed class StreamingJsonSchemaValidator(
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalidValidationRulesDeclaration(string message) =>
+    private static void ThrowInvalidValidationRulesDeclaration(string message)
+    {
         throw new InvalidOperationException(message);
+    }
 
     private static bool WalkValidationRules(
         ref Utf8JsonReader reader,
@@ -1022,8 +1024,9 @@ internal sealed class StreamingJsonSchemaValidator(
         int? schemaId,
         out JsonSchemaValidationException? failure,
         scoped ref ValidationCompositionMatchCache compositionMatches,
-        int referenceDepth) =>
-        ValidateNodeCore(
+        int referenceDepth)
+    {
+        return ValidateNodeCore(
             ref reader,
             node,
             ref path,
@@ -1032,6 +1035,7 @@ internal sealed class StreamingJsonSchemaValidator(
             ref compositionMatches,
             recordCompositionMatches: true,
             referenceDepth);
+    }
 
     private static bool ValidateNodeCore(
         ref Utf8JsonReader reader,
@@ -1655,8 +1659,10 @@ internal sealed class StreamingJsonSchemaValidator(
             CollectViolations = checkpoint.CollectViolations;
         }
 
-        internal void DiscardCheckpoint(ValidationCompositionMatchCheckpoint checkpoint) =>
+        internal void DiscardCheckpoint(ValidationCompositionMatchCheckpoint checkpoint)
+        {
             ReleaseCheckpoint(checkpoint);
+        }
 
         internal int BeginBranch(int branchIndex)
         {
@@ -1713,7 +1719,10 @@ internal sealed class StreamingJsonSchemaValidator(
             return match;
         }
 
-        internal void SkipTo(int matchIndex) => _readIndex = matchIndex;
+        internal void SkipTo(int matchIndex)
+        {
+            _readIndex = matchIndex;
+        }
 
         internal void Reset()
         {
@@ -1850,10 +1859,13 @@ internal sealed class StreamingJsonSchemaValidator(
             _rentedRetainedStorage = storage;
         }
 
-        private ref RetainedValidationCompositionStorage GetRetainedStorage(int index) => ref
+        private ref RetainedValidationCompositionStorage GetRetainedStorage(int index)
+        {
+            return ref
             _rentedRetainedStorage is null
                 ? ref Unsafe.AsRef(in _initialRetainedStorage[index])
                 : ref _rentedRetainedStorage[index];
+        }
     }
 
     private static bool Fail(
@@ -2854,8 +2866,10 @@ internal sealed class SchemaCompiler : IDisposable
         }
     }
 
-    private ReferenceTarget ResolveTarget(Uri baseUri, string reference) =>
-        ResolveTarget(baseUri, reference, out _);
+    private ReferenceTarget ResolveTarget(Uri baseUri, string reference)
+    {
+        return ResolveTarget(baseUri, reference, out _);
+    }
 
     private ReferenceTarget ResolveTarget(Uri baseUri, string reference, out bool isDynamicAnchor)
     {
@@ -2968,17 +2982,20 @@ internal sealed class SchemaCompiler : IDisposable
         return types;
     }
 
-    private static JsonSchemaType ParseType(string type) => type switch
+    private static JsonSchemaType ParseType(string type)
     {
-        "object" => JsonSchemaType.Object,
-        "array" => JsonSchemaType.Array,
-        "string" => JsonSchemaType.String,
-        "number" => JsonSchemaType.Number,
-        "integer" => JsonSchemaType.Integer,
-        "boolean" => JsonSchemaType.Boolean,
-        "null" => JsonSchemaType.Null,
-        _ => throw new InvalidOperationException($"Unknown JSON Schema type '{type}'.")
-    };
+        return type switch
+        {
+            "object" => JsonSchemaType.Object,
+            "array" => JsonSchemaType.Array,
+            "string" => JsonSchemaType.String,
+            "number" => JsonSchemaType.Number,
+            "integer" => JsonSchemaType.Integer,
+            "boolean" => JsonSchemaType.Boolean,
+            "null" => JsonSchemaType.Null,
+            _ => throw new InvalidOperationException($"Unknown JSON Schema type '{type}'.")
+        };
+    }
 
     private static void ParseNumericAssertions(JsonElement schema, CompiledSchemaNode node)
     {
@@ -3078,8 +3095,9 @@ internal sealed class SchemaCompiler : IDisposable
         }
     }
 
-    private static bool HasLocalAssertions(CompiledSchemaNode node) =>
-        node.Types != JsonSchemaType.Any ||
+    private static bool HasLocalAssertions(CompiledSchemaNode node)
+    {
+        return node.Types != JsonSchemaType.Any ||
         node.AllOf.Length != 0 ||
         node.HasAnyOf ||
         node.HasOneOf ||
@@ -3093,6 +3111,7 @@ internal sealed class SchemaCompiler : IDisposable
         node.MinItems != 0 || node.MaxItems != int.MaxValue ||
         node.MinLength != 0 || node.MaxLength != int.MaxValue ||
         node.HasNumericAssertions;
+    }
 
     private static int GetNonNegativeInt32(JsonElement schema, string propertyName, int defaultValue)
     {
@@ -3165,8 +3184,10 @@ internal sealed class SchemaCompiler : IDisposable
         return builder.Uri;
     }
 
-    private static string AppendPointer(string pointer, string segment) =>
-        $"{pointer}/{segment.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal)}";
+    private static string AppendPointer(string pointer, string segment)
+    {
+        return $"{pointer}/{segment.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal)}";
+    }
 
     private sealed record SchemaDocument(int Id, JsonDocument Document, Uri EffectiveBaseUri);
 
@@ -3456,7 +3477,10 @@ internal struct ValidationPathBuilder
         _buffer[Length++] = character;
     }
 
-    private static char ToHex(int value) => (char)(value < 10 ? '0' + value : 'a' + value - 10);
+    private static char ToHex(int value)
+    {
+        return (char)(value < 10 ? '0' + value : 'a' + value - 10);
+    }
 
     private static bool IsSimplePropertyName(string name)
     {
@@ -3474,8 +3498,10 @@ internal struct ValidationPathBuilder
         return true;
     }
 
-    private static bool IsAsciiIdentifierStart(char value) =>
-        value is '_' or '$' or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+    private static bool IsAsciiIdentifierStart(char value)
+    {
+        return value is '_' or '$' or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+    }
 
     internal void AppendMapKey(ref Utf8JsonReader reader)
     {
@@ -3503,9 +3529,15 @@ internal struct ValidationPathBuilder
         _buffer[Length++] = ']';
     }
 
-    internal void Truncate(int length) => Length = length;
+    internal void Truncate(int length)
+    {
+        Length = length;
+    }
 
-    public override string ToString() => new(_buffer, 0, Length);
+    public override string ToString()
+    {
+        return new(_buffer, 0, Length);
+    }
 
     private void EnsureCapacity(int additionalLength)
     {
@@ -3763,7 +3795,10 @@ internal readonly ref struct JsonNumberView
         }
     }
 
-    private JsonDigitEnumerator GetDigits() => new(_value, _firstDigit, _lastDigit);
+    private JsonDigitEnumerator GetDigits()
+    {
+        return new(_value, _firstDigit, _lastDigit);
+    }
 
     private static long ParseExponent(ReadOnlySpan<byte> value)
     {
@@ -3872,8 +3907,10 @@ internal static class JsonNumberMath
         return left - right;
     }
 
-    internal static UInt128 AddModulo(UInt128 left, UInt128 right, UInt128 modulus) =>
-        left >= modulus - right ? left - (modulus - right) : left + right;
+    internal static UInt128 AddModulo(UInt128 left, UInt128 right, UInt128 modulus)
+    {
+        return left >= modulus - right ? left - (modulus - right) : left + right;
+    }
 
     internal static UInt128 MultiplyByTenModulo(UInt128 value, UInt128 modulus)
     {
@@ -4137,9 +4174,15 @@ internal struct JsonPathBuilder
         _buffer[Length++] = ']';
     }
 
-    internal void Truncate(int length) => Length = length;
+    internal void Truncate(int length)
+    {
+        Length = length;
+    }
 
-    public override string ToString() => new(_buffer, 0, Length);
+    public override string ToString()
+    {
+        return new(_buffer, 0, Length);
+    }
 
     private void EnsureCapacity(int additionalLength)
     {

@@ -29,6 +29,8 @@ internal static class DekafPools
     internal static ArrayPool<byte> SerializationBuffers => s_serializationPool.Pool;
 
     /// <inheritdoc cref="RatchetableArrayPool{T}.RatchetBucketCapacity"/>
-    internal static void RatchetSerializationBucketCapacity(int arraysPerBucket) =>
+    internal static void RatchetSerializationBucketCapacity(int arraysPerBucket)
+    {
         s_serializationPool.RatchetBucketCapacity(arraysPerBucket);
+    }
 }

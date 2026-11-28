@@ -191,11 +191,14 @@ public sealed partial class InMemoryAdminClient
         }, opts.TimeoutMs, nameof(DeleteStreamsGroupsAsync), cancellationToken).ConfigureAwait(false);
     }
 
-    private static StreamsGroupOffsetOperationResult Success(TopicPartition partition) => new()
+    private static StreamsGroupOffsetOperationResult Success(TopicPartition partition)
     {
-        TopicPartition = partition,
-        ErrorCode = ErrorCode.None
-    };
+        return new()
+        {
+            TopicPartition = partition,
+            ErrorCode = ErrorCode.None
+        };
+    }
 
     private async ValueTask<T> ExecuteWithTimeoutAsync<T>(
         Func<CancellationToken, ValueTask<T>> operation,

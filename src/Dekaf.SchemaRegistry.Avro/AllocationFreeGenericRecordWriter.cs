@@ -15,8 +15,10 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
     private readonly global::Avro.RecordSchema _schema = schema;
     private readonly WriterCache _writerCache = WriterCache.Create(schema);
 
-    internal void Write(GenericRecord record, AllocationFreeBinaryEncoder encoder) =>
+    internal void Write(GenericRecord record, AllocationFreeBinaryEncoder encoder)
+    {
         WriteRecord(_schema, record, encoder, validateSchema: false);
+    }
 
     private void WriteValue(global::Avro.Schema schema, object? value, AllocationFreeBinaryEncoder encoder)
     {
@@ -830,61 +832,90 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
 
     private readonly struct BooleanValueWriter : IValueWriter<bool>
     {
-        public static void Write(global::Avro.Schema schema, bool value, AllocationFreeBinaryEncoder encoder) => encoder.WriteBoolean(value);
+        public static void Write(global::Avro.Schema schema, bool value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteBoolean(value);
+        }
     }
 
     private readonly struct IntValueWriter : IValueWriter<int>
     {
-        public static void Write(global::Avro.Schema schema, int value, AllocationFreeBinaryEncoder encoder) => encoder.WriteInt(value);
+        public static void Write(global::Avro.Schema schema, int value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteInt(value);
+        }
     }
 
     private readonly struct LongValueWriter : IValueWriter<long>
     {
-        public static void Write(global::Avro.Schema schema, long value, AllocationFreeBinaryEncoder encoder) => encoder.WriteLong(value);
+        public static void Write(global::Avro.Schema schema, long value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteLong(value);
+        }
     }
 
     private readonly struct FloatValueWriter : IValueWriter<float>
     {
-        public static void Write(global::Avro.Schema schema, float value, AllocationFreeBinaryEncoder encoder) => encoder.WriteFloat(value);
+        public static void Write(global::Avro.Schema schema, float value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteFloat(value);
+        }
     }
 
     private readonly struct DoubleValueWriter : IValueWriter<double>
     {
-        public static void Write(global::Avro.Schema schema, double value, AllocationFreeBinaryEncoder encoder) => encoder.WriteDouble(value);
+        public static void Write(global::Avro.Schema schema, double value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteDouble(value);
+        }
     }
 
     private readonly struct StringValueWriter : IValueWriter<string>
     {
-        public static void Write(global::Avro.Schema schema, string value, AllocationFreeBinaryEncoder encoder) => encoder.WriteString(value);
+        public static void Write(global::Avro.Schema schema, string value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteString(value);
+        }
     }
 
     private readonly struct BytesValueWriter : IValueWriter<byte[]>
     {
-        public static void Write(global::Avro.Schema schema, byte[] value, AllocationFreeBinaryEncoder encoder) => encoder.WriteBytes(value);
+        public static void Write(global::Avro.Schema schema, byte[] value, AllocationFreeBinaryEncoder encoder)
+        {
+            encoder.WriteBytes(value);
+        }
     }
 
     private readonly struct DateTimeValueWriter : IValueWriter<DateTime>
     {
-        public static void Write(global::Avro.Schema schema, DateTime value, AllocationFreeBinaryEncoder encoder) =>
+        public static void Write(global::Avro.Schema schema, DateTime value, AllocationFreeBinaryEncoder encoder)
+        {
             WriteDateTime((global::Avro.LogicalSchema)schema, value, encoder);
+        }
     }
 
     private readonly struct TimeSpanValueWriter : IValueWriter<TimeSpan>
     {
-        public static void Write(global::Avro.Schema schema, TimeSpan value, AllocationFreeBinaryEncoder encoder) =>
+        public static void Write(global::Avro.Schema schema, TimeSpan value, AllocationFreeBinaryEncoder encoder)
+        {
             WriteTimeSpan((global::Avro.LogicalSchema)schema, value, encoder);
+        }
     }
 
     private readonly struct GuidValueWriter : IValueWriter<Guid>
     {
-        public static void Write(global::Avro.Schema schema, Guid value, AllocationFreeBinaryEncoder encoder) =>
+        public static void Write(global::Avro.Schema schema, Guid value, AllocationFreeBinaryEncoder encoder)
+        {
             WriteUuid((global::Avro.LogicalSchema)schema, value, encoder);
+        }
     }
 
     private readonly struct DecimalValueWriter : IValueWriter<global::Avro.AvroDecimal>
     {
-        public static void Write(global::Avro.Schema schema, global::Avro.AvroDecimal value, AllocationFreeBinaryEncoder encoder) =>
+        public static void Write(global::Avro.Schema schema, global::Avro.AvroDecimal value, AllocationFreeBinaryEncoder encoder)
+        {
             WriteDecimal((global::Avro.LogicalSchema)schema, value, encoder);
+        }
     }
 
     private void WriteMap(global::Avro.MapSchema schema, object? value, AllocationFreeBinaryEncoder encoder)
@@ -1089,8 +1120,10 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
         }
     }
 
-    private static DateTime AsLocalWallClock(DateTime value) =>
-        DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+    private static DateTime AsLocalWallClock(DateTime value)
+    {
+        return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+    }
 
     private static void ValidateTime(TimeSpan value)
     {
@@ -1548,10 +1581,12 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             return Resolve(value);
         }
 
-        private UnionBranch FirstCompatibleTypedBranch(Type type, UnionBranch schemaBranch) =>
-            _typedBranches.TryGetValue(type, out var typedBranch) && typedBranch.Index < schemaBranch.Index
+        private UnionBranch FirstCompatibleTypedBranch(Type type, UnionBranch schemaBranch)
+        {
+            return _typedBranches.TryGetValue(type, out var typedBranch) && typedBranch.Index < schemaBranch.Index
                 ? typedBranch
                 : schemaBranch;
+        }
 
         private UnionBranch GetConditionalFallback(object value, UnionBranch fallback)
         {
@@ -1562,15 +1597,18 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
                 : fallback;
         }
 
-        private UnionBranch ResolveStructuralBranch(object value) => value switch
+        private UnionBranch ResolveStructuralBranch(object value)
         {
-            GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out var branch) => branch,
-            GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out var branch) => branch,
-            GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out var branch) => branch,
-            (Array or IList) and not byte[] => _arrayBranch,
-            IDictionary<string, object> => _mapBranch,
-            _ => default
-        };
+            return value switch
+            {
+                GenericRecord record when _recordBranches.TryGetValue(record.Schema.SchemaName, out var branch) => branch,
+                GenericEnum genericEnum when _enumBranches.TryGetValue(genericEnum.Schema.SchemaName, out var branch) => branch,
+                GenericFixed fixedValue when _fixedBranches.TryGetValue(fixedValue.Schema.SchemaName, out var branch) => branch,
+                (Array or IList) and not byte[] => _arrayBranch,
+                IDictionary<string, object> => _mapBranch,
+                _ => default
+            };
+        }
 
         private static void SetCompatibleBranch(
             Type type,
@@ -1737,13 +1775,17 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
             return ValueTypeFlags.None;
         }
 
-        private static bool IsSpecializedLogicalType(global::Avro.Util.LogicalType logicalType) =>
-            logicalType is Date or TimestampMillisecond or LocalTimestampMillisecond or
+        private static bool IsSpecializedLogicalType(global::Avro.Util.LogicalType logicalType)
+        {
+            return logicalType is Date or TimestampMillisecond or LocalTimestampMillisecond or
                 TimestampMicrosecond or LocalTimestampMicrosecond or
                 TimeMillisecond or TimeMicrosecond or Uuid or global::Avro.Util.Decimal;
+        }
 
-        private global::Avro.AvroException NoMatch(object? value) =>
-            new($"Cannot find a union match for {value?.GetType()} in {_schema}.");
+        private global::Avro.AvroException NoMatch(object? value)
+        {
+            return new($"Cannot find a union match for {value?.GetType()} in {_schema}.");
+        }
     }
 
     [Flags]
@@ -1789,12 +1831,20 @@ internal sealed class AllocationFreeGenericRecordWriter(global::Avro.RecordSchem
     {
         public static readonly ReferenceComparer<T> Instance = new();
 
-        public bool Equals(T? left, T? right) => ReferenceEquals(left, right);
+        public bool Equals(T? left, T? right)
+        {
+            return ReferenceEquals(left, right);
+        }
 
-        public int GetHashCode(T value) => RuntimeHelpers.GetHashCode(value);
+        public int GetHashCode(T value)
+        {
+            return RuntimeHelpers.GetHashCode(value);
+        }
     }
 
-    private static global::Avro.AvroException TypeMismatch(object? value, string schemaType) =>
-        new(
+    private static global::Avro.AvroException TypeMismatch(object? value, string schemaType)
+    {
+        return new(
             $"Value of type {value?.GetType().ToString() ?? "null"} cannot be written as Avro {schemaType}.");
+    }
 }

@@ -537,23 +537,26 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                    };
         }
 
-        private static bool IsAllocationFreeInitializer(ExpressionSyntax expression) => expression switch
+        private static bool IsAllocationFreeInitializer(ExpressionSyntax expression)
         {
-            LiteralExpressionSyntax => true,
-            DefaultExpressionSyntax => true,
-            ParenthesizedExpressionSyntax parenthesized => IsAllocationFreeInitializer(parenthesized.Expression),
-            PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) =>
-                IsAllocationFreeInitializer(postfix.Operand),
-            PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.UnaryMinusExpression) ||
-                                                    prefix.IsKind(SyntaxKind.UnaryPlusExpression) =>
-                IsAllocationFreeInitializer(prefix.Operand),
-            MemberAccessExpressionSyntax
+            return expression switch
             {
-                Expression: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.StringKeyword },
-                Name.Identifier.ValueText: "Empty"
-            } => true,
-            _ => false
-        };
+                LiteralExpressionSyntax => true,
+                DefaultExpressionSyntax => true,
+                ParenthesizedExpressionSyntax parenthesized => IsAllocationFreeInitializer(parenthesized.Expression),
+                PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) =>
+                    IsAllocationFreeInitializer(postfix.Operand),
+                PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.UnaryMinusExpression) ||
+                                                        prefix.IsKind(SyntaxKind.UnaryPlusExpression) =>
+                    IsAllocationFreeInitializer(prefix.Operand),
+                MemberAccessExpressionSyntax
+                {
+                    Expression: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.StringKeyword },
+                    Name.Identifier.ValueText: "Empty"
+                } => true,
+                _ => false
+            };
+        }
 
         private static bool HasBoundedSetter(IPropertySymbol property)
         {
@@ -981,26 +984,34 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return true;
         }
 
-        private static bool IsAvroNameStart(char value) =>
-            value is '_' or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
-
-        private static string GetClrType(ITypeSymbol symbol) => symbol.ToDisplayString(NullableAnnotatedFormat);
-
-        private static string GetUnionIdentity(TypeModel type) => type.Kind switch
+        private static bool IsAvroNameStart(char value)
         {
-            TypeKindModel.Null => "null",
-            TypeKindModel.Boolean => "boolean",
-            TypeKindModel.Int or TypeKindModel.Date => "int",
-            TypeKindModel.Long or TypeKindModel.TimeMicroseconds or TypeKindModel.TimestampMicroseconds => "long",
-            TypeKindModel.Float => "float",
-            TypeKindModel.Double => "double",
-            TypeKindModel.Bytes or TypeKindModel.Decimal => "bytes",
-            TypeKindModel.String or TypeKindModel.Uuid => "string",
-            TypeKindModel.Record or TypeKindModel.Enum => type.FullName!,
-            TypeKindModel.Array or TypeKindModel.List => "array",
-            TypeKindModel.Map => "map",
-            _ => type.Kind.ToString()
-        };
+            return value is '_' or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+        }
+
+        private static string GetClrType(ITypeSymbol symbol)
+        {
+            return symbol.ToDisplayString(NullableAnnotatedFormat);
+        }
+
+        private static string GetUnionIdentity(TypeModel type)
+        {
+            return type.Kind switch
+            {
+                TypeKindModel.Null => "null",
+                TypeKindModel.Boolean => "boolean",
+                TypeKindModel.Int or TypeKindModel.Date => "int",
+                TypeKindModel.Long or TypeKindModel.TimeMicroseconds or TypeKindModel.TimestampMicroseconds => "long",
+                TypeKindModel.Float => "float",
+                TypeKindModel.Double => "double",
+                TypeKindModel.Bytes or TypeKindModel.Decimal => "bytes",
+                TypeKindModel.String or TypeKindModel.Uuid => "string",
+                TypeKindModel.Record or TypeKindModel.Enum => type.FullName!,
+                TypeKindModel.Array or TypeKindModel.List => "array",
+                TypeKindModel.Map => "map",
+                _ => type.Kind.ToString()
+            };
+        }
 
         private static bool TryValidateDefault(TypeModel type, JsonElement value, out string error)
         {
@@ -2085,8 +2096,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return checked(MinimumReferenceObjectSize + ((value.GetString()!.Length + 7) & ~7));
         }
 
-        private static void Assign(StringBuilder code, string target, string expression, string indent) =>
+        private static void Assign(StringBuilder code, string target, string expression, string indent)
+        {
             code.Append(indent).Append(target).Append(" = ").Append(expression).AppendLine(";");
+        }
 
         private static int FindKind(ImmutableArray<TypeModel> branches, TypeKindModel kind)
         {
@@ -2553,19 +2566,27 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             builder.Append('"');
         }
 
-        private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
+        private static string Literal(string value)
+        {
+            return SymbolDisplay.FormatLiteral(value, quote: true);
+        }
 
-        private static string EmitStringArray(ImmutableArray<string> values) =>
-            values.IsDefaultOrEmpty
+        private static string EmitStringArray(ImmutableArray<string> values)
+        {
+            return values.IsDefaultOrEmpty
                 ? "global::System.Array.Empty<string>()"
                 : "new string[] { " + string.Join(", ", values.Select(Literal)) + " }";
+        }
 
-        private static string GetAccessibility(INamedTypeSymbol symbol) => symbol.DeclaredAccessibility switch
+        private static string GetAccessibility(INamedTypeSymbol symbol)
         {
-            Accessibility.Public => "public",
-            Accessibility.Internal => "internal",
-            _ => "internal"
-        };
+            return symbol.DeclaredAccessibility switch
+            {
+                Accessibility.Public => "public",
+                Accessibility.Internal => "internal",
+                _ => "internal"
+            };
+        }
 
         private static string GetDeclaration(INamedTypeSymbol symbol)
         {
@@ -2584,7 +2605,10 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             return "partial class";
         }
 
-        private static string EscapeIdentifier(string name) => "@" + name;
+        private static string EscapeIdentifier(string name)
+        {
+            return "@" + name;
+        }
     }
 
     private sealed class RecordModel
@@ -2752,37 +2776,55 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
             _ => null
         };
 
-        internal static TypeModel Primitive(TypeKindModel kind, string symbolType = "global::System.Object") => new(kind, symbolType);
+        internal static TypeModel Primitive(TypeKindModel kind, string symbolType = "global::System.Object")
+        {
+            return new(kind, symbolType);
+        }
 
-        internal static TypeModel Collection(TypeKindModel kind, string symbolType, TypeModel item) =>
-            new(kind, symbolType) { Item = item };
+        internal static TypeModel Collection(TypeKindModel kind, string symbolType, TypeModel item)
+        {
+            return new(kind, symbolType) { Item = item };
+        }
 
-        internal static TypeModel Nullable(string symbolType, TypeModel inner) =>
-            new(TypeKindModel.Nullable, symbolType)
+        internal static TypeModel Nullable(string symbolType, TypeModel inner)
+        {
+            return new(TypeKindModel.Nullable, symbolType)
             {
                 Branches = ImmutableArray.Create(Primitive(TypeKindModel.Null), inner.WithoutNullable())
             };
+        }
 
-        internal static TypeModel Union(string symbolType, ImmutableArray<TypeModel> branches) =>
-            new(TypeKindModel.Union, symbolType) { Branches = branches };
+        internal static TypeModel Union(string symbolType, ImmutableArray<TypeModel> branches)
+        {
+            return new(TypeKindModel.Union, symbolType) { Branches = branches };
+        }
 
-        internal static TypeModel CreateRecord(string symbolType, RecordModel record, bool isValueType) =>
-            new(TypeKindModel.Record, symbolType)
+        internal static TypeModel CreateRecord(string symbolType, RecordModel record, bool isValueType)
+        {
+            return new(TypeKindModel.Record, symbolType)
             {
                 Record = record,
                 FullName = record.FullName,
                 IsValueTypeOverride = isValueType
             };
+        }
 
-        internal static TypeModel Enum(string symbolType, string fullName, ImmutableArray<string> symbols) =>
-            new(TypeKindModel.Enum, symbolType) { FullName = fullName, Symbols = symbols };
+        internal static TypeModel Enum(string symbolType, string fullName, ImmutableArray<string> symbols)
+        {
+            return new(TypeKindModel.Enum, symbolType) { FullName = fullName, Symbols = symbols };
+        }
 
-        internal static TypeModel Decimal(string symbolType, int precision, int scale) =>
-            new(TypeKindModel.Decimal, symbolType) { Precision = precision, Scale = scale };
+        internal static TypeModel Decimal(string symbolType, int precision, int scale)
+        {
+            return new(TypeKindModel.Decimal, symbolType) { Precision = precision, Scale = scale };
+        }
 
-        internal TypeModel WithoutNullable() => Kind == TypeKindModel.Nullable
+        internal TypeModel WithoutNullable()
+        {
+            return Kind == TypeKindModel.Nullable
             ? Branches.First(static branch => branch.Kind != TypeKindModel.Null)
             : this;
+        }
     }
 
     private enum TypeKindModel
@@ -2809,12 +2851,16 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
         Decimal
     }
 
-    private static AttributeData? GetAttribute(ISymbol symbol, string metadataName) =>
-        symbol.GetAttributes().FirstOrDefault(attribute =>
+    private static AttributeData? GetAttribute(ISymbol symbol, string metadataName)
+    {
+        return symbol.GetAttributes().FirstOrDefault(attribute =>
             string.Equals(attribute.AttributeClass?.ToDisplayString(), metadataName, StringComparison.Ordinal));
+    }
 
-    private static string? GetNamedString(AttributeData? attribute, string name) =>
-        attribute?.NamedArguments.FirstOrDefault(pair => pair.Key == name).Value.Value as string;
+    private static string? GetNamedString(AttributeData? attribute, string name)
+    {
+        return attribute?.NamedArguments.FirstOrDefault(pair => pair.Key == name).Value.Value as string;
+    }
 
     private static int GetNamedInt(AttributeData? attribute, string name, int fallback = 0)
     {

@@ -33,8 +33,14 @@ internal static class OutboxMetrics
     internal static bool PublishEnabled => Acknowledged.Enabled || Failures.Enabled || PublishDuration.Enabled;
     internal static bool PendingEnabled => PendingMessages.Enabled || OldestAge.Enabled || PendingAvailable.Enabled;
 
-    internal static void Register(OutboxMetricState state) => States.TryAdd(state, 0);
-    internal static void Unregister(OutboxMetricState state) => States.TryRemove(state, out _);
+    internal static void Register(OutboxMetricState state)
+    {
+        States.TryAdd(state, 0);
+    }
+    internal static void Unregister(OutboxMetricState state)
+    {
+        States.TryRemove(state, out _);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void Record(Counter<long> counter, OutboxMetricState state, long count)
@@ -137,5 +143,8 @@ internal sealed class OutboxMetricState(string name, TimeProvider timeProvider) 
     internal int OwnedBuckets;
     internal OutboxPendingMetrics? Pending;
 
-    public void Dispose() => OutboxMetrics.Unregister(this);
+    public void Dispose()
+    {
+        OutboxMetrics.Unregister(this);
+    }
 }

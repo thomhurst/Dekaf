@@ -186,7 +186,10 @@ internal abstract class ObjectPool<T> where T : class
             return item;
         }
 
-        public bool TryReset(T item) => true;
+        public bool TryReset(T item)
+        {
+            return true;
+        }
 
         public void Destroy(T item)
         {

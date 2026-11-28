@@ -27,7 +27,10 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
             this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
-    private void Signal() => _notifications.Writer.TryWrite(0);
+    private void Signal()
+    {
+        _notifications.Writer.TryWrite(0);
+    }
 
     private void SignalHints()
     {
@@ -52,7 +55,10 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
         SignalHints();
     }
 
-    internal void SetRemoteNotifications(OutboxRemoteNotifications remote) => Volatile.Write(ref _remote, remote);
+    internal void SetRemoteNotifications(OutboxRemoteNotifications remote)
+    {
+        Volatile.Write(ref _remote, remote);
+    }
 
     internal int DrainHints(Span<int> destination, out bool unknown)
     {
@@ -170,5 +176,8 @@ internal sealed class OutboxNotifier : IOutboxBucketNotifier, IDisposable
         }
     }
 
-    public void Dispose() => _timer.Dispose();
+    public void Dispose()
+    {
+        _timer.Dispose();
+    }
 }

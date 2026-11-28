@@ -13,8 +13,9 @@ internal static class KafkaClientStatusFactory
         bool isStopped,
         Guid? clientInstanceId = null,
         ProducerBacklogStatus? producer = null,
-        ConsumerGroupStatus? consumerGroup = null) =>
-        Capture(
+        ConsumerGroupStatus? consumerGroup = null)
+    {
+        return Capture(
             role,
             connectionPool,
             metadataManager.ClusterId,
@@ -23,6 +24,7 @@ internal static class KafkaClientStatusFactory
             clientInstanceId,
             producer,
             consumerGroup);
+    }
 
     public static KafkaClientStatus Capture(
         KafkaClientRole role,

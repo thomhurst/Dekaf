@@ -357,28 +357,31 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         return ResolveFallback(key);
     }
 
-    private string ResolveFallback(CacheKey key) => _fallbackStrategy switch
+    private string ResolveFallback(CacheKey key)
     {
-        AssociatedNameFallbackStrategy.TopicName =>
-            SubjectNameResolver.GetTopicSubjectName(key.Topic, key.IsKey),
-        AssociatedNameFallbackStrategy.RecordName =>
-            SubjectNameResolver.GetSubjectName(
-                SubjectNameStrategy.RecordName,
-                key.Topic,
-                key.RecordType,
-                key.IsKey,
-                useLegacySubjectNames: false),
-        AssociatedNameFallbackStrategy.TopicRecordName =>
-            SubjectNameResolver.GetSubjectName(
-                SubjectNameStrategy.TopicRecordName,
-                key.Topic,
-                key.RecordType,
-                key.IsKey,
-                useLegacySubjectNames: false),
-        AssociatedNameFallbackStrategy.None => throw new InvalidOperationException(
-            $"No {ComponentName(key.IsKey)} subject association was found for topic '{key.Topic}'."),
-        _ => throw new InvalidOperationException("Unknown associated-name fallback strategy.")
-    };
+        return _fallbackStrategy switch
+        {
+            AssociatedNameFallbackStrategy.TopicName =>
+                SubjectNameResolver.GetTopicSubjectName(key.Topic, key.IsKey),
+            AssociatedNameFallbackStrategy.RecordName =>
+                SubjectNameResolver.GetSubjectName(
+                    SubjectNameStrategy.RecordName,
+                    key.Topic,
+                    key.RecordType,
+                    key.IsKey,
+                    useLegacySubjectNames: false),
+            AssociatedNameFallbackStrategy.TopicRecordName =>
+                SubjectNameResolver.GetSubjectName(
+                    SubjectNameStrategy.TopicRecordName,
+                    key.Topic,
+                    key.RecordType,
+                    key.IsKey,
+                    useLegacySubjectNames: false),
+            AssociatedNameFallbackStrategy.None => throw new InvalidOperationException(
+                $"No {ComponentName(key.IsKey)} subject association was found for topic '{key.Topic}'."),
+            _ => throw new InvalidOperationException("Unknown associated-name fallback strategy.")
+        };
+    }
 
     private void Publish(CacheKey key, string subject)
     {
@@ -440,9 +443,11 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         }
     }
 
-    private static bool IsAlias(in CacheKey candidate, in CacheKey key) =>
-        candidate.IsKey == key.IsKey &&
+    private static bool IsAlias(in CacheKey candidate, in CacheKey key)
+    {
+        return candidate.IsKey == key.IsKey &&
         string.Equals(candidate.Topic, key.Topic, StringComparison.Ordinal);
+    }
 
     private void InvalidateDependentCaches()
     {
@@ -459,13 +464,17 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         }
     }
 
-    private static void ValidateTopic(string topic) =>
+    private static void ValidateTopic(string topic)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(topic);
+    }
 
     private static async Task<string> WaitWithCancellationAsync(
         Task<string> resolution,
-        CancellationToken cancellationToken) =>
-        await resolution.WaitAsync(cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        return await resolution.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private static void ObserveFault(Task task)
     {
@@ -476,10 +485,15 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
             TaskScheduler.Default);
     }
 
-    private static bool IsNotFound(SchemaRegistryException exception) =>
-        exception.ErrorCode == 404 || exception.ErrorCode is >= 40400 and < 40500;
+    private static bool IsNotFound(SchemaRegistryException exception)
+    {
+        return exception.ErrorCode == 404 || exception.ErrorCode is >= 40400 and < 40500;
+    }
 
-    private static string ComponentName(bool isKey) => isKey ? "key" : "value";
+    private static string ComponentName(bool isKey)
+    {
+        return isKey ? "key" : "value";
+    }
 
     private readonly record struct CacheKey(string Topic, string? RecordType, bool IsKey);
 
@@ -504,7 +518,10 @@ internal interface IAssociatedNameCacheInvalidationTarget
 internal sealed class DelegatingAssociatedNameCacheInvalidationTarget(Action invalidate) :
     IAssociatedNameCacheInvalidationTarget
 {
-    void IAssociatedNameCacheInvalidationTarget.InvalidateAssociatedNameCache() => invalidate();
+    void IAssociatedNameCacheInvalidationTarget.InvalidateAssociatedNameCache()
+    {
+        invalidate();
+    }
 }
 
 internal static class AssociatedNameCacheInvalidationTargetRegistration

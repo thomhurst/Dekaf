@@ -151,11 +151,13 @@ public readonly struct KafkaFaultScope
         return GroupId is null || string.Equals(GroupId, context.GroupId, StringComparison.Ordinal);
     }
 
-    internal bool EqualsExactly(KafkaFaultScope other) =>
-        Operation == other.Operation &&
+    internal bool EqualsExactly(KafkaFaultScope other)
+    {
+        return Operation == other.Operation &&
         string.Equals(Topic, other.Topic, StringComparison.Ordinal) &&
         Partition == other.Partition &&
         string.Equals(GroupId, other.GroupId, StringComparison.Ordinal);
+    }
 
     internal void Validate()
     {
@@ -260,7 +262,10 @@ public sealed class KafkaFaultBarrier
     /// <summary>
     /// Releases the paused operation. Returns false when already released.
     /// </summary>
-    public bool Release() => _released.TrySetResult();
+    public bool Release()
+    {
+        return _released.TrySetResult();
+    }
 
     internal void ClearBeforeEntry()
     {
@@ -279,8 +284,10 @@ public sealed class KafkaFaultBarrier
         return WaitAsync(_released.Task, cancellationToken);
     }
 
-    private static async ValueTask WaitAsync(Task task, CancellationToken cancellationToken) =>
+    private static async ValueTask WaitAsync(Task task, CancellationToken cancellationToken)
+    {
         await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
 
 /// <summary>
@@ -390,8 +397,10 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     private int _hasEntries;
     private int _shareFaultIndexVersion;
 
-    internal bool HasPotentialProduceMatch(KafkaFaultOperation operation, string topic) =>
-        Volatile.Read(ref _produceFaultIndex).Matches(operation, topic);
+    internal bool HasPotentialProduceMatch(KafkaFaultOperation operation, string topic)
+    {
+        return Volatile.Read(ref _produceFaultIndex).Matches(operation, topic);
+    }
 
     internal int ShareFaultIndexVersion => Volatile.Read(ref _shareFaultIndexVersion);
 
@@ -401,15 +410,19 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     internal bool HasPotentialShareMatch(
         KafkaFaultOperation operation,
         string groupId,
-        HashSet<TopicPartition> assignment) =>
-        Volatile.Read(ref _shareFaultIndex).Matches(operation, groupId, assignment);
+        HashSet<TopicPartition> assignment)
+    {
+        return Volatile.Read(ref _shareFaultIndex).Matches(operation, groupId, assignment);
+    }
 
     internal bool HasPotentialShareMatch(
         KafkaFaultOperation operation,
         string topic,
         int partition,
-        string groupId) =>
-        Volatile.Read(ref _shareFaultIndex).Matches(operation, topic, partition, groupId);
+        string groupId)
+    {
+        return Volatile.Read(ref _shareFaultIndex).Matches(operation, topic, partition, groupId);
+    }
 
     /// <summary>
     /// Raised synchronously after a matching entry is consumed and before its action runs.
@@ -756,18 +769,21 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             get;
         } = new(false, null, null, false, null, null);
 
-        public bool Matches(KafkaFaultOperation operation, string topic) => operation switch
+        public bool Matches(KafkaFaultOperation operation, string topic)
         {
-            KafkaFaultOperation.Produce =>
-                allProduceTopics ||
-                string.Equals(produceTopic, topic, StringComparison.Ordinal) ||
-                produceTopics is not null && produceTopics.Contains(topic),
-            KafkaFaultOperation.TransactionProduce =>
-                allTransactionProduceTopics ||
-                string.Equals(transactionProduceTopic, topic, StringComparison.Ordinal) ||
-                transactionProduceTopics is not null && transactionProduceTopics.Contains(topic),
-            _ => false
-        };
+            return operation switch
+            {
+                KafkaFaultOperation.Produce =>
+                    allProduceTopics ||
+                    string.Equals(produceTopic, topic, StringComparison.Ordinal) ||
+                    produceTopics is not null && produceTopics.Contains(topic),
+                KafkaFaultOperation.TransactionProduce =>
+                    allTransactionProduceTopics ||
+                    string.Equals(transactionProduceTopic, topic, StringComparison.Ordinal) ||
+                    transactionProduceTopics is not null && transactionProduceTopics.Contains(topic),
+                _ => false
+            };
+        }
     }
 
     private sealed class ShareFaultIndex
@@ -812,7 +828,10 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
                 : new ShareFaultIndex(_consumeScopes, updatedScopes);
         }
 
-        public bool Remove(KafkaFaultScope scope) => GetScopes(scope.Operation).Remove(scope);
+        public bool Remove(KafkaFaultScope scope)
+        {
+            return GetScopes(scope.Operation).Remove(scope);
+        }
 
         public bool Matches(
             KafkaFaultOperation operation,
@@ -831,12 +850,15 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             return GetScopes(operation).Matches(topic, partition, groupId);
         }
 
-        private ShareScopeIndex GetScopes(KafkaFaultOperation operation) => operation switch
+        private ShareScopeIndex GetScopes(KafkaFaultOperation operation)
         {
-            KafkaFaultOperation.ShareConsume => _consumeScopes,
-            KafkaFaultOperation.ShareAcknowledge => _acknowledgeScopes,
-            _ => ShareScopeIndex.Empty
-        };
+            return operation switch
+            {
+                KafkaFaultOperation.ShareConsume => _consumeScopes,
+                KafkaFaultOperation.ShareAcknowledge => _acknowledgeScopes,
+                _ => ShareScopeIndex.Empty
+            };
+        }
     }
 
     private sealed class ShareScopeIndex
@@ -966,8 +988,9 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Matches(string topic, int partition, string groupId) =>
-            Volatile.Read(ref _allCount) != 0 ||
+        public bool Matches(string topic, int partition, string groupId)
+        {
+            return Volatile.Read(ref _allCount) != 0 ||
             IsActive(_topics, topic) ||
             IsActive(_partitions, partition) ||
             IsActive(_groups, groupId) ||
@@ -975,6 +998,7 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             IsActive(_topicGroups, new TopicGroupKey(topic, groupId)) ||
             IsActive(_partitionGroups, new PartitionGroupKey(partition, groupId)) ||
             IsActive(_exactScopes, new ExactShareKey(topic, partition, groupId));
+        }
 
         private void AddNew(KafkaFaultScope scope)
         {
@@ -1064,9 +1088,11 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
 
         private static bool IsActive<TKey>(ConcurrentDictionary<TKey, ScopeCounter>? counts, TKey key)
             where TKey : notnull
-            => counts is not null &&
+        {
+            return counts is not null &&
                counts.TryGetValue(key, out var counter) &&
                Volatile.Read(ref counter.Count) != 0;
+        }
 
         private static bool TryGetCounter<TKey>(
             ConcurrentDictionary<TKey, ScopeCounter>? counts,
@@ -1087,8 +1113,10 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
         private static ConcurrentDictionary<TKey, ScopeCounter>? Clone<TKey>(
             ConcurrentDictionary<TKey, ScopeCounter>? source,
             IEqualityComparer<TKey>? comparer = null)
-            where TKey : notnull =>
-            source is null ? null : new ConcurrentDictionary<TKey, ScopeCounter>(source, comparer);
+            where TKey : notnull
+        {
+            return source is null ? null : new ConcurrentDictionary<TKey, ScopeCounter>(source, comparer);
+        }
 
         private sealed class ScopeCounter
         {
@@ -1105,12 +1133,16 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     /// <inheritdoc />
     public long Version => Volatile.Read(ref _scopeIndex).Version;
 
-    internal bool HasPotentialMatch(KafkaFaultOperation operation, string? groupId) =>
-        Volatile.Read(ref _scopeIndex).HasPotentialMatch(operation, groupId);
+    internal bool HasPotentialMatch(KafkaFaultOperation operation, string? groupId)
+    {
+        return Volatile.Read(ref _scopeIndex).HasPotentialMatch(operation, groupId);
+    }
 
     /// <inheritdoc />
-    public bool HasMatchingFault(in KafkaFaultScope operationScope) =>
-        Volatile.Read(ref _scopeIndex).HasMatchingFault(operationScope);
+    public bool HasMatchingFault(in KafkaFaultScope operationScope)
+    {
+        return Volatile.Read(ref _scopeIndex).HasMatchingFault(operationScope);
+    }
 
     /// <inheritdoc />
     public bool HasPotentialFault(
@@ -1125,10 +1157,12 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
     /// <inheritdoc />
     public bool TryGetFirstMatchingFaultScope(
         ReadOnlySpan<KafkaFaultScope> operationScopes,
-        out KafkaFaultScope operationScope) =>
-        Volatile.Read(ref _scopeIndex).TryGetFirstMatchingFaultScope(
+        out KafkaFaultScope operationScope)
+    {
+        return Volatile.Read(ref _scopeIndex).TryGetFirstMatchingFaultScope(
             operationScopes,
             out operationScope);
+    }
 
     internal bool TryApplyUnconditionalCommitFault(
         string groupId,
@@ -1565,10 +1599,14 @@ public sealed class KafkaFaultPlan : IKafkaFaultPlan
             KafkaFaultScope scope,
             Exception exception,
             int remainingOccurrences,
-            bool isPersistent) =>
-            new(scope, KafkaFaultAction.Throw, exception, null, remainingOccurrences, isPersistent);
+            bool isPersistent)
+        {
+            return new(scope, KafkaFaultAction.Throw, exception, null, remainingOccurrences, isPersistent);
+        }
 
-        public static FaultEntry Pause(KafkaFaultScope scope, KafkaFaultBarrier barrier) =>
-            new(scope, KafkaFaultAction.Pause, null, barrier, remainingOccurrences: 1, isPersistent: false);
+        public static FaultEntry Pause(KafkaFaultScope scope, KafkaFaultBarrier barrier)
+        {
+            return new(scope, KafkaFaultAction.Pause, null, barrier, remainingOccurrences: 1, isPersistent: false);
+        }
     }
 }

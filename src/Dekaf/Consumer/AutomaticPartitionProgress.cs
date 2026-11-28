@@ -17,7 +17,10 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
     /// </summary>
     internal long CompletedRecordTotal => Volatile.Read(ref _completedRecordTotal);
 
-    internal void SetCompletedRecordTotal(long records) => Volatile.Write(ref _completedRecordTotal, records);
+    internal void SetCompletedRecordTotal(long records)
+    {
+        Volatile.Write(ref _completedRecordTotal, records);
+    }
 
     internal long? LastProcessedOffset
     {

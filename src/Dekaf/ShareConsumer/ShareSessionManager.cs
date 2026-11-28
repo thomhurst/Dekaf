@@ -58,7 +58,9 @@ internal sealed class ShareSessionManager
     /// Whether a session was ever opened on this broker. With epoch 0, that session has been reset.
     /// </summary>
     internal bool HadSession(int brokerId)
-        => _sessionEpochs.TryGetValue(brokerId, out var slot) && Volatile.Read(ref slot.Opened);
+    {
+        return _sessionEpochs.TryGetValue(brokerId, out var slot) && Volatile.Read(ref slot.Opened);
+    }
 
     /// <summary>
     /// Snapshots brokers whose sessions may still exist, including sessions reset after a failure.
@@ -85,7 +87,9 @@ internal sealed class ShareSessionManager
     /// requests read or change the set, and callers keep at most one request in flight per broker.
     /// </summary>
     internal Dictionary<TopicPartition, Guid> GetSessionPartitions(int brokerId)
-        => _sessionEpochs.GetOrAdd(brokerId, static _ => new EpochSlot()).Partitions;
+    {
+        return _sessionEpochs.GetOrAdd(brokerId, static _ => new EpochSlot()).Partitions;
+    }
 
     /// <summary>
     /// Records the partitions a successful ShareFetch left in the broker's session. A request that

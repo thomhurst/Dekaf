@@ -9,7 +9,10 @@ internal sealed class OutboxBucketHints(int bucketCount)
     private readonly long[] _words = new long[(int)(((long)bucketCount + 63) / 64)];
     private int _unknown;
 
-    public void AddUnknown() => Volatile.Write(ref _unknown, 1);
+    public void AddUnknown()
+    {
+        Volatile.Write(ref _unknown, 1);
+    }
 
     public void Add(int bucket)
     {

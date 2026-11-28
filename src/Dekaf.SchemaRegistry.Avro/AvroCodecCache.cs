@@ -16,9 +16,15 @@ internal sealed class AvroSchemaReferenceComparer : IEqualityComparer<AvroSchema
     {
     }
 
-    public bool Equals(AvroSchema? x, AvroSchema? y) => ReferenceEquals(x, y);
+    public bool Equals(AvroSchema? x, AvroSchema? y)
+    {
+        return ReferenceEquals(x, y);
+    }
 
-    public int GetHashCode(AvroSchema obj) => RuntimeHelpers.GetHashCode(obj);
+    public int GetHashCode(AvroSchema obj)
+    {
+        return RuntimeHelpers.GetHashCode(obj);
+    }
 }
 
 internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
@@ -139,12 +145,14 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         }
     }
 
-    private static bool NamedSchemaEquals(NamedSchema x, NamedSchema y) =>
-        string.Equals(x.Fullname, y.Fullname, StringComparison.Ordinal) &&
+    private static bool NamedSchemaEquals(NamedSchema x, NamedSchema y)
+    {
+        return string.Equals(x.Fullname, y.Fullname, StringComparison.Ordinal) &&
         OptionalStringEquals(x.Documentation, y.Documentation) &&
         SchemaNameListEquals(
             AvroSchemaLogicalAccessors.GetAliases(x),
             AvroSchemaLogicalAccessors.GetAliases(y));
+    }
 
     private static bool RecordSchemaEquals(
         RecordSchema x,
@@ -169,8 +177,9 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         return true;
     }
 
-    private static bool FieldEquals(Field x, Field y, AvroSchemaComparisonState state) =>
-        string.Equals(x.Name, y.Name, StringComparison.Ordinal) &&
+    private static bool FieldEquals(Field x, Field y, AvroSchemaComparisonState state)
+    {
+        return string.Equals(x.Name, y.Name, StringComparison.Ordinal) &&
         OptionalStringEquals(x.Documentation, y.Documentation) &&
         JTokenComparer.Equals(x.DefaultValue, y.DefaultValue) &&
         x.Ordering == y.Ordering &&
@@ -179,10 +188,13 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
             AvroSchemaLogicalAccessors.GetProperties(x),
             AvroSchemaLogicalAccessors.GetProperties(y)) &&
         EqualsCore(x.Schema, y.Schema, state);
+    }
 
-    private static bool EnumSchemaEquals(EnumSchema x, EnumSchema y) =>
-        StringListEquals(x.Symbols, y.Symbols) &&
+    private static bool EnumSchemaEquals(EnumSchema x, EnumSchema y)
+    {
+        return StringListEquals(x.Symbols, y.Symbols) &&
         string.Equals(x.Default, y.Default, StringComparison.Ordinal);
+    }
 
     private static bool UnionSchemaEquals(
         UnionSchema x,
@@ -208,9 +220,11 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
     private static bool LogicalSchemaEquals(
         LogicalSchema x,
         LogicalSchema y,
-        AvroSchemaComparisonState state) =>
-        string.Equals(x.LogicalTypeName, y.LogicalTypeName, StringComparison.Ordinal) &&
+        AvroSchemaComparisonState state)
+    {
+        return string.Equals(x.LogicalTypeName, y.LogicalTypeName, StringComparison.Ordinal) &&
         EqualsCore(x.BaseSchema, y.BaseSchema, state);
+    }
 
     private static bool PropertiesEqual(PropertyMap? x, PropertyMap? y)
     {
@@ -439,19 +453,27 @@ internal sealed class AvroSchemaLogicalComparer : IEqualityComparer<AvroSchema>
         return hash;
     }
 
-    private static int GetStringHashCode(string? value) =>
-        value is null ? 0 : StringComparer.Ordinal.GetHashCode(value);
+    private static int GetStringHashCode(string? value)
+    {
+        return value is null ? 0 : StringComparer.Ordinal.GetHashCode(value);
+    }
 
-    private static bool OptionalStringEquals(string? x, string? y) =>
-        string.IsNullOrEmpty(x)
+    private static bool OptionalStringEquals(string? x, string? y)
+    {
+        return string.IsNullOrEmpty(x)
             ? string.IsNullOrEmpty(y)
             : string.Equals(x, y, StringComparison.Ordinal);
+    }
 
-    private static int GetOptionalStringHashCode(string? value) =>
-        string.IsNullOrEmpty(value) ? 0 : StringComparer.Ordinal.GetHashCode(value);
+    private static int GetOptionalStringHashCode(string? value)
+    {
+        return string.IsNullOrEmpty(value) ? 0 : StringComparer.Ordinal.GetHashCode(value);
+    }
 
-    private static int Combine(int hash, int value) =>
-        unchecked((hash * 16777619) ^ value);
+    private static int Combine(int hash, int value)
+    {
+        return unchecked((hash * 16777619) ^ value);
+    }
 
     private sealed class AvroSchemaComparisonState
     {
@@ -492,14 +514,18 @@ internal sealed class AvroSchemaPairReferenceComparer : IEqualityComparer<AvroSc
     {
     }
 
-    public bool Equals(AvroSchemaPair x, AvroSchemaPair y) =>
-        ReferenceEquals(x.WriterSchema, y.WriterSchema) &&
+    public bool Equals(AvroSchemaPair x, AvroSchemaPair y)
+    {
+        return ReferenceEquals(x.WriterSchema, y.WriterSchema) &&
         ReferenceEquals(x.ReaderSchema, y.ReaderSchema);
+    }
 
-    public int GetHashCode(AvroSchemaPair obj) =>
-        HashCode.Combine(
+    public int GetHashCode(AvroSchemaPair obj)
+    {
+        return HashCode.Combine(
             RuntimeHelpers.GetHashCode(obj.WriterSchema),
             RuntimeHelpers.GetHashCode(obj.ReaderSchema));
+    }
 }
 
 internal sealed class AvroSerializationThreadState

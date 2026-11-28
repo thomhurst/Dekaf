@@ -51,9 +51,11 @@ internal interface IRecordHeaderAsyncDeserializerPreparer<T>
 internal static class DeserializerPreparation
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool RequiresPreparation<T>(IDeserializer<T> deserializer) =>
-        deserializer is IAsyncDeserializerPreparer<T> &&
+    internal static bool RequiresPreparation<T>(IDeserializer<T> deserializer)
+    {
+        return deserializer is IAsyncDeserializerPreparer<T> &&
         deserializer is not IAsyncDeserializerPreparationRequirement { RequiresPreparation: false };
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryDeserialize<T>(
@@ -96,10 +98,12 @@ internal static class DeserializerPreparation
         IDeserializer<T> deserializer,
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        deserializer is IAsyncDeserializerPreparer<T> preparer
+        CancellationToken cancellationToken)
+    {
+        return deserializer is IAsyncDeserializerPreparer<T> preparer
             ? preparer.PrepareAsync(data, context, cancellationToken)
             : default;
+    }
 
     internal static ValueTask PrepareAsync<T>(
         IDeserializer<T> deserializer,

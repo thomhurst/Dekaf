@@ -51,7 +51,10 @@ public static class Optional
     /// <summary>
     /// Creates an empty optional value.
     /// </summary>
-    public static Optional<T> None<T>() => default;
+    public static Optional<T> None<T>()
+    {
+        return default;
+    }
 }
 
 /// <summary>
@@ -70,8 +73,10 @@ public sealed class NewPartitionReassignment
     /// <summary>
     /// Creates a reassignment to the specified target replicas.
     /// </summary>
-    public static NewPartitionReassignment ToReplicas(params int[] replicas) =>
-        new() { TargetReplicas = replicas.ToList() };
+    public static NewPartitionReassignment ToReplicas(params int[] replicas)
+    {
+        return new() { TargetReplicas = replicas.ToList() };
+    }
 }
 
 /// <summary>

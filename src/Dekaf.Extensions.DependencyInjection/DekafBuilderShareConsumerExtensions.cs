@@ -177,15 +177,19 @@ public static class DekafBuilderShareConsumerExtensions
     [RequiresUnreferencedCode(DekafConfigurationBinding.RequiresUnreferencedCodeMessage)]
     internal static Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> ConfigureFrom<TKey, TValue>(
         IConfiguration configuration,
-        Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> configure) =>
-        (provider, consumer) =>
+        Action<IServiceProvider, ShareConsumerBuilder<TKey, TValue>> configure)
+    {
+        return (provider, consumer) =>
         {
             DekafConfigurationBinding.ApplyShareConsumer(configuration, consumer);
             configure(provider, consumer);
         };
+    }
 
-    internal static object DeadLetterOptionsKey<TKey, TValue>(object? serviceKey) =>
-        new ShareConsumerOptionsKey(typeof(IKafkaShareConsumer<TKey, TValue>), serviceKey);
+    internal static object DeadLetterOptionsKey<TKey, TValue>(object? serviceKey)
+    {
+        return new ShareConsumerOptionsKey(typeof(IKafkaShareConsumer<TKey, TValue>), serviceKey);
+    }
 
     private sealed record ShareConsumerOptionsKey(Type ConsumerType, object? ServiceKey);
 
@@ -255,8 +259,11 @@ public static class DekafBuilderShareConsumerExtensions
             _stateKey = stateKey;
         }
 
-        public ShareConsumerOptions GetOptions(IServiceProvider provider) => provider
+        public ShareConsumerOptions GetOptions(IServiceProvider provider)
+        {
+            return provider
             .GetRequiredKeyedService<Registration<TKey, TValue>>(_stateKey).Builder.BuildOptions();
+        }
     }
 
     private sealed record Registration<TKey, TValue>(

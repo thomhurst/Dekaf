@@ -58,12 +58,14 @@ internal sealed class BatchIterationEpoch
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool TryBeginSnapshotDelivery(int expectedVersion) =>
-        (expectedVersion & 1) == 0
+    public bool TryBeginSnapshotDelivery(int expectedVersion)
+    {
+        return (expectedVersion & 1) == 0
         && Interlocked.CompareExchange(
             ref Version,
             expectedVersion + 1,
             expectedVersion) == expectedVersion;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int EndSnapshotDelivery(int deliveryVersion)
@@ -364,8 +366,10 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
     /// </remarks>
     /// <param name="checkpoint">A value snapshot suitable for explicit or transactional offset commits.</param>
     /// <returns>Whether this window has a checkpoint that can currently be captured.</returns>
-    public bool TryGetNextOffset(out TopicPartitionOffset checkpoint) =>
-        BatchCheckpointAccess.TryGetNextOffset(_pendingFetchData, _iterationGuard, this, out checkpoint);
+    public bool TryGetNextOffset(out TopicPartitionOffset checkpoint)
+    {
+        return BatchCheckpointAccess.TryGetNextOffset(_pendingFetchData, _iterationGuard, this, out checkpoint);
+    }
 
     /// <summary>
     /// Indicates whether this zero-record batch marks the current end offset of its partition.
@@ -798,7 +802,10 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             return true;
         }
 
-        public readonly void Reset() => throw new NotSupportedException();
+        public readonly void Reset()
+        {
+            throw new NotSupportedException();
+        }
 
         public readonly void Dispose()
         {

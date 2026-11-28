@@ -181,14 +181,21 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
     }
 
     ValueTaskSourceStatus IValueTaskSource<RecordMetadata[]>.GetStatus(short token)
-        => _core.GetStatus(token);
+    {
+        return _core.GetStatus(token);
+    }
 
     void IValueTaskSource<RecordMetadata[]>.OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
-        => _core.OnCompleted(continuation, state, token, flags);
+    {
+        _core.OnCompleted(continuation, state, token, flags);
+    }
 
     private sealed class CompletionPool() : ObjectPool<ProduceAllCompletion>(64)
     {
-        protected override ProduceAllCompletion Create() => new();
+        protected override ProduceAllCompletion Create()
+        {
+            return new();
+        }
 
         protected override void Reset(ProduceAllCompletion item)
         {
@@ -239,8 +246,14 @@ internal sealed class ProduceAllCompletion : IValueTaskSource<RecordMetadata[]>
 
     private sealed class PendingOpPool() : ObjectPool<PendingOp>(ValueTaskSourcePool.FallbackMaxPoolSize)
     {
-        protected override PendingOp Create() => new();
+        protected override PendingOp Create()
+        {
+            return new();
+        }
 
-        protected override void Reset(PendingOp item) => item.ResetForPool();
+        protected override void Reset(PendingOp item)
+        {
+            item.ResetForPool();
+        }
     }
 }

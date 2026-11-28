@@ -207,11 +207,13 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         return true;
     }
 
-    private static bool IsSameMessage(Dictionary<string, AttributeValue>? stored, OutboxMessage message) =>
-        stored is not null
+    private static bool IsSameMessage(Dictionary<string, AttributeValue>? stored, OutboxMessage message)
+    {
+        return stored is not null
         && stored.TryGetValue(DynamoDbOutboxSchema.MessageId, out var messageId)
         && Guid.TryParse(messageId.S, out var storedId)
         && storedId == message.MessageId;
+    }
 
     private void ValidateMessage(OutboxMessage message)
     {
@@ -243,19 +245,22 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
     }
 
-    private TransactWriteItem CreatePut(OutboxMessage message, long sequence) => new()
+    private TransactWriteItem CreatePut(OutboxMessage message, long sequence)
     {
-        Put = new Put
+        return new()
         {
-            TableName = _schema.TableName,
-            Item = _schema.ToItem(message, sequence, _options.BucketCount),
-            // A counter that was reset or deleted hands out numbers again. Refusing the write
-            // fails the business transaction instead of overwriting a pending message.
-            ConditionExpression = "attribute_not_exists(#pk)",
-            ExpressionAttributeNames = new Dictionary<string, string> { ["#pk"] = _schema.PartitionKeyName },
-            // The refusal then says which message holds the number: this one, written by an
-            // earlier attempt, or another one, which is the overwrite the condition prevents.
-            ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD
-        }
-    };
+            Put = new Put
+            {
+                TableName = _schema.TableName,
+                Item = _schema.ToItem(message, sequence, _options.BucketCount),
+                // A counter that was reset or deleted hands out numbers again. Refusing the write
+                // fails the business transaction instead of overwriting a pending message.
+                ConditionExpression = "attribute_not_exists(#pk)",
+                ExpressionAttributeNames = new Dictionary<string, string> { ["#pk"] = _schema.PartitionKeyName },
+                // The refusal then says which message holds the number: this one, written by an
+                // earlier attempt, or another one, which is the overwrite the condition prevents.
+                ReturnValuesOnConditionCheckFailure = ReturnValuesOnConditionCheckFailure.ALL_OLD
+            }
+        };
+    }
 }

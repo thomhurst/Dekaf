@@ -614,10 +614,12 @@ public sealed class AvroSchemaRegistrySerializer<
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CacheInlineValidationDecision(
         int schemaId,
-        AvroInlineRuleValidator validator) =>
+        AvroInlineRuleValidator validator)
+    {
         Volatile.Write(
             ref _lastInlineValidationDecision,
             ((long)schemaId << 1) | (validator.HasAnyRules ? 1L : 0L));
+    }
 
     private ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
@@ -799,11 +801,13 @@ public sealed class AvroSchemaRegistrySerializer<
     }
 
     private static ResolvedSchemaContext ToResolvedContext(
-        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry) =>
-        new(entry.Subject!, entry.SchemaId, entry.Schema!)
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+    {
+        return new(entry.Subject!, entry.SchemaId, entry.Schema!)
         {
             SchemaGuidFrame = entry.SchemaGuidFrame
         };
+    }
 
     private readonly record struct SubjectSchemaIdState(
         AvroSchemaRegistrySerializer<T> Serializer,
@@ -811,7 +815,10 @@ public sealed class AvroSchemaRegistrySerializer<
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheValue GetSchemaIdCacheValue(
         string subject,
-        AvroSchema avroSchema) => ResolveSchemaCached(subject, CreateRegistrySchema(avroSchema));
+        AvroSchema avroSchema)
+    {
+        return ResolveSchemaCached(subject, CreateRegistrySchema(avroSchema));
+    }
 
     private void WriteAvroValue(T value, AllocationFreeBinaryEncoder encoder)
     {
@@ -836,34 +843,40 @@ public sealed class AvroSchemaRegistrySerializer<
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheValue ResolveSchemaCached(
         string subject,
-        RegistrySchema schema) =>
-        _schemaResolutionCache.Resolve(
+        RegistrySchema schema)
+    {
+        return _schemaResolutionCache.Resolve(
             subject,
             schema,
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
             SchemaRegistryTimeout);
+    }
 
     private ValueTask<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> ResolveSchemaAsync(
         string subject,
         RegistrySchema schema,
-        CancellationToken cancellationToken = default) =>
-        _schemaResolutionCache.ResolveAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return _schemaResolutionCache.ResolveAsync(
             subject,
             schema,
             this,
             static (serializer, resolvedSubject, resolvedSchema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, resolvedSchema),
             cancellationToken);
+    }
 
     private Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaWithTimeoutAsync(
         string subject,
-        RegistrySchema registrySchema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        RegistrySchema registrySchema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, registrySchema, cancellationToken),
             SchemaRegistryTimeout,
             "Schema Registry resolution timed out.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaAsync(
         string subject,
@@ -1004,8 +1017,9 @@ public sealed class AvroSchemaRegistrySerializer<
         int schemaId,
         RegistrySchema schema,
         RegisteredSchema? registeredSchema,
-        CancellationToken cancellationToken) =>
-        SchemaIdentityResolution.CreateSerializerValueAsync(
+        CancellationToken cancellationToken)
+    {
+        return SchemaIdentityResolution.CreateSerializerValueAsync(
             _schemaRegistry,
             subject,
             schemaId,
@@ -1014,6 +1028,7 @@ public sealed class AvroSchemaRegistrySerializer<
             _config.NormalizeSchemas,
             registeredSchema,
             cancellationToken);
+    }
 
     private static RegistrySchema CreateRegistrySchema(AvroSchema avroSchema)
     {
@@ -1064,18 +1079,22 @@ public sealed class AvroSchemaRegistrySerializer<
             StringComparison.Ordinal);
     }
 
-    private static AvroSchema GetSchemaFromValue(T value) =>
-        value switch
+    private static AvroSchema GetSchemaFromValue(T value)
+    {
+        return value switch
         {
             ISpecificRecord specificRecord => specificRecord.Schema,
             GenericRecord genericRecord => genericRecord.Schema,
             _ => throw new InvalidOperationException(
                 $"Cannot determine Avro schema for type {typeof(T)}")
         };
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private AvroSchema GetSchemaForValue(T value) =>
-        _writerSchema ?? GetSchemaFromValue(value);
+    private AvroSchema GetSchemaForValue(T value)
+    {
+        return _writerSchema ?? GetSchemaFromValue(value);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private SubjectSchemaIdCache GetSubjectSchemaIdCache(AvroSchema schema)
@@ -1124,8 +1143,10 @@ public sealed class AvroSchemaRegistrySerializer<
         return Interlocked.CompareExchange(ref cache.AssociatedSubjectSchemaIdCache, created, null) ?? created;
     }
 
-    private AllocationFreeGenericRecordWriter GetGenericWriter(AvroSchema schema) =>
-        GetGenericDynamicSchemaCache(schema).Writer;
+    private AllocationFreeGenericRecordWriter GetGenericWriter(AvroSchema schema)
+    {
+        return GetGenericDynamicSchemaCache(schema).Writer;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private DynamicSchemaCache GetGenericDynamicSchemaCache(AvroSchema schema)
@@ -1344,8 +1365,10 @@ public sealed class AvroSchemaRegistrySerializer<
 
     private readonly record struct DynamicSchemaKey(AvroSchema Schema, int LogicalHashCode)
     {
-        internal static DynamicSchemaKey Create(AvroSchema schema) =>
-            new(schema, AvroSchemaLogicalComparer.Instance.GetHashCode(schema));
+        internal static DynamicSchemaKey Create(AvroSchema schema)
+        {
+            return new(schema, AvroSchemaLogicalComparer.Instance.GetHashCode(schema));
+        }
     }
 
     private sealed class DynamicSchemaKeyComparer : IEqualityComparer<DynamicSchemaKey>
@@ -1356,11 +1379,16 @@ public sealed class AvroSchemaRegistrySerializer<
         {
         }
 
-        public bool Equals(DynamicSchemaKey x, DynamicSchemaKey y) =>
-            x.LogicalHashCode == y.LogicalHashCode &&
+        public bool Equals(DynamicSchemaKey x, DynamicSchemaKey y)
+        {
+            return x.LogicalHashCode == y.LogicalHashCode &&
             AvroSchemaLogicalComparer.Instance.Equals(x.Schema, y.Schema);
+        }
 
-        public int GetHashCode(DynamicSchemaKey obj) => obj.LogicalHashCode;
+        public int GetHashCode(DynamicSchemaKey obj)
+        {
+            return obj.LogicalHashCode;
+        }
     }
 
     private static AvroSchema? GetSchemaFromType()

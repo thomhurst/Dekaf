@@ -39,7 +39,9 @@ public interface ISchemaRegistryClient : IDisposable
         Schema schema,
         bool normalize,
         CancellationToken cancellationToken = default)
-        => RegisterSchemaAsync(subject, schema, cancellationToken);
+    {
+        return RegisterSchemaAsync(subject, schema, cancellationToken);
+    }
 
     /// <summary>
     /// Gets a schema by its global ID.
@@ -59,9 +61,11 @@ public interface ISchemaRegistryClient : IDisposable
     Task<Schema> GetSchemaByGuidAsync(
         string guid,
         string? format = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException(
             $"{GetType().Name} does not support schema GUID lookup. Implement {nameof(GetSchemaByGuidAsync)} to consume GUID-framed records.");
+    }
 
     /// <summary>
     /// Gets a schema by global ID using the consumed subject to resolve subject-scoped metadata and rules.
@@ -73,10 +77,12 @@ public interface ISchemaRegistryClient : IDisposable
     Task<Schema> GetSchemaAsync(
         int id,
         string subject,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException(
             $"{GetType().Name} does not support subject-scoped schema lookup. " +
             $"Implement {nameof(GetSchemaAsync)}(int, string, CancellationToken) to execute Schema Registry rules safely.");
+    }
 
     /// <summary>
     /// Gets the schema registered under a subject at a specific version.
@@ -124,9 +130,11 @@ public interface ISchemaRegistryClient : IDisposable
         Schema schema,
         bool ignoreDeletedSchemas = true,
         bool normalize = false,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException(
             $"{GetType().Name} does not support exact schema lookup. Implement {nameof(LookupSchemaAsync)} to use Protobuf schema references.");
+    }
 
     /// <summary>
     /// Gets or registers a schema, returning its ID.
@@ -154,7 +162,9 @@ public interface ISchemaRegistryClient : IDisposable
         Schema schema,
         bool normalize,
         CancellationToken cancellationToken = default)
-        => GetOrRegisterSchemaAsync(subject, schema, cancellationToken);
+    {
+        return GetOrRegisterSchemaAsync(subject, schema, cancellationToken);
+    }
 
     /// <summary>
     /// Lists all subjects.
@@ -206,7 +216,9 @@ public interface ISchemaRegistryClient : IDisposable
         string version,
         bool normalize,
         CancellationToken cancellationToken = default)
-        => IsCompatibleAsync(subject, schema, version, cancellationToken);
+    {
+        return IsCompatibleAsync(subject, schema, version, cancellationToken);
+    }
 
     /// <summary>
     /// Gets the global or subject-specific Schema Registry compatibility policy.
@@ -219,9 +231,11 @@ public interface ISchemaRegistryClient : IDisposable
     /// <returns>The current compatibility policy.</returns>
     Task<SchemaCompatibilityLevel> GetCompatibilityAsync(
         string? subject = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException(
             $"{GetType().Name} does not support compatibility configuration reads.");
+    }
 
     /// <summary>
     /// Updates the global or subject-specific Schema Registry compatibility policy.
@@ -236,9 +250,11 @@ public interface ISchemaRegistryClient : IDisposable
     Task<SchemaCompatibilityLevel> UpdateCompatibilityAsync(
         SchemaCompatibilityLevel level,
         string? subject = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException(
             $"{GetType().Name} does not support compatibility configuration updates.");
+    }
 
     /// <summary>
     /// Deletes a subject and all associated schemas.
@@ -270,7 +286,9 @@ public interface ISchemaRegistryClient : IDisposable
         int? offset = null,
         int? limit = null,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    }
 
     /// <summary>
     /// Registers a Schema Registry Key Encryption Key (KEK).
@@ -283,7 +301,9 @@ public interface ISchemaRegistryClient : IDisposable
         RegisterKekRequest request,
         bool testSharing = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    }
 
     /// <summary>
     /// Gets a Schema Registry Key Encryption Key (KEK) by name.
@@ -296,7 +316,9 @@ public interface ISchemaRegistryClient : IDisposable
         string name,
         bool deleted = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    }
 
     /// <summary>
     /// Deletes a Schema Registry Key Encryption Key (KEK).
@@ -308,7 +330,9 @@ public interface ISchemaRegistryClient : IDisposable
         string name,
         bool permanent = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry KEK operations.");
+    }
 
     /// <summary>
     /// Lists Data Encryption Key (DEK) subjects for a KEK.
@@ -325,7 +349,9 @@ public interface ISchemaRegistryClient : IDisposable
         int? offset = null,
         int? limit = null,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Registers a Data Encryption Key (DEK) under a KEK.
@@ -338,7 +364,9 @@ public interface ISchemaRegistryClient : IDisposable
         string kekName,
         RegisterDekRequest request,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Gets version 1 of the Data Encryption Key (DEK) for a KEK and subject.
@@ -355,7 +383,9 @@ public interface ISchemaRegistryClient : IDisposable
         DekAlgorithm? algorithm = null,
         bool deleted = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Gets a Data Encryption Key (DEK) by version.
@@ -372,7 +402,9 @@ public interface ISchemaRegistryClient : IDisposable
         int version,
         bool deleted = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Gets a Data Encryption Key (DEK) by version and algorithm.
@@ -391,7 +423,9 @@ public interface ISchemaRegistryClient : IDisposable
         DekAlgorithm algorithm,
         bool deleted = false,
         CancellationToken cancellationToken = default)
-        => GetDekAsync(kekName, subject, version, deleted, cancellationToken);
+    {
+        return GetDekAsync(kekName, subject, version, deleted, cancellationToken);
+    }
 
     /// <summary>
     /// Lists Data Encryption Key (DEK) versions for a KEK and subject.
@@ -412,7 +446,9 @@ public interface ISchemaRegistryClient : IDisposable
         int? offset = null,
         int? limit = null,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Deletes all versions of a Data Encryption Key (DEK).
@@ -428,7 +464,9 @@ public interface ISchemaRegistryClient : IDisposable
         DekAlgorithm? algorithm = null,
         bool permanent = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Deletes one version of a Data Encryption Key (DEK).
@@ -446,7 +484,9 @@ public interface ISchemaRegistryClient : IDisposable
         DekAlgorithm? algorithm = null,
         bool permanent = false,
         CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    {
+        throw new NotSupportedException("This Schema Registry client does not support DEK Registry DEK operations.");
+    }
 
     /// <summary>
     /// Gets subject associations for an external resource name.
@@ -468,8 +508,10 @@ public interface ISchemaRegistryClient : IDisposable
         string? lifecycle = null,
         int offset = 0,
         int limit = -1,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException("This Schema Registry client does not support association operations.");
+    }
 
     /// <summary>
     /// Creates or updates subject associations for an external resource.
@@ -479,8 +521,10 @@ public interface ISchemaRegistryClient : IDisposable
     /// <returns>The associations acknowledged by Schema Registry.</returns>
     Task<AssociationResponse> CreateAssociationAsync(
         AssociationCreateOrUpdateRequest request,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException("This Schema Registry client does not support association operations.");
+    }
 
     /// <summary>
     /// Deletes subject associations for an external resource.
@@ -495,8 +539,10 @@ public interface ISchemaRegistryClient : IDisposable
         string? resourceType = null,
         IReadOnlyList<string>? associationTypes = null,
         bool cascadeLifecycle = false,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         throw new NotSupportedException("This Schema Registry client does not support association operations.");
+    }
 }
 
 /// <summary>
@@ -1068,9 +1114,10 @@ public sealed class SchemaRuleSet
         get; init;
     }
 
-    private void UpdateFixedRuleState() =>
+    private void UpdateFixedRuleState()
+    {
         _hasFixedDomainOrEncodingRules = _domainRules is { Count: > 0 } || _encodingRules is { Count: > 0 };
-
+    }
 }
 
 /// <summary>

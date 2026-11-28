@@ -156,24 +156,27 @@ public sealed class OAuthBearerClientAssertionOptions
         }
     }
 
-    private OAuthBearerClientAssertionOptions Clone() => new()
+    private OAuthBearerClientAssertionOptions Clone()
     {
-        TokenEndpoint = TokenEndpoint,
-        ClientId = ClientId,
-        PrivateKey = PrivateKey,
-        Audience = Audience,
-        Issuer = Issuer,
-        Subject = Subject,
-        KeyId = KeyId,
-        Scopes = Scopes is null ? null : Scopes.ToArray(),
-        AdditionalClaims = AdditionalClaims is null
-            ? null
-            : AdditionalClaims.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
-        AdditionalParameters = AdditionalParameters is null
-            ? null
-            : AdditionalParameters.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
-        AssertionLifetime = AssertionLifetime,
-        TokenRefreshBufferSeconds = TokenRefreshBufferSeconds,
-        SigningAlgorithm = SigningAlgorithm
-    };
+        return new()
+        {
+            TokenEndpoint = TokenEndpoint,
+            ClientId = ClientId,
+            PrivateKey = PrivateKey,
+            Audience = Audience,
+            Issuer = Issuer,
+            Subject = Subject,
+            KeyId = KeyId,
+            Scopes = Scopes is null ? null : Scopes.ToArray(),
+            AdditionalClaims = AdditionalClaims is null
+                ? null
+                : AdditionalClaims.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
+            AdditionalParameters = AdditionalParameters is null
+                ? null
+                : AdditionalParameters.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
+            AssertionLifetime = AssertionLifetime,
+            TokenRefreshBufferSeconds = TokenRefreshBufferSeconds,
+            SigningAlgorithm = SigningAlgorithm
+        };
+    }
 }

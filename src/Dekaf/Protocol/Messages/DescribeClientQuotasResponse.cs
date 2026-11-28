@@ -79,11 +79,15 @@ public sealed class DescribeClientQuotasResponse : IKafkaResponse
         };
     }
 
-    internal static string ReadRequiredString(ref KafkaProtocolReader reader, bool flexible) =>
-        flexible ? reader.ReadCompactNonNullableString() : reader.ReadString() ?? string.Empty;
+    internal static string ReadRequiredString(ref KafkaProtocolReader reader, bool flexible)
+    {
+        return flexible ? reader.ReadCompactNonNullableString() : reader.ReadString() ?? string.Empty;
+    }
 
-    internal static string? ReadString(ref KafkaProtocolReader reader, bool flexible) =>
-        flexible ? reader.ReadCompactString() : reader.ReadString();
+    internal static string? ReadString(ref KafkaProtocolReader reader, bool flexible)
+    {
+        return flexible ? reader.ReadCompactString() : reader.ReadString();
+    }
 }
 
 /// <summary>

@@ -120,7 +120,10 @@ public sealed class AdminClientTopicIdTests
     {
         await using var context = new AdminTestContext();
 
-        async Task Describe() => await context.Client.DescribeTopicsAsync(["orders"], (DescribeTopicsOptions)null!);
+        async Task Describe()
+        {
+            await context.Client.DescribeTopicsAsync(["orders"], (DescribeTopicsOptions)null!);
+        }
 
         await Assert.That(Describe).Throws<ArgumentNullException>();
         await Assert.That(context.MetadataRequests).IsEmpty();
@@ -131,7 +134,10 @@ public sealed class AdminClientTopicIdTests
     {
         var admin = Substitute.For<IAdminClient>();
 
-        async Task Describe() => await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        async Task Describe()
+        {
+            await admin.DescribeTopicsAsync(["orders"], new DescribeTopicsOptions());
+        }
 
         await Assert.That(Describe).Throws<NotSupportedException>();
     }

@@ -751,12 +751,17 @@ public readonly struct ConsumeResult<TKey, TValue>
         return _headerOwner;
     }
 
-    internal void ReleaseStorage() => _headerOwner?.ReleaseAfterProcessing();
+    internal void ReleaseStorage()
+    {
+        _headerOwner?.ReleaseAfterProcessing();
+    }
 
     // Partitioned completion uses the delivered record's broker identity. Interceptors
     // may replace payload metadata, but cannot redirect routing or committed progress.
     internal ConsumeResult<TKey, TValue> WithBrokerIdentityFrom(in ConsumeResult<TKey, TValue> original)
-        => new(this, in original);
+    {
+        return new(this, in original);
+    }
 
     private ConsumeResult(in ConsumeResult<TKey, TValue> replacement, in ConsumeResult<TKey, TValue> original)
     {
@@ -1128,8 +1133,9 @@ public readonly struct ConsumeResult<TKey, TValue>
         int? leaderEpoch,
         IDeserializer<TKey> keyDeserializer,
         IDeserializer<TValue> valueDeserializer,
-        bool deferHeaderSnapshot) =>
-        new(
+        bool deferHeaderSnapshot)
+    {
+        return new(
             topic,
             partition,
             offset,
@@ -1150,6 +1156,7 @@ public readonly struct ConsumeResult<TKey, TValue>
             keyDeserializer,
             valueDeserializer,
             isPartitionEof: false);
+    }
 
     internal static DeserializationExceptionOrigin LastDeserializationOrigin
         => t_serializationContext.Component == SerializationComponent.Key
@@ -1440,13 +1447,17 @@ internal readonly struct PackedProcessingEpoch
     // Ordinary consumption initializes presence without shifting it to the high bit.
     private const uint HasEpoch = 1;
 
-    internal static PackedProcessingEpoch FromEpoch(int? epoch) =>
-        new(epoch.GetValueOrDefault(), epoch.HasValue ? HasEpoch : 0);
+    internal static PackedProcessingEpoch FromEpoch(int? epoch)
+    {
+        return new(epoch.GetValueOrDefault(), epoch.HasValue ? HasEpoch : 0);
+    }
 
     internal int? LeaderEpoch => (_indexAndPresence & HasEpoch) != 0 ? _epochValue : null;
     internal int Index => (int)(_indexAndPresence >> 8);
-    internal PackedProcessingEpoch WithIndex(int index) =>
-        new(_epochValue, (_indexAndPresence & HasEpoch) | ((uint)index << 8));
+    internal PackedProcessingEpoch WithIndex(int index)
+    {
+        return new(_epochValue, (_indexAndPresence & HasEpoch) | ((uint)index << 8));
+    }
 }
 
 /// <summary>

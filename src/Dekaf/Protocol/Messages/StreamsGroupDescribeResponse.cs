@@ -133,7 +133,10 @@ public sealed class StreamsGroupDescribeGroup
         get; init;
     }
 
-    public void Write(ref KafkaProtocolWriter writer) => Write(ref writer, 0);
+    public void Write(ref KafkaProtocolWriter writer)
+    {
+        Write(ref writer, 0);
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -158,7 +161,10 @@ public sealed class StreamsGroupDescribeGroup
         writer.WriteEmptyTaggedFields();
     }
 
-    public static StreamsGroupDescribeGroup Read(ref KafkaProtocolReader reader) => Read(ref reader, 0);
+    public static StreamsGroupDescribeGroup Read(ref KafkaProtocolReader reader)
+    {
+        return Read(ref reader, 0);
+    }
 
     public static StreamsGroupDescribeGroup Read(ref KafkaProtocolReader reader, short version)
     {

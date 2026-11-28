@@ -42,7 +42,10 @@ internal sealed class TransportRetryPolicy
         get;
     }
 
-    internal bool IsTerminal(Exception exception) => _isTerminal(exception);
+    internal bool IsTerminal(Exception exception)
+    {
+        return _isTerminal(exception);
+    }
 
     /// <summary>
     /// A single request retried by <see cref="RetryHelper"/> or a background loop: the outer
@@ -85,11 +88,13 @@ internal static class TransportFailureClassifier
     /// <summary>
     /// Socket-level and connection-setup failures raised by the networking layer.
     /// </summary>
-    internal static bool IsSocketLevelFailure(Exception exception) =>
-        exception is IOException
+    internal static bool IsSocketLevelFailure(Exception exception)
+    {
+        return exception is IOException
             or SocketException
             or TimeoutException
             or DnsResolutionException;
+    }
 
     /// <summary>
     /// Client-side routing failures that clear once metadata catches up or a broker finishes
@@ -97,18 +102,22 @@ internal static class TransportFailureClassifier
     /// a broker that moved while a connection to it was being set up, and a metadata refresh
     /// that failed against every endpoint.
     /// </summary>
-    internal static bool IsClientRoutingFailure(Exception exception) =>
-        exception is UnknownBrokerException
+    internal static bool IsClientRoutingFailure(Exception exception)
+    {
+        return exception is UnknownBrokerException
             or ConnectionSetupExhaustedException
             or BrokerEndpointChangedException
             or MetadataRefreshFailedException;
+    }
 
     /// <summary>
     /// True when a retry should first refresh cluster metadata: the client has no route for the
     /// broker it was told to use, so only newer metadata can fix the next attempt.
     /// </summary>
-    internal static bool RequiresMetadataRefresh(Exception exception) =>
-        exception is UnknownBrokerException;
+    internal static bool RequiresMetadataRefresh(Exception exception)
+    {
+        return exception is UnknownBrokerException;
+    }
 
     /// <summary>
     /// Classifies <paramref name="exception"/> for <paramref name="policy"/>.

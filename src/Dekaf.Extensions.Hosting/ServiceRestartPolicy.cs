@@ -17,16 +17,19 @@ internal static class ServiceRestartPolicy
     /// granted after the consumer starts. Every other failure, such as misconfiguration,
     /// authentication, or an unsupported broker version, faults the service.
     /// </summary>
-    public static bool CanRestartAfter(Exception exception) => exception switch
+    public static bool CanRestartAfter(Exception exception)
     {
-        AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && AllCanRestart(aggregate),
-        AuthorizationException => true,
-        KafkaTimeoutException => true,
-        KafkaException kafka => kafka.IsRetriable || kafka.ErrorCode is
-            ErrorCode.TopicAuthorizationFailed or ErrorCode.GroupAuthorizationFailed,
-        TimeoutException or IOException or SocketException => true,
-        _ => false
-    };
+        return exception switch
+        {
+            AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && AllCanRestart(aggregate),
+            AuthorizationException => true,
+            KafkaTimeoutException => true,
+            KafkaException kafka => kafka.IsRetriable || kafka.ErrorCode is
+                ErrorCode.TopicAuthorizationFailed or ErrorCode.GroupAuthorizationFailed,
+            TimeoutException or IOException or SocketException => true,
+            _ => false
+        };
+    }
 
     private static bool AllCanRestart(AggregateException aggregate)
     {

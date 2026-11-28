@@ -91,7 +91,10 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     /// Whether the rental identified by <paramref name="generation"/> is still pending. False once
     /// it completed, and for every later rental of this pooled instance.
     /// </summary>
-    internal bool IsPending(int generation) => Volatile.Read(ref _state) == generation;
+    internal bool IsPending(int generation)
+    {
+        return Volatile.Read(ref _state) == generation;
+    }
 
     // Expose stored parameters for DrainPendingAppends
     internal string Topic => _topic;
@@ -264,21 +267,30 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     /// Releases per-partition FIFO ownership after a claimed append has entered its batch.
     /// Must run before completing the value task, which can return this object to its pool.
     /// </summary>
-    internal void ReleasePendingCountAfterClaim() => ReleasePendingCount();
+    internal void ReleasePendingCountAfterClaim()
+    {
+        ReleasePendingCount();
+    }
 
     /// <summary>
     /// Sets the successful result after <see cref="TryClaim"/> + AppendPooledAfterReservationCore.
     /// Must only be called after <see cref="TryClaim"/> returned true.
     /// Resources are consumed by AppendPooledAfterReservationCore — no cleanup needed.
     /// </summary>
-    public void CompleteResult(bool result) => _core.SetResult(result);
+    public void CompleteResult(bool result)
+    {
+        _core.SetResult(result);
+    }
 
     /// <summary>
     /// Sets an exception result after <see cref="TryClaim"/> + failed AppendPooledAfterReservationCore.
     /// Must only be called after <see cref="TryClaim"/> returned true.
     /// AppendPooledAfterReservationCore handles its own resource cleanup on throw.
     /// </summary>
-    public void CompleteException(Exception exception) => _core.SetException(exception);
+    public void CompleteException(Exception exception)
+    {
+        _core.SetException(exception);
+    }
 
     /// <summary>
     /// Attempts to fail the operation with an exception (timeout, cancellation, disposal).
@@ -287,7 +299,10 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     /// </summary>
     /// <param name="exception">The exception to complete with.</param>
     /// <returns>True if this call won the completion race; false if drain already claimed it.</returns>
-    public bool TryFail(Exception exception) => TryFail(exception, Volatile.Read(ref _state));
+    public bool TryFail(Exception exception)
+    {
+        return TryFail(exception, Volatile.Read(ref _state));
+    }
 
     /// <summary>
     /// Fails the rental identified by <paramref name="generation"/>. Used by queue sweeps, whose
@@ -317,7 +332,10 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     /// bypasses the normal GetResult path (e.g., returning ValueTask.FromException directly).
     /// Must only be called after TryFail returned true.
     /// </summary>
-    internal void ReturnToPoolAfterTryFail() => ResetAndReturnToPool();
+    internal void ReturnToPoolAfterTryFail()
+    {
+        ResetAndReturnToPool();
+    }
 
     private void OnTimeout()
     {
@@ -412,9 +430,11 @@ internal sealed class PendingAppend : IValueTaskSource<bool>
     /// values (completed or idle) never match a pending state, so they always fail.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryComplete(int generation) =>
-        (generation & 1) == 0
+    private bool TryComplete(int generation)
+    {
+        return (generation & 1) == 0
         && Interlocked.CompareExchange(ref _state, unchecked(generation + 1), generation) == generation;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReleasePendingCount()

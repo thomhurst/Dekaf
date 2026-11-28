@@ -5,7 +5,10 @@ namespace Dekaf.Producer;
 /// </summary>
 internal sealed class PendingAppendPool(int maxPoolSize) : ObjectPool<PendingAppend>(maxPoolSize)
 {
-    protected override PendingAppend Create() => new();
+    protected override PendingAppend Create()
+    {
+        return new();
+    }
 
     protected override void Reset(PendingAppend item)
     {

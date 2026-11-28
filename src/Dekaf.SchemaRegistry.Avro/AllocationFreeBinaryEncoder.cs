@@ -17,10 +17,16 @@ internal sealed class AllocationFreeBinaryEncoder(Stream stream) : global::Avro.
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteBoolean(bool value) => _stream.WriteByte(value ? (byte)1 : (byte)0);
+    public void WriteBoolean(bool value)
+    {
+        _stream.WriteByte(value ? (byte)1 : (byte)0);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteInt(int value) => WriteLong(value);
+    public void WriteInt(int value)
+    {
+        WriteLong(value);
+    }
 
     public void WriteLong(long value)
     {
@@ -111,9 +117,15 @@ internal sealed class AllocationFreeBinaryEncoder(Stream stream) : global::Avro.
         _stream.Write(value);
     }
 
-    internal void WriteFixed(ReadOnlySpan<byte> value) => _stream.Write(value);
+    internal void WriteFixed(ReadOnlySpan<byte> value)
+    {
+        _stream.Write(value);
+    }
 
-    public void WriteEnum(int value) => WriteLong(value);
+    public void WriteEnum(int value)
+    {
+        WriteLong(value);
+    }
     public void SetItemCount(long value)
     {
         if (value > 0)
@@ -128,13 +140,31 @@ internal sealed class AllocationFreeBinaryEncoder(Stream stream) : global::Avro.
     public void WriteArrayStart()
     {
     }
-    public void WriteArrayEnd() => WriteLong(0);
+    public void WriteArrayEnd()
+    {
+        WriteLong(0);
+    }
     public void WriteMapStart()
     {
     }
-    public void WriteMapEnd() => WriteLong(0);
-    public void WriteUnionIndex(int value) => WriteLong(value);
-    public void WriteFixed(byte[] data) => _stream.Write(data, 0, data.Length);
-    public void WriteFixed(byte[] data, int start, int length) => _stream.Write(data, start, length);
-    public void Flush() => _stream.Flush();
+    public void WriteMapEnd()
+    {
+        WriteLong(0);
+    }
+    public void WriteUnionIndex(int value)
+    {
+        WriteLong(value);
+    }
+    public void WriteFixed(byte[] data)
+    {
+        _stream.Write(data, 0, data.Length);
+    }
+    public void WriteFixed(byte[] data, int start, int length)
+    {
+        _stream.Write(data, start, length);
+    }
+    public void Flush()
+    {
+        _stream.Flush();
+    }
 }

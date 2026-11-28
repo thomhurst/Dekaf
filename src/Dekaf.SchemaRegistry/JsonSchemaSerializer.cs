@@ -1070,13 +1070,15 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     }
 
     private SubjectSchemaIdCache.SubjectSchemaIdCacheValue ResolveSchema(string subject)
-        => _schemaCache.Resolve(
+    {
+        return _schemaCache.Resolve(
             subject,
             _schema,
             this,
             static (serializer, resolvedSubject, schema) =>
                 serializer.FetchSchemaWithTimeoutAsync(resolvedSubject, schema),
             SchemaRegistryTimeout);
+    }
 
     private ValueTask<ResolvedSchemaContext> PrepareCoreAsync(
         string topic,
@@ -1184,11 +1186,13 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
     private Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaWithTimeoutAsync(
         string subject,
-        Schema schema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+        Schema schema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => FetchSchemaAsync(subject, schema, cancellationToken),
             SchemaRegistryTimeout,
             "Schema Registry resolution timed out.");
+    }
 
     private async Task<SubjectSchemaIdCache.SubjectSchemaIdCacheValue> FetchSchemaAsync(
         string subject,
@@ -1315,8 +1319,9 @@ public sealed class JsonSchemaRegistrySerializer<T> :
         int schemaId,
         Schema schema,
         RegisteredSchema? registeredSchema,
-        CancellationToken cancellationToken) =>
-        SchemaIdentityResolution.CreateSerializerValueAsync(
+        CancellationToken cancellationToken)
+    {
+        return SchemaIdentityResolution.CreateSerializerValueAsync(
             _schemaRegistry,
             subject,
             schemaId,
@@ -1325,6 +1330,7 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             _normalizeSchemas,
             registeredSchema,
             cancellationToken);
+    }
 
     private static void ValidateSchemaFormat(int schemaId, Schema schema)
     {
@@ -1350,11 +1356,13 @@ public sealed class JsonSchemaRegistrySerializer<T> :
     }
 
     private static ResolvedSchemaContext ToResolvedContext(
-        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry) =>
-        new(entry.Subject!, entry.SchemaId, entry.Schema!)
+        SubjectSchemaIdCache.SubjectSchemaIdCacheEntry entry)
+    {
+        return new(entry.Subject!, entry.SchemaId, entry.Schema!)
         {
             SchemaGuidFrame = entry.SchemaGuidFrame
         };
+    }
 
     private string GetSubjectName(string topic, bool isKey)
     {
@@ -1373,14 +1381,18 @@ public sealed class JsonSchemaRegistrySerializer<T> :
 
     private static IAsyncSubjectNameStrategy? CreateAsyncSubjectNameStrategy(
         ISchemaRegistryClient schemaRegistry,
-        SubjectNameStrategy strategy) =>
-        strategy == SubjectNameStrategy.AssociatedName
+        SubjectNameStrategy strategy)
+    {
+        return strategy == SubjectNameStrategy.AssociatedName
             ? CreateAsyncSubjectNameStrategyState(new AssociatedNameStrategy(schemaRegistry))
             : null;
+    }
 
     private static SerializerSubjectNameStrategyState CreateAsyncSubjectNameStrategyState(
-        IAsyncSubjectNameStrategy strategy) =>
-        new(strategy);
+        IAsyncSubjectNameStrategy strategy)
+    {
+        return new(strategy);
+    }
 
     private void SubscribeToAssociatedNameInvalidation()
     {
@@ -1407,8 +1419,10 @@ public sealed class JsonSchemaRegistrySerializer<T> :
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            Strategy.GetSubjectNameAsync(topic, recordType, isKey, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return Strategy.GetSubjectNameAsync(topic, recordType, isKey, cancellationToken);
+        }
 
         void IAssociatedNameCacheInvalidationTarget.InvalidateAssociatedNameCache()
         {
@@ -1682,15 +1696,19 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
     ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+    }
 
     ValueTask IRecordHeaderAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+    }
 
     private ValueTask PrepareCoreAsync(
         ReadOnlyMemory<byte> data,
@@ -1745,15 +1763,19 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
     bool IAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        out T value) =>
-        TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         in RecordHeaderRoutingLookup headers,
-        out T value) =>
-        TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+    }
 
     private bool TryDeserializeCore(
         ReadOnlyMemory<byte> data,
@@ -1825,12 +1847,17 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         return true;
     }
 
-    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        DeserializeCore(data, context, FindCallerIdentityHeader(context), preparedSubject: null);
+    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return DeserializeCore(data, context, FindCallerIdentityHeader(context), preparedSubject: null);
+    }
 
     T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) => Deserialize(data, context);
+        SerializationContext context)
+    {
+        return Deserialize(data, context);
+    }
 
     T IRecordHeaderDeserializer<T>.Deserialize(
         ReadOnlyMemory<byte> data,
@@ -2041,10 +2068,12 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
             : task.WaitAsync(SchemaRegistryTimeout).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
-    private bool HasResolvedGuidSchema(GuidTopicKey key) =>
-        _guidSchemaCache.TryGetValue(key, out var lazy)
+    private bool HasResolvedGuidSchema(GuidTopicKey key)
+    {
+        return _guidSchemaCache.TryGetValue(key, out var lazy)
         && lazy.IsValueCreated
         && lazy.Value.IsCompletedSuccessfully;
+    }
 
     private Task<GuidResolvedSchema> GetGuidSchemaAsync(
         GuidTopicKey key,
@@ -2057,8 +2086,10 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         return lazy.Value.WaitAsync(cancellationToken);
     }
 
-    private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key) =>
-        new(() => FetchGuidSchemaAsync(key));
+    private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key)
+    {
+        return new(() => FetchGuidSchemaAsync(key));
+    }
 
     private async Task<GuidResolvedSchema> FetchGuidSchemaAsync(GuidTopicKey key)
     {
@@ -2146,12 +2177,15 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
         }
     }
 
-    private static string GetIdentityHeaderName(SerializationComponent component) => component switch
+    private static string GetIdentityHeaderName(SerializationComponent component)
     {
-        SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
-        SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
-        _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
-    };
+        return component switch
+        {
+            SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
+            SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
+        };
+    }
 
     private SchemaIdentity ReadIdentity(
         ReadOnlyMemory<byte> data,
@@ -2187,12 +2221,14 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
 
     private Header? FindRoutedIdentityHeader(
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        context is not { IsNull: true, Component: SerializationComponent.Value }
+        in RecordHeaderRoutingLookup headers)
+    {
+        return context is not { IsNull: true, Component: SerializationComponent.Value }
         && _schemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
         && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
             ? header
             : null;
+    }
 
     private readonly record struct GuidTopicKey(
         Guid SchemaGuid,

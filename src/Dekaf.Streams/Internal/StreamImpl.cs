@@ -80,8 +80,10 @@ internal sealed class StreamImpl<TKey, TValue>(
             builder.AutoName("sink"), topic, keySerializer, valueSerializer, isRepartition: false)));
     }
 
-    public IGroupedStream<TKey, TValue> GroupByKey() =>
-        new GroupedStreamImpl<TKey, TValue>(builder, this, RequireKeySerde("GroupByKey"), null);
+    public IGroupedStream<TKey, TValue> GroupByKey()
+    {
+        return new GroupedStreamImpl<TKey, TValue>(builder, this, RequireKeySerde("GroupByKey"), null);
+    }
 
     public IGroupedStream<TNewKey, TValue> GroupBy<TNewKey>(
         Func<TKey, TValue, TNewKey> keySelector,
@@ -148,10 +150,12 @@ internal sealed class StreamImpl<TKey, TValue>(
 
     internal StreamsBuilder Builder => builder;
 
-    internal ISerde<TKey> RequireKeySerde(string operation) =>
-        keySerde ?? throw new TopologyException(
+    internal ISerde<TKey> RequireKeySerde(string operation)
+    {
+        return keySerde ?? throw new TopologyException(
             $"{operation} needs records partitioned by key, but the key was changed by SelectKey or Process. " +
             "Call Repartition(name, keySerde, valueSerde) first, or use GroupBy.");
+    }
 
     /// <summary>Writes the stream to an internal repartition topic and returns the node that reads it back.</summary>
     internal SourceNode<TKey, TValue> ThroughRepartitionTopic(string name, ISerde<TKey> keySerde, ISerde<TValue> valueSerde)
@@ -204,8 +208,10 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
     ISerde<TKey> keySerde,
     ISerde<TValue>? repartitionValueSerde) : IGroupedStream<TKey, TValue>
 {
-    public ITable<TKey, long> Count(string name) =>
-        Aggregate(name, static () => 0L, static (_, _, count) => count + 1, Serializers.Int64);
+    public ITable<TKey, long> Count(string name)
+    {
+        return Aggregate(name, static () => 0L, static (_, _, count) => count + 1, Serializers.Int64);
+    }
 
     public ITable<TKey, TAggregate> Aggregate<TAggregate>(
         string name,
@@ -241,10 +247,12 @@ internal sealed class GroupedStreamImpl<TKey, TValue>(
     }
 
     /// <summary>The node aggregation reads from: the stream itself, or the repartition topic a GroupBy needs.</summary>
-    internal StreamNode<TKey, TValue> Input(string name) =>
-        repartitionValueSerde is null
+    internal StreamNode<TKey, TValue> Input(string name)
+    {
+        return repartitionValueSerde is null
             ? stream.Node
             : stream.ThroughRepartitionTopic(name, keySerde, repartitionValueSerde);
+    }
 }
 
 internal sealed class WindowedStreamImpl<TKey, TValue>(
@@ -253,8 +261,10 @@ internal sealed class WindowedStreamImpl<TKey, TValue>(
     ISerde<TKey> keySerde,
     TimeWindows windows) : IWindowedStream<TKey, TValue>
 {
-    public ITable<Windowed<TKey>, long> Count(string name) =>
-        Aggregate(name, static () => 0L, static (_, _, count) => count + 1, Serializers.Int64);
+    public ITable<Windowed<TKey>, long> Count(string name)
+    {
+        return Aggregate(name, static () => 0L, static (_, _, count) => count + 1, Serializers.Int64);
+    }
 
     public ITable<Windowed<TKey>, TAggregate> Aggregate<TAggregate>(
         string name,
@@ -296,5 +306,8 @@ internal sealed class TableImpl<TKey, TValue>(
 
     public string StoreName => storeName;
 
-    public IStream<TKey, TValue> ToStream() => new StreamImpl<TKey, TValue>(builder, node, keySerde, valueSerde);
+    public IStream<TKey, TValue> ToStream()
+    {
+        return new StreamImpl<TKey, TValue>(builder, node, keySerde, valueSerde);
+    }
 }

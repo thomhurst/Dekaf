@@ -68,7 +68,10 @@ public sealed class Headers : IReadOnlyList<Header>
     /// Creates a new empty headers collection.
     /// </summary>
     /// <returns>A new empty Headers instance.</returns>
-    public static Headers Create() => new();
+    public static Headers Create()
+    {
+        return new();
+    }
 
     /// <summary>
     /// Creates a new headers collection with a single header.
@@ -76,7 +79,10 @@ public sealed class Headers : IReadOnlyList<Header>
     /// <param name="key">The header key.</param>
     /// <param name="value">The header value.</param>
     /// <returns>A new Headers instance with one header.</returns>
-    public static Headers Create(string key, string value) => new Headers().Add(key, value);
+    public static Headers Create(string key, string value)
+    {
+        return new Headers().Add(key, value);
+    }
 
     /// <summary>
     /// Creates a new headers collection with a single header.
@@ -84,7 +90,10 @@ public sealed class Headers : IReadOnlyList<Header>
     /// <param name="key">The header key.</param>
     /// <param name="value">The header value as bytes.</param>
     /// <returns>A new Headers instance with one header.</returns>
-    public static Headers Create(string key, byte[]? value) => new Headers().Add(key, value);
+    public static Headers Create(string key, byte[]? value)
+    {
+        return new Headers().Add(key, value);
+    }
 
     /// <summary>
     /// Gets the number of headers.
@@ -410,7 +419,9 @@ public sealed class Headers : IReadOnlyList<Header>
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void BeginRecordHeaderStaging()
-        => BeginRecordHeaderStaging(source: null);
+    {
+        BeginRecordHeaderStaging(source: null);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void BeginRecordHeaderStaging(Headers? source)
@@ -425,11 +436,14 @@ public sealed class Headers : IReadOnlyList<Header>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Checkpoint CaptureCheckpoint() => new(
+    internal Checkpoint CaptureCheckpoint()
+    {
+        return new(
         CountWithoutDeferredTraceContext,
         _keySchemaIdentityIndex,
         _valueSchemaIdentityIndex,
         _deferredTraceContextVersion);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Restore(in Checkpoint checkpoint)
@@ -803,7 +817,10 @@ public sealed class Headers : IReadOnlyList<Header>
     private readonly struct KeyMatcher(string key) : IHeaderMatcher
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsMatch(Header header) => header.Key == key;
+        public bool IsMatch(Header header)
+        {
+            return header.Key == key;
+        }
 
         public void ThrowIfFailed()
         {
@@ -835,7 +852,10 @@ public sealed class Headers : IReadOnlyList<Header>
             }
         }
 
-        public readonly void ThrowIfFailed() => _failure?.Throw();
+        public readonly void ThrowIfFailed()
+        {
+            _failure?.Throw();
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -996,12 +1016,15 @@ public sealed class Headers : IReadOnlyList<Header>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Header GetStagedHeader(int index) => index switch
+    private Header GetStagedHeader(int index)
     {
-        0 => _stagedHeader0,
-        1 => _stagedHeader1,
-        _ => _stagedHeaderOverflow![index - 2]
-    };
+        return index switch
+        {
+            0 => _stagedHeader0,
+            1 => _stagedHeader1,
+            _ => _stagedHeaderOverflow![index - 2]
+        };
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddStagedOverflowHeader(Header header, int overflowIndex)
@@ -1183,8 +1206,10 @@ public sealed class Headers : IReadOnlyList<Header>
         return FindLastSchemaIdentityIndex(key, _headers.Count);
     }
 
-    private int GetRetainedSchemaIdentityIndex(int trackedIndex, int count, string key) =>
-        trackedIndex < count ? trackedIndex : FindLastSchemaIdentityIndex(key, count);
+    private int GetRetainedSchemaIdentityIndex(int trackedIndex, int count, string key)
+    {
+        return trackedIndex < count ? trackedIndex : FindLastSchemaIdentityIndex(key, count);
+    }
 
     private int FindLastSchemaIdentityIndex(string key, int count)
     {
@@ -1200,16 +1225,20 @@ public sealed class Headers : IReadOnlyList<Header>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int AdjustTrackedIndex(int trackedIndex, int removedIndex) =>
-        trackedIndex == removedIndex ? -1 : trackedIndex > removedIndex ? trackedIndex - 1 : trackedIndex;
+    private static int AdjustTrackedIndex(int trackedIndex, int removedIndex)
+    {
+        return trackedIndex == removedIndex ? -1 : trackedIndex > removedIndex ? trackedIndex - 1 : trackedIndex;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int AdjustTrackedIndex(int trackedIndex, int removedIndex, int removedCount) =>
-        trackedIndex < removedIndex
+    private static int AdjustTrackedIndex(int trackedIndex, int removedIndex, int removedCount)
+    {
+        return trackedIndex < removedIndex
             ? trackedIndex
             : trackedIndex < removedIndex + removedCount
                 ? -1
                 : trackedIndex - removedCount;
+    }
 
     internal readonly record struct Checkpoint(
         int Count,
@@ -1293,7 +1322,10 @@ public sealed class Headers : IReadOnlyList<Header>
     /// <summary>
     /// Gets all headers as a list.
     /// </summary>
-    public IReadOnlyList<Header> ToList() => this;
+    public IReadOnlyList<Header> ToList()
+    {
+        return this;
+    }
 
     public IEnumerator<Header> GetEnumerator()
     {
@@ -1303,7 +1335,10 @@ public sealed class Headers : IReadOnlyList<Header>
             yield return GetSerializationHeader(index);
         }
     }
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 }
 
 /// <summary>
@@ -1350,11 +1385,15 @@ public readonly record struct Header
         IsValueNull = false;
     }
 
-    internal static Header CreateDeferredTraceparent(string key, object activity) =>
-        new(key, activity);
+    internal static Header CreateDeferredTraceparent(string key, object activity)
+    {
+        return new(key, activity);
+    }
 
-    internal static Header CreateDeferredTracestate(string key, string traceState) =>
-        new(key, traceState);
+    internal static Header CreateDeferredTracestate(string key, string traceState)
+    {
+        return new(key, traceState);
+    }
 
     internal bool HasDeferredTraceparent => _deferredValue is not null and not string;
     internal object? DeferredTraceparentToken => HasDeferredTraceparent ? _deferredValue : null;
@@ -1458,14 +1497,19 @@ public readonly record struct Header
     }
 
     /// <inheritdoc/>
-    public override string ToString() => $"{Key}={GetValueAsString() ?? "(null)"}";
+    public override string ToString()
+    {
+        return $"{Key}={GetValueAsString() ?? "(null)"}";
+    }
 
     internal ReadOnlyMemory<byte> RawValue => _value;
 
     internal object? DeferredValue => _deferredValue;
 
-    internal static void ConfigureDeferredTraceparentWriter(DeferredTraceparentWriter writer) =>
+    internal static void ConfigureDeferredTraceparentWriter(DeferredTraceparentWriter writer)
+    {
         s_deferredTraceparentWriter = writer;
+    }
 
 #if NETSTANDARD2_0
     private static unsafe string GetUtf8String(ReadOnlySpan<byte> value)

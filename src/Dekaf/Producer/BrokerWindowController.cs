@@ -491,8 +491,11 @@ internal sealed class BrokerWindowController
     /// <summary>Lowest window a down-probe may propose. The legacy eight-quantum floor holds
     /// while latency is on target; descent below it is justified only by a missed target,
     /// and even then each step must pass the paired goodput guard.</summary>
-    private long ProbeFloorBytes(bool descentBias) => QuantaFloorBytes(
+    private long ProbeFloorBytes(bool descentBias)
+    {
+        return QuantaFloorBytes(
         descentBias ? LatencyDescentPipelineQuanta : MinimumPipelineQuanta);
+    }
 
     private BrokerWindowDecision StartCapacityProbe(
         BrokerWindowPhase phase,
@@ -600,8 +603,10 @@ internal sealed class BrokerWindowController
         return CompleteCapacityProbe(succeeded);
     }
 
-    private BrokerWindowDecision AbortUnqualifiedProbe() =>
-        CompleteCapacityProbe(succeeded: false);
+    private BrokerWindowDecision AbortUnqualifiedProbe()
+    {
+        return CompleteCapacityProbe(succeeded: false);
+    }
 
     private BrokerWindowDecision CompleteCapacityProbe(bool succeeded)
     {
@@ -730,10 +735,13 @@ internal sealed class BrokerWindowController
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetSizeBucket(long bytes) => Math.Clamp(
+    private static int GetSizeBucket(long bytes)
+    {
+        return Math.Clamp(
         BitOperations.Log2((ulong)bytes | 1) - SizeBucketShift,
         0,
         SizeBucketCount - 1);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void SetWindow(long requestedBytes)
@@ -769,10 +777,13 @@ internal sealed class BrokerWindowController
         _latencyGovernorEnabled ? LatencyDescentPipelineQuanta : MinimumPipelineQuanta);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private long QuantaFloorBytes(int quanta) => Math.Clamp(
+    private long QuantaFloorBytes(int quanta)
+    {
+        return Math.Clamp(
         SaturatingMultiply(_requestQuantumBytes, quanta),
         _floorBytes,
         _capBytes);
+    }
 
     private void ResetEpoch(long nowTicks)
     {
@@ -787,18 +798,26 @@ internal sealed class BrokerWindowController
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private BrokerWindowDecision CurrentDecision(
         BrokerBudgetProbeType? probeType = null,
-        BrokerBudgetProbeOutcome? probeOutcome = null) =>
-        new(_windowBytes, _generation, _phase, probeType, probeOutcome);
+        BrokerBudgetProbeOutcome? probeOutcome = null)
+    {
+        return new(_windowBytes, _generation, _phase, probeType, probeOutcome);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double UpdateEwma(double current, double sample) =>
-        current == 0 ? sample : current + EwmaWeight * (sample - current);
+    private static double UpdateEwma(double current, double sample)
+    {
+        return current == 0 ? sample : current + EwmaWeight * (sample - current);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long SaturatingAdd(long current, long value) =>
-        value > long.MaxValue - current ? long.MaxValue : current + value;
+    private static long SaturatingAdd(long current, long value)
+    {
+        return value > long.MaxValue - current ? long.MaxValue : current + value;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long SaturatingMultiply(long value, int multiplier) =>
-        value > long.MaxValue / multiplier ? long.MaxValue : value * multiplier;
+    private static long SaturatingMultiply(long value, int multiplier)
+    {
+        return value > long.MaxValue / multiplier ? long.MaxValue : value * multiplier;
+    }
 }

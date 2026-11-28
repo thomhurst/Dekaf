@@ -145,5 +145,8 @@ public sealed class CompressionCodecRegistry
     /// <summary>
     /// Checks if a codec is registered.
     /// </summary>
-    public bool IsSupported(CompressionType type) => _codecs.ContainsKey(type);
+    public bool IsSupported(CompressionType type)
+    {
+        return _codecs.ContainsKey(type);
+    }
 }

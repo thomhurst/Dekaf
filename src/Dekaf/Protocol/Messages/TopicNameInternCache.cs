@@ -37,9 +37,13 @@ internal static class TopicNameInternCache
         return topic;
     }
 
-    public static string? Read(ref KafkaProtocolReader reader) =>
-        reader.ReadInternedString(s_utf8Cache);
+    public static string? Read(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadInternedString(s_utf8Cache);
+    }
 
-    public static string? ReadCompact(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactInternedString(s_utf8Cache);
+    public static string? ReadCompact(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactInternedString(s_utf8Cache);
+    }
 }

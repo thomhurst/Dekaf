@@ -108,7 +108,10 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     ValueTask<IReadOnlyList<int>> IOutboxLeaseOwnershipStore.AcquireBucketLeasesAsync(
         OutboxLeaseRequest request,
         IReadOnlyList<int> previousBuckets,
-        CancellationToken cancellationToken) => AcquireBucketLeasesAsync(request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return AcquireBucketLeasesAsync(request, cancellationToken);
+    }
 
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(
@@ -601,23 +604,26 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         return count;
     }
 
-    private QueryRequest HeadQuery(int bucket, string projectedAttribute) => new()
+    private QueryRequest HeadQuery(int bucket, string projectedAttribute)
     {
-        TableName = _schema.TableName,
-        KeyConditionExpression = "#pk = :pk",
-        ProjectionExpression = "#projected",
-        ExpressionAttributeNames = new Dictionary<string, string>
+        return new()
         {
-            ["#pk"] = _schema.PartitionKeyName,
-            ["#projected"] = projectedAttribute
-        },
-        ExpressionAttributeValues = new Dictionary<string, AttributeValue>
-        {
-            [":pk"] = new() { S = _schema.MessagePartition(bucket) }
-        },
-        ScanIndexForward = true,
-        Limit = 1
-    };
+            TableName = _schema.TableName,
+            KeyConditionExpression = "#pk = :pk",
+            ProjectionExpression = "#projected",
+            ExpressionAttributeNames = new Dictionary<string, string>
+            {
+                ["#pk"] = _schema.PartitionKeyName,
+                ["#projected"] = projectedAttribute
+            },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":pk"] = new() { S = _schema.MessagePartition(bucket) }
+            },
+            ScanIndexForward = true,
+            Limit = 1
+        };
+    }
 
     private async Task DeleteBatchAsync(List<WriteRequest> deletes, CancellationToken cancellationToken)
     {

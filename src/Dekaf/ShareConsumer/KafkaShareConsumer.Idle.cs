@@ -78,8 +78,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private bool HasPollStateChanged(
         IReadOnlyCollection<string> observedSubscription,
         IReadOnlyCollection<TopicPartition> observedAssignment)
-        => Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _disposed) != 0 ||
+    {
+        return Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _disposed) != 0 ||
            observedSubscription.Count == 0 || !ReferenceEquals(observedSubscription, _subscriptionSnapshot) ||
            _coordinator.State != CoordinatorState.Stable ||
            !ReferenceEquals(observedAssignment, _coordinator.Assignment);
+    }
 }

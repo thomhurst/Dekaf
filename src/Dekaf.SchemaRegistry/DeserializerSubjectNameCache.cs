@@ -37,7 +37,8 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     internal static DeserializerSubjectNameCache? Create(
         ISchemaRegistryClient schemaRegistry,
         SchemaRegistryDeserializerConfig? config)
-        => config is null
+    {
+        return config is null
             ? null
             : Create(
                 schemaRegistry,
@@ -45,6 +46,7 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
                 config.CustomSubjectNameStrategy,
                 config.AsyncSubjectNameStrategy,
                 config.UseLegacySubjectNames);
+    }
 
     internal static DeserializerSubjectNameCache? Create(SchemaRegistryDeserializerConfig? config)
     {
@@ -126,9 +128,11 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool IsPrepared(int schemaId, string topic, bool isKey) =>
-        _asyncStrategy is null
+    internal bool IsPrepared(int schemaId, string topic, bool isKey)
+    {
+        return _asyncStrategy is null
         || Volatile.Read(ref _state).Subjects.TryGetValue(new CacheKey(schemaId, topic, isKey), out _);
+    }
 
     internal bool TryGetPreparedSubject(
         int schemaId,
@@ -147,8 +151,10 @@ internal sealed class DeserializerSubjectNameCache : IAssociatedNameCacheInvalid
         return false;
     }
 
-    internal bool IsCurrent(in PreparedSubject prepared) =>
-        prepared.State is null || ReferenceEquals(prepared.State, Volatile.Read(ref _state));
+    internal bool IsCurrent(in PreparedSubject prepared)
+    {
+        return prepared.State is null || ReferenceEquals(prepared.State, Volatile.Read(ref _state));
+    }
 
     internal ValueTask PrepareAsync(
         ISchemaRegistryClient schemaRegistry,

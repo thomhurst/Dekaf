@@ -241,8 +241,10 @@ internal sealed class ClientTelemetryPayloadProvider : IClientTelemetryPayloadPr
         WriteFixed64Field(writer, fieldNumber, (ulong)BitConverter.DoubleToInt64Bits(value));
     }
 
-    private static void WriteTag(IBufferWriter<byte> writer, int fieldNumber, int wireType) =>
+    private static void WriteTag(IBufferWriter<byte> writer, int fieldNumber, int wireType)
+    {
         WriteVarint(writer, (ulong)((fieldNumber << 3) | wireType));
+    }
 
     private static void WriteVarint(IBufferWriter<byte> writer, ulong value)
     {

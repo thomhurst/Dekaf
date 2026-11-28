@@ -168,7 +168,9 @@ public readonly record struct Record
     /// The returned Record's Key and Value reference memory from the reader's buffer.
     /// </summary>
     public static Record Read(ref KafkaProtocolReader reader)
-        => Read(ref reader, headerRoutingPlan: null);
+    {
+        return Read(ref reader, headerRoutingPlan: null);
+    }
 
     internal static Record Read(
         ref KafkaProtocolReader reader,
@@ -321,14 +323,16 @@ public readonly record struct Record
     }
 
     internal RecordHeaderRoutingLookup CreateHeaderRoutingLookup(
-        RecordHeaderRoutingPlan? headerRoutingPlan) =>
-        new(
+        RecordHeaderRoutingPlan? headerRoutingPlan)
+    {
+        return new(
             headerRoutingPlan,
             Headers,
             HeaderCount,
             RoutedHeaderIndex0,
             RoutedHeaderIndex1,
             RoutedHeaderTailOffset);
+    }
 
     internal Record IndexHeaders(RecordHeaderRoutingPlan headerRoutingPlan)
     {

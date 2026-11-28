@@ -60,7 +60,9 @@ public sealed class PartitionedProcessingControl
     /// or the partition is not assigned to the consumer.
     /// </exception>
     public ValueTask SeekAsync(TopicPartitionTimestamp timestamp, CancellationToken cancellationToken = default)
-        => GetTarget().SeekAsync(timestamp, cancellationToken);
+    {
+        return GetTarget().SeekAsync(timestamp, cancellationToken);
+    }
 
     internal void Attach(IPartitionedProcessingSeekTarget target)
     {
@@ -73,12 +75,16 @@ public sealed class PartitionedProcessingControl
     }
 
     internal void Detach(IPartitionedProcessingSeekTarget target)
-        => Interlocked.CompareExchange(ref _target, null, target);
+    {
+        Interlocked.CompareExchange(ref _target, null, target);
+    }
 
     private IPartitionedProcessingSeekTarget GetTarget()
-        => Volatile.Read(ref _target)
+    {
+        return Volatile.Read(ref _target)
             ?? throw new InvalidOperationException(
                 $"No partitioned consumer run is active for this {nameof(PartitionedProcessingControl)}.");
+    }
 }
 
 internal interface IPartitionedProcessingSeekTarget

@@ -221,32 +221,42 @@ public sealed class ResourcePattern
     /// <summary>
     /// Creates a resource pattern for a topic.
     /// </summary>
-    public static ResourcePattern Topic(string name, PatternType patternType = PatternType.Literal) =>
-        new() { Type = ResourceType.Topic, Name = name, PatternType = patternType };
+    public static ResourcePattern Topic(string name, PatternType patternType = PatternType.Literal)
+    {
+        return new() { Type = ResourceType.Topic, Name = name, PatternType = patternType };
+    }
 
     /// <summary>
     /// Creates a resource pattern for a consumer group.
     /// </summary>
-    public static ResourcePattern Group(string name, PatternType patternType = PatternType.Literal) =>
-        new() { Type = ResourceType.Group, Name = name, PatternType = patternType };
+    public static ResourcePattern Group(string name, PatternType patternType = PatternType.Literal)
+    {
+        return new() { Type = ResourceType.Group, Name = name, PatternType = patternType };
+    }
 
     /// <summary>
     /// Creates a resource pattern for the cluster.
     /// </summary>
-    public static ResourcePattern Cluster() =>
-        new() { Type = ResourceType.Cluster, Name = "kafka-cluster", PatternType = PatternType.Literal };
+    public static ResourcePattern Cluster()
+    {
+        return new() { Type = ResourceType.Cluster, Name = "kafka-cluster", PatternType = PatternType.Literal };
+    }
 
     /// <summary>
     /// Creates a resource pattern for a transactional ID.
     /// </summary>
-    public static ResourcePattern TransactionalId(string name, PatternType patternType = PatternType.Literal) =>
-        new() { Type = ResourceType.TransactionalId, Name = name, PatternType = patternType };
+    public static ResourcePattern TransactionalId(string name, PatternType patternType = PatternType.Literal)
+    {
+        return new() { Type = ResourceType.TransactionalId, Name = name, PatternType = patternType };
+    }
 
     /// <summary>
     /// Creates a resource pattern for a user principal.
     /// </summary>
-    public static ResourcePattern User(string name, PatternType patternType = PatternType.Literal) =>
-        new() { Type = ResourceType.User, Name = name, PatternType = patternType };
+    public static ResourcePattern User(string name, PatternType patternType = PatternType.Literal)
+    {
+        return new() { Type = ResourceType.User, Name = name, PatternType = patternType };
+    }
 }
 
 /// <summary>
@@ -312,8 +322,9 @@ public sealed class AclBinding
     /// <summary>
     /// Creates an ACL binding that allows the specified operation.
     /// </summary>
-    public static AclBinding Allow(ResourcePattern pattern, string principal, AclOperation operation, string host = "*") =>
-        new()
+    public static AclBinding Allow(ResourcePattern pattern, string principal, AclOperation operation, string host = "*")
+    {
+        return new()
         {
             Pattern = pattern,
             Entry = new AccessControlEntry
@@ -324,12 +335,14 @@ public sealed class AclBinding
                 Permission = AclPermissionType.Allow
             }
         };
+    }
 
     /// <summary>
     /// Creates an ACL binding that denies the specified operation.
     /// </summary>
-    public static AclBinding Deny(ResourcePattern pattern, string principal, AclOperation operation, string host = "*") =>
-        new()
+    public static AclBinding Deny(ResourcePattern pattern, string principal, AclOperation operation, string host = "*")
+    {
+        return new()
         {
             Pattern = pattern,
             Entry = new AccessControlEntry
@@ -340,6 +353,7 @@ public sealed class AclBinding
                 Permission = AclPermissionType.Deny
             }
         };
+    }
 }
 
 /// <summary>
@@ -406,24 +420,31 @@ public sealed class AclBindingFilter
     /// <summary>
     /// Creates a filter that matches all ACLs.
     /// </summary>
-    public static AclBindingFilter MatchAll() => new();
+    public static AclBindingFilter MatchAll()
+    {
+        return new();
+    }
 
     /// <summary>
     /// Creates a filter for ACLs on a specific resource.
     /// </summary>
-    public static AclBindingFilter ForResource(ResourceType resourceType, string resourceName, PatternType patternType = PatternType.Any) =>
-        new()
+    public static AclBindingFilter ForResource(ResourceType resourceType, string resourceName, PatternType patternType = PatternType.Any)
+    {
+        return new()
         {
             ResourceType = resourceType,
             ResourceName = resourceName,
             PatternType = patternType
         };
+    }
 
     /// <summary>
     /// Creates a filter for ACLs for a specific principal.
     /// </summary>
-    public static AclBindingFilter ForPrincipal(string principal) =>
-        new() { Principal = principal };
+    public static AclBindingFilter ForPrincipal(string principal)
+    {
+        return new() { Principal = principal };
+    }
 }
 
 /// <summary>

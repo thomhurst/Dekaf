@@ -272,7 +272,9 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     }
 
     private bool TryTakeWaiter(int waiting)
-        => Interlocked.CompareExchange(ref _state, waiting & ~KindMask, waiting) == waiting;
+    {
+        return Interlocked.CompareExchange(ref _state, waiting & ~KindMask, waiting) == waiting;
+    }
 
     /// <summary>
     /// Timer callback. Disarming the timer cannot stop a callback that is already running,
@@ -363,10 +365,14 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     }
 
     ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token)
-        => _core.GetStatus(token);
+    {
+        return _core.GetStatus(token);
+    }
 
     void IValueTaskSource<bool>.OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
-        => _core.OnCompleted(continuation, state, token, flags);
+    {
+        _core.OnCompleted(continuation, state, token, flags);
+    }
 
     private void CompleteSignal()
     {

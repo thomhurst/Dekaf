@@ -513,12 +513,14 @@ internal static class ConfluentConfigurationBinding
             : throw UnsupportedValue("SecurityProtocol", raw);
     }
 
-    private static bool GetEndpointIdentification(IConfiguration configuration) =>
-        !TryGetEnum(
+    private static bool GetEndpointIdentification(IConfiguration configuration)
+    {
+        return !TryGetEnum(
             configuration,
             "SslEndpointIdentificationAlgorithm",
             out ConfluentSslEndpointIdentificationAlgorithm algorithm) ||
         algorithm == ConfluentSslEndpointIdentificationAlgorithm.Https;
+    }
 
     private static bool TryGetWholeMilliseconds(
         IConfiguration configuration,
@@ -721,8 +723,9 @@ internal static class ConfluentConfigurationBinding
             : throw new InvalidOperationException($"{key} is required for Confluent OAUTHBEARER configuration.");
     }
 
-    private static CompressionType MapCompressionType(ConfluentCompressionType compressionType) =>
-        compressionType switch
+    private static CompressionType MapCompressionType(ConfluentCompressionType compressionType)
+    {
+        return compressionType switch
         {
             ConfluentCompressionType.None => CompressionType.None,
             ConfluentCompressionType.Gzip => CompressionType.Gzip,
@@ -731,9 +734,11 @@ internal static class ConfluentConfigurationBinding
             ConfluentCompressionType.Zstd => CompressionType.Zstd,
             _ => throw new UnreachableException()
         };
+    }
 
-    private static PartitionerType MapPartitioner(ConfluentPartitioner partitioner) =>
-        partitioner switch
+    private static PartitionerType MapPartitioner(ConfluentPartitioner partitioner)
+    {
+        return partitioner switch
         {
             ConfluentPartitioner.Random => PartitionerType.Random,
             ConfluentPartitioner.Consistent => PartitionerType.Consistent,
@@ -744,18 +749,22 @@ internal static class ConfluentConfigurationBinding
             ConfluentPartitioner.Fnv1aRandom => PartitionerType.Fnv1ARandom,
             _ => throw new UnreachableException()
         };
+    }
 
-    private static AutoOffsetReset MapAutoOffsetReset(ConfluentAutoOffsetReset autoOffsetReset) =>
-        autoOffsetReset switch
+    private static AutoOffsetReset MapAutoOffsetReset(ConfluentAutoOffsetReset autoOffsetReset)
+    {
+        return autoOffsetReset switch
         {
             ConfluentAutoOffsetReset.Earliest => AutoOffsetReset.Earliest,
             ConfluentAutoOffsetReset.Latest => AutoOffsetReset.Latest,
             ConfluentAutoOffsetReset.Error => AutoOffsetReset.None,
             _ => throw new UnreachableException()
         };
+    }
 
-    private static SaslMechanism MapSaslMechanism(ConfluentSaslMechanism mechanism) =>
-        mechanism switch
+    private static SaslMechanism MapSaslMechanism(ConfluentSaslMechanism mechanism)
+    {
+        return mechanism switch
         {
             ConfluentSaslMechanism.Gssapi => SaslMechanism.Gssapi,
             ConfluentSaslMechanism.Plain => SaslMechanism.Plain,
@@ -764,9 +773,12 @@ internal static class ConfluentConfigurationBinding
             ConfluentSaslMechanism.OAuthBearer => SaslMechanism.OAuthBearer,
             _ => throw new UnreachableException()
         };
+    }
 
-    private static NotSupportedException UnsupportedValue(string key, string value) =>
-        new($"Confluent property '{key}' value '{value}' has no exact Dekaf equivalent.");
+    private static NotSupportedException UnsupportedValue(string key, string value)
+    {
+        return new($"Confluent property '{key}' value '{value}' has no exact Dekaf equivalent.");
+    }
 
     private enum ConfluentSecurityProtocol
     {
@@ -863,62 +875,164 @@ internal static class ConfluentConfigurationBinding
     private readonly struct ProducerClientBuilder<TKey, TValue>(ProducerBuilder<TKey, TValue> builder)
         : IConfluentClientBuilder
     {
-        public void WithBootstrapServers(string servers) => builder.WithBootstrapServers(servers);
-        public void WithClientId(string clientId) => builder.WithClientId(clientId);
-        public void WithClientRack(string clientRack) => builder.WithClientRack(clientRack);
-        public void WithClientDnsLookup(ClientDnsLookup lookup) => builder.WithClientDnsLookup(lookup);
-        public void WithConnectionsMaxIdle(TimeSpan idle) => builder.WithConnectionsMaxIdle(idle);
-        public void WithMetadataMaxAge(TimeSpan interval) => builder.WithMetadataMaxAge(interval);
-        public void WithMetadataRecoveryStrategy(MetadataRecoveryStrategy strategy) =>
+        public void WithBootstrapServers(string servers)
+        {
+            builder.WithBootstrapServers(servers);
+        }
+        public void WithClientId(string clientId)
+        {
+            builder.WithClientId(clientId);
+        }
+        public void WithClientRack(string clientRack)
+        {
+            builder.WithClientRack(clientRack);
+        }
+        public void WithClientDnsLookup(ClientDnsLookup lookup)
+        {
+            builder.WithClientDnsLookup(lookup);
+        }
+        public void WithConnectionsMaxIdle(TimeSpan idle)
+        {
+            builder.WithConnectionsMaxIdle(idle);
+        }
+        public void WithMetadataMaxAge(TimeSpan interval)
+        {
+            builder.WithMetadataMaxAge(interval);
+        }
+        public void WithMetadataRecoveryStrategy(MetadataRecoveryStrategy strategy)
+        {
             builder.WithMetadataRecoveryStrategy(strategy);
-        public void WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger) =>
+        }
+        public void WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
+        {
             builder.WithMetadataRecoveryRebootstrapTrigger(trigger);
-        public void WithRetryBackoff(TimeSpan backoff) => builder.WithRetryBackoff(backoff);
-        public void WithRetryBackoffMax(TimeSpan backoff) => builder.WithRetryBackoffMax(backoff);
-        public void WithReconnectBackoff(TimeSpan backoff) => builder.WithReconnectBackoff(backoff);
-        public void WithReconnectBackoffMax(TimeSpan backoff) => builder.WithReconnectBackoffMax(backoff);
-        public void WithConnectionTimeout(TimeSpan timeout) => builder.WithConnectionTimeout(timeout);
-        public void WithTcpKeepAlive(bool enabled) => builder.WithTcpKeepAlive(enabled);
-        public void WithSocketSendBufferBytes(int bytes) => builder.WithSocketSendBufferBytes(bytes);
-        public void WithSocketReceiveBufferBytes(int bytes) => builder.WithSocketReceiveBufferBytes(bytes);
-        public void UseTls(TlsConfig config) => builder.UseTls(config);
+        }
+        public void WithRetryBackoff(TimeSpan backoff)
+        {
+            builder.WithRetryBackoff(backoff);
+        }
+        public void WithRetryBackoffMax(TimeSpan backoff)
+        {
+            builder.WithRetryBackoffMax(backoff);
+        }
+        public void WithReconnectBackoff(TimeSpan backoff)
+        {
+            builder.WithReconnectBackoff(backoff);
+        }
+        public void WithReconnectBackoffMax(TimeSpan backoff)
+        {
+            builder.WithReconnectBackoffMax(backoff);
+        }
+        public void WithConnectionTimeout(TimeSpan timeout)
+        {
+            builder.WithConnectionTimeout(timeout);
+        }
+        public void WithTcpKeepAlive(bool enabled)
+        {
+            builder.WithTcpKeepAlive(enabled);
+        }
+        public void WithSocketSendBufferBytes(int bytes)
+        {
+            builder.WithSocketSendBufferBytes(bytes);
+        }
+        public void WithSocketReceiveBufferBytes(int bytes)
+        {
+            builder.WithSocketReceiveBufferBytes(bytes);
+        }
+        public void UseTls(TlsConfig config)
+        {
+            builder.UseTls(config);
+        }
         public void WithSaslOptions(
             SaslMechanism mechanism,
             string? username,
             string? password,
             GssapiConfig? gssapi,
-            OAuthBearerConfig? oauth) =>
+            OAuthBearerConfig? oauth)
+        {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIamConfig: null);
+        }
     }
 
     private readonly struct ConsumerClientBuilder<TKey, TValue>(ConsumerBuilder<TKey, TValue> builder)
         : IConfluentClientBuilder
     {
-        public void WithBootstrapServers(string servers) => builder.WithBootstrapServers(servers);
-        public void WithClientId(string clientId) => builder.WithClientId(clientId);
-        public void WithClientRack(string clientRack) => builder.WithClientRack(clientRack);
-        public void WithClientDnsLookup(ClientDnsLookup lookup) => builder.WithClientDnsLookup(lookup);
-        public void WithConnectionsMaxIdle(TimeSpan idle) => builder.WithConnectionsMaxIdle(idle);
-        public void WithMetadataMaxAge(TimeSpan interval) => builder.WithMetadataMaxAge(interval);
-        public void WithMetadataRecoveryStrategy(MetadataRecoveryStrategy strategy) =>
+        public void WithBootstrapServers(string servers)
+        {
+            builder.WithBootstrapServers(servers);
+        }
+        public void WithClientId(string clientId)
+        {
+            builder.WithClientId(clientId);
+        }
+        public void WithClientRack(string clientRack)
+        {
+            builder.WithClientRack(clientRack);
+        }
+        public void WithClientDnsLookup(ClientDnsLookup lookup)
+        {
+            builder.WithClientDnsLookup(lookup);
+        }
+        public void WithConnectionsMaxIdle(TimeSpan idle)
+        {
+            builder.WithConnectionsMaxIdle(idle);
+        }
+        public void WithMetadataMaxAge(TimeSpan interval)
+        {
+            builder.WithMetadataMaxAge(interval);
+        }
+        public void WithMetadataRecoveryStrategy(MetadataRecoveryStrategy strategy)
+        {
             builder.WithMetadataRecoveryStrategy(strategy);
-        public void WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger) =>
+        }
+        public void WithMetadataRecoveryRebootstrapTrigger(TimeSpan trigger)
+        {
             builder.WithMetadataRecoveryRebootstrapTrigger(trigger);
-        public void WithRetryBackoff(TimeSpan backoff) => builder.WithRetryBackoff(backoff);
-        public void WithRetryBackoffMax(TimeSpan backoff) => builder.WithRetryBackoffMax(backoff);
-        public void WithReconnectBackoff(TimeSpan backoff) => builder.WithReconnectBackoff(backoff);
-        public void WithReconnectBackoffMax(TimeSpan backoff) => builder.WithReconnectBackoffMax(backoff);
-        public void WithConnectionTimeout(TimeSpan timeout) => builder.WithConnectionTimeout(timeout);
-        public void WithTcpKeepAlive(bool enabled) => builder.WithTcpKeepAlive(enabled);
-        public void WithSocketSendBufferBytes(int bytes) => builder.WithSocketSendBufferBytes(bytes);
-        public void WithSocketReceiveBufferBytes(int bytes) => builder.WithSocketReceiveBufferBytes(bytes);
-        public void UseTls(TlsConfig config) => builder.UseTls(config);
+        }
+        public void WithRetryBackoff(TimeSpan backoff)
+        {
+            builder.WithRetryBackoff(backoff);
+        }
+        public void WithRetryBackoffMax(TimeSpan backoff)
+        {
+            builder.WithRetryBackoffMax(backoff);
+        }
+        public void WithReconnectBackoff(TimeSpan backoff)
+        {
+            builder.WithReconnectBackoff(backoff);
+        }
+        public void WithReconnectBackoffMax(TimeSpan backoff)
+        {
+            builder.WithReconnectBackoffMax(backoff);
+        }
+        public void WithConnectionTimeout(TimeSpan timeout)
+        {
+            builder.WithConnectionTimeout(timeout);
+        }
+        public void WithTcpKeepAlive(bool enabled)
+        {
+            builder.WithTcpKeepAlive(enabled);
+        }
+        public void WithSocketSendBufferBytes(int bytes)
+        {
+            builder.WithSocketSendBufferBytes(bytes);
+        }
+        public void WithSocketReceiveBufferBytes(int bytes)
+        {
+            builder.WithSocketReceiveBufferBytes(bytes);
+        }
+        public void UseTls(TlsConfig config)
+        {
+            builder.UseTls(config);
+        }
         public void WithSaslOptions(
             SaslMechanism mechanism,
             string? username,
             string? password,
             GssapiConfig? gssapi,
-            OAuthBearerConfig? oauth) =>
+            OAuthBearerConfig? oauth)
+        {
             builder.WithSaslOptions(mechanism, username, password, gssapi, oauth, awsMskIamConfig: null);
+        }
     }
 }

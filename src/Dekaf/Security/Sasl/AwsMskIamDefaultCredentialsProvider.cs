@@ -378,11 +378,13 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     }
 
     private string ResolveStsRegion()
-        => AwsMskIamRegionResolver.ValidateRegion(
+    {
+        return AwsMskIamRegionResolver.ValidateRegion(
             _region ??
             Environment.GetEnvironmentVariable("AWS_REGION") ??
             Environment.GetEnvironmentVariable("AWS_DEFAULT_REGION") ??
             "us-east-1");
+    }
 
     internal static Uri BuildStsEndpoint(string region)
     {
@@ -393,7 +395,9 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     }
 
     private static string RequiredElement(XElement parent, string localName)
-        => parent.Elements().First(element => element.Name.LocalName == localName).Value;
+    {
+        return parent.Elements().First(element => element.Name.LocalName == localName).Value;
+    }
 
     private IEnumerable<string> GetProfilePaths()
     {
@@ -474,17 +478,23 @@ public sealed class AwsMskIamDefaultCredentialsProvider : IAwsCredentialsProvide
     }
 
     private static string RequiredProperty(JsonElement root, string name)
-        => root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+    {
+        return root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()!
             : throw new InvalidOperationException($"AWS credentials response did not contain {name}");
+    }
 
     private static string? TryGetProperty(JsonElement root, string name)
-        => root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+    {
+        return root.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
+    }
 
     private static DateTimeOffset? TryParseExpiration(string? value)
-        => DateTimeOffset.TryParse(value, null, System.Globalization.DateTimeStyles.AssumeUniversal, out var expiration)
+    {
+        return DateTimeOffset.TryParse(value, null, System.Globalization.DateTimeStyles.AssumeUniversal, out var expiration)
             ? expiration
             : null;
+    }
 }

@@ -258,8 +258,10 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     }
 
     /// <inheritdoc />
-    public ValueTask CloseAsync(CancellationToken cancellationToken = default) =>
-        CloseAsync(new StreamsGroupCloseOptions(), cancellationToken);
+    public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return CloseAsync(new StreamsGroupCloseOptions(), cancellationToken);
+    }
 
     /// <inheritdoc />
     public ValueTask CloseAsync(
@@ -312,10 +314,12 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     }
 
     // Stopping always proceeds; the token only bounds how long the caller waits for a running callback.
-    private ValueTask StopAssignmentNotifierAsync(CancellationToken cancellationToken) =>
-        _assignmentNotifier is null
+    private ValueTask StopAssignmentNotifierAsync(CancellationToken cancellationToken)
+    {
+        return _assignmentNotifier is null
             ? ValueTask.CompletedTask
             : new ValueTask(_assignmentNotifier.StopAsync().WaitAsync(cancellationToken));
+    }
 
     /// <summary>Replaces the snapshot and queues its assignment changes for the listener. Called under the lock.</summary>
     private void Publish(StreamsGroupMemberSnapshot snapshot)
@@ -325,7 +329,10 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => CloseAsync();
+    public ValueTask DisposeAsync()
+    {
+        return CloseAsync();
+    }
 
     private StreamsGroupHeartbeatResult ApplyUpdate(StreamsGroupMemberUpdate update, bool isJoin)
     {
@@ -581,7 +588,9 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         IReadOnlyList<StreamsGroupTaskSet>? activeTasks,
         IReadOnlyList<StreamsGroupTaskSet>? standbyTasks,
         IReadOnlyList<StreamsGroupTaskSet>? warmupTasks,
-        int endpointInformationEpoch) => new()
+        int endpointInformationEpoch)
+    {
+        return new()
         {
             MemberId = _snapshot.MemberId!,
             MemberEpoch = _snapshot.MemberEpoch,
@@ -595,6 +604,7 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
             EndpointInformationEpoch = endpointInformationEpoch,
             PartitionsByUserEndpoint = null
         };
+    }
 
     private static IReadOnlyList<StreamsGroupTaskSet>? CopyTaskSets(
         IReadOnlyList<StreamsGroupTaskSet>? taskSets)
@@ -642,5 +652,8 @@ public sealed class InMemoryStreamsGroupMember : IStreamsGroupMember, IStreamsGr
         }
     }
 
-    private void ThrowIfClosed() => ObjectDisposedException.ThrowIf(_snapshot.IsClosed, this);
+    private void ThrowIfClosed()
+    {
+        ObjectDisposedException.ThrowIf(_snapshot.IsClosed, this);
+    }
 }

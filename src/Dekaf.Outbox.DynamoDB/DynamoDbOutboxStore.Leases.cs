@@ -214,82 +214,99 @@ public sealed partial class DynamoDbOutboxStore
     // cancelled sibling of a failed write, a timed-out attempt) can still reach DynamoDB
     // later. Requiring the expiry that this round read makes such a straggler fail, instead
     // of releasing or shortening a lease that a later round renewed.
-    private UpdateItemRequest KeepLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write) => new()
+    private UpdateItemRequest KeepLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write)
     {
-        TableName = _schema.TableName,
-        Key = _schema.LeaseKey(bucket),
-        UpdateExpression = "SET #expires = :expiry",
-        // No expiry check against the clock: a lease that lapsed but still names this relay
-        // was taken by nobody. The expiry only moves forward, as the heartbeat's timestamp
-        // does: peers may already have planned around the later one.
-        ConditionExpression = "#owner = :me AND #expires = :seen AND #expires <= :expiry",
-        ExpressionAttributeNames = LeaseAttributeNames(),
-        ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+        return new()
         {
-            [":me"] = new() { S = write.RelayId },
-            [":seen"] = DynamoDbOutboxSchema.Number(seenExpiry),
-            [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
-        }
-    };
+            TableName = _schema.TableName,
+            Key = _schema.LeaseKey(bucket),
+            UpdateExpression = "SET #expires = :expiry",
+            // No expiry check against the clock: a lease that lapsed but still names this relay
+            // was taken by nobody. The expiry only moves forward, as the heartbeat's timestamp
+            // does: peers may already have planned around the later one.
+            ConditionExpression = "#owner = :me AND #expires = :seen AND #expires <= :expiry",
+            ExpressionAttributeNames = LeaseAttributeNames(),
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":me"] = new() { S = write.RelayId },
+                [":seen"] = DynamoDbOutboxSchema.Number(seenExpiry),
+                [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
+            }
+        };
+    }
 
-    private UpdateItemRequest ClaimLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write) => new()
+    private UpdateItemRequest ClaimLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write)
     {
-        TableName = _schema.TableName,
-        Key = _schema.LeaseKey(bucket),
-        UpdateExpression = "SET #owner = :me, #expires = :expiry",
-        // A missing item has no owner either, so the first claim of a bucket creates its lease.
-        ConditionExpression = "attribute_not_exists(#owner) OR attribute_not_exists(#expires) OR #expires <= :now",
-        ExpressionAttributeNames = LeaseAttributeNames(),
-        ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+        return new()
         {
-            [":me"] = new() { S = write.RelayId },
-            [":now"] = DynamoDbOutboxSchema.Number(write.Now),
-            [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
-        }
-    };
+            TableName = _schema.TableName,
+            Key = _schema.LeaseKey(bucket),
+            UpdateExpression = "SET #owner = :me, #expires = :expiry",
+            // A missing item has no owner either, so the first claim of a bucket creates its lease.
+            ConditionExpression = "attribute_not_exists(#owner) OR attribute_not_exists(#expires) OR #expires <= :now",
+            ExpressionAttributeNames = LeaseAttributeNames(),
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":me"] = new() { S = write.RelayId },
+                [":now"] = DynamoDbOutboxSchema.Number(write.Now),
+                [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
+            }
+        };
+    }
 
-    private UpdateItemRequest RenewLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write) => new()
+    private UpdateItemRequest RenewLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write)
     {
-        TableName = _schema.TableName,
-        Key = _schema.LeaseKey(bucket),
-        UpdateExpression = "SET #expires = :expiry",
-        // Never revive an expired lease during a publish, even if its owner has not changed:
-        // the relay cannot prove that it owned the bucket throughout. There is no read to
-        // fence against here, so a straggler is stopped from moving the expiry backwards.
-        ConditionExpression = "#owner = :me AND #expires > :now AND #expires <= :expiry",
-        ExpressionAttributeNames = LeaseAttributeNames(),
-        ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+        return new()
         {
-            [":me"] = new() { S = write.RelayId },
-            [":now"] = DynamoDbOutboxSchema.Number(write.Now),
-            [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
-        }
-    };
+            TableName = _schema.TableName,
+            Key = _schema.LeaseKey(bucket),
+            UpdateExpression = "SET #expires = :expiry",
+            // Never revive an expired lease during a publish, even if its owner has not changed:
+            // the relay cannot prove that it owned the bucket throughout. There is no read to
+            // fence against here, so a straggler is stopped from moving the expiry backwards.
+            ConditionExpression = "#owner = :me AND #expires > :now AND #expires <= :expiry",
+            ExpressionAttributeNames = LeaseAttributeNames(),
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":me"] = new() { S = write.RelayId },
+                [":now"] = DynamoDbOutboxSchema.Number(write.Now),
+                [":expiry"] = DynamoDbOutboxSchema.Number(write.Expiry)
+            }
+        };
+    }
 
-    private UpdateItemRequest ReleaseLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write) => new()
+    private UpdateItemRequest ReleaseLeaseRequest(int bucket, long seenExpiry, in LeaseWrite write)
     {
-        TableName = _schema.TableName,
-        Key = _schema.LeaseKey(bucket),
-        UpdateExpression = "SET #expires = :now REMOVE #owner",
-        ConditionExpression = "#owner = :me AND #expires = :seen",
-        ExpressionAttributeNames = LeaseAttributeNames(),
-        ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+        return new()
         {
-            [":me"] = new() { S = write.RelayId },
-            [":seen"] = DynamoDbOutboxSchema.Number(seenExpiry),
-            [":now"] = DynamoDbOutboxSchema.Number(write.Now)
-        }
-    };
+            TableName = _schema.TableName,
+            Key = _schema.LeaseKey(bucket),
+            UpdateExpression = "SET #expires = :now REMOVE #owner",
+            ConditionExpression = "#owner = :me AND #expires = :seen",
+            ExpressionAttributeNames = LeaseAttributeNames(),
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":me"] = new() { S = write.RelayId },
+                [":seen"] = DynamoDbOutboxSchema.Number(seenExpiry),
+                [":now"] = DynamoDbOutboxSchema.Number(write.Now)
+            }
+        };
+    }
 
-    private static Dictionary<string, string> LeaseAttributeNames() => new(2)
+    private static Dictionary<string, string> LeaseAttributeNames()
     {
-        ["#owner"] = DynamoDbOutboxSchema.Owner,
-        ["#expires"] = DynamoDbOutboxSchema.ExpiresAtUtc
-    };
+        return new(2)
+        {
+            ["#owner"] = DynamoDbOutboxSchema.Owner,
+            ["#expires"] = DynamoDbOutboxSchema.ExpiresAtUtc
+        };
+    }
 
     /// <returns>False when the record already carries a later timestamp.</returns>
-    private Task<bool> RecordHeartbeatAsync(string relayId, long now, CancellationToken cancellationToken) =>
-        WriteRelayRecordAsync(relayId, now, stopped: false, cancellationToken);
+    private Task<bool> RecordHeartbeatAsync(string relayId, long now, CancellationToken cancellationToken)
+    {
+        return WriteRelayRecordAsync(relayId, now, stopped: false, cancellationToken);
+    }
 
     /// <summary>
     /// The timestamp of the stopped record: later than every heartbeat this store sent, so
@@ -298,7 +315,10 @@ public sealed partial class DynamoDbOutboxStore
     /// that a heartbeat still on its way satisfies, and that heartbeat would bring back a
     /// record without the stopped mark: peers would count a relay that is gone.
     /// </summary>
-    private long StoppedTimestamp(long now) => Math.Max(now, Volatile.Read(ref _lastHeartbeatSent) + 1);
+    private long StoppedTimestamp(long now)
+    {
+        return Math.Max(now, Volatile.Read(ref _lastHeartbeatSent) + 1);
+    }
 
     /// <summary>
     /// Writes this relay's coordination record: its heartbeat, or the stopped record a

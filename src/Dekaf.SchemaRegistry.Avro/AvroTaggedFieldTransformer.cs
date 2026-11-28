@@ -35,9 +35,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     internal static AvroTaggedFieldTransformer Get(
         AvroSchema schema,
         RegistrySchema registrySchema,
-        AvroSchema? tagSchema = null) =>
-        Transformers.GetValue(schema, static value => new SchemaTransformers(value))
+        AvroSchema? tagSchema = null)
+    {
+        return Transformers.GetValue(schema, static value => new SchemaTransformers(value))
             .Get(registrySchema, tagSchema ?? schema);
+    }
 
     public ReadOnlyMemory<byte> Transform<TState>(
         ReadOnlyMemory<byte> payload,
@@ -94,7 +96,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void ReleaseOversizedOutputs() => GetCurrentWorkspace()?.ReleaseOversizedOutputs();
+    internal static void ReleaseOversizedOutputs()
+    {
+        GetCurrentWorkspace()?.ReleaseOversizedOutputs();
+    }
 
     private static Workspace? GetCurrentWorkspace()
     {
@@ -426,20 +431,29 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         output.Append(reader.Slice(start).Span);
     }
 
-    private static void CopyFixed(ref AvroReader reader, Workspace output, int length) =>
+    private static void CopyFixed(ref AvroReader reader, Workspace output, int length)
+    {
         output.Append(reader.Read(length).Span);
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowUnsupported(SchemaRegistryRuleHandlerContext context, AvroSchema.Type type) =>
+    private static void ThrowUnsupported(SchemaRegistryRuleHandlerContext context, AvroSchema.Type type)
+    {
         throw new SchemaRegistryRuleException(
             $"Schema Registry rule '{context.Rule.Name}' can only encrypt Avro string and bytes fields; tagged {type} is unsupported.");
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalidBlock(SchemaRegistryRuleHandlerContext context) =>
+    private static void ThrowInvalidBlock(SchemaRegistryRuleHandlerContext context)
+    {
         throw new SchemaRegistryRuleException(
             $"Schema Registry rule '{context.Rule.Name}' encountered an invalid Avro collection block.");
+    }
 
-    internal static bool GlobMatches(string pattern, string value) => RulePlan.GlobMatches(pattern, value);
+    internal static bool GlobMatches(string pattern, string value)
+    {
+        return RulePlan.GlobMatches(pattern, value);
+    }
 
     private sealed class SchemaTransformers
     {
@@ -461,9 +475,11 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private AvroTaggedFieldTransformer GetSlow(RegistrySchema registrySchema, AvroSchema tagSchema) =>
-            _values.GetValue(registrySchema, value =>
+        private AvroTaggedFieldTransformer GetSlow(RegistrySchema registrySchema, AvroSchema tagSchema)
+        {
+            return _values.GetValue(registrySchema, value =>
                 new AvroTaggedFieldTransformer(_schema, tagSchema, value));
+        }
     }
 
     private sealed class RulePlanCache
@@ -488,15 +504,22 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             _createMutablePlan = CreateMutablePlan;
         }
 
-        public RulePlan Get(SchemaRule rule, bool mutableTags) => mutableTags
+        public RulePlan Get(SchemaRule rule, bool mutableTags)
+        {
+            return mutableTags
             ? _mutablePlans.GetValue(rule, _createMutablePlan).Get()
             : _fixedPlans.GetValue(rule, _createFixedPlan);
+        }
 
-        private RulePlan CreateFixedPlan(SchemaRule rule) =>
-            RulePlan.Create(_schema, _tagSchema, _registrySchema, rule, mutableTags: false);
+        private RulePlan CreateFixedPlan(SchemaRule rule)
+        {
+            return RulePlan.Create(_schema, _tagSchema, _registrySchema, rule, mutableTags: false);
+        }
 
-        private MutableRulePlan CreateMutablePlan(SchemaRule rule) =>
-            new(_schema, _tagSchema, _registrySchema, rule);
+        private MutableRulePlan CreateMutablePlan(SchemaRule rule)
+        {
+            return new(_schema, _tagSchema, _registrySchema, rule);
+        }
     }
 
     private sealed class MutableRulePlan
@@ -928,12 +951,17 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             {
             }
 
-            public bool Equals(SchemaVisit x, SchemaVisit y) =>
-                ReferenceEquals(x.Schema, y.Schema) && ReferenceEquals(x.TagSchema, y.TagSchema);
+            public bool Equals(SchemaVisit x, SchemaVisit y)
+            {
+                return ReferenceEquals(x.Schema, y.Schema) && ReferenceEquals(x.TagSchema, y.TagSchema);
+            }
 
-            public int GetHashCode(SchemaVisit value) => HashCode.Combine(
+            public int GetHashCode(SchemaVisit value)
+            {
+                return HashCode.Combine(
                 RuntimeHelpers.GetHashCode(value.Schema),
                 value.TagSchema is null ? 0 : RuntimeHelpers.GetHashCode(value.TagSchema));
+            }
         }
 
         private static global::Avro.Field? FindTagField(
@@ -991,11 +1019,13 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             return tagSchema is not null && SchemasMatch(branch, tagSchema) ? tagSchema : null;
         }
 
-        private static bool SchemasMatch(AvroSchema payload, AvroSchema ruleOwner) =>
-            payload.Tag == ruleOwner.Tag &&
+        private static bool SchemasMatch(AvroSchema payload, AvroSchema ruleOwner)
+        {
+            return payload.Tag == ruleOwner.Tag &&
             (payload is not global::Avro.NamedSchema namedPayload ||
              ruleOwner is not global::Avro.NamedSchema namedRuleOwner ||
              NamedSchemaMatches(namedPayload, namedRuleOwner));
+        }
 
         private static bool NamedSchemaMatches(
             global::Avro.NamedSchema payloadBranch,
@@ -1151,7 +1181,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         public bool HasTargets => Volatile.Read(ref _count) != 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Add(int delta) => Interlocked.Add(ref _count, delta);
+        public void Add(int delta)
+        {
+            Interlocked.Add(ref _count, delta);
+        }
     }
 
     private sealed class MutableFieldTarget(
@@ -1202,7 +1235,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void SetCounter(TargetCounter counter) => _counter = counter;
+        public void SetCounter(TargetCounter counter)
+        {
+            _counter = counter;
+        }
 
         public void Refresh(SchemaRule rule)
         {
@@ -1271,15 +1307,18 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         }
     }
 
-    private static int GetSetVersion(IReadOnlySet<string> tags) => tags switch
+    private static int GetSetVersion(IReadOnlySet<string> tags)
     {
-        HashSet<string> hashSet => Volatile.Read(ref GetHashSetVersion(hashSet)),
-        SortedSet<string> sortedSet => Volatile.Read(ref GetSortedSetVersion(sortedSet)),
-        FrozenSet<string> or IImmutableSet<string> => 0,
-        _ => throw new SchemaRegistryRuleException(
-            $"Caller-owned Avro CSFLE tag set type '{tags.GetType().FullName}' cannot be tracked for mutation without a per-message scan. " +
-            "Use HashSet<string>, SortedSet<string>, FrozenSet<string>, or IImmutableSet<string>.")
-    };
+        return tags switch
+        {
+            HashSet<string> hashSet => Volatile.Read(ref GetHashSetVersion(hashSet)),
+            SortedSet<string> sortedSet => Volatile.Read(ref GetSortedSetVersion(sortedSet)),
+            FrozenSet<string> or IImmutableSet<string> => 0,
+            _ => throw new SchemaRegistryRuleException(
+                $"Caller-owned Avro CSFLE tag set type '{tags.GetType().FullName}' cannot be tracked for mutation without a per-message scan. " +
+                "Use HashSet<string>, SortedSet<string>, FrozenSet<string>, or IImmutableSet<string>.")
+        };
+    }
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
     private static extern ref int GetDictionaryVersion(Dictionary<string, IReadOnlySet<string>> dictionary);
@@ -1316,7 +1355,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal Workspace GetOrCreateNested() => Nested ??= new Workspace();
+        internal Workspace GetOrCreateNested()
+        {
+            return Nested ??= new Workspace();
+        }
 
         public void Reset(ReadOnlySpan<byte> input, int minimumCapacity)
         {
@@ -1557,7 +1599,10 @@ internal sealed class AvroTaggedFieldTransformer : ISchemaRegistryTaggedFieldTra
             throw new SchemaRegistryRuleException("Avro payload contains an invalid variable-length integer.");
         }
 
-        public ReadOnlyMemory<byte> Slice(int start) => _payload.Slice(start, Position - start);
+        public ReadOnlyMemory<byte> Slice(int start)
+        {
+            return _payload.Slice(start, Position - start);
+        }
     }
 }
 
@@ -1593,8 +1638,10 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
         return payloadTransformers.Get(ruleOwnerSchema ?? payloadSchema);
     }
 
-    private PayloadSchemaTransformers CreatePayloadTransformers(RegistrySchema payloadSchema) =>
-        new(payloadSchema, ResolveSchema(payloadSchema), this);
+    private PayloadSchemaTransformers CreatePayloadTransformers(RegistrySchema payloadSchema)
+    {
+        return new(payloadSchema, ResolveSchema(payloadSchema), this);
+    }
 
     private AvroSchema ResolveSchema(RegistrySchema schema)
     {
@@ -1659,11 +1706,16 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void ReleaseOversizedOutputs() => AvroTaggedFieldTransformer.ReleaseOversizedOutputs();
+    internal static void ReleaseOversizedOutputs()
+    {
+        AvroTaggedFieldTransformer.ReleaseOversizedOutputs();
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static AvroTaggedFieldTransformer.WorkspaceOperation BeginOperation() =>
-        AvroTaggedFieldTransformer.BeginOperation();
+    internal static AvroTaggedFieldTransformer.WorkspaceOperation BeginOperation()
+    {
+        return AvroTaggedFieldTransformer.BeginOperation();
+    }
 
     private sealed class SerializerPayloadTransformers
     {
@@ -1690,13 +1742,16 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
             return entry;
         }
 
-        private SerializerTransformerEntry Create(RegistrySchema owner) => new(
+        private SerializerTransformerEntry Create(RegistrySchema owner)
+        {
+            return new(
             owner,
             _payloadSchema,
             AvroTaggedFieldTransformer.Get(
                 _payloadSchema,
                 owner,
                 AvroSchema.Parse(owner.SchemaString)));
+        }
     }
 
     private sealed class PayloadSchemaTransformers
@@ -1735,7 +1790,9 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
             return entry.Transformer;
         }
 
-        private TransformerEntry Create(RegistrySchema owner) => new(
+        private TransformerEntry Create(RegistrySchema owner)
+        {
+            return new(
             owner,
             AvroTaggedFieldTransformer.Get(
                 _payloadSchema,
@@ -1743,6 +1800,7 @@ internal sealed class AvroTaggedFieldTransformerProvider : ISchemaRegistryTagged
                 ReferenceEquals(owner, PayloadSchema)
                     ? _payloadSchema
                     : _provider.ResolveSchema(owner)));
+        }
     }
 
     private sealed class TransformerEntry(

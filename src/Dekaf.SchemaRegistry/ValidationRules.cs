@@ -168,11 +168,15 @@ internal readonly record struct ValidationResult(
     bool Boolean,
     string? String)
 {
-    internal static ValidationResult FromBoolean(bool value) =>
-        new(ValidationResultKind.Boolean, value, null);
+    internal static ValidationResult FromBoolean(bool value)
+    {
+        return new(ValidationResultKind.Boolean, value, null);
+    }
 
-    internal static ValidationResult FromString(string value) =>
-        new(ValidationResultKind.String, false, value);
+    internal static ValidationResult FromString(string value)
+    {
+        return new(ValidationResultKind.String, false, value);
+    }
 }
 
 internal sealed class CompiledValidationRule
@@ -330,7 +334,8 @@ internal sealed class CompiledValidationRule
         ValidationCelMemberValues memberValues,
         ValidationCelSizeValues sizes,
         uint equalityGeneration)
-        => EvaluateCore(
+    {
+        return EvaluateCore(
             value,
             default,
             useTypedValues: false,
@@ -339,6 +344,7 @@ internal sealed class CompiledValidationRule
             sizes,
             equalityGeneration,
             rootAggregateComparer: null);
+    }
 
     internal ValidationResult Evaluate(
         ValidationCelValue value,
@@ -347,7 +353,8 @@ internal sealed class CompiledValidationRule
         ValidationCelSizeValues sizes,
         uint equalityGeneration,
         IValidationCelAggregateComparer? rootAggregateComparer = null)
-        => EvaluateCore(
+    {
+        return EvaluateCore(
             default,
             value,
             useTypedValues: true,
@@ -356,6 +363,7 @@ internal sealed class CompiledValidationRule
             sizes,
             equalityGeneration,
             rootAggregateComparer);
+    }
 
     private ValidationResult EvaluateCore(
         ReadOnlyMemory<byte> value,
@@ -453,8 +461,10 @@ internal sealed class CompiledValidationRule
 
     internal static int ValueResolutionDepth => t_valueResolutionDepth;
 
-    internal static void RestoreValueResolutionDepth(int depth) =>
+    internal static void RestoreValueResolutionDepth(int depth)
+    {
         t_valueResolutionDepth = depth;
+    }
 
     internal static ValidationCelMemberValues GetMemberValues(
         int count,
@@ -618,8 +628,10 @@ internal sealed class CompiledValidationRule
         }
     }
 
-    private static int GetEqualitySlot(int leftIndex, int rightIndex) =>
-        (int)(((uint)leftIndex * 397u ^ (uint)rightIndex) & 7u);
+    private static int GetEqualitySlot(int leftIndex, int rightIndex)
+    {
+        return (int)(((uint)leftIndex * 397u ^ (uint)rightIndex) & 7u);
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void EnsureEqualityCapacity(int equalityIndex)
@@ -686,7 +698,10 @@ internal readonly struct ValidationCelValueResolution(int index) : IDisposable
         get;
     } = index;
 
-    public void Dispose() => CompiledValidationRule.EndValueResolution(this);
+    public void Dispose()
+    {
+        CompiledValidationRule.EndValueResolution(this);
+    }
 }
 
 internal struct ValidationCelValueResolutionFrame
@@ -722,7 +737,10 @@ internal readonly struct ValidationCelMemberValues(
     ValidationCelMemberSlot[] values,
     uint generation)
 {
-    internal bool IsSet(int index) => values[index].Generation == generation;
+    internal bool IsSet(int index)
+    {
+        return values[index].Generation == generation;
+    }
 
     internal bool IsPresent(int index)
     {
@@ -791,7 +809,10 @@ internal readonly struct ValidationCelMemberValues(
         value.Generation = generation;
     }
 
-    internal void Clear(int index) => values[index].Generation = 0;
+    internal void Clear(int index)
+    {
+        values[index].Generation = 0;
+    }
 }
 
 internal struct ValidationCelSizeSlot
@@ -1037,9 +1058,12 @@ internal ref struct JsonObjectPropertyIndex
         _bucketCapacity = bucketCapacity;
     }
 
-    private readonly Entry GetEntry(int index) => _rentedEntries is null
+    private readonly Entry GetEntry(int index)
+    {
+        return _rentedEntries is null
         ? _initialEntries[index]
         : _rentedEntries[index];
+    }
 
     private void SetEntry(int index, Entry entry)
     {
@@ -1053,9 +1077,12 @@ internal ref struct JsonObjectPropertyIndex
         }
     }
 
-    private readonly int GetBucket(int index) => _rentedBuckets is null
+    private readonly int GetBucket(int index)
+    {
+        return _rentedBuckets is null
         ? _initialBuckets[index]
         : _rentedBuckets[index];
+    }
 
     private void SetBucket(int index, int value)
     {
@@ -1069,14 +1096,17 @@ internal ref struct JsonObjectPropertyIndex
         }
     }
 
-    private static Entry CreateEntry(uint hash, ref Utf8JsonReader reader) => new()
+    private static Entry CreateEntry(uint hash, ref Utf8JsonReader reader)
     {
-        Hash = hash,
-        NameStart = checked((int)reader.TokenStartIndex + 1),
-        NameLength = reader.ValueSpan.Length,
-        TokenStart = checked((int)reader.TokenStartIndex),
-        NameEscaped = reader.ValueIsEscaped
-    };
+        return new()
+        {
+            Hash = hash,
+            NameStart = checked((int)reader.TokenStartIndex + 1),
+            NameLength = reader.ValueSpan.Length,
+            TokenStart = checked((int)reader.TokenStartIndex),
+            NameEscaped = reader.ValueIsEscaped
+        };
+    }
 
     private static bool NameEquals(
         ReadOnlySpan<byte> source,
@@ -1445,12 +1475,18 @@ internal readonly record struct ValidationCelValue(
         get;
     } = new(ValidationCelValueKind.Boolean, default, false, 0, null, default);
 
-    internal static ValidationCelValue FromBoolean(bool value) => value ? True : False;
-    internal static ValidationCelValue FromNumber(decimal value) =>
-        new(ValidationCelValueKind.Number, default, true, value, null, default);
+    internal static ValidationCelValue FromBoolean(bool value)
+    {
+        return value ? True : False;
+    }
+    internal static ValidationCelValue FromNumber(decimal value)
+    {
+        return new(ValidationCelValueKind.Number, default, true, value, null, default);
+    }
 
-    internal static ValidationCelValue FromFloating(double value) =>
-        new(
+    internal static ValidationCelValue FromFloating(double value)
+    {
+        return new(
             ValidationCelValueKind.Number,
             default,
             false,
@@ -1459,6 +1495,7 @@ internal readonly record struct ValidationCelValue(
             default,
             Floating: value,
             IsFloating: true);
+    }
 
     internal static ValidationCelValue NegateNumber(ValidationCelValue value)
     {
@@ -1554,13 +1591,19 @@ internal readonly record struct ValidationCelValue(
         return position == text.Length;
     }
 
-    private static bool IsAsciiDigit(char value) => value is >= '0' and <= '9';
+    private static bool IsAsciiDigit(char value)
+    {
+        return value is >= '0' and <= '9';
+    }
 
-    internal static ValidationCelValue FromString(string value) =>
-        new(ValidationCelValueKind.String, default, false, 0, value, Encoding.UTF8.GetBytes(value));
+    internal static ValidationCelValue FromString(string value)
+    {
+        return new(ValidationCelValueKind.String, default, false, 0, value, Encoding.UTF8.GetBytes(value));
+    }
 
-    internal static ValidationCelValue FromUtf8String(ReadOnlyMemory<byte> value, int sizeIndex = -1) =>
-        new(
+    internal static ValidationCelValue FromUtf8String(ReadOnlyMemory<byte> value, int sizeIndex = -1)
+    {
+        return new(
             ValidationCelValueKind.String,
             default,
             false,
@@ -1569,9 +1612,11 @@ internal readonly record struct ValidationCelValue(
             value,
             SizeIndex: sizeIndex,
             IsUtf8Literal: true);
+    }
 
-    internal static ValidationCelValue FromBytes(ReadOnlyMemory<byte> value, int sizeIndex = -1) =>
-        new(
+    internal static ValidationCelValue FromBytes(ReadOnlyMemory<byte> value, int sizeIndex = -1)
+    {
+        return new(
             ValidationCelValueKind.Bytes,
             default,
             false,
@@ -1580,18 +1625,23 @@ internal readonly record struct ValidationCelValue(
             value,
             SizeIndex: sizeIndex,
             IsUtf8Literal: true);
+    }
 
     internal static ValidationCelValue FromCollection(
         ValidationCelValueKind kind,
         int sizeIndex,
-        ReadOnlyMemory<byte> binaryPayload = default) =>
-        new(kind, default, false, 0, null, binaryPayload, SizeIndex: sizeIndex);
+        ReadOnlyMemory<byte> binaryPayload = default)
+    {
+        return new(kind, default, false, 0, null, binaryPayload, SizeIndex: sizeIndex);
+    }
 
     internal static ValidationCelValue FromCollection(
         ValidationCelValueKind kind,
         ReadOnlyMemory<byte> encoded,
-        int sizeIndex) =>
-        new(kind, default, false, 0, null, encoded, SizeIndex: sizeIndex);
+        int sizeIndex)
+    {
+        return new(kind, default, false, 0, null, encoded, SizeIndex: sizeIndex);
+    }
 
     internal static ValidationCelValue FromJson(ReadOnlyMemory<byte> json, int sizeIndex = -1)
     {
@@ -1785,7 +1835,10 @@ internal readonly ref struct ValidationCelJsonNumber
         return Sign > 0 ? comparison : -comparison;
     }
 
-    private DigitEnumerator GetDigits() => new(_value, _firstDigit, _lastDigit);
+    private DigitEnumerator GetDigits()
+    {
+        return new(_value, _firstDigit, _lastDigit);
+    }
 
     private int CompareAdjustedExponents(ValidationCelJsonNumber other)
     {
@@ -2056,7 +2109,10 @@ internal sealed class ValidationCelLiteralNode(ValidationCelValue value) : Valid
 {
     internal ValidationCelValue Value => value;
 
-    internal override ValidationCelValue Evaluate(ValidationCelContext context) => value;
+    internal override ValidationCelValue Evaluate(ValidationCelContext context)
+    {
+        return value;
+    }
 }
 
 internal sealed class ValidationCelThisNode(int memberIndex) : ValidationCelNode
@@ -2065,17 +2121,21 @@ internal sealed class ValidationCelThisNode(int memberIndex) : ValidationCelNode
     internal override bool HasAggregateValueIndex => true;
     internal override bool HasRootAggregateValueIndex => memberIndex < 0;
 
-    internal bool IsPresent(ValidationCelContext context) =>
-        memberIndex < 0 || context.MemberValues.IsPresent(memberIndex);
+    internal bool IsPresent(ValidationCelContext context)
+    {
+        return memberIndex < 0 || context.MemberValues.IsPresent(memberIndex);
+    }
 
-    internal override ValidationCelValue Evaluate(ValidationCelContext context) =>
-        context.UsesTypedValues
+    internal override ValidationCelValue Evaluate(ValidationCelContext context)
+    {
+        return context.UsesTypedValues
             ? memberIndex < 0
                 ? context.TypedThis
                 : context.MemberValues.GetValue(memberIndex, context.This)
             : ValidationCelValue.FromJson(
                 memberIndex < 0 ? context.This : context.MemberValues.Get(memberIndex, context.This),
                 memberIndex + 1);
+    }
 
     internal override ValidationCelValue EvaluateAggregate(
         ValidationCelContext context,
@@ -2088,8 +2148,10 @@ internal sealed class ValidationCelThisNode(int memberIndex) : ValidationCelNode
 
 internal sealed class ValidationCelNowNode : ValidationCelNode
 {
-    internal override ValidationCelValue Evaluate(ValidationCelContext context) =>
-        ValidationCelValue.FromNumber(context.NowUnixMilliseconds);
+    internal override ValidationCelValue Evaluate(ValidationCelContext context)
+    {
+        return ValidationCelValue.FromNumber(context.NowUnixMilliseconds);
+    }
 }
 
 internal sealed class ValidationCelUnaryNode(ValidationCelTokenKind operation, ValidationCelNode operand)
@@ -2232,17 +2294,24 @@ internal sealed class ValidationCelBinaryNode(
         return value;
     }
 
-    internal static bool NumbersAreEqual(ValidationCelValue left, ValidationCelValue right) =>
-        CompareNumbers(left, right) is 0;
+    internal static bool NumbersAreEqual(ValidationCelValue left, ValidationCelValue right)
+    {
+        return CompareNumbers(left, right) is 0;
+    }
 
     private static IValidationCelAggregateComparer? GetAggregateComparer(
         ValidationCelContext context,
-        int valueIndex) => valueIndex == 0
+        int valueIndex)
+    {
+        return valueIndex == 0
             ? context.RootAggregateComparer
             : context.MemberValues.GetAggregateComparer(valueIndex - 1);
+    }
 
-    private static bool CompareAggregateValues(ValidationCelValue left, ValidationCelValue right) =>
-        CompareAggregateValues(left, right, leftComparer: null, rightComparer: null);
+    private static bool CompareAggregateValues(ValidationCelValue left, ValidationCelValue right)
+    {
+        return CompareAggregateValues(left, right, leftComparer: null, rightComparer: null);
+    }
 
     private static bool CompareAggregateValues(
         ValidationCelValue left,
@@ -2331,8 +2400,10 @@ internal sealed class ValidationCelBinaryNode(
 
     private static bool RequiresDecimalMixedArithmetic(
         ValidationCelValue value,
-        double floating) =>
-        !value.IsFloating && Math.Abs(floating) >= MaximumExactlyRepresentableDoubleInteger;
+        double floating)
+    {
+        return !value.IsFloating && Math.Abs(floating) >= MaximumExactlyRepresentableDoubleInteger;
+    }
 
     private static bool TryGetDecimalArithmeticNumber(
         ValidationCelValue value,
@@ -2355,10 +2426,12 @@ internal sealed class ValidationCelBinaryNode(
         return true;
     }
 
-    private static double GetFloatingNumber(ValidationCelValue value) =>
-        value.IsFloating || value.IsFloatingLiteral
+    private static double GetFloatingNumber(ValidationCelValue value)
+    {
+        return value.IsFloating || value.IsFloatingLiteral
             ? value.Floating
             : (double)RequireNumber(value);
+    }
 
     private static int? CompareNumbers(ValidationCelValue left, ValidationCelValue right)
     {
@@ -2561,8 +2634,10 @@ internal sealed class ValidationCelBinaryNode(
             .CompareTo(new ValidationCelJsonNumber(rightText, right.NumberNegated));
     }
 
-    private static bool HasSourceText(ValidationCelValue value) =>
-        !value.Json.IsEmpty || !value.Utf8Literal.IsEmpty;
+    private static bool HasSourceText(ValidationCelValue value)
+    {
+        return !value.Json.IsEmpty || !value.Utf8Literal.IsEmpty;
+    }
 
     private static ReadOnlySpan<byte> GetNumberText(
         ValidationCelValue value,
@@ -3050,7 +3125,9 @@ internal static class ValidationCelJsonEquality
         return hash;
     }
 
-    private static bool IsValueToken(JsonTokenType tokenType) => tokenType is
+    private static bool IsValueToken(JsonTokenType tokenType)
+    {
+        return tokenType is
         JsonTokenType.Null or
         JsonTokenType.True or
         JsonTokenType.False or
@@ -3058,6 +3135,7 @@ internal static class ValidationCelJsonEquality
         JsonTokenType.String or
         JsonTokenType.StartArray or
         JsonTokenType.StartObject;
+    }
 
     private struct EqualityNode
     {
@@ -3091,16 +3169,21 @@ internal sealed class ValidationCelConditionalNode(
     internal override bool HasRootAggregateValueIndex =>
         whenTrue.HasRootAggregateValueIndex || whenFalse.HasRootAggregateValueIndex;
 
-    internal override ValidationCelValue Evaluate(ValidationCelContext context) =>
-        RequireBoolean(condition.Evaluate(context))
+    internal override ValidationCelValue Evaluate(ValidationCelContext context)
+    {
+        return RequireBoolean(condition.Evaluate(context))
             ? whenTrue.Evaluate(context)
             : whenFalse.Evaluate(context);
+    }
 
     internal override ValidationCelValue EvaluateAggregate(
         ValidationCelContext context,
-        out int valueIndex) => RequireBoolean(condition.Evaluate(context))
+        out int valueIndex)
+    {
+        return RequireBoolean(condition.Evaluate(context))
         ? whenTrue.EvaluateAggregate(context, out valueIndex)
         : whenFalse.EvaluateAggregate(context, out valueIndex);
+    }
 }
 
 internal sealed class ValidationCelFunctionNode(
@@ -3320,8 +3403,9 @@ internal static class ValidationCelStrings
     private static bool EvaluateCore(
         ReadOnlySpan<byte> leftText,
         ReadOnlySpan<byte> rightText,
-        ValidationCelStringOperation operation) =>
-        operation switch
+        ValidationCelStringOperation operation)
+    {
+        return operation switch
         {
             ValidationCelStringOperation.Equal => leftText.SequenceEqual(rightText),
             ValidationCelStringOperation.StartsWith => leftText.StartsWith(rightText),
@@ -3329,6 +3413,7 @@ internal static class ValidationCelStrings
             ValidationCelStringOperation.Contains => leftText.IndexOf(rightText) >= 0,
             _ => false
         };
+    }
 
     internal static int Compare(ValidationCelValue left, ValidationCelValue right)
     {
@@ -3370,8 +3455,10 @@ internal static class ValidationCelStrings
         return count;
     }
 
-    private static int GetMaximumLength(ValidationCelValue value) =>
-        value.Literal is null && !value.IsUtf8Literal ? value.Json.Length : value.Utf8Literal.Length;
+    private static int GetMaximumLength(ValidationCelValue value)
+    {
+        return value.Literal is null && !value.IsUtf8Literal ? value.Json.Length : value.Utf8Literal.Length;
+    }
 
     private static ReadOnlySpan<byte> DecodeUncached(
         ValidationCelValue value,
@@ -4207,10 +4294,12 @@ internal sealed class ValidationCelParser
 
 internal static class ValidationCelHelpers
 {
-    internal static bool RequireBoolean(ValidationCelValue value) =>
-        value.Kind == ValidationCelValueKind.Boolean
+    internal static bool RequireBoolean(ValidationCelValue value)
+    {
+        return value.Kind == ValidationCelValueKind.Boolean
             ? value.Boolean
             : throw Unsupported("CEL logical operators require boolean operands.");
+    }
 
     internal static decimal RequireNumber(ValidationCelValue value)
     {
@@ -4225,6 +4314,8 @@ internal static class ValidationCelHelpers
         throw Unsupported("CEL arithmetic operands must fit the decimal range.");
     }
 
-    internal static SchemaRegistryRuleException Unsupported(string message) =>
-        new($"Unsupported CEL expression: {message}");
+    internal static SchemaRegistryRuleException Unsupported(string message)
+    {
+        return new($"Unsupported CEL expression: {message}");
+    }
 }

@@ -9,9 +9,18 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     public static ApiKey ApiKey => ApiKey.Metadata;
     public static short LowestSupportedVersion => 5;
     public static short HighestSupportedVersion => 13;
-    public static bool IsFlexibleVersion(short version) => version >= 9;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 9;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
 
     /// <summary>
     /// Topics to fetch metadata for. Null means all topics.
@@ -93,7 +102,10 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     /// <summary>
     /// Creates a request to fetch metadata for all topics.
     /// </summary>
-    public static MetadataRequest ForAllTopics() => new() { Topics = null };
+    public static MetadataRequest ForAllTopics()
+    {
+        return new() { Topics = null };
+    }
 
     /// <summary>
     /// Creates a request to fetch metadata for specific topics.
@@ -112,8 +124,10 @@ public sealed class MetadataRequest : IKafkaRequest<MetadataResponse>
     /// <summary>
     /// Creates a request to fetch metadata for specific topics.
     /// </summary>
-    public static MetadataRequest ForTopics(IEnumerable<string> topicNames) =>
-        ForTopics(topicNames, allowAutoTopicCreation: true);
+    public static MetadataRequest ForTopics(IEnumerable<string> topicNames)
+    {
+        return ForTopics(topicNames, allowAutoTopicCreation: true);
+    }
 
     internal static MetadataRequest ForTopics(
         IEnumerable<string> topicNames,

@@ -31,7 +31,9 @@ public static class AspireDekafConsumerExtensions
         string connectionName,
         Action<DekafConsumerSettings>? configureSettings = null,
         Action<IServiceProvider, ConsumerBuilder<TKey, TValue>>? configureBuilder = null)
-        => AddConsumer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    {
+        AddConsumer(builder, connectionName, serviceKey: null, configureSettings, configureBuilder);
+    }
 
     /// <inheritdoc cref="AddDekafConsumer{TKey, TValue}(IHostApplicationBuilder, string, Action{DekafConsumerSettings}?, Action{IServiceProvider, ConsumerBuilder{TKey, TValue}}?)"/>
     [RequiresDynamicCode(DekafAspireRegistration.RequiresDynamicCodeMessage)]

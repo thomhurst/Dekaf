@@ -61,7 +61,8 @@ public static class SchemaRegistryExtensions
         JsonSerializerOptions? jsonOptions = null,
         SubjectNameStrategy subjectNameStrategy = SubjectNameStrategy.TopicName,
         bool autoRegisterSchemas = true)
-        => UseJsonSchemaRegistry(
+    {
+        return UseJsonSchemaRegistry(
             builder,
             schemaRegistry,
             jsonSchema,
@@ -69,6 +70,7 @@ public static class SchemaRegistryExtensions
             jsonOptions: jsonOptions,
             subjectNameStrategy: subjectNameStrategy,
             autoRegisterSchemas: autoRegisterSchemas);
+    }
 
     /// <summary>
     /// Configures JSON Schema Registry serialization with payload validation.
@@ -142,7 +144,8 @@ public static class SchemaRegistryExtensions
         JsonTypeInfo<TValue> jsonTypeInfo,
         SubjectNameStrategy subjectNameStrategy = SubjectNameStrategy.TopicName,
         bool autoRegisterSchemas = true)
-        => UseJsonSchemaRegistry(
+    {
+        return UseJsonSchemaRegistry(
             builder,
             schemaRegistry,
             jsonSchema,
@@ -150,6 +153,7 @@ public static class SchemaRegistryExtensions
             useLegacySubjectNames: false,
             subjectNameStrategy: subjectNameStrategy,
             autoRegisterSchemas: autoRegisterSchemas);
+    }
 
     /// <summary>
     /// Configures NativeAOT-safe JSON Schema Registry serialization with payload validation.
@@ -279,7 +283,8 @@ public static class SchemaRegistryExtensions
         Func<Schema> getSchema,
         SubjectNameStrategy subjectNameStrategy = SubjectNameStrategy.TopicName,
         bool autoRegisterSchemas = true)
-        => UseSchemaRegistry(
+    {
+        return UseSchemaRegistry(
             builder,
             schemaRegistry,
             serialize,
@@ -287,6 +292,7 @@ public static class SchemaRegistryExtensions
             useLegacySubjectNames: false,
             subjectNameStrategy: subjectNameStrategy,
             autoRegisterSchemas: autoRegisterSchemas);
+    }
 
     /// <summary>
     /// Configures the producer to use a custom Schema Registry serializer for values.
@@ -321,7 +327,8 @@ public static class SchemaRegistryExtensions
         Func<string, Schema> getSchema,
         SubjectNameStrategy subjectNameStrategy = SubjectNameStrategy.TopicName,
         bool autoRegisterSchemas = true)
-        => UseSchemaRegistry(
+    {
+        return UseSchemaRegistry(
             builder,
             schemaRegistry,
             serialize,
@@ -329,6 +336,7 @@ public static class SchemaRegistryExtensions
             useLegacySubjectNames: false,
             subjectNameStrategy: subjectNameStrategy,
             autoRegisterSchemas: autoRegisterSchemas);
+    }
 
     /// <summary>
     /// Configures the consumer to use NativeAOT-safe JSON Schema Registry deserialization for values.

@@ -26,15 +26,30 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
         _onRenewal = onRenewal;
         _onReplay = onReplay;
     }
-    internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
-    internal void RecordRenewal(TopicPartition partition, long offset) => _onRenewal?.Invoke(partition, offset);
-    internal void RecordReplay() => _onReplay?.Invoke();
+    internal void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+    internal void RecordRenewal(TopicPartition partition, long offset)
+    {
+        _onRenewal?.Invoke(partition, offset);
+    }
+    internal void RecordReplay()
+    {
+        _onReplay?.Invoke();
+    }
     internal int RetainedBatchCount => _storages.Count;
 
     internal bool HasPending => _pendingStorageCount != 0 || _gapPartitionCount != 0;
 
-    internal void AddPendingStorage() => _pendingStorageCount++;
-    internal void RemovePendingStorage() => _pendingStorageCount--;
+    internal void AddPendingStorage()
+    {
+        _pendingStorageCount++;
+    }
+    internal void RemovePendingStorage()
+    {
+        _pendingStorageCount--;
+    }
 
     internal void Register(ShareConsumeBatch<TKey, TValue> batch)
     {
@@ -95,14 +110,18 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
     }
 
     internal void ApplySuccessfulAcknowledgements(Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acknowledgements)
-        => Complete(acknowledgements, successful: true);
+    {
+        Complete(acknowledgements, successful: true);
+    }
 
     // dropRenewals: a broker that cannot renew never accepts these Renew acknowledgements, so
     // their records stay delivered without a disposition instead of being queued again.
     internal void RequeueAcknowledgements(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acknowledgements,
         bool dropRenewals = false)
-        => Complete(acknowledgements, successful: false, dropRenewals);
+    {
+        Complete(acknowledgements, successful: false, dropRenewals);
+    }
 
     private void Complete(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>>? acknowledgements,
@@ -734,8 +753,14 @@ internal sealed class ShareBatchAcknowledgements<TKey, TValue> : IDisposable
 
         private readonly struct IndexPolicy : Reservoir.IPooledObjectPolicy<PartitionIndex>, Reservoir.INonThrowingResetPolicy
         {
-            public PartitionIndex Create() => new();
-            public bool TryReset(PartitionIndex item) => true;
+            public PartitionIndex Create()
+            {
+                return new();
+            }
+            public bool TryReset(PartitionIndex item)
+            {
+                return true;
+            }
             public void Destroy(PartitionIndex item)
             {
             }

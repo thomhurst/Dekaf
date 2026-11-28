@@ -113,8 +113,10 @@ internal sealed class StreamsGroupHeartbeatResponse : IKafkaResponse
         writer.WriteEmptyTaggedFields();
     }
 
-    public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version) =>
-        version == 0 ? ReadV0(ref reader) : ReadV1(ref reader);
+    public static IKafkaResponse Read(ref KafkaProtocolReader reader, short version)
+    {
+        return version == 0 ? ReadV0(ref reader) : ReadV1(ref reader);
+    }
 
     // Each version reads straight into the object initializer, which evaluates in wire order.
     // Holding the fields in locals instead spills them across the array reads.
@@ -165,30 +167,38 @@ internal sealed class StreamsGroupHeartbeatResponse : IKafkaResponse
         return response;
     }
 
-    private static StreamsGroupHeartbeatStatus[]? ReadNullableStatus(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactNullableArray(
+    private static StreamsGroupHeartbeatStatus[]? ReadNullableStatus(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => StreamsGroupHeartbeatStatus.Read(ref r),
             minElementSize: 3,
             maxCount: MaxStatusCount);
+    }
 
-    private static StreamsGroupHeartbeatEndpointPartitions[]? ReadNullableEndpoints(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactNullableArray(
+    private static StreamsGroupHeartbeatEndpointPartitions[]? ReadNullableEndpoints(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => StreamsGroupHeartbeatEndpointPartitions.Read(ref r),
             minElementSize: 7,
             maxCount: MaxEndpointCount);
+    }
 
     private static void WriteNullableTasks(
         ref KafkaProtocolWriter writer,
-        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? tasks) =>
+        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? tasks)
+    {
         writer.WriteCompactNullableArray(
             tasks,
             static (ref KafkaProtocolWriter w, StreamsGroupHeartbeatTaskIds item) => item.Write(ref w));
+    }
 
-    private static StreamsGroupHeartbeatTaskIds[]? ReadNullableTasks(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactNullableArray(
+    private static StreamsGroupHeartbeatTaskIds[]? ReadNullableTasks(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactNullableArray(
             static (ref KafkaProtocolReader r) => StreamsGroupHeartbeatTaskIds.Read(ref r),
             minElementSize: 3,
             maxCount: MaxTaskCount);
+    }
 }
 
 internal sealed class StreamsGroupHeartbeatStatus
@@ -258,16 +268,20 @@ internal sealed class StreamsGroupHeartbeatEndpointPartitions
 
     private static void WriteTopicPartitions(
         ref KafkaProtocolWriter writer,
-        IReadOnlyList<StreamsGroupHeartbeatTopicPartitions> partitions) =>
+        IReadOnlyList<StreamsGroupHeartbeatTopicPartitions> partitions)
+    {
         writer.WriteCompactArray(
             partitions,
             static (ref KafkaProtocolWriter w, StreamsGroupHeartbeatTopicPartitions item) => item.Write(ref w));
+    }
 
-    private static StreamsGroupHeartbeatTopicPartitions[] ReadTopicPartitions(ref KafkaProtocolReader reader) =>
-        reader.ReadCompactArray(
+    private static StreamsGroupHeartbeatTopicPartitions[] ReadTopicPartitions(ref KafkaProtocolReader reader)
+    {
+        return reader.ReadCompactArray(
             static (ref KafkaProtocolReader r) => StreamsGroupHeartbeatTopicPartitions.Read(ref r),
             minElementSize: 3,
             maxCount: StreamsGroupHeartbeatResponse.MaxTopicCount);
+    }
 }
 
 internal sealed class StreamsGroupHeartbeatTopicPartitions

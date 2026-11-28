@@ -326,17 +326,21 @@ internal static class RetryHelper
     // A retriable error a live broker answered with spends the retry count. A transport failure
     // and, for a coordinator request, a coordinator that moved or is still loading are retried
     // until the deadline instead.
-    private static bool IsBoundedByRetryCount(Exception exception, RetryDeadline deadline) =>
-        !HasTransportCause(exception)
+    private static bool IsBoundedByRetryCount(Exception exception, RetryDeadline deadline)
+    {
+        return !HasTransportCause(exception)
         && !(deadline.RetryCoordinatorErrors && IsCoordinatorUnavailable(exception));
+    }
 
-    private static bool IsCoordinatorUnavailable(Exception exception) =>
-        exception is KafkaException
+    private static bool IsCoordinatorUnavailable(Exception exception)
+    {
+        return exception is KafkaException
         {
             ErrorCode: Protocol.ErrorCode.NotCoordinator
                 or Protocol.ErrorCode.CoordinatorNotAvailable
                 or Protocol.ErrorCode.CoordinatorLoadInProgress
         };
+    }
 
     // True for a transport-level failure and for a Kafka failure that wraps one (a coordinator
     // lookup that exhausted its own attempts against unreachable brokers). NETWORK_EXCEPTION is
@@ -387,8 +391,10 @@ internal static class RetryHelper
             get;
         } = shouldRefreshMetadata;
 
-        public ValueTask RecoverAsync(Exception failure, CancellationToken cancellationToken) =>
-            RecoverAsync(failure, MetadataManager, OnRetry, ShouldRefreshMetadata, cancellationToken);
+        public ValueTask RecoverAsync(Exception failure, CancellationToken cancellationToken)
+        {
+            return RecoverAsync(failure, MetadataManager, OnRetry, ShouldRefreshMetadata, cancellationToken);
+        }
 
         private static async ValueTask RecoverAsync(
             Exception failure,
@@ -410,21 +416,25 @@ internal static class RetryHelper
         }
     }
 
-    private static bool IsRetriableUntilDeadline(Exception exception, RetryDeadline deadline) =>
-        TransportFailureClassifier.IsRetriable(
+    private static bool IsRetriableUntilDeadline(Exception exception, RetryDeadline deadline)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.Request,
             ownerDisposed: deadline.IsOwnerDisposed?.Invoke() ?? false);
+    }
 
     /// <summary>
     /// Classifies a direct broker-operation failure for failover. Fatal exceptions and
     /// cancellation are not retried, even when they wrap a transient transport failure.
     /// Callers must separately check their cancellation token and remaining retry budget.
     /// </summary>
-    internal static bool IsRetriableBrokerFailure(Exception exception) =>
-        exception is KafkaTimeoutException
+    internal static bool IsRetriableBrokerFailure(Exception exception)
+    {
+        return exception is KafkaTimeoutException
             or KafkaException { IsRetriable: true }
         || TransportFailureClassifier.IsSocketLevelFailure(exception);
+    }
 
     internal static bool IsRetriableRequestFailure(Exception exception)
     {

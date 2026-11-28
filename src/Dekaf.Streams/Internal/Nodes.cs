@@ -189,8 +189,10 @@ internal sealed class SourceNode<TKey, TValue>(
 
     public override bool IsRepartition => isRepartition;
 
-    public ISourceProcessor BuildSource(TaskBuilder builder) =>
-        new Processor(topic, keyDeserializer, valueDeserializer, BuildEmitter(builder));
+    public ISourceProcessor BuildSource(TaskBuilder builder)
+    {
+        return new Processor(topic, keyDeserializer, valueDeserializer, BuildEmitter(builder));
+    }
 
     private sealed class Processor(
         string topic,
@@ -198,8 +200,10 @@ internal sealed class SourceNode<TKey, TValue>(
         IDeserializer<TValue> valueDeserializer,
         Emitter<TKey, TValue> output) : ISourceProcessor
     {
-        public void Process(in RawRecord record) =>
+        public void Process(in RawRecord record)
+        {
             output.Forward(SourceReader.Read(topic, keyDeserializer, valueDeserializer, in record));
+        }
     }
 }
 
@@ -231,11 +235,15 @@ internal sealed class TableSourceNode<TKey, TValue> : StreamNode<TKey, TValue>, 
 
     public override string? SourceTopic => Topic;
 
-    public override void CreateStores(TaskBuilder builder) =>
+    public override void CreateStores(TaskBuilder builder)
+    {
         builder.AddKeyValueStore(_storeName, _keySerde, _valueSerde, changelogTopic: null, restoreTopic: Topic);
+    }
 
-    public ISourceProcessor BuildSource(TaskBuilder builder) =>
-        new Processor(this, builder.GetKeyValueStore<TKey, TValue>(_storeName), builder.Context, BuildEmitter(builder));
+    public ISourceProcessor BuildSource(TaskBuilder builder)
+    {
+        return new Processor(this, builder.GetKeyValueStore<TKey, TValue>(_storeName), builder.Context, BuildEmitter(builder));
+    }
 
     private sealed class Processor(
         TableSourceNode<TKey, TValue> node,
@@ -279,8 +287,10 @@ internal sealed class SinkNode<TKey, TValue>(
 
     public override bool IsRepartition => isRepartition;
 
-    public Receiver<TKey, TValue> Build(TaskBuilder builder) =>
-        new Sink(topic, keySerializer, valueSerializer, builder.Context.Collector);
+    public Receiver<TKey, TValue> Build(TaskBuilder builder)
+    {
+        return new Sink(topic, keySerializer, valueSerializer, builder.Context.Collector);
+    }
 
     private sealed class Sink(
         string topic,
@@ -331,8 +341,10 @@ internal sealed class SinkNode<TKey, TValue>(
 internal sealed class WhereNode<TKey, TValue>(string name, Func<TKey, TValue, bool> predicate)
     : OperatorNode<TKey, TValue, TKey, TValue>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output) =>
-        new Where(predicate, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output)
+    {
+        return new Where(predicate, output);
+    }
 
     private sealed class Where(Func<TKey, TValue, bool> predicate, Emitter<TKey, TValue> output) : Receiver<TKey, TValue>
     {
@@ -349,35 +361,45 @@ internal sealed class WhereNode<TKey, TValue>(string name, Func<TKey, TValue, bo
 internal sealed class SelectNode<TKey, TValue, TResult>(string name, Func<TKey, TValue, TResult> selector)
     : OperatorNode<TKey, TValue, TKey, TResult>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output) =>
-        new Select(selector, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output)
+    {
+        return new Select(selector, output);
+    }
 
     private sealed class Select(Func<TKey, TValue, TResult> selector, Emitter<TKey, TResult> output) : Receiver<TKey, TValue>
     {
-        public override void Process(in Record<TKey, TValue> record) =>
+        public override void Process(in Record<TKey, TValue> record)
+        {
             output.Forward(record.WithValue(selector(record.Key, record.Value)));
+        }
     }
 }
 
 internal sealed class SelectKeyNode<TKey, TValue, TNewKey>(string name, Func<TKey, TValue, TNewKey> selector)
     : OperatorNode<TKey, TValue, TNewKey, TValue>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TNewKey, TValue> output) =>
-        new SelectKey(selector, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TNewKey, TValue> output)
+    {
+        return new SelectKey(selector, output);
+    }
 
     private sealed class SelectKey(Func<TKey, TValue, TNewKey> selector, Emitter<TNewKey, TValue> output)
         : Receiver<TKey, TValue>
     {
-        public override void Process(in Record<TKey, TValue> record) =>
+        public override void Process(in Record<TKey, TValue> record)
+        {
             output.Forward(record.WithKey(selector(record.Key, record.Value)));
+        }
     }
 }
 
 internal sealed class SelectManyNode<TKey, TValue, TResult>(string name, Action<TKey, TValue, IValueSink<TResult>> selector)
     : OperatorNode<TKey, TValue, TKey, TResult>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output) =>
-        new SelectMany(selector, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output)
+    {
+        return new SelectMany(selector, output);
+    }
 
     private sealed class SelectMany(Action<TKey, TValue, IValueSink<TResult>> selector, Emitter<TKey, TResult> output)
         : Receiver<TKey, TValue>, IValueSink<TResult>
@@ -390,15 +412,20 @@ internal sealed class SelectManyNode<TKey, TValue, TResult>(string name, Action<
             selector(record.Key, record.Value, this);
         }
 
-        public void Add(TResult value) => output.Forward(_current.WithValue(value));
+        public void Add(TResult value)
+        {
+            output.Forward(_current.WithValue(value));
+        }
     }
 }
 
 internal sealed class PeekNode<TKey, TValue>(string name, Action<TKey, TValue> action)
     : OperatorNode<TKey, TValue, TKey, TValue>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output) =>
-        new Peek(action, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output)
+    {
+        return new Peek(action, output);
+    }
 
     private sealed class Peek(Action<TKey, TValue> action, Emitter<TKey, TValue> output) : Receiver<TKey, TValue>
     {
@@ -412,12 +439,17 @@ internal sealed class PeekNode<TKey, TValue>(string name, Action<TKey, TValue> a
 
 internal sealed class MergeNode<TKey, TValue>(string name) : OperatorNode<TKey, TValue, TKey, TValue>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output) =>
-        new Merge(output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output)
+    {
+        return new Merge(output);
+    }
 
     private sealed class Merge(Emitter<TKey, TValue> output) : Receiver<TKey, TValue>
     {
-        public override void Process(in Record<TKey, TValue> record) => output.Forward(in record);
+        public override void Process(in Record<TKey, TValue> record)
+        {
+            output.Forward(in record);
+        }
     }
 }
 
@@ -427,8 +459,10 @@ internal sealed class JoinNode<TKey, TValue, TTableValue, TResult>(
     Func<TValue, TTableValue, TResult>? innerJoiner,
     Func<TValue, TTableValue?, bool, TResult>? leftJoiner) : OperatorNode<TKey, TValue, TKey, TResult>(name)
 {
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output) =>
-        new Join(innerJoiner, leftJoiner, builder.GetKeyValueStore<TKey, TTableValue>(tableStoreName), builder.Context, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TResult> output)
+    {
+        return new Join(innerJoiner, leftJoiner, builder.GetKeyValueStore<TKey, TTableValue>(tableStoreName), builder.Context, output);
+    }
 
     private sealed class Join(
         Func<TValue, TTableValue, TResult>? innerJoiner,
@@ -483,11 +517,15 @@ internal sealed class AggregateNode<TKey, TValue, TAggregate> : OperatorNode<TKe
         Stores.Add(_store);
     }
 
-    public override void CreateStores(TaskBuilder builder) =>
+    public override void CreateStores(TaskBuilder builder)
+    {
         builder.AddKeyValueStore(Name, _keySerde, _aggregateSerde, _store.ChangelogTopic, _store.ChangelogTopic);
+    }
 
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TAggregate> output) =>
-        new Aggregate(this, builder.GetKeyValueStore<TKey, TAggregate>(Name), builder.Context, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TAggregate> output)
+    {
+        return new Aggregate(this, builder.GetKeyValueStore<TKey, TAggregate>(Name), builder.Context, output);
+    }
 
     private sealed class Aggregate(
         AggregateNode<TKey, TValue, TAggregate> node,
@@ -537,11 +575,15 @@ internal sealed class ReduceNode<TKey, TValue> : OperatorNode<TKey, TValue, TKey
         Stores.Add(_store);
     }
 
-    public override void CreateStores(TaskBuilder builder) =>
+    public override void CreateStores(TaskBuilder builder)
+    {
         builder.AddKeyValueStore(Name, _keySerde, _valueSerde, _store.ChangelogTopic, _store.ChangelogTopic);
+    }
 
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output) =>
-        new Reduce(_reducer, builder.GetKeyValueStore<TKey, TValue>(Name), builder.Context, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<TKey, TValue> output)
+    {
+        return new Reduce(_reducer, builder.GetKeyValueStore<TKey, TValue>(Name), builder.Context, output);
+    }
 
     private sealed class Reduce(
         Func<TValue, TValue, TValue> reducer,
@@ -592,11 +634,15 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
         Stores.Add(_store);
     }
 
-    public override void CreateStores(TaskBuilder builder) =>
+    public override void CreateStores(TaskBuilder builder)
+    {
         builder.AddWindowStore(Name, _keySerde, _aggregateSerde, _store.ChangelogTopic!);
+    }
 
-    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<Windowed<TKey>, TAggregate> output) =>
-        new WindowAggregate(this, (WindowStore<TKey, TAggregate>)builder.Stores[Name], builder.Context, output);
+    protected override Receiver<TKey, TValue> Create(TaskBuilder builder, Emitter<Windowed<TKey>, TAggregate> output)
+    {
+        return new WindowAggregate(this, (WindowStore<TKey, TAggregate>)builder.Stores[Name], builder.Context, output);
+    }
 
     private sealed class WindowAggregate(
         WindowAggregateNode<TKey, TValue, TAggregate> node,
@@ -699,9 +745,11 @@ internal sealed class WindowAggregateNode<TKey, TValue, TAggregate> : OperatorNo
         }
 
         // A closed window's result carries the last timestamp the window covers.
-        public void OnClosed(TKey key, long windowStart, TAggregate value) =>
+        public void OnClosed(TKey key, long windowStart, TAggregate value)
+        {
             output.Forward(new Record<Windowed<TKey>, TAggregate>(
                 new Windowed<TKey>(key, windowStart, windowStart + _size), value, windowStart + _size - 1));
+        }
     }
 }
 
@@ -743,7 +791,10 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
     private sealed class Adapter(IProcessor<TKeyIn, TValueIn, TKeyOut, TValueOut> processor) : Receiver<TKeyIn, TValueIn>
     {
-        public override void Process(in Record<TKeyIn, TValueIn> record) => processor.Process(in record);
+        public override void Process(in Record<TKeyIn, TValueIn> record)
+        {
+            processor.Process(in record);
+        }
     }
 
     private sealed class Context(
@@ -755,7 +806,10 @@ internal sealed class ProcessorNode<TKeyIn, TValueIn, TKeyOut, TValueOut> : Oper
 
         public int Partition => builder.Context.Partition;
 
-        public void Forward(in Record<TKeyOut, TValueOut> record) => output.Forward(in record);
+        public void Forward(in Record<TKeyOut, TValueOut> record)
+        {
+            output.Forward(in record);
+        }
 
         public IKeyValueStore<TKey, TValue> GetKeyValueStore<TKey, TValue>(string name)
         {
@@ -800,16 +854,31 @@ internal sealed class StatefulProcessor<TKey, TValue, TState, TKeyOut, TValueOut
         handler(in record, this, _context);
     }
 
-    public bool TryGet(out TState value) => _store.TryGet(_key, out value!);
+    public bool TryGet(out TState value)
+    {
+        return _store.TryGet(_key, out value!);
+    }
 
-    public void Set(TState value) => _store.Put(_key, value);
+    public void Set(TState value)
+    {
+        _store.Put(_key, value);
+    }
 
-    public void Clear() => _store.Delete(_key);
+    public void Clear()
+    {
+        _store.Delete(_key);
+    }
 }
 
 internal static class TopicNames
 {
-    public static string Changelog(string applicationId, string storeName) => $"{applicationId}-{storeName}-changelog";
+    public static string Changelog(string applicationId, string storeName)
+    {
+        return $"{applicationId}-{storeName}-changelog";
+    }
 
-    public static string Repartition(string applicationId, string name) => $"{applicationId}-{name}-repartition";
+    public static string Repartition(string applicationId, string name)
+    {
+        return $"{applicationId}-{name}-repartition";
+    }
 }

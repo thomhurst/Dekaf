@@ -34,5 +34,8 @@ internal sealed class StreamsGroupHeartbeatRequestCache
         };
     }
 
-    internal void Invalidate() => _request = null;
+    internal void Invalidate()
+    {
+        _request = null;
+    }
 }

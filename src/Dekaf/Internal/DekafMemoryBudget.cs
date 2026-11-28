@@ -357,20 +357,44 @@ public static class DekafMemoryBudget
 
     private sealed class GlobalDekafMemoryBudget : IDekafMemoryBudget
     {
-        public ulong PreviewProducerLimit() => DekafMemoryBudget.PreviewProducerLimit();
+        public ulong PreviewProducerLimit()
+        {
+            return DekafMemoryBudget.PreviewProducerLimit();
+        }
 
-        public ulong PreviewConsumerLimit() => DekafMemoryBudget.PreviewConsumerLimit();
+        public ulong PreviewConsumerLimit()
+        {
+            return DekafMemoryBudget.PreviewConsumerLimit();
+        }
 
-        public void RegisterProducer(IBudgetedInstance instance) => DekafMemoryBudget.RegisterProducer(instance);
+        public void RegisterProducer(IBudgetedInstance instance)
+        {
+            DekafMemoryBudget.RegisterProducer(instance);
+        }
 
-        public void UnregisterProducer(IBudgetedInstance instance) => DekafMemoryBudget.UnregisterProducer(instance);
+        public void UnregisterProducer(IBudgetedInstance instance)
+        {
+            DekafMemoryBudget.UnregisterProducer(instance);
+        }
 
-        public void RegisterConsumer(IBudgetedInstance instance) => DekafMemoryBudget.RegisterConsumer(instance);
+        public void RegisterConsumer(IBudgetedInstance instance)
+        {
+            DekafMemoryBudget.RegisterConsumer(instance);
+        }
 
-        public void UnregisterConsumer(IBudgetedInstance instance) => DekafMemoryBudget.UnregisterConsumer(instance);
+        public void UnregisterConsumer(IBudgetedInstance instance)
+        {
+            DekafMemoryBudget.UnregisterConsumer(instance);
+        }
 
-        public void ReserveExplicit(ulong bytes) => DekafMemoryBudget.ReserveExplicit(bytes);
+        public void ReserveExplicit(ulong bytes)
+        {
+            DekafMemoryBudget.ReserveExplicit(bytes);
+        }
 
-        public void ReleaseExplicit(ulong bytes) => DekafMemoryBudget.ReleaseExplicit(bytes);
+        public void ReleaseExplicit(ulong bytes)
+        {
+            DekafMemoryBudget.ReleaseExplicit(bytes);
+        }
     }
 }

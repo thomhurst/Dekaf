@@ -370,7 +370,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     ValueTask<IReadOnlyList<int>> IOutboxLeaseOwnershipStore.AcquireBucketLeasesAsync(
         OutboxLeaseRequest request,
         IReadOnlyList<int> previousBuckets,
-        CancellationToken cancellationToken) => AcquireBucketLeasesAsync(request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return AcquireBucketLeasesAsync(request, cancellationToken);
+    }
 
     public async ValueTask ReleaseBucketLeasesAsync(
         OutboxLeaseRequest request,
@@ -426,8 +429,10 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     /// heartbeat still on its way satisfies, and that heartbeat would bring back a row without
     /// the stopped mark: peers would count a relay that is gone.
     /// </summary>
-    private DateTimeOffset StoppedTimestamp(DateTimeOffset now) =>
-        new(Math.Max(now.UtcTicks, Volatile.Read(ref _lastHeartbeatSent) + 1), TimeSpan.Zero);
+    private DateTimeOffset StoppedTimestamp(DateTimeOffset now)
+    {
+        return new(Math.Max(now.UtcTicks, Volatile.Read(ref _lastHeartbeatSent) + 1), TimeSpan.Zero);
+    }
 
     /// <summary>
     /// Stamps this relay's row as stopped, inserting it when there is none. Unconditional:

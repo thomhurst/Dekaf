@@ -103,7 +103,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private bool IsDetached(List<Task<ShareFetchBrokerResult>> fetchTasks)
-        => ReferenceEquals(_detachedFetch?.Tasks, fetchTasks);
+    {
+        return ReferenceEquals(_detachedFetch?.Tasks, fetchTasks);
+    }
 
     /// <summary>
     /// Completes bookkeeping for a detached fetch before another request uses its broker

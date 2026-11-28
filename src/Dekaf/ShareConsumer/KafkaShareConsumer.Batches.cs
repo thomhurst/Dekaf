@@ -19,7 +19,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private bool HasPendingAcknowledgements => _batchAcknowledgements?.HasPending ?? _ackTracker.HasPending;
 
     private Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushAcknowledgements(bool releaseImplicit = false)
-        => _batchAcknowledgements?.Flush(releaseImplicit) ?? _ackTracker.Flush(releaseImplicit);
+    {
+        return _batchAcknowledgements?.Flush(releaseImplicit) ?? _ackTracker.Flush(releaseImplicit);
+    }
 
     private void SelectConsumptionMode(bool batch)
     {
@@ -41,7 +43,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         LogRenewalRequested(partition.Topic, partition.Partition, offset);
     }
 
-    private void OnBatchReplay() => Interlocked.Increment(ref _renewedRecordReplayCount);
+    private void OnBatchReplay()
+    {
+        Interlocked.Increment(ref _renewedRecordReplayCount);
+    }
 
     public async IAsyncEnumerable<ShareConsumeBatch<TKey, TValue>> PollBatchesAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -383,7 +388,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
         int maxRecords,
         CancellationToken cancellationToken)
-        => ParseRecordBatchAsync(partition, source, acquiredRecords, maxRecords, 0, cancellationToken);
+    {
+        return ParseRecordBatchAsync(partition, source, acquiredRecords, maxRecords, 0, cancellationToken);
+    }
 
 #if NET
     [RuntimeAsyncMethodGeneration(false)]
@@ -509,12 +516,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         TopicPartition partition, RecordBatch source, ShareBatchStorage<TKey, TValue> storage,
         IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords, int capacity,
         CancellationToken cancellationToken, ref BorrowedParserState state,
-        out BorrowedRecordPreparation pending) =>
-        state.MeasureBytes
+        out BorrowedRecordPreparation pending)
+    {
+        return state.MeasureBytes
             ? ParseBorrowedRecordsCore<RecordTelemetryEnabled>(partition, source, storage, acquiredRecords,
                 capacity, cancellationToken, ref state, out pending)
             : ParseBorrowedRecordsCore<RecordTelemetryDisabled>(partition, source, storage, acquiredRecords,
                 capacity, cancellationToken, ref state, out pending);
+    }
 
     private bool ParseBorrowedRecordsCore<TRecordTelemetry>(
         TopicPartition partition, RecordBatch source, ShareBatchStorage<TKey, TValue> storage,

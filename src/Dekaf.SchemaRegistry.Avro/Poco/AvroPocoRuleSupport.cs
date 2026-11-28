@@ -48,9 +48,11 @@ internal static class AvroPocoRuleSupport
         }
     }
 
-    internal static NotSupportedException CreateNotSupportedException(string setting = "Schema Registry rules") =>
-        new($"{setting} is not supported by generated Avro POCO serializers in trimmed or NativeAOT apps: " +
+    internal static NotSupportedException CreateNotSupportedException(string setting = "Schema Registry rules")
+    {
+        return new($"{setting} is not supported by generated Avro POCO serializers in trimmed or NativeAOT apps: " +
             "rules, inline validation and migrations parse schemas with Apache.Avro, which uses Newtonsoft.Json " +
             "reflection. Remove the setting, or publish untrimmed with the JIT. A trimmed JIT app can set the " +
             "DekafAvroPocoRulesSupport MSBuild property to true to keep rule support, accepting the trim warnings.");
+    }
 }

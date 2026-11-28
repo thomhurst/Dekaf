@@ -61,7 +61,9 @@ public static class RetryTopicHeaders
     /// Gets the cumulative processing failure count from retry headers, or zero when absent.
     /// </summary>
     public static int GetFailureCount(IReadOnlyList<Header>? headers)
-        => TryGetInt(headers, FailureCountKey, out var value) && value > 0 ? value : 0;
+    {
+        return TryGetInt(headers, FailureCountKey, out var value) && value > 0 ? value : 0;
+    }
 
     /// <summary>
     /// Gets the retry due timestamp from retry headers.
@@ -84,22 +86,30 @@ public static class RetryTopicHeaders
     /// Gets the original source topic from retry headers.
     /// </summary>
     public static string? GetSourceTopic(IReadOnlyList<Header>? headers)
-        => GetHeaderValue(headers, SourceTopicKey);
+    {
+        return GetHeaderValue(headers, SourceTopicKey);
+    }
 
     /// <summary>
     /// Gets the original source partition from retry headers.
     /// </summary>
     public static int? GetSourcePartition(IReadOnlyList<Header>? headers)
-        => TryGetInt(headers, SourcePartitionKey, out var value) ? value : null;
+    {
+        return TryGetInt(headers, SourcePartitionKey, out var value) ? value : null;
+    }
 
     /// <summary>
     /// Gets the original source offset from retry headers.
     /// </summary>
     public static long? GetSourceOffset(IReadOnlyList<Header>? headers)
-        => TryGetLong(headers, SourceOffsetKey, out var value) ? value : null;
+    {
+        return TryGetLong(headers, SourceOffsetKey, out var value) ? value : null;
+    }
 
     private static bool IsRetryHeader(string key)
-        => key is SourceTopicKey or SourcePartitionKey or SourceOffsetKey or FailureCountKey or DelayMsKey or DueTimestampMsKey;
+    {
+        return key is SourceTopicKey or SourcePartitionKey or SourceOffsetKey or FailureCountKey or DelayMsKey or DueTimestampMsKey;
+    }
 
     private static string? GetHeaderValue(IReadOnlyList<Header>? headers, string key)
     {
@@ -121,9 +131,12 @@ public static class RetryTopicHeaders
     }
 
     private static bool TryGetInt(IReadOnlyList<Header>? headers, string key, out int value)
-        => int.TryParse(GetHeaderValue(headers, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    {
+        return int.TryParse(GetHeaderValue(headers, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
 
     private static bool TryGetLong(IReadOnlyList<Header>? headers, string key, out long value)
-        => long.TryParse(GetHeaderValue(headers, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-
+    {
+        return long.TryParse(GetHeaderValue(headers, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
 }

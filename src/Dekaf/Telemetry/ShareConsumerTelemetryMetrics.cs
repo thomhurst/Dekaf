@@ -106,8 +106,14 @@ internal sealed class ShareConsumerTelemetryMetrics
         }
     }
 
-    internal bool Enabled(Groups group) => ((Groups)Volatile.Read(ref _enabled) & group) != 0;
-    internal long Timestamp(Groups group) => Enabled(group) ? _clock() : -1;
+    internal bool Enabled(Groups group)
+    {
+        return ((Groups)Volatile.Read(ref _enabled) & group) != 0;
+    }
+    internal long Timestamp(Groups group)
+    {
+        return Enabled(group) ? _clock() : -1;
+    }
 
     internal void Subscribe(IReadOnlyList<string> prefixes)
     {
@@ -160,7 +166,10 @@ internal sealed class ShareConsumerTelemetryMetrics
         Volatile.Write(ref _enabled, (int)groups);
     }
 
-    internal void Disable() => Volatile.Write(ref _enabled, 0);
+    internal void Disable()
+    {
+        Volatile.Write(ref _enabled, 0);
+    }
 
     internal void PollStarted()
     {
@@ -193,7 +202,10 @@ internal sealed class ShareConsumerTelemetryMetrics
 
     // A share consumer serializes polls and parsing. Keep this wait on the recorder
     // so poll and buffered preparation awaits do not grow their async state.
-    internal void BeginPollWait() => _activePollWaitStarted = Timestamp(Groups.Poll);
+    internal void BeginPollWait()
+    {
+        _activePollWaitStarted = Timestamp(Groups.Poll);
+    }
 
     internal void EndPollWait()
     {
@@ -230,7 +242,10 @@ internal sealed class ShareConsumerTelemetryMetrics
         }
     }
 
-    internal void FetchStarted(int brokerId) => StartFetch(brokerId, 0);
+    internal void FetchStarted(int brokerId)
+    {
+        StartFetch(brokerId, 0);
+    }
 
     internal KafkaRequestWriteContext GetRequestWriteContext(int brokerId)
     {
@@ -240,8 +255,10 @@ internal sealed class ShareConsumerTelemetryMetrics
         return sample.WriteContext ??= new KafkaRequestWriteContext(default);
     }
 
-    internal bool RequestWriteStarted(int brokerId) =>
-        _fetchSamples.TryGetValue(brokerId, out var sample) && sample.WriteContext is { WriteStarted: true };
+    internal bool RequestWriteStarted(int brokerId)
+    {
+        return _fetchSamples.TryGetValue(brokerId, out var sample) && sample.WriteContext is { WriteStarted: true };
+    }
 
     internal void StartFetch(int brokerId, long acknowledgements, bool resetRecords = true)
     {
@@ -347,9 +364,11 @@ internal sealed class ShareConsumerTelemetryMetrics
         }
     }
 
-    internal FetchSample? GetFetchSample(int brokerId) =>
-        Enabled(Groups.Records) && _fetchSamples.TryGetValue(brokerId, out var sample)
+    internal FetchSample? GetFetchSample(int brokerId)
+    {
+        return Enabled(Groups.Records) && _fetchSamples.TryGetValue(brokerId, out var sample)
         && sample.RecordEpoch == Volatile.Read(ref _recordEpoch) ? sample : null;
+    }
 
     internal void Parsed(FetchSample sample, long bytes, int records)
     {
@@ -437,28 +456,43 @@ internal sealed class ShareConsumerTelemetryMetrics
         }
     }
 
-    private long GetTotal(Metric metric) => metric switch
+    private long GetTotal(Metric metric)
     {
-        Metric.HeartbeatRate or Metric.HeartbeatTotal => Volatile.Read(ref _heartbeats),
-        Metric.RebalanceTotal or Metric.RebalanceRatePerHour => Volatile.Read(ref _rebalances),
-        Metric.BytesConsumedRate or Metric.BytesConsumedTotal => Volatile.Read(ref _bytes),
-        Metric.RecordsConsumedRate or Metric.RecordsConsumedTotal => Volatile.Read(ref _records),
-        Metric.AcknowledgementsSendRate or Metric.AcknowledgementsSendTotal => Volatile.Read(ref _sentAcks),
-        Metric.AcknowledgementsErrorRate or Metric.AcknowledgementsErrorTotal => Volatile.Read(ref _failedAcks),
-        Metric.FetchRate or Metric.FetchTotal => Volatile.Read(ref _fetches),
-        _ => 0
-    };
+        return metric switch
+        {
+            Metric.HeartbeatRate or Metric.HeartbeatTotal => Volatile.Read(ref _heartbeats),
+            Metric.RebalanceTotal or Metric.RebalanceRatePerHour => Volatile.Read(ref _rebalances),
+            Metric.BytesConsumedRate or Metric.BytesConsumedTotal => Volatile.Read(ref _bytes),
+            Metric.RecordsConsumedRate or Metric.RecordsConsumedTotal => Volatile.Read(ref _records),
+            Metric.AcknowledgementsSendRate or Metric.AcknowledgementsSendTotal => Volatile.Read(ref _sentAcks),
+            Metric.AcknowledgementsErrorRate or Metric.AcknowledgementsErrorTotal => Volatile.Read(ref _failedAcks),
+            Metric.FetchRate or Metric.FetchTotal => Volatile.Read(ref _fetches),
+            _ => 0
+        };
+    }
 
-    private static bool IsCounter(Metric metric) => metric is
+    private static bool IsCounter(Metric metric)
+    {
+        return metric is
         Metric.HeartbeatTotal or Metric.RebalanceTotal or Metric.BytesConsumedTotal or Metric.RecordsConsumedTotal
         or Metric.AcknowledgementsSendTotal or Metric.AcknowledgementsErrorTotal or Metric.FetchTotal;
+    }
 
-    private static bool IsRate(Metric metric) => metric is
+    private static bool IsRate(Metric metric)
+    {
+        return metric is
         Metric.HeartbeatRate or Metric.RebalanceRatePerHour or Metric.BytesConsumedRate or Metric.RecordsConsumedRate
         or Metric.AcknowledgementsSendRate or Metric.AcknowledgementsErrorRate or Metric.FetchRate;
+    }
 
-    private double Milliseconds(double ticks) => ticks * 1000d / _frequency;
-    private double SecondsSince(long previous, long now) => previous < 0 ? -1 : Math.Max(0, now - previous) / (double)_frequency;
+    private double Milliseconds(double ticks)
+    {
+        return ticks * 1000d / _frequency;
+    }
+    private double SecondsSince(long previous, long now)
+    {
+        return previous < 0 ? -1 : Math.Max(0, now - previous) / (double)_frequency;
+    }
     private static bool Requested(string name, IReadOnlyList<string> prefixes)
     {
         for (var index = 0; index < prefixes.Count; index++)

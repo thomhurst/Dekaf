@@ -68,8 +68,10 @@ internal sealed record ClientTelemetryMetricSnapshot(
 
     private static readonly IReadOnlyList<ClientTelemetryMetric> EmptyMetrics = [];
 
-    public static ClientTelemetryMetricSnapshot Empty(bool deltaTemporality) =>
-        new(deltaTemporality, EmptyMetrics);
+    public static ClientTelemetryMetricSnapshot Empty(bool deltaTemporality)
+    {
+        return new(deltaTemporality, EmptyMetrics);
+    }
 }
 
 internal static class ClientTelemetryMetricNames
@@ -114,7 +116,9 @@ internal sealed class ClientTelemetryMetricCollector
     }
 
     private long GetConnectionCreationTotal()
-        => ConnectionCreationTotalProvider?.Invoke() ?? Volatile.Read(ref _connectionCreationTotal);
+    {
+        return ConnectionCreationTotalProvider?.Invoke() ?? Volatile.Read(ref _connectionCreationTotal);
+    }
 
     // Assigned during construction; evaluated only for a nonempty telemetry push.
     internal Func<ClientTelemetryResourceAttributes>? ResourceAttributesProvider
@@ -400,8 +404,10 @@ internal sealed class ClientTelemetryMetricCollector
         return false;
     }
 
-    private static double StopwatchTicksToMilliseconds(long stopwatchTicks) =>
-        stopwatchTicks * 1000.0 / Stopwatch.Frequency;
+    private static double StopwatchTicksToMilliseconds(long stopwatchTicks)
+    {
+        return stopwatchTicks * 1000.0 / Stopwatch.Frequency;
+    }
 
     private void AddApplicationMetrics(
         ClientTelemetrySubscription subscription,
@@ -441,10 +447,12 @@ internal sealed class ClientTelemetryMetricCollector
     private double ToClientMetricValue(
         ApplicationTelemetryMetric metric,
         double value,
-        bool deltaTemporality) =>
-        metric.Kind == ApplicationTelemetryMetricKind.Counter && deltaTemporality
+        bool deltaTemporality)
+    {
+        return metric.Kind == ApplicationTelemetryMetricKind.Counter && deltaTemporality
             ? GetApplicationCounterDelta(metric.Name, value)
             : value;
+    }
 
     private double GetApplicationCounterDelta(string name, double value)
     {
@@ -467,13 +475,15 @@ internal sealed class ClientTelemetryMetricCollector
         }
     }
 
-    private static ClientTelemetryMetricKind ToClientMetricKind(ApplicationTelemetryMetricKind kind) =>
-        kind switch
+    private static ClientTelemetryMetricKind ToClientMetricKind(ApplicationTelemetryMetricKind kind)
+    {
+        return kind switch
         {
             ApplicationTelemetryMetricKind.Counter => ClientTelemetryMetricKind.Counter,
             ApplicationTelemetryMetricKind.Gauge => ClientTelemetryMetricKind.Gauge,
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported application metric kind")
         };
+    }
 
     private static IReadOnlyList<ClientTelemetryMetricAttribute> ToClientMetricAttributes(
         IReadOnlyDictionary<string, string> attributes)
@@ -522,17 +532,21 @@ internal sealed class ClientTelemetryMetricCollector
             AtomicMax(ref _deltaMax, throttleTimeMs);
         }
 
-        public BrokerThrottleSnapshot CollectCumulative() =>
-            new(
+        public BrokerThrottleSnapshot CollectCumulative()
+        {
+            return new(
                 Volatile.Read(ref _count),
                 Volatile.Read(ref _total),
                 Volatile.Read(ref _max));
+        }
 
-        public BrokerThrottleSnapshot CollectDelta() =>
-            new(
+        public BrokerThrottleSnapshot CollectDelta()
+        {
+            return new(
                 Interlocked.Exchange(ref _deltaCount, 0),
                 Interlocked.Exchange(ref _deltaTotal, 0),
                 Interlocked.Exchange(ref _deltaMax, 0));
+        }
 
         private static void AtomicMax(ref long target, long value)
         {
@@ -570,17 +584,21 @@ internal sealed class ClientTelemetryMetricCollector
             AtomicMax(ref _deltaMaxTimestampTicks, elapsedTimestampTicks);
         }
 
-        public LatencySnapshot CollectCumulative() =>
-            new(
+        public LatencySnapshot CollectCumulative()
+        {
+            return new(
                 Volatile.Read(ref _count),
                 Volatile.Read(ref _totalTimestampTicks),
                 Volatile.Read(ref _maxTimestampTicks));
+        }
 
-        public LatencySnapshot CollectDelta() =>
-            new(
+        public LatencySnapshot CollectDelta()
+        {
+            return new(
                 Interlocked.Exchange(ref _deltaCount, 0),
                 Interlocked.Exchange(ref _deltaTotalTimestampTicks, 0),
                 Interlocked.Exchange(ref _deltaMaxTimestampTicks, 0));
+        }
 
         private static void AtomicMax(ref long target, long value)
         {

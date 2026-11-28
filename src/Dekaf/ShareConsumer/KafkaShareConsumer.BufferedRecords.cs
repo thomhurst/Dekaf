@@ -340,7 +340,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private static DeserializerPreparationParserState CreateParserCheckpoint(
-        in DeserializerPreparationParserState parserState) => new()
+        in DeserializerPreparationParserState parserState)
+    {
+        return new()
         {
             // A cancelled window is undisclosed. Decode its first batch again on retry,
             // skipping records from earlier successful windows without deserializing them.
@@ -352,6 +354,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             NextGapOffset = parserState.NextGapOffset,
             GapRangeIndex = parserState.GapRangeIndex
         };
+    }
 
     private void CompleteBufferedParsing(ref DeserializerPreparationParserState parserState,
         in DeserializerPreparationParserState checkpoint, List<Task<ShareFetchBrokerResult>> pendingFetches,

@@ -80,7 +80,10 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
     public CompressionType Type => CompressionType.Gzip;
 
     /// <inheritdoc />
-    public ICompressionCodec WithCompressionLevel(int compressionLevel) => new GzipCompressionCodec(compressionLevel);
+    public ICompressionCodec WithCompressionLevel(int compressionLevel)
+    {
+        return new GzipCompressionCodec(compressionLevel);
+    }
 
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
@@ -233,13 +236,19 @@ internal sealed class BufferWriterStream : Stream
     }
 
     public override int Read(byte[] buffer, int offset, int count)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override long Seek(long offset, SeekOrigin origin)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override void SetLength(long value)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override void Write(byte[] buffer, int offset, int count)
     {
@@ -307,11 +316,17 @@ internal sealed class ReadOnlySequenceStream : Stream
     }
 
     public override long Seek(long offset, SeekOrigin origin)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override void SetLength(long value)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 
     public override void Write(byte[] buffer, int offset, int count)
-        => throw new NotSupportedException();
+    {
+        throw new NotSupportedException();
+    }
 }

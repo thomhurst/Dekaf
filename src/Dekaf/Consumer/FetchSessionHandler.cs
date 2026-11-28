@@ -20,19 +20,29 @@ internal sealed class FetchSessionHandler
     private bool _lastBuildWasFull;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public Task WaitAsync(CancellationToken cancellationToken) => _gate.WaitAsync(cancellationToken);
+    public Task WaitAsync(CancellationToken cancellationToken)
+    {
+        return _gate.WaitAsync(cancellationToken);
+    }
 
-    public void Release() => _gate.Release();
+    public void Release()
+    {
+        _gate.Release();
+    }
 
     public bool HasActiveSession => _sessionId != 0;
 
     public FetchSessionBuildResult Build(IReadOnlyList<FetchRequestTopic> desiredTopics, ClusterMetadata? clusterMetadata)
-        => BuildCore(desiredTopics, clusterMetadata?.CaptureSnapshot());
+    {
+        return BuildCore(desiredTopics, clusterMetadata?.CaptureSnapshot());
+    }
 
     public FetchSessionBuildResult BuildFromSnapshot(
         IReadOnlyList<FetchRequestTopic> desiredTopics,
         ClusterMetadataSnapshot metadataSnapshot)
-        => BuildCore(desiredTopics, metadataSnapshot);
+    {
+        return BuildCore(desiredTopics, metadataSnapshot);
+    }
 
     private FetchSessionBuildResult BuildCore(
         IReadOnlyList<FetchRequestTopic> desiredTopics,
@@ -296,12 +306,15 @@ internal sealed class FetchSessionHandler
         int CurrentLeaderEpoch,
         int LastFetchedEpoch)
     {
-        public static CachedPartitionData From(FetchRequestPartition partition) => new(
+        public static CachedPartitionData From(FetchRequestPartition partition)
+        {
+            return new(
             partition.FetchOffset,
             partition.LogStartOffset,
             partition.PartitionMaxBytes,
             partition.CurrentLeaderEpoch,
             partition.LastFetchedEpoch);
+        }
     }
 }
 

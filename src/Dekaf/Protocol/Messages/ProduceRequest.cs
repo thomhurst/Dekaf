@@ -21,9 +21,18 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
     public static ApiKey ApiKey => ApiKey.Produce;
     public static short LowestSupportedVersion => 3;
     public static short HighestSupportedVersion => 13;
-    public static bool IsFlexibleVersion(short version) => version >= 9;
-    public static short GetRequestHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)2 : (short)1;
-    public static short GetResponseHeaderVersion(short version) => IsFlexibleVersion(version) ? (short)1 : (short)0;
+    public static bool IsFlexibleVersion(short version)
+    {
+        return version >= 9;
+    }
+    public static short GetRequestHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)2 : (short)1;
+    }
+    public static short GetResponseHeaderVersion(short version)
+    {
+        return IsFlexibleVersion(version) ? (short)1 : (short)0;
+    }
     internal const short TopicIdVersion = 13;
     internal const short ImplicitTransactionPartitionEnrollmentVersion = 12;
 
@@ -129,8 +138,10 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
     /// </summary>
     internal int TopicEntryCount => _topicDataScratch is not null ? _topicDataScratchCount : TopicData.Count;
 
-    internal ProduceRequestTopicData GetTopicEntry(int index) =>
-        _topicDataScratch is { } topicDataScratch ? topicDataScratch[index] : TopicData[index];
+    internal ProduceRequestTopicData GetTopicEntry(int index)
+    {
+        return _topicDataScratch is { } topicDataScratch ? topicDataScratch[index] : TopicData[index];
+    }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
     {
@@ -243,10 +254,12 @@ public sealed class ProduceRequestTopicData
     /// </summary>
     internal int PartitionEntryCount => _partitionDataScratch is not null ? _partitionDataScratchCount : PartitionData.Count;
 
-    internal ProduceRequestPartitionData GetPartitionEntry(int index) =>
-        _partitionDataScratch is { } partitionDataScratch
+    internal ProduceRequestPartitionData GetPartitionEntry(int index)
+    {
+        return _partitionDataScratch is { } partitionDataScratch
             ? partitionDataScratch[_partitionDataScratchStart + index]
             : PartitionData[index];
+    }
 
     internal bool TryGetSinglePartition(out ProduceRequestPartitionData partition)
     {

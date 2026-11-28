@@ -303,7 +303,10 @@ public sealed class ProduceResponse : IKafkaResponse
     private sealed class ProduceResponsePool(int maxPoolSize)
         : Producer.ObjectPool<ProduceResponse>(maxPoolSize)
     {
-        protected override ProduceResponse Create() => new();
+        protected override ProduceResponse Create()
+        {
+            return new();
+        }
 
         protected override void Reset(ProduceResponse item)
         {

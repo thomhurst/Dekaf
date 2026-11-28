@@ -231,11 +231,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     /// <inheritdoc />
     public string? ClusterId => _metadataManager.ClusterId;
 
-    private ClientTelemetryResourceAttributes CaptureTelemetryResourceAttributes() =>
-        new(
+    private ClientTelemetryResourceAttributes CaptureTelemetryResourceAttributes()
+    {
+        return new(
             ClientRack: _options.RackId,
             GroupId: _options.GroupId,
             GroupMemberId: _coordinator.CaptureTelemetryMemberId());
+    }
 
     /// <inheritdoc />
     public Guid? ClientInstanceId => _telemetryManager.ClientInstanceId;
@@ -1538,10 +1540,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
     }
 
-    private static KafkaException CreateNoShareSessionException(int brokerId) => new(
+    private static KafkaException CreateNoShareSessionException(int brokerId)
+    {
+        return new(
         ErrorCode.ShareSessionNotFound,
         $"No share session is open on broker {brokerId}; acknowledgements wait for the ShareFetch that opens one.",
         isRetriable: true);
+    }
 
     private async ValueTask<Exception?> PrepareShareFetchRetryAsync(
         int zeroBasedAttempt,
@@ -2480,10 +2485,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         in RecordHeaderRoutingLookup headers,
-        out T value) =>
-        preparer is IRecordHeaderAsyncDeserializerPreparer<T> headerPreparer
+        out T value)
+    {
+        return preparer is IRecordHeaderAsyncDeserializerPreparer<T> headerPreparer
             ? headerPreparer.TryDeserialize(data, context, in headers, out value)
             : preparer.TryDeserialize(data, context, out value);
+    }
 
     private PendingDeserializerPreparation CreatePendingPreparation(
         SerializationComponent component,
@@ -2538,8 +2545,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
     internal ValueTask PrepareDeserializerAsync(
         PendingDeserializerPreparation pending,
-        CancellationToken cancellationToken) =>
-        pending.Component == SerializationComponent.Key
+        CancellationToken cancellationToken)
+    {
+        return pending.Component == SerializationComponent.Key
             ? PrepareDeserializerAsync(
                 _keyDeserializerPreparer ??
                     throw new InvalidOperationException("Key deserializer does not support preparation."),
@@ -2554,16 +2562,19 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 pending.Context,
                 pending.HeaderRouting,
                 cancellationToken);
+    }
 
     private static ValueTask PrepareDeserializerAsync<T>(
         IAsyncDeserializerPreparer<T> preparer,
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        preparer is IRecordHeaderAsyncDeserializerPreparer<T> headerPreparer
+        CancellationToken cancellationToken)
+    {
+        return preparer is IRecordHeaderAsyncDeserializerPreparer<T> headerPreparer
             ? headerPreparer.PrepareAsync(data, context, headers, cancellationToken)
             : preparer.PrepareAsync(data, context, cancellationToken);
+    }
 
     internal sealed class PendingDeserializerPreparation(
         SerializationComponent component,
@@ -3737,7 +3748,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     /// </summary>
     private Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> GroupAcksByLeader(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acks)
-        => GroupAcksByLeader(acks, out _);
+    {
+        return GroupAcksByLeader(acks, out _);
+    }
 
     private Dictionary<int, Dictionary<TopicPartition, List<AcknowledgementBatchData>>> GroupAcksByLeader(
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> acks,
@@ -3862,7 +3875,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     // become gaps when the parser walks past them.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsControlBatch(RecordBatch batch)
-        => (batch.Attributes & RecordBatchAttributes.IsControlBatch) != 0;
+    {
+        return (batch.Attributes & RecordBatchAttributes.IsControlBatch) != 0;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AdvanceGapCursor(
@@ -4025,7 +4040,10 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             }
         }
 
-        internal void Release() => _record.RetainedBatchOwner?.Release();
+        internal void Release()
+        {
+            _record.RetainedBatchOwner?.Release();
+        }
         // Preserve the receipt timestamp used by hosted handlers without adding
         // another field for pending/active state.
         internal long ReceiptTimestamp
@@ -4083,7 +4101,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
         internal static AcknowledgeBrokerResult NotSent(
             Dictionary<TopicPartition, List<AcknowledgementBatchData>> acknowledgements)
-            => new(null, acknowledgements, null, null);
+        {
+            return new(null, acknowledgements, null, null);
+        }
     }
 
     private readonly struct ShareFetchResponseScope(List<Task<ShareFetchBrokerResult>> tasks) : IDisposable
@@ -4180,11 +4200,13 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         }
 
         public ShareFetchBrokerResult WithoutRequestError()
-            => new(BrokerId, Version, Response, SentAcknowledgements, null, AcknowledgementError)
+        {
+            return new(BrokerId, Version, Response, SentAcknowledgements, null, AcknowledgementError)
             {
                 ReceivedTimestamp = ReceivedTimestamp,
                 SentTopics = SentTopics
             };
+        }
 
         public void Deconstruct(
             out int brokerId,

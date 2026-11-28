@@ -111,56 +111,69 @@ public sealed class HeaderRoutingDeserializer<T> :
     bool IAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        out T value) =>
-        DeserializerPreparation.TryDeserialize(
+        out T value)
+    {
+        return DeserializerPreparation.TryDeserialize(
             SelectDeserializer(context),
             data,
             context,
             out value);
+    }
 
     ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        DeserializerPreparation.PrepareAsync(
+        CancellationToken cancellationToken)
+    {
+        return DeserializerPreparation.PrepareAsync(
             SelectDeserializer(context),
             data,
             context,
             cancellationToken);
+    }
 
     T IRecordHeaderDeserializer<T>.Deserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        DeserializeWithHeaders(data, context, in headers);
+        in RecordHeaderRoutingLookup headers)
+    {
+        return DeserializeWithHeaders(data, context, in headers);
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         in RecordHeaderRoutingLookup headers,
-        out T value) =>
-        DeserializerPreparation.TryDeserialize(
+        out T value)
+    {
+        return DeserializerPreparation.TryDeserialize(
             SelectDeserializer(in headers),
             data,
             context,
             in headers,
             out value);
+    }
 
     ValueTask IRecordHeaderAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        DeserializerPreparation.PrepareAsync(
+        CancellationToken cancellationToken)
+    {
+        return DeserializerPreparation.PrepareAsync(
             SelectDeserializer(in headers),
             data,
             context,
             headers,
             cancellationToken);
+    }
 
     T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) => Deserialize(data, context);
+        SerializationContext context)
+    {
+        return Deserialize(data, context);
+    }
 
     void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
     {
@@ -215,12 +228,14 @@ public sealed class HeaderRoutingDeserializer<T> :
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private IDeserializer<T> SelectDeserializer(in RecordHeaderRoutingLookup headers) =>
-        headers.TryGetLast(_headerName, out var header)
+    private IDeserializer<T> SelectDeserializer(in RecordHeaderRoutingLookup headers)
+    {
+        return headers.TryGetLast(_headerName, out var header)
         && !header.IsValueNull
         && TryGetDeserializer(header.Value.Span, out var deserializer)
             ? deserializer
             : _fallbackDeserializer;
+    }
 
     private bool RequiresPreparation()
     {
@@ -274,15 +289,19 @@ public sealed class HeaderRoutingDeserializer<T> :
         IDeserializer<T> deserializer,
         ReadOnlyMemory<byte> data,
         SerializationContext context)
-        => RecordHeaderDeserializer.DeserializeCallerOwned(deserializer, data, context);
+    {
+        return RecordHeaderDeserializer.DeserializeCallerOwned(deserializer, data, context);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static T DeserializeChild(
         IDeserializer<T> deserializer,
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        RecordHeaderDeserializer.DeserializeChild(deserializer, data, context, in headers);
+        in RecordHeaderRoutingLookup headers)
+    {
+        return RecordHeaderDeserializer.DeserializeChild(deserializer, data, context, in headers);
+    }
 
     private static void CollectChildHeaderNames(
         List<string> names,

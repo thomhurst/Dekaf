@@ -32,7 +32,9 @@ internal sealed class Utf8StringInternCache
     }
 
     internal string Intern(ReadOnlyMemory<byte> utf8Bytes)
-        => Intern(utf8Bytes.Span);
+    {
+        return Intern(utf8Bytes.Span);
+    }
 
     internal string Intern(ReadOnlySpan<byte> utf8Bytes)
     {
@@ -145,6 +147,9 @@ internal sealed class Utf8StringInternCache
         } = value;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool Matches(ReadOnlySpan<byte> utf8Bytes) => utf8Bytes.SequenceEqual(_utf8Bytes);
+        internal bool Matches(ReadOnlySpan<byte> utf8Bytes)
+        {
+            return utf8Bytes.SequenceEqual(_utf8Bytes);
+        }
     }
 }

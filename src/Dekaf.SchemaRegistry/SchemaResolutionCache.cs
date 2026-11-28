@@ -43,8 +43,10 @@ internal sealed class SchemaResolutionCache<TValue>
     internal int CachedEntryCount => Volatile.Read(ref _cacheCount);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool TryGet(string subject, Schema schema, out TValue value) =>
-        _cache.TryGetValue(new SchemaResolutionKey(subject, schema, default), out value!);
+    internal bool TryGet(string subject, Schema schema, out TValue value)
+    {
+        return _cache.TryGetValue(new SchemaResolutionKey(subject, schema, default), out value!);
+    }
 
     internal bool TryRemove(string subject, Schema schema, TValue value)
     {
@@ -74,8 +76,10 @@ internal sealed class SchemaResolutionCache<TValue>
         Schema schema,
         TState state,
         Func<TState, string, Schema, Task<TValue>> resolve,
-        CancellationToken cancellationToken) =>
-        ResolveAsync(subject, schema, default, state, resolve, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return ResolveAsync(subject, schema, default, state, resolve, cancellationToken);
+    }
 
     internal ValueTask<TValue> ResolveAsync<TState>(
         string subject,
@@ -114,8 +118,10 @@ internal sealed class SchemaResolutionCache<TValue>
         Schema schema,
         TState state,
         Func<TState, string, Schema, Task<TValue>> resolve,
-        TimeSpan timeout) =>
-        Resolve(subject, schema, default, state, resolve, timeout);
+        TimeSpan timeout)
+    {
+        return Resolve(subject, schema, default, state, resolve, timeout);
+    }
 
     internal TValue Resolve<TState>(
         string subject,
@@ -147,8 +153,9 @@ internal sealed class SchemaResolutionCache<TValue>
     private Entry GetOrAddInFlight<TState>(
         SchemaResolutionKey key,
         TState state,
-        Func<TState, string, Schema, Task<TValue>> resolve) =>
-        _inFlight.GetOrAdd(
+        Func<TState, string, Schema, Task<TValue>> resolve)
+    {
+        return _inFlight.GetOrAdd(
             key,
             static (cacheKey, arguments) => Entry.Create(
                 arguments.Owner,
@@ -156,6 +163,7 @@ internal sealed class SchemaResolutionCache<TValue>
                 arguments.State,
                 arguments.Resolve),
             (Owner: this, State: state, Resolve: resolve));
+    }
 
     private async Task<TValue> ResolveAndCacheAsync<TState>(
         SchemaResolutionKey key,
@@ -175,9 +183,11 @@ internal sealed class SchemaResolutionCache<TValue>
         }
     }
 
-    private void RemoveInFlight(SchemaResolutionKey key, Entry entry) =>
+    private void RemoveInFlight(SchemaResolutionKey key, Entry entry)
+    {
         ((ICollection<KeyValuePair<SchemaResolutionKey, Entry>>)_inFlight)
         .Remove(new KeyValuePair<SchemaResolutionKey, Entry>(key, entry));
+    }
 
     private void CacheSuccessfulResolution(SchemaResolutionKey key, TValue value)
     {
@@ -318,8 +328,9 @@ internal sealed class SchemaResolutionCache<TValue>
     {
         internal static readonly SchemaResolutionKeyComparer Instance = new();
 
-        public bool Equals(SchemaResolutionKey left, SchemaResolutionKey right) =>
-            string.Equals(left.Subject, right.Subject, StringComparison.Ordinal) &&
+        public bool Equals(SchemaResolutionKey left, SchemaResolutionKey right)
+        {
+            return string.Equals(left.Subject, right.Subject, StringComparison.Ordinal) &&
             left.Scope.Equals(right.Scope) &&
             (ReferenceEquals(left.Schema, right.Schema) ||
              left.Schema.SchemaType == right.Schema.SchemaType &&
@@ -327,6 +338,7 @@ internal sealed class SchemaResolutionCache<TValue>
              ReferencesEqual(left.Schema.References, right.Schema.References) &&
              MetadataEquals(left.Schema.Metadata, right.Schema.Metadata) &&
              RuleSetEquals(left.Schema.RuleSet, right.Schema.RuleSet));
+        }
 
         public int GetHashCode(SchemaResolutionKey key)
         {

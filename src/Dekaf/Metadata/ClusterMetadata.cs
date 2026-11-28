@@ -89,7 +89,9 @@ internal sealed class TopicLeaderIndex
         PartitionInfo partition,
         int partitionCount,
         IReadOnlyDictionary<int, BrokerNode> brokers)
-        => (uint)partition.PartitionIndex < (uint)partitionCount && brokers.ContainsKey(partition.LeaderId);
+    {
+        return (uint)partition.PartitionIndex < (uint)partitionCount && brokers.ContainsKey(partition.LeaderId);
+    }
 
     private static Dictionary<string, int[]> BuildPartitionsByRack(
         TopicInfo topic,
@@ -310,7 +312,10 @@ public sealed class ClusterMetadata
     internal object UpdateLock => _writeLock;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ClusterMetadataSnapshot CaptureSnapshot() => _snapshot;
+    internal ClusterMetadataSnapshot CaptureSnapshot()
+    {
+        return _snapshot;
+    }
 
     /// <summary>
     /// Cluster ID.
@@ -794,7 +799,10 @@ public sealed class BrokerNode
         get; init;
     }
 
-    public override string ToString() => $"Broker({NodeId}, {Host}:{Port})";
+    public override string ToString()
+    {
+        return $"Broker({NodeId}, {Host}:{Port})";
+    }
 }
 
 /// <summary>

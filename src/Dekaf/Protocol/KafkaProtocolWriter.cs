@@ -30,7 +30,10 @@ public ref struct KafkaProtocolWriter
     internal readonly IBufferWriter<byte> BufferWriter => _output;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void AddBytesWritten(int byteCount) => _bytesWritten = checked(_bytesWritten + byteCount);
+    internal void AddBytesWritten(int byteCount)
+    {
+        _bytesWritten = checked(_bytesWritten + byteCount);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteInt8(sbyte value)
@@ -242,10 +245,16 @@ public ref struct KafkaProtocolWriter
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint ZigZagEncode(int value) => (uint)((value << 1) ^ (value >> 31));
+    private static uint ZigZagEncode(int value)
+    {
+        return (uint)((value << 1) ^ (value >> 31));
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong ZigZagEncode(long value) => (ulong)((value << 1) ^ (value >> 63));
+    private static ulong ZigZagEncode(long value)
+    {
+        return (ulong)((value << 1) ^ (value >> 63));
+    }
 
     /// <summary>
     /// Writes a boolean as a single byte.

@@ -82,10 +82,14 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     private int _acknowledgedSubscriptionVersion;
 
     internal static int GetCoordinationConnectionIndex(int connectionsPerBroker)
-        => connectionsPerBroker - 1;
+    {
+        return connectionsPerBroker - 1;
+    }
 
     internal static int GetWaitForAssignmentDelayMs(int heartbeatIntervalMs)
-        => Math.Max(heartbeatIntervalMs, 1);
+    {
+        return Math.Max(heartbeatIntervalMs, 1);
+    }
 
     private readonly ShareConsumerTelemetryMetrics? _telemetryMetrics;
 
@@ -151,7 +155,9 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     }
 
     internal void NotifyAssignmentChange()
-        => Interlocked.Exchange(ref _assignmentChanged, null)?.TrySetResult(true);
+    {
+        Interlocked.Exchange(ref _assignmentChanged, null)?.TrySetResult(true);
+    }
 
     // Subscription snapshots are immutable after publication. The consumer compares
     // contents on Subscribe, keeping this work out of the stable per-poll path.
@@ -225,13 +231,17 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     /// The coordinator answers GROUP_ID_NOT_FOUND to a heartbeat with a nonzero epoch when the
     /// group was deleted after the member's session expired. Only an epoch-0 join recreates it.
     /// </summary>
-    private bool IsGroupDeletedUnderMember(ErrorCode? errorCode) =>
-        errorCode == ErrorCode.GroupIdNotFound && _memberEpoch != 0;
+    private bool IsGroupDeletedUnderMember(ErrorCode? errorCode)
+    {
+        return errorCode == ErrorCode.GroupIdNotFound && _memberEpoch != 0;
+    }
 
-    private static bool IsRetriableCoordinatorError(ErrorCode? errorCode) =>
-        errorCode is ErrorCode.NotCoordinator
+    private static bool IsRetriableCoordinatorError(ErrorCode? errorCode)
+    {
+        return errorCode is ErrorCode.NotCoordinator
             or ErrorCode.CoordinatorNotAvailable
             or ErrorCode.CoordinatorLoadInProgress;
+    }
 
     /// <summary>
     /// Classifies a failed join attempt. Transport and connection-setup failures (a coordinator
@@ -246,11 +256,13 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
     /// socket exception. A connection retired by pool churn is retried only while this
     /// coordinator is alive, so the loop cannot spin under the state lock against a disposed pool.
     /// </remarks>
-    private bool IsRetriableJoinFailure(Exception exception) =>
-        TransportFailureClassifier.IsRetriable(
+    private bool IsRetriableJoinFailure(Exception exception)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.GroupJoin,
             ownerDisposed: Volatile.Read(ref _disposed) != 0);
+    }
 
     private async ValueTask FindCoordinatorAsync(CancellationToken cancellationToken)
     {
@@ -358,11 +370,13 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         };
     }
 
-    private int CalculateRequestRetryBackoff(int failureCount) =>
-        ExponentialRetryBackoff.CalculateDelayMilliseconds(
+    private int CalculateRequestRetryBackoff(int failureCount)
+    {
+        return ExponentialRetryBackoff.CalculateDelayMilliseconds(
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             failureCount);
+    }
 
     internal static TimeSpan GetJoinRetryDelay(
         int retryDelayMs,
@@ -379,13 +393,15 @@ internal sealed partial class ShareConsumerCoordinator : IAsyncDisposable
         int failureCount,
         long startedAt,
         TimeSpan joinTimeout,
-        CancellationToken cancellationToken) =>
-        Task.Delay(
+        CancellationToken cancellationToken)
+    {
+        return Task.Delay(
             GetJoinRetryDelay(
                 CalculateRequestRetryBackoff(failureCount),
                 Stopwatch.GetElapsedTime(startedAt),
                 joinTimeout),
             cancellationToken);
+    }
 
     /// <summary>
     /// Serializes heartbeat loop starts to prevent concurrent callers from orphaning a loop.

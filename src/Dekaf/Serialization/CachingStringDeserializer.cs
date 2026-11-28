@@ -122,8 +122,10 @@ internal sealed class CachingStringDeserializer : ISerde<string>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsCacheEligible(int length, int maxCachedBytes) =>
-        length != 0 && length <= maxCachedBytes;
+    private static bool IsCacheEligible(int length, int maxCachedBytes)
+    {
+        return length != 0 && length <= maxCachedBytes;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string DeserializeWithCache(ReadOnlyMemory<byte> data, SerializationContext context)

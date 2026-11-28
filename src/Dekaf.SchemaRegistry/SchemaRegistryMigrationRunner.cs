@@ -48,9 +48,11 @@ internal sealed class SchemaRegistryMigrationRunner
     internal static (SchemaRegistryMigrationRunner Runner, ISchemaRegistryRuleExecutor EffectiveRuleExecutor) Create(
         ISchemaRegistryClient schemaRegistry,
         ISchemaRegistryRuleExecutor? ruleExecutor,
-        TimeSpan timeout) =>
-        (new SchemaRegistryMigrationRunner(schemaRegistry, ruleExecutor, timeout),
+        TimeSpan timeout)
+    {
+        return (new SchemaRegistryMigrationRunner(schemaRegistry, ruleExecutor, timeout),
          ruleExecutor ?? MarkerRuleExecutor);
+    }
 
     internal ValueTask<PreparedTargetEnumerator> PrepareAsync(
         int schemaId,
@@ -298,8 +300,9 @@ internal sealed class SchemaRegistryMigrationRunner
         IJsonSchemaValidatorFactory validationRulesFactory,
         bool validationRulesFailFast,
         ISchemaRegistryTaggedFieldTransformerProvider? taggedFieldTransformers = null,
-        bool skipLatestRefresh = false) =>
-        TransformWithBeforeDomainValidation(
+        bool skipLatestRefresh = false)
+    {
+        return TransformWithBeforeDomainValidation(
             payload,
             schemaId,
             subject,
@@ -310,6 +313,7 @@ internal sealed class SchemaRegistryMigrationRunner
             validationRulesFailFast,
             taggedFieldTransformers,
             skipLatestRefresh);
+    }
 
     internal MigrationResult TransformWithBeforeDomainValidation<TValidationRules>(
         ReadOnlyMemory<byte> payload,
@@ -509,8 +513,10 @@ internal sealed class SchemaRegistryMigrationRunner
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool PayloadContentChanged(
         ReadOnlyMemory<byte> input,
-        ReadOnlyMemory<byte> output) =>
-        !input.Equals(output) && !input.Span.SequenceEqual(output.Span);
+        ReadOnlyMemory<byte> output)
+    {
+        return !input.Equals(output) && !input.Span.SequenceEqual(output.Span);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ValidateBeforeDomainRules<TValidationRules>(
@@ -520,13 +526,17 @@ internal sealed class SchemaRegistryMigrationRunner
         Schema schema,
         TValidationRules validationRules,
         bool validationRulesFailFast)
-        where TValidationRules : IInlineValidationRuleExecutor =>
+        where TValidationRules : IInlineValidationRuleExecutor
+    {
         validationRules.Validate(payload, schemaId, subject, schema, validationRulesFailFast);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsExpired(MigrationPlan plan) =>
-        _latestCacheTtlMilliseconds >= 0 &&
+    private bool IsExpired(MigrationPlan plan)
+    {
+        return _latestCacheTtlMilliseconds >= 0 &&
         Environment.TickCount64 - plan.CreatedAtMilliseconds >= _latestCacheTtlMilliseconds;
+    }
 
     private bool TransformMigrationSteps(
         ref ReadOnlyMemory<byte> payload,
@@ -589,7 +599,9 @@ internal sealed class SchemaRegistryMigrationRunner
         Schema? taggedFieldSchema = null,
         Schema? sourceSchema = null,
         Schema? targetSchema = null,
-        SchemaRuleMode? ruleMode = null) => taggedFieldTransformers is null
+        SchemaRuleMode? ruleMode = null)
+    {
+        return taggedFieldTransformers is null
         ? SchemaRegistryRuleContext.Rent(
             serializationContext.Topic,
             serializationContext.Component,
@@ -611,12 +623,15 @@ internal sealed class SchemaRegistryMigrationRunner
             sourceSchema,
             targetSchema,
             ruleMode);
+    }
 
-    private Task<MigrationPlan> CreatePlanWithTimeoutAsync(string subject, Schema writerSchema) =>
-        SchemaRegistryOperationTimeout.ExecuteAsync(
+    private Task<MigrationPlan> CreatePlanWithTimeoutAsync(string subject, Schema writerSchema)
+    {
+        return SchemaRegistryOperationTimeout.ExecuteAsync(
             cancellationToken => CreatePlanAsync(subject, writerSchema, cancellationToken),
             _timeout,
             "Schema Registry migration plan resolution timed out.");
+    }
 
     private async Task<MigrationPlan> CreatePlanAsync(
         string subject,
@@ -719,12 +734,14 @@ internal sealed class SchemaRegistryMigrationRunner
     private Task<RegisteredSchema> GetVersionAsync(
         string subject,
         int version,
-        CancellationToken cancellationToken) =>
-        _schemaRegistry.GetSchemaBySubjectAsync(
+        CancellationToken cancellationToken)
+    {
+        return _schemaRegistry.GetSchemaBySubjectAsync(
             subject,
             version.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ignoreDeletedSchemas: false,
             cancellationToken);
+    }
 
     internal readonly record struct MigrationResult(
         ReadOnlyMemory<byte> Payload,
@@ -747,7 +764,10 @@ internal sealed class SchemaRegistryMigrationRunner
 
         internal static PreparedTargetEnumerator Create(
             RegisteredSchema readerSchema,
-            MigrationStep[] steps) => new(readerSchema, steps);
+            MigrationStep[] steps)
+        {
+            return new(readerSchema, steps);
+        }
 
         internal RegisteredSchema ReaderSchema => _readerSchema ??
             throw new InvalidOperationException("Migration plan is not prepared.");
@@ -800,7 +820,10 @@ internal sealed class SchemaRegistryMigrationRunner
             get;
         } = createdAtMilliseconds;
 
-        internal void MarkPrepared() => Interlocked.Increment(ref _preparationCount);
+        internal void MarkPrepared()
+        {
+            Interlocked.Increment(ref _preparationCount);
+        }
 
         internal bool TryConsumePreparation()
         {
@@ -828,11 +851,17 @@ internal sealed class SchemaRegistryMigrationRunner
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 }
 

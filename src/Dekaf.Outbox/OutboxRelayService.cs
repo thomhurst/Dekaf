@@ -1044,7 +1044,10 @@ public sealed partial class OutboxRelayService : BackgroundService
         Volatile.Write(ref _metrics.OwnedBuckets, acquired.Count);
     }
 
-    private TimeSpan LeaseAge() => _timeProvider.GetElapsedTime(_leaseTimestamp);
+    private TimeSpan LeaseAge()
+    {
+        return _timeProvider.GetElapsedTime(_leaseTimestamp);
+    }
 
     /// <param name="RetryAfter">
     /// When positive, the time from <paramref name="Started"/> until the earliest bucket backing

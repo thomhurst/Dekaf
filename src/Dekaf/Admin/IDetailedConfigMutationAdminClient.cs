@@ -27,14 +27,18 @@ public static class AdminClientDetailedConfigMutationExtensions
     /// <inheritdoc cref="IDetailedConfigMutationAdminClient.AlterConfigsDetailedAsync" />
     public static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> AlterConfigsDetailedAsync(
         this IAdminClient adminClient, IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs,
-        AlterConfigsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterConfigsDetailedAsync(configs, options, cancellationToken);
+        AlterConfigsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterConfigsDetailedAsync(configs, options, cancellationToken);
+    }
 
     /// <inheritdoc cref="IDetailedConfigMutationAdminClient.IncrementalAlterConfigsDetailedAsync" />
     public static ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> IncrementalAlterConfigsDetailedAsync(
         this IAdminClient adminClient, IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigAlter>> configs,
-        IncrementalAlterConfigsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).IncrementalAlterConfigsDetailedAsync(configs, options, cancellationToken);
+        IncrementalAlterConfigsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).IncrementalAlterConfigsDetailedAsync(configs, options, cancellationToken);
+    }
 
     private static IDetailedConfigMutationAdminClient GetCapability(IAdminClient adminClient)
     {

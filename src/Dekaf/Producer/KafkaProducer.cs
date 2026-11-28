@@ -35,7 +35,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     IProducerFastPath<TKey, TValue>,
     IBudgetedInstance
 {
-    internal ValueTask CloseConnectionsForTestingAsync() => _connectionPool.CloseAllAsync();
+    internal ValueTask CloseConnectionsForTestingAsync()
+    {
+        return _connectionPool.CloseAllAsync();
+    }
 
     internal async ValueTask StopSenderLoopsForTestingAsync()
     {
@@ -122,16 +125,20 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <inheritdoc />
     public string? ClusterId => _metadataManager.ClusterId;
 
-    private ClientTelemetryResourceAttributes CaptureTelemetryResourceAttributes() =>
-        new(
+    private ClientTelemetryResourceAttributes CaptureTelemetryResourceAttributes()
+    {
+        return new(
             ClientRack: _options.ClientRack,
             TransactionalId: _options.TransactionalId);
+    }
 
     /// <inheritdoc />
     public Guid? ClientInstanceId => _telemetryManager.ClientInstanceId;
 
     /// <inheritdoc />
-    public KafkaClientStatus GetStatus() => KafkaClientStatusFactory.Capture(
+    public KafkaClientStatus GetStatus()
+    {
+        return KafkaClientStatusFactory.Capture(
         KafkaClientRole.Producer,
         _connectionPool,
         _metadataManager,
@@ -144,6 +151,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _accumulator.DispatchQueuedBatchCount,
             _accumulator.InFlightBatchCount,
             _accumulator.BufferPressureEvents));
+    }
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<ProducerPartitionMetadata>> GetPartitionsForAsync(
@@ -321,7 +329,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private readonly SerializationHeadersPool? _asyncSerializationHeadersPool;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ProducerThreadCache GetOrCreateCache() => t_cache ??= new ProducerThreadCache();
+    private static ProducerThreadCache GetOrCreateCache()
+    {
+        return t_cache ??= new ProducerThreadCache();
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Headers? PrepareSerializationHeaders(
@@ -476,9 +487,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             PreWarm(maxPoolSize);
         }
 
-        protected override Headers Create() => new(2);
+        protected override Headers Create()
+        {
+            return new(2);
+        }
 
-        protected override void Reset(Headers item) => item.ResetSerializationWorkspace();
+        protected override void Reset(Headers item)
+        {
+            item.ResetSerializationWorkspace();
+        }
     }
 
     private readonly struct SerializerPreparationLease(
@@ -896,8 +913,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     public ValueTask<RecordMetadata> ProduceAsync(
         ProducerMessage<TKey, TValue> message,
         CancellationToken cancellationToken = default)
-        => ProduceAsync(
+    {
+        return ProduceAsync(
             message, ProduceContinuationMode.Async, ReadAdmissionTransactionalGeneration(), cancellationToken);
+    }
 
     /// <summary>Continuation policy shared by every transactional produce overload.</summary>
     private ProduceContinuationMode TransactionContinuationMode
@@ -923,7 +942,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     internal int TransactionOwnerToken => _transactionOwnerToken;
 
-    internal bool IsTransactionOwner(int ownerToken) => _transactionOwnerToken == ownerToken;
+    internal bool IsTransactionOwner(int ownerToken)
+    {
+        return _transactionOwnerToken == ownerToken;
+    }
 
     internal void ThrowIfNotTransactionOwner(int ownerToken)
     {
@@ -938,7 +960,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ProducerMessage<TKey, TValue> message,
         int transactionalGeneration,
         CancellationToken cancellationToken)
-        => ProduceAsync(message, TransactionContinuationMode, transactionalGeneration, cancellationToken);
+    {
+        return ProduceAsync(message, TransactionContinuationMode, transactionalGeneration, cancellationToken);
+    }
 
     /// <summary>
     /// Componentwise transactional produce: routes through the message-free fast path so the
@@ -952,7 +976,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TValue value,
         int transactionalGeneration,
         CancellationToken cancellationToken)
-        => ProduceAsync(
+    {
+        return ProduceAsync(
             topic,
             key,
             value,
@@ -962,6 +987,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             TransactionContinuationMode,
             transactionalGeneration,
             cancellationToken);
+    }
 
     private ValueTask<RecordMetadata> ProduceAsync(
         ProducerMessage<TKey, TValue> message,
@@ -1610,8 +1636,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool OperationScopedMetricsEnabled()
-        => Diagnostics.DekafMetrics.OperationDuration.Enabled
+    {
+        return Diagnostics.DekafMetrics.OperationDuration.Enabled
            || Diagnostics.DekafMetrics.ProduceErrors.Enabled;
+    }
 
     private void EmitProduceSuccessMetrics(string topic, long startTimestamp)
     {
@@ -1636,8 +1664,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     private TagList GetMetricTags(string topic)
-        => _metricTagsCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ClientMetricTags(
+    {
+        return _metricTagsCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ClientMetricTags(
             Diagnostics.DekafDiagnostics.OperationNameSend, t));
+    }
 
     /// <summary>
     /// Attempts synchronous produce for awaited ProduceAsync when metadata is cached.
@@ -1653,7 +1683,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken,
         out PooledValueTaskSource<RecordMetadata>? completion)
-        => TryProduceSyncForAsync(
+    {
+        return TryProduceSyncForAsync(
             message,
             headers,
             runContinuationsAsynchronously,
@@ -1661,6 +1692,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             transactionalGeneration,
             cancellationToken,
             out completion);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryProduceSyncForAsync(
@@ -1671,7 +1703,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int transactionalGeneration,
         CancellationToken cancellationToken,
         out PooledValueTaskSource<RecordMetadata>? completion)
-        => TryProduceSyncForAsync(
+    {
+        return TryProduceSyncForAsync(
             message.Topic,
             message.Key,
             message.Value,
@@ -1683,6 +1716,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             transactionalGeneration,
             cancellationToken,
             out completion);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryProduceSyncForAsync(
@@ -1987,7 +2021,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     /// <inheritdoc />
     public ValueTask FireAsync(string topic, TKey? key, TValue value)
-        => FireFieldsAsync(topic, key, value, headers: null, partition: null, timestamp: null);
+    {
+        return FireFieldsAsync(topic, key, value, headers: null, partition: null, timestamp: null);
+    }
 
     ValueTask IProducerFastPath<TKey, TValue>.FireAsync(
         string topic,
@@ -1997,9 +2033,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int? partition,
         DateTimeOffset? timestamp,
         Action<RecordMetadata, Exception?>? deliveryHandler)
-        => deliveryHandler is null
+    {
+        return deliveryHandler is null
             ? FireFieldsAsync(topic, key, value, headers, partition, timestamp)
             : FireFieldsAsync(topic, key, value, headers, partition, timestamp, deliveryHandler);
+    }
 
     /// <summary>
     /// Fire-and-forget without a delivery handler for a record given as fields: allocates a
@@ -2153,8 +2191,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Returns true if valid cached metadata exists, false if cache miss or expired.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryGetCachedTopicInfo(string topic, out TopicInfo? topicInfo) =>
-        TryGetCachedTopicInfo(topic, GetOrCreateCache(), out topicInfo);
+    private bool TryGetCachedTopicInfo(string topic, out TopicInfo? topicInfo)
+    {
+        return TryGetCachedTopicInfo(topic, GetOrCreateCache(), out topicInfo);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryGetCachedTopicInfo(
@@ -2191,8 +2231,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// valid for minutes and the async path handles refresh if truly stale.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void UpdateCachedTopicInfo(string topic, TopicInfo topicInfo) =>
+    private void UpdateCachedTopicInfo(string topic, TopicInfo topicInfo)
+    {
         UpdateCachedTopicInfo(topic, topicInfo, GetOrCreateCache());
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void UpdateCachedTopicInfo(
@@ -2221,7 +2263,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         PooledValueTaskSource<RecordMetadata> completion,
         int transactionalGeneration,
         CancellationToken cancellationToken)
-        => TryProduceSyncCore(
+    {
+        TryProduceSyncCore(
             message.Topic,
             message.Key,
             message.Value,
@@ -2233,6 +2276,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             default,
             transactionalGeneration,
             cancellationToken);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetUniformStickyPartitionCount(
@@ -2559,7 +2603,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     private string GetPublishActivityName(string topic)
-        => _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.SendSpanName(t));
+    {
+        return _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.SendSpanName(t));
+    }
 
     /// <summary>
     /// Invokes OnAcknowledgement interceptors for all messages in a batch.
@@ -2979,9 +3025,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int? partition,
         DateTimeOffset? timestamp,
         CancellationToken cancellationToken)
-        => ProduceAsync(
+    {
+        return ProduceAsync(
             topic, key, value, headers, partition, timestamp, ProduceContinuationMode.Async,
             ReadAdmissionTransactionalGeneration(), cancellationToken);
+    }
 
     /// <inheritdoc />
     public async Task<RecordMetadata[]> ProduceAllAsync(
@@ -3334,7 +3382,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default)
-        => InitTransactionsAsync(keepPreparedTransaction: false, cancellationToken);
+    {
+        return InitTransactionsAsync(keepPreparedTransaction: false, cancellationToken);
+    }
 
     public async ValueTask InitTransactionsAsync(
         bool keepPreparedTransaction,
@@ -3677,11 +3727,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <see cref="TransactionState.AbortableError"/>, then throws the matching typed exception.
     /// </summary>
     private void ThrowIfNonRetriableTransactionError(ErrorCode errorCode, string operation, bool tv2)
-        => ThrowIfNonRetriableTransactionError(
+    {
+        ThrowIfNonRetriableTransactionError(
             errorCode,
             TransactionErrorClassifier.Classify(errorCode, tv2),
             operation,
             $"{operation} failed: {errorCode}");
+    }
 
     private void ThrowIfNonRetriableTransactionError(
         ErrorCode errorCode,
@@ -3725,18 +3777,22 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// cancellation, which the loops already map to the timeout or to the caller's cancellation.
     /// </para>
     /// </summary>
-    private bool IsRetriableTransactionTransportFailure(Exception exception) =>
-        TransportFailureClassifier.IsRetriable(
+    private bool IsRetriableTransactionTransportFailure(Exception exception)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.ProducerTransaction,
             ownerDisposed: Volatile.Read(ref _disposed) != 0);
+    }
 
     /// <summary>
     /// A connection retired by pool churn between lease and send throws
     /// <see cref="ObjectDisposedException"/>; only this producer's own disposal makes that terminal.
     /// </summary>
-    private bool IsRetiredConnectionFailure(Exception exception) =>
-        exception is ObjectDisposedException && Volatile.Read(ref _disposed) == 0;
+    private bool IsRetiredConnectionFailure(Exception exception)
+    {
+        return exception is ObjectDisposedException && Volatile.Read(ref _disposed) == 0;
+    }
 
     private enum TransportRetryRecovery
     {
@@ -3911,10 +3967,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     private int CalculateRequestRetryBackoff(int zeroBasedAttempt)
-        => ExponentialRetryBackoff.CalculateDelayMilliseconds(
+    {
+        return ExponentialRetryBackoff.CalculateDelayMilliseconds(
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             zeroBasedAttempt + 1);
+    }
 
     private TransactionRetryBudget CreateTransactionRetryBudget()
     {
@@ -4011,19 +4069,23 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal long GetTransactionTimestampMilliseconds() =>
-        _transactionTimestampProvider is null
+    internal long GetTransactionTimestampMilliseconds()
+    {
+        return _transactionTimestampProvider is null
             ? MonotonicClock.GetMilliseconds()
             : _transactionTimestampProvider();
+    }
 
     internal async ValueTask ReinitializeProducerIdAsync(
         CancellationToken cancellationToken,
         bool keepPreparedTransaction = false)
-        => await ReinitializeProducerIdAsync(
+    {
+        await ReinitializeProducerIdAsync(
                 keepPreparedTransaction,
                 CreateTransactionRetryBudget(),
                 cancellationToken)
             .ConfigureAwait(false);
+    }
 
     private async ValueTask ReinitializeProducerIdAsync(
         bool keepPreparedTransaction,
@@ -4186,10 +4248,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             "InitProducerId", retryBudget, attempt + 1, lastTransportException);
     }
 
-    private BrokerNode GetCoordinatorLookupBroker(IReadOnlyList<BrokerNode> brokers) =>
-        brokers[(int)((uint)Volatile.Read(ref _coordinatorLookupCursor) % (uint)brokers.Count)];
+    private BrokerNode GetCoordinatorLookupBroker(IReadOnlyList<BrokerNode> brokers)
+    {
+        return brokers[(int)((uint)Volatile.Read(ref _coordinatorLookupCursor) % (uint)brokers.Count)];
+    }
 
-    private void AdvanceCoordinatorLookupCursor() => Interlocked.Increment(ref _coordinatorLookupCursor);
+    private void AdvanceCoordinatorLookupCursor()
+    {
+        Interlocked.Increment(ref _coordinatorLookupCursor);
+    }
 
     private async ValueTask FindTransactionCoordinatorAsync(
         TransactionRetryBudget retryBudget,
@@ -4503,7 +4570,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     internal ValueTask EndTransactionAsync(bool committed, CancellationToken cancellationToken)
-        => EndTransactionAsync(
+    {
+        return EndTransactionAsync(
             committed,
             _producerId,
             _producerEpoch,
@@ -4511,6 +4579,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             afterRequestWrittenAsync: null,
             CreateTransactionRetryBudget(),
             cancellationToken);
+    }
 
     internal async ValueTask CommitTransactionAsync(
         Func<ValueTask>? afterRequestWrittenAsync,
@@ -4975,25 +5044,29 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         IEnumerable<TopicPartitionOffset> offsets,
         string consumerGroupId,
         CancellationToken cancellationToken)
-        => SendOffsetsToTransactionInternalAsync(
+    {
+        return SendOffsetsToTransactionInternalAsync(
             offsets,
             consumerGroupId,
             generationIdOrMemberEpoch: -1,
             memberId: string.Empty,
             groupInstanceId: null,
             cancellationToken);
+    }
 
     internal ValueTask SendOffsetsToTransactionInternalAsync(
         IEnumerable<TopicPartitionOffset> offsets,
         ConsumerGroupMetadata consumerGroupMetadata,
         CancellationToken cancellationToken)
-        => SendOffsetsToTransactionInternalAsync(
+    {
+        return SendOffsetsToTransactionInternalAsync(
             offsets,
             consumerGroupMetadata.GroupId,
             consumerGroupMetadata.GenerationId,
             consumerGroupMetadata.MemberId,
             consumerGroupMetadata.GroupInstanceId,
             cancellationToken);
+    }
 
     private async ValueTask SendOffsetsToTransactionInternalAsync(
         IEnumerable<TopicPartitionOffset> offsets,
@@ -5532,8 +5605,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return snapshot;
     }
 
-    void IProducerDiagnostics.ResetProduceRequestDiagnostics() =>
+    void IProducerDiagnostics.ResetProduceRequestDiagnostics()
+    {
         _accumulator.ResetProduceRequestDiagnostics();
+    }
 
     int IProducerDiagnostics.MaxObservedBrokerThrottleTimeMs =>
         _connectionPool is IConnectionPoolDiagnostics diagnostics
@@ -5920,7 +5995,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Returns -1 when the leader is not cached yet (the budget then skips the batch).
     /// </summary>
     private int ResolveLeaderIdForUnackedBudget(string topic, int partition)
-        => _metadataManager.TryGetCachedPartitionLeader(topic, partition)?.NodeId ?? -1;
+    {
+        return _metadataManager.TryGetCachedPartitionLeader(topic, partition)?.NodeId ?? -1;
+    }
 
     private void RequestRerouteBarrier(BrokerSender sender)
     {
@@ -6209,8 +6286,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
     }
 
-    private static bool IsRetriablePartitionEnrollmentException(Exception exception) =>
-        RetryHelper.IsRetriableRequestFailure(exception);
+    private static bool IsRetriablePartitionEnrollmentException(Exception exception)
+    {
+        return RetryHelper.IsRetriableRequestFailure(exception);
+    }
 
     /// <summary>
     /// The max.block.ms metadata wait expired. The metadata manager reports the last transport
@@ -6234,8 +6313,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             : new KafkaTimeoutException(TimeoutKind.Metadata, configured, configured, message);
     }
 
-    private string MetadataTimeoutMessage(string topic) =>
-        $"Failed to fetch metadata for topic '{topic}' within max.block.ms ({_options.MaxBlockMs}ms).";
+    private string MetadataTimeoutMessage(string topic)
+    {
+        return $"Failed to fetch metadata for topic '{topic}' within max.block.ms ({_options.MaxBlockMs}ms).";
+    }
 
     /// <summary>
     /// The batches of a partition that could not be enrolled are failed, so their records never
@@ -6256,10 +6337,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return true;
     }
 
-    private static ErrorCode GetEnrollmentFailureErrorCode(Exception exception) =>
-        exception is KafkaException { ErrorCode: { } errorCode }
+    private static ErrorCode GetEnrollmentFailureErrorCode(Exception exception)
+    {
+        return exception is KafkaException { ErrorCode: { } errorCode }
             ? errorCode
             : ErrorCode.NetworkException;
+    }
 
     /// <summary>
     /// The flush that precedes EndTxn(commit) and prepare completes the batches of unawaited
@@ -6732,9 +6815,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ReadAdmissionTransactionalGeneration()
-        => _options.TransactionalId is null
+    {
+        return _options.TransactionalId is null
             ? RecordAccumulator.NoTransactionalGeneration
             : _accumulator.TransactionalAppendGeneration;
+    }
 
     private void ThrowIfTransactionAbortedSince(int generation)
     {
@@ -6746,8 +6831,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowTransactionCannotProduce(TransactionState txnState) =>
+    private void ThrowTransactionCannotProduce(TransactionState txnState)
+    {
         throw CreateTransactionCannotProduceException(txnState);
+    }
 
     /// <summary>The error that refuses a produce in <paramref name="txnState"/> (anything but InTransaction).</summary>
     private Exception CreateTransactionCannotProduceException(TransactionState txnState)
@@ -6799,13 +6886,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowFatalTransactionError(string operation) => throw CreateFatalTransactionError(operation);
+    private void ThrowFatalTransactionError(string operation)
+    {
+        throw CreateFatalTransactionError(operation);
+    }
 
-    private FatalTransactionException CreateFatalTransactionError(string operation) =>
-        new(_lastTransactionError, $"{operation}: the producer is in a fatal error state and must be closed.")
+    private FatalTransactionException CreateFatalTransactionError(string operation)
+    {
+        return new(_lastTransactionError, $"{operation}: the producer is in a fatal error state and must be closed.")
         {
             TransactionalId = _options.TransactionalId
         };
+    }
 
     /// <summary>
     /// Commit and prepare must refuse an abortable transaction exactly as produce does: records
@@ -8233,7 +8325,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// This is ~10x faster than DateTimeOffset.UtcNow for high-throughput scenarios.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long GetFastTimestampMs() => GetFastTimestampMs(GetOrCreateCache());
+    private static long GetFastTimestampMs()
+    {
+        return GetFastTimestampMs(GetOrCreateCache());
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long GetFastTimestampMs(ProducerThreadCache cache)
@@ -8751,7 +8846,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     #endregion
 
-    void IBudgetedInstance.OnBudgetChanged(ulong newLimit) => _accumulator.SetMaxBufferMemory(newLimit);
+    void IBudgetedInstance.OnBudgetChanged(ulong newLimit)
+    {
+        _accumulator.SetMaxBufferMemory(newLimit);
+    }
 }
 
 /// <summary>
@@ -8842,7 +8940,10 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
         }
     }
 
-    private void ThrowIfCannotProduce() => ThrowIfTransactionUnusable("Cannot produce");
+    private void ThrowIfCannotProduce()
+    {
+        ThrowIfTransactionUnusable("Cannot produce");
+    }
 
     private void ThrowIfCannotSendOffsets()
     {
@@ -8883,10 +8984,14 @@ internal sealed class Transaction<TKey, TValue> : ITransaction<TKey, TValue>
     /// ValueTask instead of escaping synchronously from ProduceAsync.
     /// </summary>
     private static ValueTask<RecordMetadata> FaultedProduce(Exception exception)
-        => new(Task.FromException<RecordMetadata>(exception));
+    {
+        return new(Task.FromException<RecordMetadata>(exception));
+    }
 
-    public ValueTask CommitAsync(CancellationToken cancellationToken = default) =>
-        CommitCoreAsync(afterRequestWrittenAsync: null, cancellationToken);
+    public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+    {
+        return CommitCoreAsync(afterRequestWrittenAsync: null, cancellationToken);
+    }
 
     internal ValueTask CommitAfterRequestWrittenAsync(
         Func<ValueTask> afterRequestWrittenAsync,

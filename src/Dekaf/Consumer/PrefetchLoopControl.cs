@@ -17,10 +17,14 @@ internal readonly record struct PrefetchLoopDecision(
 internal static class PrefetchLoopControl
 {
     public static bool ShouldWaitForMemory(long currentPrefetchedBytes, long maxBytes)
-        => currentPrefetchedBytes >= maxBytes;
+    {
+        return currentPrefetchedBytes >= maxBytes;
+    }
 
     public static bool ShouldBreakOnConsecutiveError(int consecutiveErrors, int threshold)
-        => consecutiveErrors >= threshold;
+    {
+        return consecutiveErrors >= threshold;
+    }
 
     /// <summary>
     /// Counts only failures that repeating the loop cannot fix. A broker or coordinator outage
@@ -29,16 +33,22 @@ internal static class PrefetchLoopControl
     /// counter that reaches its limit ends the consumer for good.
     /// </summary>
     public static int RecordConsecutiveError(int consecutiveErrors, Exception exception)
-        => IsTransientFailure(exception)
+    {
+        return IsTransientFailure(exception)
             ? 0
             : consecutiveErrors + 1;
+    }
 
     private static bool IsTransientFailure(Exception exception)
-        => RetryHelper.IsRetriableBrokerFailure(exception)
+    {
+        return RetryHelper.IsRetriableBrokerFailure(exception)
            || RetryHelper.IsRetriableRequestFailure(exception);
+    }
 
     public static bool ShouldResetConsecutiveErrors(int drained)
-        => drained > 0;
+    {
+        return drained > 0;
+    }
 
     public static PrefetchLoopDecision DecideAfterDispatch(
         int started,

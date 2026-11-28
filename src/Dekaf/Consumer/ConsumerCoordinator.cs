@@ -292,7 +292,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private int _heartbeatFullRequestPending;
 
     internal static int GetCoordinationConnectionIndex(int connectionsPerBroker)
-        => connectionsPerBroker - 1;
+    {
+        return connectionsPerBroker - 1;
+    }
 
     public ConsumerCoordinator(
         ConsumerOptions options,
@@ -465,7 +467,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         Interlocked.Decrement(ref _foregroundPollActivityCount);
     }
 
-    private void RefreshPollDeadline() => Volatile.Write(ref _lastPollTimestamp, Stopwatch.GetTimestamp());
+    private void RefreshPollDeadline()
+    {
+        Volatile.Write(ref _lastPollTimestamp, Stopwatch.GetTimestamp());
+    }
 
     private void ThrowIfMaxPollIntervalExpired()
     {
@@ -557,7 +562,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         };
     }
 
-    private bool IsCurrentPollGenerationExpired() => IsCurrentPollGenerationExpired(Stopwatch.GetTimestamp());
+    private bool IsCurrentPollGenerationExpired()
+    {
+        return IsCurrentPollGenerationExpired(Stopwatch.GetTimestamp());
+    }
 
     private bool IsCurrentPollGenerationExpired(long timestamp)
     {
@@ -726,15 +734,20 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
     }
 
-    internal bool IsAssignmentSyncCurrent(int assignmentVersion) =>
-        _state == CoordinatorState.Stable
+    internal bool IsAssignmentSyncCurrent(int assignmentVersion)
+    {
+        return _state == CoordinatorState.Stable
         && Volatile.Read(ref _assignmentVersion) == assignmentVersion
         && Volatile.Read(ref _assignmentProcessingCount) == 0
         && _revokedPartitionsSinceLastSync.IsEmpty
         && Volatile.Read(ref _fatalHeartbeatException) is null
         && Volatile.Read(ref _maxPollExpiredAtPollVersion) < 0;
+    }
 
-    internal bool TryRecordPollFast() => TryRecordPollFast(out _);
+    internal bool TryRecordPollFast()
+    {
+        return TryRecordPollFast(out _);
+    }
 
     /// <summary>
     /// Records a poll without taking the coordinator lock. <paramref name="timestamp"/>
@@ -812,8 +825,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     /// <summary>The latest revocation sequence of <paramref name="partition"/>, 0 if never revoked.</summary>
-    internal long GetLastRevocationSequence(TopicPartition partition) =>
-        _lastPartitionRevocationSequences.TryGetValue(partition, out var sequence) ? sequence : 0;
+    internal long GetLastRevocationSequence(TopicPartition partition)
+    {
+        return _lastPartitionRevocationSequences.TryGetValue(partition, out var sequence) ? sequence : 0;
+    }
 
     internal IDisposable RegisterRuntimeRebalanceListener(IRebalanceListener listener)
     {
@@ -882,8 +897,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// True while the latest published assignment's OnPartitionsAssigned has not been delivered.
     /// A listener's own flow (a poll from inside its callback) is never held back by it.
     /// </summary>
-    internal bool HasPendingAssignmentCallbacks() =>
-        !Volatile.Read(ref _pendingAssignmentCallbacks).IsCompleted && !IsInsideOwnRebalanceCallback();
+    internal bool HasPendingAssignmentCallbacks()
+    {
+        return !Volatile.Read(ref _pendingAssignmentCallbacks).IsCompleted && !IsInsideOwnRebalanceCallback();
+    }
 
     /// <summary>
     /// Waits until the latest published assignment's callbacks have been delivered, so the
@@ -908,7 +925,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// the group again, whichever path asks (a straggling prefetch, an offset-fetch recovery),
     /// so close cannot end with a new membership and a live heartbeat.
     /// </summary>
-    internal void BeginClose() => Volatile.Write(ref _closing, 1);
+    internal void BeginClose()
+    {
+        Volatile.Write(ref _closing, 1);
+    }
 
     /// <summary>
     /// The owner no longer wants group membership (Unsubscribe, or a switch to manual assignment).
@@ -1032,12 +1052,18 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// The owner has handed over its state for a leave it requested with holdUntilReleased; the
     /// leave may deliver its revocations. Harmless when no leave waits for it.
     /// </summary>
-    internal void ReleaseLeaveRequest() => Volatile.Read(ref _leaveOwnerReady)?.TrySetResult();
+    internal void ReleaseLeaveRequest()
+    {
+        Volatile.Read(ref _leaveOwnerReady)?.TrySetResult();
+    }
 
     /// <summary>
     /// The owner subscribes again: joins are allowed once any leave in progress has completed.
     /// </summary>
-    internal void ResumeGroupMembership() => Interlocked.Exchange(ref _leaveRequested, 0);
+    internal void ResumeGroupMembership()
+    {
+        Interlocked.Exchange(ref _leaveRequested, 0);
+    }
 
     /// <summary>
     /// Waits for a leave in progress before a join. Returns false when the owner has asked to
@@ -1131,8 +1157,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
     }
 
-    private void RecordLeaveRevocation() =>
+    private void RecordLeaveRevocation()
+    {
         Volatile.Write(ref _leaveRevocationSequence, Interlocked.Increment(ref _revocationSequence));
+    }
 
     /// <summary>
     /// Releases the published assignment for a leave and queues its OnPartitionsRevoked. Caller
@@ -1184,17 +1212,21 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     public ValueTask EnsureActiveGroupAsync(
         StringSet topics,
         CancellationToken cancellationToken)
-        => EnsureActiveGroupAsync(topics, null, cancellationToken);
+    {
+        return EnsureActiveGroupAsync(topics, null, cancellationToken);
+    }
 
     public ValueTask EnsureActiveGroupAsync(
         StringSet topics,
         string? subscribedTopicRegex,
         CancellationToken cancellationToken)
-        => EnsureActiveGroupAsync(
+    {
+        return EnsureActiveGroupAsync(
             topics,
             subscribedTopicRegex,
             Volatile.Read(ref _subscriptionGeneration),
             cancellationToken);
+    }
 
     /// <param name="subscriptionGeneration">
     /// <see cref="SubscriptionGeneration"/> read before the owner read <paramref name="topics"/>
@@ -1283,10 +1315,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>
     /// Returns true if the error code indicates a retriable coordinator error.
     /// </summary>
-    private static bool IsRetriableCoordinatorError(ErrorCode? errorCode) =>
-        errorCode is ErrorCode.NotCoordinator
+    private static bool IsRetriableCoordinatorError(ErrorCode? errorCode)
+    {
+        return errorCode is ErrorCode.NotCoordinator
             or ErrorCode.CoordinatorNotAvailable
             or ErrorCode.CoordinatorLoadInProgress;
+    }
 
     /// <summary>
     /// Classifies a failed join attempt. Transport and connection-setup failures (a coordinator
@@ -1302,11 +1336,13 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// connection retired by pool churn is retried only while this coordinator is alive, so the
     /// loop cannot spin under the state lock against a disposed pool.
     /// </remarks>
-    private bool IsRetriableJoinFailure(Exception exception) =>
-        TransportFailureClassifier.IsRetriable(
+    private bool IsRetriableJoinFailure(Exception exception)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.GroupJoin,
             ownerDisposed: Volatile.Read(ref _disposed) != 0);
+    }
 
     private async ValueTask StoreFatalHeartbeatExceptionAsync(KafkaException exception)
     {
@@ -1402,12 +1438,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         return (generation, changed, topics);
     }
 
-    private bool SubscriptionMatches(StringSet topics, string? subscribedTopicRegex) =>
-        SubscriptionMatches(_subscriptionState, topics, subscribedTopicRegex);
+    private bool SubscriptionMatches(StringSet topics, string? subscribedTopicRegex)
+    {
+        return SubscriptionMatches(_subscriptionState, topics, subscribedTopicRegex);
+    }
 
-    private static bool SubscriptionMatches(SubscriptionState state, StringSet topics, string? subscribedTopicRegex) =>
-        string.Equals(state.Regex, subscribedTopicRegex, StringComparison.Ordinal) &&
+    private static bool SubscriptionMatches(SubscriptionState state, StringSet topics, string? subscribedTopicRegex)
+    {
+        return string.Equals(state.Regex, subscribedTopicRegex, StringComparison.Ordinal) &&
         SetEquals(state.Topics, topics);
+    }
 
     /// <summary>
     /// Requests built from here on send the owner subscription read at
@@ -1445,7 +1485,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     private ValueTask FindCoordinatorAsync(CancellationToken cancellationToken)
-        => FindCoordinatorCoreAsync(retryOnFailure: true, cancellationToken);
+    {
+        return FindCoordinatorCoreAsync(retryOnFailure: true, cancellationToken);
+    }
 
     private async ValueTask FindCoordinatorCoreAsync(bool retryOnFailure, CancellationToken cancellationToken)
     {
@@ -1600,17 +1642,21 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         };
     }
 
-    private bool IsRetriableLookupFailure(Exception exception) =>
-        TransportFailureClassifier.IsRetriable(
+    private bool IsRetriableLookupFailure(Exception exception)
+    {
+        return TransportFailureClassifier.IsRetriable(
             exception,
             TransportRetryPolicy.Request,
             ownerDisposed: Volatile.Read(ref _disposed) != 0);
+    }
 
-    private int CalculateRequestRetryBackoff(int failureCount) =>
-        ExponentialRetryBackoff.CalculateDelayMilliseconds(
+    private int CalculateRequestRetryBackoff(int failureCount)
+    {
+        return ExponentialRetryBackoff.CalculateDelayMilliseconds(
             _options.RetryBackoffMs,
             _options.RetryBackoffMaxMs,
             failureCount);
+    }
 
     internal static TimeSpan GetJoinRetryDelay(
         int retryDelayMs,
@@ -1627,13 +1673,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         int failureCount,
         long startedAt,
         TimeSpan rebalanceTimeout,
-        CancellationToken cancellationToken) =>
-        Task.Delay(
+        CancellationToken cancellationToken)
+    {
+        return Task.Delay(
             GetJoinRetryDelay(
                 CalculateRequestRetryBackoff(failureCount),
                 Stopwatch.GetElapsedTime(startedAt),
                 rebalanceTimeout),
             cancellationToken);
+    }
 
     /// <summary>
     /// Serializes heartbeat loop starts to prevent concurrent callers from orphaning a loop.
@@ -2101,7 +2149,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     public ValueTask CommitOffsetsAsync(
         IEnumerable<TopicPartitionOffset> offsets,
         CancellationToken cancellationToken)
-        => CommitOffsetsAsync(offsets, retryUntilApiTimeout: false, MembershipVersion, cancellationToken);
+    {
+        return CommitOffsetsAsync(offsets, retryUntilApiTimeout: false, MembershipVersion, cancellationToken);
+    }
 
     /// <summary>
     /// The current membership version. A caller that snapshots offsets reads it first and passes
@@ -2372,9 +2422,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// is active, for the heartbeat to deliver the epoch of its changed assignment.
     /// </summary>
     internal ValueTask WaitForCommitMemberEpochRefreshAsync(int staleEpoch, CancellationToken cancellationToken)
-        => _state == CoordinatorState.Stable
+    {
+        return _state == CoordinatorState.Stable
             ? WaitForMemberEpochRefreshAsync(staleEpoch, cancellationToken)
             : default;
+    }
 
     /// <summary>
     /// Waits for the background heartbeat loop to advance the member epoch past the value a
@@ -2401,7 +2453,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     public ValueTask<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> FetchOffsetsAsync(
         IEnumerable<TopicPartition> partitions,
         CancellationToken cancellationToken)
-        => FetchOffsetsAsync(partitions, rejoinOnMembershipLoss: true, unstablePartitions: null, retryOnFailure: true, cancellationToken);
+    {
+        return FetchOffsetsAsync(partitions, rejoinOnMembershipLoss: true, unstablePartitions: null, retryOnFailure: true, cancellationToken);
+    }
 
     /// <summary>
     /// Fetches committed offsets for the group. With <paramref name="rejoinOnMembershipLoss"/>
@@ -2777,13 +2831,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     // UNSTABLE_OFFSET_COMMIT is waited out by FetchOffsetsAsync until its deadline, so the
     // request retry (bounded, and rediscovering the coordinator) must not consume it.
-    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition) =>
-        new(partition.ErrorCode,
+    private GroupException CreatePartitionFetchException(string topic, OffsetFetchResponsePartition partition)
+    {
+        return new(partition.ErrorCode,
             $"OffsetFetch failed for {topic}-{partition.PartitionIndex}: {partition.ErrorCode}",
             isRetriable: partition.ErrorCode != ErrorCode.UnstableOffsetCommit && partition.ErrorCode.IsRetriable())
         {
             GroupId = _options.GroupId
         };
+    }
 
     private async ValueTask RecoverOffsetFetchAsync(bool rejoinOnMembershipLoss, CancellationToken cancellationToken)
     {
@@ -2813,8 +2869,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     // Membership errors are recovered by the group protocol (epoch refresh or rejoin),
     // so a cluster metadata refresh buys nothing for their retries.
-    private static bool ShouldRefreshMetadataForGroupRetry(KafkaException exception) =>
-        exception.ErrorCode is not ErrorCode.StaleMemberEpoch and not ErrorCode.UnknownMemberId;
+    private static bool ShouldRefreshMetadataForGroupRetry(KafkaException exception)
+    {
+        return exception.ErrorCode is not ErrorCode.StaleMemberEpoch and not ErrorCode.UnknownMemberId;
+    }
 
     private async ValueTask<bool> HandleOffsetFetchMembershipErrorAsync(
         ErrorCode errorCode,
@@ -2997,8 +3055,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private ValueTask InvokePartitionsRevokedListenersAsync(
         IReadOnlyList<TopicPartition> revoked,
         PendingRebalanceCallback? progress,
-        CancellationToken cancellationToken) =>
-        InvokeRebalanceListenersAsync(
+        CancellationToken cancellationToken)
+    {
+        return InvokeRebalanceListenersAsync(
             "OnPartitionsRevoked",
             revoked,
             static (listener, partitions, token) => listener.OnPartitionsRevokedAsync(partitions, token),
@@ -3008,13 +3067,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             progress,
             assignedCallback: null,
             cancellationToken);
+    }
 
     private ValueTask InvokePartitionsAssignedListenersAsync(
         IReadOnlyList<TopicPartition> assigned,
         PendingRebalanceCallback? progress,
         AssignedCallbackInfo assignedCallback,
-        CancellationToken cancellationToken) =>
-        InvokeRebalanceListenersAsync(
+        CancellationToken cancellationToken)
+    {
+        return InvokeRebalanceListenersAsync(
             "OnPartitionsAssigned",
             assigned,
             static (listener, partitions, token) => listener.OnPartitionsAssignedAsync(partitions, token),
@@ -3024,6 +3085,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             progress,
             assignedCallback,
             cancellationToken);
+    }
 
     internal Telemetry.ClientTelemetryMetricCollector? TelemetryMetricCollector
     {
@@ -3680,7 +3742,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private static ConsumerGroupHeartbeatResponse WithAssignment(
         ConsumerGroupHeartbeatResponse response,
-        ConsumerGroupHeartbeatAssignment? assignment) => new()
+        ConsumerGroupHeartbeatAssignment? assignment)
+    {
+        return new()
         {
             ThrottleTimeMs = response.ThrottleTimeMs,
             ErrorCode = response.ErrorCode,
@@ -3690,6 +3754,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             HeartbeatIntervalMs = response.HeartbeatIntervalMs,
             Assignment = assignment
         };
+    }
 
     /// <summary>
     /// The latest background refresh for assignment or deferred-offset recovery. Lets tests wait for it.
@@ -3975,7 +4040,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     /// <summary>Publishes a newer assignment version without changing the assignment.</summary>
-    internal void BumpAssignmentVersionForTest() => Interlocked.Increment(ref _assignmentVersion);
+    internal void BumpAssignmentVersionForTest()
+    {
+        Interlocked.Increment(ref _assignmentVersion);
+    }
 
     /// <summary>Publishes a classification-only update marking <paramref name="partition"/> newly expanded.</summary>
     internal void MarkNewlyExpandedForTest(TopicPartition partition)
@@ -4028,8 +4096,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     internal bool IsAssignmentAbandonedForTest =>
         _subscriptionState.Generation != Volatile.Read(ref _subscriptionGeneration);
 
-    internal ValueTask DeliverQueuedCallbacksForTestAsync() =>
-        InvokePendingRebalanceCallbacksAsync(CancellationToken.None);
+    internal ValueTask DeliverQueuedCallbacksForTestAsync()
+    {
+        return InvokePendingRebalanceCallbacksAsync(CancellationToken.None);
+    }
 
     /// <summary>
     /// True when <paramref name="partition"/> was revoked or lost after a rebalance notification
@@ -4040,12 +4110,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// A leave (Unsubscribe or a switch to manual assignment) ends every partition's ownership: a
     /// notification published before it, or while it is requested or running, is stale for all.
     /// </remarks>
-    internal bool WasRevokedSince(TopicPartition partition, long revocationSequence) =>
-        Volatile.Read(ref _leaveRequested) != 0
+    internal bool WasRevokedSince(TopicPartition partition, long revocationSequence)
+    {
+        return Volatile.Read(ref _leaveRequested) != 0
         || Volatile.Read(ref _leaveInProgress) != 0
         || Volatile.Read(ref _leaveRevocationSequence) > revocationSequence
         || (_partitionRevocationSequences.TryGetValue(partition, out var revokedAt)
             && revokedAt > revocationSequence);
+    }
 
     /// <summary>
     /// KIP-848 entry point: ensures the consumer has joined the group using the ConsumerGroupHeartbeat API.
@@ -4327,7 +4399,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     private ValueTask StartConsumerProtocolHeartbeatAsync()
-        => StartHeartbeatCoreAsync(ConsumerProtocolHeartbeatLoopAsync, _heartbeatIntervalMs);
+    {
+        return StartHeartbeatCoreAsync(ConsumerProtocolHeartbeatLoopAsync, _heartbeatIntervalMs);
+    }
 
     /// <summary>
     /// KIP-848 heartbeat loop: sends ConsumerGroupHeartbeat at the broker-specified interval,
@@ -4649,8 +4723,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private ValueTask InvokePartitionsLostCoreAsync(
         IReadOnlyList<TopicPartition> lost,
         PendingRebalanceCallback progress,
-        CancellationToken cancellationToken) =>
-        InvokeRebalanceListenersAsync(
+        CancellationToken cancellationToken)
+    {
+        return InvokeRebalanceListenersAsync(
             "OnPartitionsLost",
             lost,
             static (listener, partitions, token) => listener.OnPartitionsLostAsync(partitions, token),
@@ -4660,6 +4735,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             progress,
             assignedCallback: null,
             cancellationToken);
+    }
 
     private async ValueTask InvokePendingRebalanceCallbacksAsync(CancellationToken cancellationToken)
     {
@@ -4799,8 +4875,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
     }
 
-    private bool IsInsideOwnRebalanceCallback() =>
-        s_drainScope.Value is { IsActive: true } scope && ReferenceEquals(scope.Coordinator, this);
+    private bool IsInsideOwnRebalanceCallback()
+    {
+        return s_drainScope.Value is { IsActive: true } scope && ReferenceEquals(scope.Coordinator, this);
+    }
 
     /// <summary>
     /// True when the calling flow is inside this coordinator's OnPartitionsAssigned delivery and
@@ -4895,9 +4973,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // of the drain, so a callback that outlives the leave is still known as the leave's.
         public bool IsLeave => Volatile.Read(ref _leave) != 0;
 
-        public void MarkLeave() => Volatile.Write(ref _leave, 1);
+        public void MarkLeave()
+        {
+            Volatile.Write(ref _leave, 1);
+        }
 
-        public void Deactivate() => Volatile.Write(ref _active, 0);
+        public void Deactivate()
+        {
+            Volatile.Write(ref _active, 0);
+        }
     }
 
     /// <summary>One OnPartitionsAssigned delivery; inactive for good once that callback returns.</summary>
@@ -4925,7 +5009,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         public bool IsActive => Volatile.Read(ref _active) != 0;
 
-        public void Deactivate() => Volatile.Write(ref _active, 0);
+        public void Deactivate()
+        {
+            Volatile.Write(ref _active, 0);
+        }
     }
 
     /// <summary>
@@ -4978,8 +5065,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
     }
 
-    private static bool IsMembershipFence(Exception exception) =>
-        exception is GroupException { ErrorCode: ErrorCode.FencedMemberEpoch or ErrorCode.UnknownMemberId };
+    private static bool IsMembershipFence(Exception exception)
+    {
+        return exception is GroupException { ErrorCode: ErrorCode.FencedMemberEpoch or ErrorCode.UnknownMemberId };
+    }
 
     /// <summary>
     /// Applies a fence the heartbeat loop observed, under the state lock so it cannot interleave
@@ -5228,7 +5317,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>
     /// Stops the heartbeat background task.
     /// </summary>
-    public ValueTask StopHeartbeatAsync() => StopHeartbeatAsyncCore(CancellationToken.None);
+    public ValueTask StopHeartbeatAsync()
+    {
+        return StopHeartbeatAsyncCore(CancellationToken.None);
+    }
 
     internal async ValueTask StopHeartbeatAsyncCore(CancellationToken cancellationToken)
     {

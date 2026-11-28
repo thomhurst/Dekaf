@@ -137,7 +137,10 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     private readonly struct PoolPolicy
         : Reservoir.IPooledObjectPolicy<RentedBufferWriter>, Reservoir.INonThrowingResetPolicy
     {
-        public RentedBufferWriter Create() => new();
+        public RentedBufferWriter Create()
+        {
+            return new();
+        }
 
         // Dispose releases or transfers the byte array before returning this wrapper.
         public void Destroy(RentedBufferWriter writer)

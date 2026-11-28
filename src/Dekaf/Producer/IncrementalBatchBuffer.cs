@@ -191,11 +191,15 @@ internal sealed class IncrementalBatchBuffer
         _lastAllocationLength = 0;
     }
 
-    private static int GetChunkSize(int batchSize) =>
-        Math.Clamp(Math.Min(MaximumChunkSize, batchSize), MinimumChunkSize, MaximumChunkSize);
+    private static int GetChunkSize(int batchSize)
+    {
+        return Math.Clamp(Math.Min(MaximumChunkSize, batchSize), MinimumChunkSize, MaximumChunkSize);
+    }
 
     private static void RatchetSegmentPoolSize(int capacity)
-        => s_segments.RatchetMaxPoolSize(capacity);
+    {
+        s_segments.RatchetMaxPoolSize(capacity);
+    }
 
     private static ChunkSegment RentSegment(int capacity)
     {
@@ -261,7 +265,10 @@ internal sealed class IncrementalBatchBuffer
             Used = used;
         }
 
-        internal void CommitMemory() => Memory = Buffer.AsMemory(0, Used);
+        internal void CommitMemory()
+        {
+            Memory = Buffer.AsMemory(0, Used);
+        }
 
         internal void AttachNext(ChunkSegment next)
         {
@@ -269,7 +276,10 @@ internal sealed class IncrementalBatchBuffer
             Next = next;
         }
 
-        internal void DetachNext() => Next = null;
+        internal void DetachNext()
+        {
+            Next = null;
+        }
 
         internal byte[] Release()
         {
@@ -286,7 +296,10 @@ internal sealed class IncrementalBatchBuffer
 
     private sealed class BufferPool() : ObjectPool<IncrementalBatchBuffer>(BufferPoolSize)
     {
-        protected override IncrementalBatchBuffer Create() => new(MinimumChunkSize);
+        protected override IncrementalBatchBuffer Create()
+        {
+            return new(MinimumChunkSize);
+        }
 
         protected override void Reset(IncrementalBatchBuffer item)
         {
@@ -295,7 +308,10 @@ internal sealed class IncrementalBatchBuffer
 
     private sealed class SegmentPool(int maxPoolSize) : ObjectPool<ChunkSegment>(maxPoolSize)
     {
-        protected override ChunkSegment Create() => new();
+        protected override ChunkSegment Create()
+        {
+            return new();
+        }
 
         protected override void Reset(ChunkSegment item)
         {

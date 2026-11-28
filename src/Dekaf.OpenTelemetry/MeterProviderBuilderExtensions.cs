@@ -16,5 +16,7 @@ public static class MeterProviderBuilderExtensions
     /// <param name="builder">The <see cref="MeterProviderBuilder"/> to configure.</param>
     /// <returns>The builder for chaining.</returns>
     public static MeterProviderBuilder AddDekafInstrumentation(this MeterProviderBuilder builder)
-        => builder.AddMeter(DekafDiagnostics.MeterName);
+    {
+        return builder.AddMeter(DekafDiagnostics.MeterName);
+    }
 }

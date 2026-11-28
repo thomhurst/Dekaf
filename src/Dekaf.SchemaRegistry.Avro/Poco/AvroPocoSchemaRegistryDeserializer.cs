@@ -123,8 +123,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     }
 
     /// <summary>Prepares a writer schema ID and its evolution plan.</summary>
-    public async Task WarmupAsync(int schemaId, CancellationToken cancellationToken = default) =>
+    public async Task WarmupAsync(int schemaId, CancellationToken cancellationToken = default)
+    {
         _ = await GetPlanAsync(schemaId, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Prepares a writer schema ID and subject-scoped rule state.</summary>
     public async Task WarmupAsync(
@@ -166,7 +168,8 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     public async Task WarmupAsync(
         Guid schemaGuid,
         SerializationContext context,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
         await PrepareGuidAsync(
                 new GuidTopicKey(
                     schemaGuid,
@@ -176,19 +179,24 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
                 context,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
 
     ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindCallerIdentityHeader(context), cancellationToken);
+    }
 
     ValueTask IRecordHeaderAsyncDeserializerPreparer<T>.PrepareAsync(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         RecordHeaderRoutingLookup headers,
-        CancellationToken cancellationToken) =>
-        PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return PrepareCoreAsync(data, context, FindRoutedIdentityHeader(context, in headers), cancellationToken);
+    }
 
     private ValueTask PrepareCoreAsync(
         ReadOnlyMemory<byte> data,
@@ -274,15 +282,19 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     bool IAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        out T value) =>
-        TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindCallerIdentityHeader(context), out value);
+    }
 
     bool IRecordHeaderAsyncDeserializerPreparer<T>.TryDeserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
         in RecordHeaderRoutingLookup headers,
-        out T value) =>
-        TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+        out T value)
+    {
+        return TryDeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers), out value);
+    }
 
     private bool TryDeserializeCore(
         ReadOnlyMemory<byte> data,
@@ -467,18 +479,25 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
     }
 
     /// <inheritdoc />
-    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-        DeserializeCore(data, context, FindCallerIdentityHeader(context));
+    public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return DeserializeCore(data, context, FindCallerIdentityHeader(context));
+    }
 
     T ICallerOwnedHeaderDeserializer<T>.DeserializeCallerOwned(
         ReadOnlyMemory<byte> data,
-        SerializationContext context) => Deserialize(data, context);
+        SerializationContext context)
+    {
+        return Deserialize(data, context);
+    }
 
     T IRecordHeaderDeserializer<T>.Deserialize(
         ReadOnlyMemory<byte> data,
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        DeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers));
+        in RecordHeaderRoutingLookup headers)
+    {
+        return DeserializeCore(data, context, FindRoutedIdentityHeader(context, in headers));
+    }
 
     void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
     {
@@ -828,9 +847,11 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         return payload;
     }
 
-    private AvroSchema GetValidationSchema(int schemaId, AvroPocoReaderPlan plan) =>
-        plan.ResolvedWriterSchema ??
+    private AvroSchema GetValidationSchema(int schemaId, AvroPocoReaderPlan plan)
+    {
+        return plan.ResolvedWriterSchema ??
         GetRuleSchema(_schemaRegistry.GetSchemaSync(schemaId, RegistryTimeout), plan);
+    }
 
     /// <summary>
     /// Returns the Apache.Avro writer schema that rule processing needs, attached to <paramref name="plan"/>.
@@ -882,8 +903,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             $"Schema {schemaId} is not cached. Consume through an asynchronous consumer API or call WarmupAsync first.");
     }
 
-    private async ValueTask PreparePlanAsync(int schemaId, CancellationToken cancellationToken) =>
+    private async ValueTask PreparePlanAsync(int schemaId, CancellationToken cancellationToken)
+    {
         _ = await GetPlanAsync(schemaId, cancellationToken).ConfigureAwait(false);
+    }
 
     private async ValueTask<bool> PrepareRulesAsync(
         int schemaId,
@@ -959,8 +982,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         return plans;
     }
 
-    private void PrepareTaggedTransformer(Schema schema, AvroPocoReaderPlan plan) =>
+    private void PrepareTaggedTransformer(Schema schema, AvroPocoReaderPlan plan)
+    {
         _ = _taggedFieldTransformers.GetResolved(schema, GetRuleSchema(schema, plan));
+    }
 
     private bool TryGetPreparedRuleState(
         PreparedRuleKey key,
@@ -1123,11 +1148,13 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             : await task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private PlanEntry GetOrAddInFlightPlan(int schemaId) =>
-        _inFlightPlans.GetOrAdd(
+    private PlanEntry GetOrAddInFlightPlan(int schemaId)
+    {
+        return _inFlightPlans.GetOrAdd(
             schemaId,
             static (id, owner) => PlanEntry.Create(owner, id),
             this);
+    }
 
     private async Task<AvroPocoReaderPlan> FetchPlanAsync(int schemaId, PlanEntry entry)
     {
@@ -1199,9 +1226,11 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         }
     }
 
-    private void RemoveInFlightPlan(int schemaId, PlanEntry entry) =>
+    private void RemoveInFlightPlan(int schemaId, PlanEntry entry)
+    {
         ((ICollection<KeyValuePair<int, PlanEntry>>)_inFlightPlans)
         .Remove(new KeyValuePair<int, PlanEntry>(schemaId, entry));
+    }
 
     private void CacheSuccessfulPlan(int schemaId, AvroPocoReaderPlan plan)
     {
@@ -1248,9 +1277,11 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         }
     }
 
-    private string GetSubjectName(string topic, bool isKey) =>
-        _subjectNames?.GetSubjectName(GeneratedSubjectCacheSchemaId, null, topic, isKey, TCodec.FullName)
+    private string GetSubjectName(string topic, bool isKey)
+    {
+        return _subjectNames?.GetSubjectName(GeneratedSubjectCacheSchemaId, null, topic, isKey, TCodec.FullName)
         ?? SubjectNameResolver.GetTopicSubjectName(topic, isKey);
+    }
 
     private async ValueTask PrepareGuidAsync(
         GuidTopicKey key,
@@ -1282,8 +1313,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
 
     private async Task<GuidResolvedSchema> GetGuidSchemaAsync(
         GuidTopicKey key,
-        CancellationToken cancellationToken) =>
-        await GetOrAddGuidSchemaLazy(key).Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        return await GetOrAddGuidSchemaLazy(key).Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private Lazy<Task<GuidResolvedSchema>> GetOrAddGuidSchemaLazy(GuidTopicKey key)
     {
@@ -1409,11 +1442,13 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
 
     private Header? FindRoutedIdentityHeader(
         SerializationContext context,
-        in RecordHeaderRoutingLookup headers) =>
-        _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
+        in RecordHeaderRoutingLookup headers)
+    {
+        return _config.SchemaIdStrategy != SchemaIdDeserializerStrategy.Prefix
         && headers.TryGetLast(GetIdentityHeaderName(context.Component), out var header)
             ? header
             : null;
+    }
 
     private static void AddHeaderName(List<string> names, string name)
     {
@@ -1423,12 +1458,15 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         }
     }
 
-    private static string GetIdentityHeaderName(SerializationComponent component) => component switch
+    private static string GetIdentityHeaderName(SerializationComponent component)
     {
-        SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
-        SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
-        _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
-    };
+        return component switch
+        {
+            SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
+            SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
+        };
+    }
 
     private readonly record struct GuidTopicKey(
         Guid SchemaGuid,
@@ -1513,8 +1551,10 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
 
         private Dictionary<int, AvroPocoReaderPlan>? _migrationPlans = migrationPlans;
 
-        internal void SetMigrationPlans(Dictionary<int, AvroPocoReaderPlan>? plans) =>
+        internal void SetMigrationPlans(Dictionary<int, AvroPocoReaderPlan>? plans)
+        {
             Volatile.Write(ref _migrationPlans, plans);
+        }
 
         internal bool TryGetPlan(int schemaId, out AvroPocoReaderPlan plan)
         {
@@ -1534,10 +1574,12 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
             return false;
         }
 
-        internal bool Matches(int schemaId, string topic, bool isKey, int generation) =>
-            Key.SchemaId == schemaId &&
+        internal bool Matches(int schemaId, string topic, bool isKey, int generation)
+        {
+            return Key.SchemaId == schemaId &&
             Key.IsKey == isKey &&
             Generation == generation &&
             (ReferenceEquals(Key.Topic, topic) || string.Equals(Key.Topic, topic, StringComparison.Ordinal));
+        }
     }
 }

@@ -82,18 +82,21 @@ public class KafkaException : Exception
     /// <see cref="KafkaException"/>. Prefer this over <c>new KafkaException(errorCode, ...)</c>
     /// at error-surfacing call sites so callers can catch the typed exception.
     /// </summary>
-    public static KafkaException FromErrorCode(ErrorCode errorCode, string message) => errorCode switch
+    public static KafkaException FromErrorCode(ErrorCode errorCode, string message)
     {
-        Protocol.ErrorCode.TopicAuthorizationFailed
-            or Protocol.ErrorCode.GroupAuthorizationFailed
-            or Protocol.ErrorCode.ClusterAuthorizationFailed
-            or Protocol.ErrorCode.TransactionalIdAuthorizationFailed
-            or Protocol.ErrorCode.DelegationTokenAuthorizationFailed
-            => new AuthorizationException(errorCode, message),
-        Protocol.ErrorCode.SaslAuthenticationFailed
-            => new AuthenticationException(errorCode, message),
-        _ => new KafkaException(errorCode, message),
-    };
+        return errorCode switch
+        {
+            Protocol.ErrorCode.TopicAuthorizationFailed
+                or Protocol.ErrorCode.GroupAuthorizationFailed
+                or Protocol.ErrorCode.ClusterAuthorizationFailed
+                or Protocol.ErrorCode.TransactionalIdAuthorizationFailed
+                or Protocol.ErrorCode.DelegationTokenAuthorizationFailed
+                => new AuthorizationException(errorCode, message),
+            Protocol.ErrorCode.SaslAuthenticationFailed
+                => new AuthenticationException(errorCode, message),
+            _ => new KafkaException(errorCode, message),
+        };
+    }
 }
 
 /// <summary>
@@ -242,7 +245,9 @@ public sealed class BootstrapResolutionException : KafkaException
     }
 
     private static ReadOnlyCollection<string> CopyServers(IReadOnlyList<string> unresolvedBootstrapServers)
-        => new(unresolvedBootstrapServers.ToArray());
+    {
+        return new(unresolvedBootstrapServers.ToArray());
+    }
 
     private static string CreateMessage(IReadOnlyList<string> unresolvedBootstrapServers, TimeSpan timeout)
     {
@@ -660,7 +665,9 @@ public sealed class AuthenticationException : KafkaException
     }
 
     internal static AuthenticationException FromTlsHandshake(string message, Exception innerException)
-        => new(message, innerException, isTlsHandshakeFailure: true);
+    {
+        return new(message, innerException, isTlsHandshakeFailure: true);
+    }
 }
 
 /// <summary>
@@ -893,26 +900,36 @@ public sealed class RecordDeserializationException : SerializationException
         DeserializationExceptionOrigin origin,
         TopicPartition topicPartition,
         long offset)
-        => $"Failed to deserialize record {GetOriginName(origin)} for " +
-           $"{topicPartition.Topic}-{topicPartition.Partition} at offset {offset}";
-
-    private static string GetOriginName(DeserializationExceptionOrigin origin) => origin switch
     {
-        DeserializationExceptionOrigin.Key => "key",
-        DeserializationExceptionOrigin.Value => "value",
-        _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null)
-    };
+        return $"Failed to deserialize record {GetOriginName(origin)} for " +
+           $"{topicPartition.Topic}-{topicPartition.Partition} at offset {offset}";
+    }
+
+    private static string GetOriginName(DeserializationExceptionOrigin origin)
+    {
+        return origin switch
+        {
+            DeserializationExceptionOrigin.Key => "key",
+            DeserializationExceptionOrigin.Value => "value",
+            _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null)
+        };
+    }
 
     private static SerializationComponent ToSerializationComponent(
-        DeserializationExceptionOrigin origin) => origin switch
+        DeserializationExceptionOrigin origin)
+    {
+        return origin switch
         {
             DeserializationExceptionOrigin.Key => SerializationComponent.Key,
             DeserializationExceptionOrigin.Value => SerializationComponent.Value,
             _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null)
         };
+    }
 
     private static byte[]? CopyData(ReadOnlyMemory<byte>? data)
-        => data?.ToArray();
+    {
+        return data?.ToArray();
+    }
 
     private static IReadOnlyList<Header> CopyHeaders(IReadOnlyList<Header>? headers)
     {
@@ -947,8 +964,10 @@ public sealed class RecordDeserializationException : SerializationException
     }
 
     private static Header CopyHeader(Header header)
-        => new(
+    {
+        return new(
             header.Key,
             header.IsValueNull ? ReadOnlyMemory<byte>.Empty : header.Value.ToArray(),
             header.IsValueNull);
+    }
 }

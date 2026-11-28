@@ -36,17 +36,24 @@ public static class AdminClientDetailedConsumerGroupMutationExtensions
 {
     public static ValueTask<IReadOnlyDictionary<string, AdminMutationResult>> DeleteConsumerGroupsDetailedAsync(
         this IAdminClient adminClient, IEnumerable<string> groupIds, ConsumerGroupMutationOptions? options = null,
-        CancellationToken cancellationToken = default) => GetCapability(adminClient).DeleteConsumerGroupsDetailedAsync(groupIds, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteConsumerGroupsDetailedAsync(groupIds, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> AlterConsumerGroupOffsetsDetailedAsync(
         this IAdminClient adminClient, string groupId, IEnumerable<TopicPartitionOffset> offsets,
-        ConsumerGroupMutationOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).AlterConsumerGroupOffsetsDetailedAsync(groupId, offsets, options, cancellationToken);
+        ConsumerGroupMutationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).AlterConsumerGroupOffsetsDetailedAsync(groupId, offsets, options, cancellationToken);
+    }
 
     public static ValueTask<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> DeleteConsumerGroupOffsetsDetailedAsync(
         this IAdminClient adminClient, string groupId, IEnumerable<TopicPartition> partitions,
-        DeleteConsumerGroupOffsetsOptions? options = null, CancellationToken cancellationToken = default) =>
-        GetCapability(adminClient).DeleteConsumerGroupOffsetsDetailedAsync(groupId, partitions, options, cancellationToken);
+        DeleteConsumerGroupOffsetsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        return GetCapability(adminClient).DeleteConsumerGroupOffsetsDetailedAsync(groupId, partitions, options, cancellationToken);
+    }
 
     private static IDetailedConsumerGroupMutationAdminClient GetCapability(IAdminClient adminClient)
     {

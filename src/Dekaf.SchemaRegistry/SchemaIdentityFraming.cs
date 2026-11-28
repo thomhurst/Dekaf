@@ -145,7 +145,9 @@ internal static class SchemaIdentityFraming
     internal static Header CreateSchemaGuidHeader(
         SerializationComponent component,
         ReadOnlyMemory<byte> encodedSchemaGuid)
-        => new(GetHeaderName(component), encodedSchemaGuid);
+    {
+        return new(GetHeaderName(component), encodedSchemaGuid);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static SchemaIdentity ReadPrefix(ReadOnlySpan<byte> payload, out int payloadOffset)
@@ -238,19 +240,25 @@ internal static class SchemaIdentityFraming
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowTruncatedSchemaIdPrefix() =>
+    private static void ThrowTruncatedSchemaIdPrefix()
+    {
         throw new InvalidOperationException("Message too short to contain Schema Registry wire format.");
+    }
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowUnknownPrefixMagicByte(byte magicByte) =>
+    private static void ThrowUnknownPrefixMagicByte(byte magicByte)
+    {
         throw new InvalidOperationException(
             $"Unknown magic byte: {magicByte}. Expected Schema Registry format (0x00).");
+    }
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowNegativeSchemaId(int schemaId) =>
+    private static void ThrowNegativeSchemaId(int schemaId)
+    {
         throw new InvalidDataException($"The Schema Registry ID cannot be negative: {schemaId}.");
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static SchemaIdentity ReadHeaderValueSlow(
@@ -290,12 +298,15 @@ internal static class SchemaIdentityFraming
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string GetHeaderName(SerializationComponent component) => component switch
+    private static string GetHeaderName(SerializationComponent component)
     {
-        SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
-        SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
-        _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
-    };
+        return component switch
+        {
+            SerializationComponent.Key => SchemaIdentityHeaderNames.Key,
+            SerializationComponent.Value => SchemaIdentityHeaderNames.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(component), component, "Unknown serialization component.")
+        };
+    }
 
     private readonly record struct IdentityFrame(SchemaIdentity Identity, int BytesConsumed);
 }
@@ -405,12 +416,15 @@ internal static class BoundedSchemaIdentityCache
 internal static class SchemaIdentitySerialization
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static int GetPayloadOffset(SchemaIdSerializerStrategy strategy) => strategy switch
+    internal static int GetPayloadOffset(SchemaIdSerializerStrategy strategy)
     {
-        SchemaIdSerializerStrategy.Prefix => SchemaIdentityFraming.SchemaIdFrameSize,
-        SchemaIdSerializerStrategy.Header => 0,
-        _ => throw new ArgumentOutOfRangeException(nameof(strategy), strategy, "Unknown schema identity strategy.")
-    };
+        return strategy switch
+        {
+            SchemaIdSerializerStrategy.Prefix => SchemaIdentityFraming.SchemaIdFrameSize,
+            SchemaIdSerializerStrategy.Header => 0,
+            _ => throw new ArgumentOutOfRangeException(nameof(strategy), strategy, "Unknown schema identity strategy.")
+        };
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteIdentity(

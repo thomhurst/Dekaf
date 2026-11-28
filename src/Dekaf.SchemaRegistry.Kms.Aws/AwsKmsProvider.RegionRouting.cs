@@ -33,7 +33,10 @@ public sealed partial class AwsKmsProvider
         {
             get;
         } = client;
-        public void Dispose() => temporaryOwner?.Return(Client);
+        public void Dispose()
+        {
+            temporaryOwner?.Return(Client);
+        }
     }
 
     private sealed class RegionalClientCache(AmazonKeyManagementServiceConfig config) : IDisposable

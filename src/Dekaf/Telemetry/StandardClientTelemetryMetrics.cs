@@ -82,7 +82,10 @@ internal sealed class StandardClientTelemetryMetrics
         Volatile.Write(ref _pollEnabled, poll ? 1 : 0);
     }
 
-    internal void Disable() => Subscribe([], 0);
+    internal void Disable()
+    {
+        Subscribe([], 0);
+    }
 
     private static void SubscribeMeasurement(ref Measurement? measurement, string prefix,
         IReadOnlyList<string> prefixes, long now, bool includeTotal = false)
@@ -117,14 +120,20 @@ internal sealed class StandardClientTelemetryMetrics
         }
     }
 
-    private Measurement? GetRequestMeasurement(ApiKey apiKey) => apiKey switch
+    private Measurement? GetRequestMeasurement(ApiKey apiKey)
     {
-        ApiKey.Fetch => Volatile.Read(ref _fetch),
-        ApiKey.OffsetCommit => Volatile.Read(ref _commit),
-        _ => null
-    };
+        return apiKey switch
+        {
+            ApiKey.Fetch => Volatile.Read(ref _fetch),
+            ApiKey.OffsetCommit => Volatile.Read(ref _commit),
+            _ => null
+        };
+    }
 
-    internal QueueTimeBatch BeginQueueTimeBatch() => new(this);
+    internal QueueTimeBatch BeginQueueTimeBatch()
+    {
+        return new(this);
+    }
 
     /// <summary>Accumulates request-local samples; abandoned builds publish nothing.</summary>
     internal struct QueueTimeBatch
@@ -158,7 +167,10 @@ internal sealed class StandardClientTelemetryMetrics
         }
     }
 
-    internal long RebalanceStarted() => Volatile.Read(ref _rebalance) is null ? -1 : _clock();
+    internal long RebalanceStarted()
+    {
+        return Volatile.Read(ref _rebalance) is null ? -1 : _clock();
+    }
 
     internal void RebalanceCompleted(long started)
     {
@@ -288,11 +300,16 @@ internal sealed class StandardClientTelemetryMetrics
         }
     }
 
-    private double Milliseconds(long ticks) => ticks * (1000d / _frequency);
+    private double Milliseconds(long ticks)
+    {
+        return ticks * (1000d / _frequency);
+    }
 
     private static void Add(List<ClientTelemetryMetric> metrics, string name, double value, ClientTelemetryMetricUnit unit,
         ClientTelemetryMetricKind kind = ClientTelemetryMetricKind.Gauge)
-        => metrics.Add(new ClientTelemetryMetric(name, kind, value, []) { UnitCode = unit });
+    {
+        metrics.Add(new ClientTelemetryMetric(name, kind, value, []) { UnitCode = unit });
+    }
 
     private static bool Requested(string name, IReadOnlyList<string> prefixes)
     {
@@ -315,7 +332,9 @@ internal sealed class StandardClientTelemetryMetrics
         private long _snapshotCount, _snapshotTotal, _snapshotMax;
 
         internal void Record(long ticks)
-            => Record(1, ticks, ticks);
+        {
+            Record(1, ticks, ticks);
+        }
 
         internal void Record(long count, long total, long max)
         {

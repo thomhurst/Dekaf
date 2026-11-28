@@ -84,11 +84,13 @@ internal static class ConnectionHelper
     // code-less exception was not retriable anywhere.
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalidResponseFrameSize(int frameSize, int maxFrameSize) =>
+    private static void ThrowInvalidResponseFrameSize(int frameSize, int maxFrameSize)
+    {
         throw new KafkaException(
             ErrorCode.NetworkException,
             $"Invalid response frame size {frameSize}. Expected between {MinimumResponseFrameSize} and {maxFrameSize} bytes.",
             isRetriable: true);
+    }
 }
 
 /// <summary>
@@ -235,7 +237,10 @@ public sealed partial class KafkaConnection :
 
     int IIdleTrackedKafkaConnection.PendingRequestCount => GetPendingRequestCount();
 
-    void IIdleTrackedKafkaConnection.Touch() => Touch();
+    void IIdleTrackedKafkaConnection.Touch()
+    {
+        Touch();
+    }
 
     long IKafkaConnectionStatusSource.LastSuccessfulRequestTimestampMs =>
         Volatile.Read(ref _lastSuccessfulRequestTimestampMs);
@@ -247,14 +252,25 @@ public sealed partial class KafkaConnection :
 
     int IRetirableKafkaConnection.ActiveOperationCount => Volatile.Read(ref _activeOperationCount);
 
-    bool IRetirableKafkaConnection.TryAcquireLease() => TryAcquireLease();
+    bool IRetirableKafkaConnection.TryAcquireLease()
+    {
+        return TryAcquireLease();
+    }
 
-    void IRetirableKafkaConnection.ReleaseLease() => ReleaseLease();
+    void IRetirableKafkaConnection.ReleaseLease()
+    {
+        ReleaseLease();
+    }
 
     void IRetirableKafkaConnection.BeginRetirement()
-        => Interlocked.CompareExchange(ref _retirementState, 1, 0);
+    {
+        Interlocked.CompareExchange(ref _retirementState, 1, 0);
+    }
 
-    void IRetirableKafkaConnection.CompleteRetirement() => Volatile.Write(ref _retirementState, 2);
+    void IRetirableKafkaConnection.CompleteRetirement()
+    {
+        Volatile.Write(ref _retirementState, 2);
+    }
 
     /// <summary>
     /// Gets the current SASL session state, if SASL authentication was performed.
@@ -419,10 +435,14 @@ public sealed partial class KafkaConnection :
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PendingRequestShard GetPendingRequestShard(int correlationId)
-        => _pendingRequestShards[(int)((uint)correlationId % (uint)_pendingRequestShards.Length)];
+    {
+        return _pendingRequestShards[(int)((uint)correlationId % (uint)_pendingRequestShards.Length)];
+    }
 
     public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-        => ConnectAsync(_options.ConnectionTimeout, cancellationToken);
+    {
+        return ConnectAsync(_options.ConnectionTimeout, cancellationToken);
+    }
 
     internal async ValueTask ConnectAsync(TimeSpan connectionTimeout, CancellationToken cancellationToken)
     {
@@ -689,7 +709,9 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendAsyncCore<TRequest, TResponse>(request, apiVersion, requireReady: true, cancellationToken);
+    {
+        return SendAsyncCore<TRequest, TResponse>(request, apiVersion, requireReady: true, cancellationToken);
+    }
 
     internal ValueTask<TResponse> SendWithTelemetryAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -698,10 +720,12 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => _telemetryMetricCollector is null
+    {
+        return _telemetryMetricCollector is null
             ? SendAsyncCore<TRequest, TResponse, TelemetryObservation>(request, apiVersion,
                 requireReady: true, new TelemetryObservation(collector), cancellationToken)
             : SendAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+    }
 
     internal ValueTask<TResponse> SendWithTelemetryAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -710,12 +734,14 @@ public sealed partial class KafkaConnection :
         Action requestWriteStarted, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => _telemetryMetricCollector is null
+    {
+        return _telemetryMetricCollector is null
             ? SendAsyncCore<TRequest, TResponse, TelemetryWriteObservation>(request, apiVersion,
                 requireReady: true, new TelemetryWriteObservation(
                     TelemetryWriteObservationState.Rent(collector, requestWriteStarted)), cancellationToken)
             : ((IKafkaRequestWriteObserverConnection)this).SendWithWriteObservationAsync<TRequest, TResponse>(
                 request, apiVersion, requestWriteStarted, cancellationToken);
+    }
 
     /// <summary>
     /// Sends a request whose write stays bounded by <paramref name="cancellationToken"/> until the
@@ -730,8 +756,10 @@ public sealed partial class KafkaConnection :
         KafkaRequestWriteContext context, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendAsyncCore<TRequest, TResponse, ResponseCancellationAfterWriteObservation>(request, apiVersion,
+    {
+        return SendAsyncCore<TRequest, TResponse, ResponseCancellationAfterWriteObservation>(request, apiVersion,
             requireReady: true, new ResponseCancellationAfterWriteObservation(collector, context), cancellationToken);
+    }
 
     internal ValueTask<PipelinedResponse<TResponse>> SendPipelinedWithTelemetryAfterWriteAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -740,16 +768,20 @@ public sealed partial class KafkaConnection :
         Action requestWriteStarted, CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => _telemetryMetricCollector is null
+    {
+        return _telemetryMetricCollector is null
             ? SendPipelinedAfterWriteCoreAsync<TRequest, TResponse, TelemetryWriteObservation>(request,
                 apiVersion, callerOwnsTimeout: false, new TelemetryWriteObservation(
                     TelemetryWriteObservationState.Rent(collector, requestWriteStarted)), cancellationToken)
             : ((IKafkaRequestWriteObserverConnection)this).SendPipelinedWithWriteObservationAfterWriteAsync<TRequest, TResponse>(
                 request, apiVersion, requestWriteStarted, cancellationToken);
+    }
 
     internal ClientTelemetryMetricCollector? GetTelemetryMetricCollector<TRequest>(
         TRequest request, ClientTelemetryMetricCollector? supplied = null)
-        => _telemetryMetricCollector ?? supplied ?? (request as IClientTelemetrySource)?.TelemetryMetricCollector;
+    {
+        return _telemetryMetricCollector ?? supplied ?? (request as IClientTelemetrySource)?.TelemetryMetricCollector;
+    }
 
     private void RecordClientTelemetry<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -779,28 +811,34 @@ public sealed partial class KafkaConnection :
         short apiVersion,
         Action requestWriteStarted,
         CancellationToken cancellationToken)
-        => SendAsyncCore<TRequest, TResponse>(
+    {
+        return SendAsyncCore<TRequest, TResponse>(
             request,
             apiVersion,
             requireReady: true,
             cancellationToken,
             requestWriteStarted);
+    }
 
     ValueTask<TResponse> IKafkaRequestAfterWriteCancellationConnection.SendWithResponseCancellationAfterWriteAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
         TRequest request, short apiVersion, KafkaRequestWriteContext context,
         CancellationToken cancellationToken)
-        => SendWithResponseCancellationAfterWriteAsync<TRequest, TResponse>(request, apiVersion,
+    {
+        return SendWithResponseCancellationAfterWriteAsync<TRequest, TResponse>(request, apiVersion,
             collector: null, context, cancellationToken);
+    }
 
     ValueTask<TResponse> IKafkaRequestCancellationConnection.SendWithResponseCancellationAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
         TRequest request, short apiVersion, KafkaRequestWriteContext context,
         CancellationToken cancellationToken)
-        => SendAsyncCore<TRequest, TResponse, CancellationObservation>(request, apiVersion,
+    {
+        return SendAsyncCore<TRequest, TResponse, CancellationObservation>(request, apiVersion,
             requireReady: true, new CancellationObservation(context), cancellationToken);
+    }
 
     private ValueTask<TResponse> SendAsyncCore<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -812,8 +850,10 @@ public sealed partial class KafkaConnection :
         Action? requestWriteStarted = null)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendAsyncCore<TRequest, TResponse, WriteObservation>(request, apiVersion,
+    {
+        return SendAsyncCore<TRequest, TResponse, WriteObservation>(request, apiVersion,
             requireReady, new WriteObservation(requestWriteStarted), cancellationToken);
+    }
 
     // Each observation struct contains one reference, preserving the ordinary async state's
     // existing callback slot. Constrained calls avoid boxing; shared control callbacks use pooled state.
@@ -844,8 +884,14 @@ public sealed partial class KafkaConnection :
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => null;
         public bool IsReauthentication => false;
         public Action? WriteStartedCallback => callback;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => cancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => AfterWriteStarts(cancellationToken);
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return cancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return AfterWriteStarts(cancellationToken);
+        }
     }
 
     private readonly struct CancellationObservation(KafkaRequestWriteContext context) : IRequestObservation
@@ -856,8 +902,14 @@ public sealed partial class KafkaConnection :
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => null;
         public bool IsReauthentication => false;
         public Action? WriteStartedCallback => context.WriteStartedCallback;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => context.ResponseCancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => AfterWriteStarts(cancellationToken);
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return context.ResponseCancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return AfterWriteStarts(cancellationToken);
+        }
     }
 
     // Control-path only (a consumer's close leave), so it carries two references. Unlike
@@ -872,8 +924,14 @@ public sealed partial class KafkaConnection :
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => collector;
         public bool IsReauthentication => false;
         public Action? WriteStartedCallback => context.WriteStartedCallback;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => context.ResponseCancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => cancellationToken;
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return context.ResponseCancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return cancellationToken;
+        }
     }
 
     private readonly struct ReauthenticationObservation(Action? callback) : IRequestObservation
@@ -884,8 +942,14 @@ public sealed partial class KafkaConnection :
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => null;
         public bool IsReauthentication => true;
         public Action? WriteStartedCallback => callback;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => cancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => AfterWriteStarts(cancellationToken);
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return cancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return AfterWriteStarts(cancellationToken);
+        }
     }
 
     private readonly struct TelemetryObservation(ClientTelemetryMetricCollector collector) : IRequestObservation
@@ -896,18 +960,33 @@ public sealed partial class KafkaConnection :
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => collector;
         public bool IsReauthentication => false;
         public Action? WriteStartedCallback => null;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => cancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => AfterWriteStarts(cancellationToken);
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return cancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return AfterWriteStarts(cancellationToken);
+        }
     }
 
     private readonly struct TelemetryWriteObservation(TelemetryWriteObservationState state) : IRequestObservation
     {
-        public void Release() => state.Return();
+        public void Release()
+        {
+            state.Return();
+        }
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => state.Collector;
         public bool IsReauthentication => false;
         public Action? WriteStartedCallback => state.Callback;
-        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken) => cancellationToken;
-        public CancellationToken WhileWriting(CancellationToken cancellationToken) => AfterWriteStarts(cancellationToken);
+        public CancellationToken AfterWriteStarts(CancellationToken cancellationToken)
+        {
+            return cancellationToken;
+        }
+        public CancellationToken WhileWriting(CancellationToken cancellationToken)
+        {
+            return AfterWriteStarts(cancellationToken);
+        }
     }
 
     [RuntimeAsyncMethodGeneration(false)]
@@ -1208,7 +1287,9 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendFireAndForgetCoreAsync<TRequest, TResponse>(request, apiVersion, callerOwnsTimeout: false, cancellationToken);
+    {
+        return SendFireAndForgetCoreAsync<TRequest, TResponse>(request, apiVersion, callerOwnsTimeout: false, cancellationToken);
+    }
 
     /// <summary>
     /// Fire-and-forget overload that skips the per-write CancellationTokenSource rent and
@@ -1229,7 +1310,9 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendFireAndForgetCoreAsync<TRequest, TResponse>(request, apiVersion, callerOwnsTimeout: true, cancellationToken);
+    {
+        return SendFireAndForgetCoreAsync<TRequest, TResponse>(request, apiVersion, callerOwnsTimeout: true, cancellationToken);
+    }
 
     private async ValueTask SendFireAndForgetCoreAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -1303,11 +1386,13 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendPipelinedCoreAsync<TRequest, TResponse>(
+    {
+        return SendPipelinedCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout: false,
             cancellationToken);
+    }
 
     /// <summary>
     /// Pipelined overload that skips the per-write CancellationTokenSource rent and
@@ -1328,11 +1413,13 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken = default)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendPipelinedCoreAsync<TRequest, TResponse>(
+    {
+        return SendPipelinedCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout: true,
             cancellationToken);
+    }
 
     ValueTask<PipelinedResponse<TResponse>> IKafkaPipelinedWriteCompletionConnection.SendPipelinedAfterWriteAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -1340,11 +1427,13 @@ public sealed partial class KafkaConnection :
         TRequest request,
         short apiVersion,
         CancellationToken cancellationToken)
-        => SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
+    {
+        return SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout: false,
             cancellationToken);
+    }
 
     ValueTask<PipelinedResponse<TResponse>>
         IKafkaRequestWriteObserverConnection.SendPipelinedWithWriteObservationAfterWriteAsync<
@@ -1354,12 +1443,14 @@ public sealed partial class KafkaConnection :
             short apiVersion,
             Action requestWriteStarted,
             CancellationToken cancellationToken)
-        => SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
+    {
+        return SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout: false,
             cancellationToken,
             requestWriteStarted);
+    }
 
     ValueTask<PipelinedResponse<TResponse>>
         IKafkaPipelinedWriteCompletionConnection.SendPipelinedWithCallerTimeoutAfterWriteAsync<
@@ -1368,11 +1459,13 @@ public sealed partial class KafkaConnection :
             TRequest request,
             short apiVersion,
             CancellationToken cancellationToken)
-        => SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
+    {
+        return SendPipelinedAfterWriteCoreAsync<TRequest, TResponse>(
             request,
             apiVersion,
             callerOwnsTimeout: true,
             cancellationToken);
+    }
 
     [RuntimeAsyncMethodGeneration(false)]
     private async Task<TResponse> SendPipelinedCoreAsync<
@@ -1401,8 +1494,10 @@ public sealed partial class KafkaConnection :
         CancellationToken cancellationToken, Action? requestWriteStarted = null)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => SendPipelinedAfterWriteCoreAsync<TRequest, TResponse, WriteObservation>(request,
+    {
+        return SendPipelinedAfterWriteCoreAsync<TRequest, TResponse, WriteObservation>(request,
             apiVersion, callerOwnsTimeout, new WriteObservation(requestWriteStarted), cancellationToken);
+    }
 
     private async ValueTask<PipelinedResponse<TResponse>> SendPipelinedAfterWriteCoreAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -1554,7 +1649,9 @@ public sealed partial class KafkaConnection :
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>()
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => PooledPipelinedResponse<TRequest, TResponse>.ApproximatePoolCount;
+    {
+        return PooledPipelinedResponse<TRequest, TResponse>.ApproximatePoolCount;
+    }
 
     internal static Action? PipelinedResponseBeforePublishTestHook;
     internal static Action? PendingRequestDrainStartedTestHook;
@@ -1903,14 +2000,20 @@ public sealed partial class KafkaConnection :
             }
         }
 
-        private static int PackReturnState(int generation, int readiness) =>
-            unchecked(generation << ReturnGenerationShift) | readiness;
+        private static int PackReturnState(int generation, int readiness)
+        {
+            return unchecked(generation << ReturnGenerationShift) | readiness;
+        }
 
-        private static int GetReturnGeneration(int state) =>
-            (int)((uint)state >> ReturnGenerationShift);
+        private static int GetReturnGeneration(int state)
+        {
+            return (int)((uint)state >> ReturnGenerationShift);
+        }
 
-        private static int GetReturnReadiness(int state) =>
-            state & ReturnReadinessMask;
+        private static int GetReturnReadiness(int state)
+        {
+            return state & ReturnReadinessMask;
+        }
 
         private void ReturnToPool()
         {
@@ -1958,10 +2061,14 @@ public sealed partial class KafkaConnection :
             }
 
             public bool TryReset(PooledPipelinedResponse<TRequest, TResponse> operation)
-                => operation.TryResetForPooling();
+            {
+                return operation.TryResetForPooling();
+            }
 
             public void Destroy(PooledPipelinedResponse<TRequest, TResponse> operation)
-                => Interlocked.Decrement(ref s_poolCount);
+            {
+                Interlocked.Decrement(ref s_poolCount);
+            }
         }
 
         TResponse IValueTaskSource<TResponse>.GetResult(short token)
@@ -1995,7 +2102,9 @@ public sealed partial class KafkaConnection :
             object? state,
             short token,
             ValueTaskSourceOnCompletedFlags flags)
-            => _core.OnCompleted(continuation, state, token, flags);
+        {
+            _core.OnCompleted(continuation, state, token, flags);
+        }
     }
 
     /// <summary>
@@ -2207,8 +2316,10 @@ public sealed partial class KafkaConnection :
         }
     }
 
-    private TimeoutException CreateResponseTimeoutException(ApiKey apiKey, int correlationId) =>
-        new($"Request {apiKey} (correlation {correlationId}) timed out after {_options.RequestTimeout.TotalSeconds}s waiting for response from {_host}:{_port}");
+    private TimeoutException CreateResponseTimeoutException(ApiKey apiKey, int correlationId)
+    {
+        return new($"Request {apiKey} (correlation {correlationId}) timed out after {_options.RequestTimeout.TotalSeconds}s waiting for response from {_host}:{_port}");
+    }
 
     /// <summary>
     /// Serializes a request (size prefix + header + body) directly into a pooled buffer,
@@ -2291,9 +2402,11 @@ public sealed partial class KafkaConnection :
         Action? requestWriteStarted = null)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
-        => PreSerializeAndWriteCoreAsync<TRequest, TResponse, WriteObservation>(request,
+    {
+        return PreSerializeAndWriteCoreAsync<TRequest, TResponse, WriteObservation>(request,
             correlationId, apiVersion, headerVersion, callerOwnsTimeout,
             new WriteObservation(requestWriteStarted), cancellationToken);
+    }
 
     private async ValueTask PreSerializeAndWriteCoreAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -2670,24 +2783,28 @@ public sealed partial class KafkaConnection :
         int correlationId,
         bool callerOwnsTimeout,
         CancellationToken cancellationToken)
-        => AwaitFrameWriteCoreAsync(
+    {
+        return AwaitFrameWriteCoreAsync(
             writeTask,
             correlationId,
             callerOwnsTimeout,
             payloadIsBorrowed: false,
             cancellationToken);
+    }
 
     private ValueTask AwaitBorrowedFrameWriteAsync(
         Task writeTask,
         int correlationId,
         bool callerOwnsTimeout,
         CancellationToken cancellationToken)
-        => AwaitFrameWriteCoreAsync(
+    {
+        return AwaitFrameWriteCoreAsync(
             writeTask,
             correlationId,
             callerOwnsTimeout,
             payloadIsBorrowed: true,
             cancellationToken);
+    }
 
     private async ValueTask AwaitFrameWriteCoreAsync(
         Task writeTask,
@@ -2791,7 +2908,9 @@ public sealed partial class KafkaConnection :
     }
 
     private void AbandonFrameWrite(Task writeTask, int correlationId)
-        => _ = ObserveAbandonedFrameWriteAsync(writeTask, correlationId);
+    {
+        _ = ObserveAbandonedFrameWriteAsync(writeTask, correlationId);
+    }
 
     private async Task ObserveAbandonedFrameWriteAsync(Task writeTask, int correlationId)
     {
@@ -2828,7 +2947,9 @@ public sealed partial class KafkaConnection :
     }
 
     private static Task WaitForAbandonedWriteAsync(Task writeTask, TimeSpan timeout)
-        => writeTask.WaitAsync(timeout);
+    {
+        return writeTask.WaitAsync(timeout);
+    }
 
     /// <summary>
     /// Marks the connection unusable after a frame write faulted or stayed stuck past its grace
@@ -3066,8 +3187,10 @@ public sealed partial class KafkaConnection :
     // request may or may not have been processed, and the same request on a new connection
     // (or another broker) can succeed. Without an error code the exception was not retriable,
     // so a control-plane request in flight when a broker went away failed on its first attempt.
-    private static KafkaException CreateConnectionClosedException() =>
-        new(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true);
+    private static KafkaException CreateConnectionClosedException()
+    {
+        return new(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true);
+    }
 
     private void DispatchResponse(
         int correlationId,
@@ -3390,7 +3513,10 @@ public sealed partial class KafkaConnection :
         return removed;
     }
 
-    private int GetPendingRequestCount() => Volatile.Read(ref _pendingRequestCount);
+    private int GetPendingRequestCount()
+    {
+        return Volatile.Read(ref _pendingRequestCount);
+    }
 
     private Task WaitForPendingRequestsDrainedAsync()
     {
@@ -3455,7 +3581,10 @@ public sealed partial class KafkaConnection :
         }
     }
 
-    private bool HasPendingRequests() => Volatile.Read(ref _pendingRequestCount) != 0;
+    private bool HasPendingRequests()
+    {
+        return Volatile.Read(ref _pendingRequestCount) != 0;
+    }
 
     private bool TryAcquireLease()
     {
@@ -3500,7 +3629,10 @@ public sealed partial class KafkaConnection :
 
     private readonly struct TrackedOperation(KafkaConnection connection) : IDisposable
     {
-        public void Dispose() => connection.EndTrackedOperation();
+        public void Dispose()
+        {
+            connection.EndTrackedOperation();
+        }
     }
 
     /// <summary>
@@ -3671,14 +3803,24 @@ public sealed partial class KafkaConnection :
     }
 
     private bool ConsumeReceiveTimeoutExpired()
-        => Interlocked.Exchange(ref _receiveTimeoutExpired, 0) != 0;
+    {
+        return Interlocked.Exchange(ref _receiveTimeoutExpired, 0) != 0;
+    }
 
     private long GetReceiveTimeoutDeadlineTimestamp()
-        => Stopwatch.GetTimestamp() + _receiveTimeoutStopwatchTicks;
+    {
+        return Stopwatch.GetTimestamp() + _receiveTimeoutStopwatchTicks;
+    }
 
-    private void Touch() => Touch(Dekaf.MonotonicClock.GetMilliseconds());
+    private void Touch()
+    {
+        Touch(Dekaf.MonotonicClock.GetMilliseconds());
+    }
 
-    private void Touch(long timestampMs) => Volatile.Write(ref _lastUsedTimestampMs, timestampMs);
+    private void Touch(long timestampMs)
+    {
+        Volatile.Write(ref _lastUsedTimestampMs, timestampMs);
+    }
 
     private void TouchSuccessful()
     {
@@ -4434,30 +4576,33 @@ public sealed partial class KafkaConnection :
         return CreateSaslAuthenticator(credentials.Username, credentials.Password);
     }
 
-    private ISaslAuthenticator CreateSaslAuthenticator(string? username, string? password) => _options.SaslMechanism switch
+    private ISaslAuthenticator CreateSaslAuthenticator(string? username, string? password)
     {
-        SaslMechanism.Plain => new PlainAuthenticator(
-            username ?? throw new InvalidOperationException("SASL username not configured"),
-            password ?? throw new InvalidOperationException("SASL password not configured")),
-        SaslMechanism.ScramSha256 => new ScramAuthenticator(
-            SaslMechanism.ScramSha256,
-            username ?? throw new InvalidOperationException("SASL username not configured"),
-            password ?? throw new InvalidOperationException("SASL password not configured"),
-            _options.SaslScramTokenAuth,
-            _options.SaslScramMaxIterations),
-        SaslMechanism.ScramSha512 => new ScramAuthenticator(
-            SaslMechanism.ScramSha512,
-            username ?? throw new InvalidOperationException("SASL username not configured"),
-            password ?? throw new InvalidOperationException("SASL password not configured"),
-            _options.SaslScramTokenAuth,
-            _options.SaslScramMaxIterations),
-        SaslMechanism.Gssapi => new GssapiAuthenticator(
-            _options.GssapiConfig ?? throw new InvalidOperationException("GSSAPI configuration not provided"),
-            _resolvedTargetHost ?? _host),
-        SaslMechanism.OAuthBearer => CreateOAuthBearerAuthenticator(),
-        SaslMechanism.AwsMskIam => new AwsMskIamAuthenticator(_options.AwsMskIamConfig, _host),
-        _ => throw new InvalidOperationException($"Unsupported SASL mechanism: {_options.SaslMechanism}")
-    };
+        return _options.SaslMechanism switch
+        {
+            SaslMechanism.Plain => new PlainAuthenticator(
+                username ?? throw new InvalidOperationException("SASL username not configured"),
+                password ?? throw new InvalidOperationException("SASL password not configured")),
+            SaslMechanism.ScramSha256 => new ScramAuthenticator(
+                SaslMechanism.ScramSha256,
+                username ?? throw new InvalidOperationException("SASL username not configured"),
+                password ?? throw new InvalidOperationException("SASL password not configured"),
+                _options.SaslScramTokenAuth,
+                _options.SaslScramMaxIterations),
+            SaslMechanism.ScramSha512 => new ScramAuthenticator(
+                SaslMechanism.ScramSha512,
+                username ?? throw new InvalidOperationException("SASL username not configured"),
+                password ?? throw new InvalidOperationException("SASL password not configured"),
+                _options.SaslScramTokenAuth,
+                _options.SaslScramMaxIterations),
+            SaslMechanism.Gssapi => new GssapiAuthenticator(
+                _options.GssapiConfig ?? throw new InvalidOperationException("GSSAPI configuration not provided"),
+                _resolvedTargetHost ?? _host),
+            SaslMechanism.OAuthBearer => CreateOAuthBearerAuthenticator(),
+            SaslMechanism.AwsMskIam => new AwsMskIamAuthenticator(_options.AwsMskIamConfig, _host),
+            _ => throw new InvalidOperationException($"Unsupported SASL mechanism: {_options.SaslMechanism}")
+        };
+    }
 
     /// <summary>
     /// Schedules re-authentication based on the broker-reported session lifetime.
@@ -5049,16 +5194,24 @@ public sealed partial class KafkaConnection :
             }
         }
 
-        public int GetResult(short token) => _core.GetResult(token);
+        public int GetResult(short token)
+        {
+            return _core.GetResult(token);
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => _core.GetStatus(token);
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _core.GetStatus(token);
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
             ValueTaskSourceOnCompletedFlags flags)
-            => _core.OnCompleted(continuation, state, token, flags);
+        {
+            _core.OnCompleted(continuation, state, token, flags);
+        }
 
         public void Dispose()
         {
@@ -5068,7 +5221,9 @@ public sealed partial class KafkaConnection :
     }
 
     public ValueTask DisposeAsync()
-        => new(EnsureDisposeStarted());
+    {
+        return new(EnsureDisposeStarted());
+    }
 
     private Task EnsureDisposeStarted()
     {
@@ -5858,7 +6013,9 @@ internal sealed class ResponseBufferPool
     }
 
     internal static bool IsHighMemoryLoad(long memoryLoadBytes, long highMemoryLoadThresholdBytes)
-        => highMemoryLoadThresholdBytes > 0 && memoryLoadBytes >= highMemoryLoadThresholdBytes;
+    {
+        return highMemoryLoadThresholdBytes > 0 && memoryLoadBytes >= highMemoryLoadThresholdBytes;
+    }
 
     internal void UpdateNativeMemoryPressure(long memoryLoadBytes, long highMemoryLoadThresholdBytes)
     {
@@ -5919,9 +6076,15 @@ internal sealed class ResponseBufferPool
     {
         private readonly ConcurrentStack<IntPtr> _buffers = new();
 
-        internal bool TryRent(out IntPtr pointer) => _buffers.TryPop(out pointer);
+        internal bool TryRent(out IntPtr pointer)
+        {
+            return _buffers.TryPop(out pointer);
+        }
 
-        internal void Return(IntPtr pointer) => _buffers.Push(pointer);
+        internal void Return(IntPtr pointer)
+        {
+            _buffers.Push(pointer);
+        }
 
         internal int Trim()
         {
@@ -5983,7 +6146,10 @@ internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
     {
     }
 
-    internal void Return() => Dispose(disposing: true);
+    internal void Return()
+    {
+        Dispose(disposing: true);
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -6004,7 +6170,10 @@ internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
 
     private sealed class NativeResponseBufferPool() : ObjectPool<NativeResponseBuffer>(maxPoolSize: 256)
     {
-        protected override NativeResponseBuffer Create() => new();
+        protected override NativeResponseBuffer Create()
+        {
+            return new();
+        }
         protected override void Reset(NativeResponseBuffer item)
         {
         }
@@ -6228,7 +6397,10 @@ internal sealed class PooledResponseMemory : IPooledMemory
     private readonly struct MemoryPoolPolicy
         : Reservoir.IPooledObjectPolicy<PooledResponseMemory>, Reservoir.INonThrowingResetPolicy
     {
-        public PooledResponseMemory Create() => new();
+        public PooledResponseMemory Create()
+        {
+            return new();
+        }
 
         public void Destroy(PooledResponseMemory item)
         {
@@ -6310,8 +6482,10 @@ internal sealed class PendingRequestPool
             return true;
         }
 
-        public void Destroy(PooledPendingRequest request) =>
+        public void Destroy(PooledPendingRequest request)
+        {
             Interlocked.Decrement(ref owner._poolCount);
+        }
     }
 }
 
@@ -6386,7 +6560,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// Replaces any existing registration.
     /// </summary>
     public void RegisterCancellation(CancellationToken cancellationToken)
-        => RegisterCancellation(cancellationToken, cancellationToken);
+    {
+        RegisterCancellation(cancellationToken, cancellationToken);
+    }
 
     /// <summary>
     /// Registers a connection-owned timeout token that <paramref name="callerCancellationToken"/>
@@ -6440,20 +6616,24 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// Called by the receive loop for the admitted frame, or by a queued request's timeout.
     /// </summary>
     internal bool TryBeginAdmissionWait(short expectedVersion)
-        => Interlocked.CompareExchange(
+    {
+        return Interlocked.CompareExchange(
             ref _admissionState,
             CreateState(expectedVersion, AdmissionWaiting),
             CreateState(expectedVersion, AdmissionIdle)) == CreateState(expectedVersion, AdmissionIdle);
+    }
 
     /// <summary>
     /// Ends an admission wait. A timeout deferred during the wait stays consumed: the frame
     /// is admitted and its body is bounded by the connection receive timeout from here on.
     /// </summary>
     internal void EndAdmissionWait(short expectedVersion)
-        => Interlocked.CompareExchange(
+    {
+        Interlocked.CompareExchange(
             ref _admissionState,
             CreateState(expectedVersion, AdmissionIdle),
             CreateState(expectedVersion, AdmissionWaiting));
+    }
 
     private bool TryDeferTimeoutForAdmission()
     {
@@ -6488,12 +6668,17 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     }
 
     private void OnCallerCancelledDuringAdmission()
-        => TrySetCanceled(_callerCancellationToken);
+    {
+        TrySetCanceled(_callerCancellationToken);
+    }
 
     /// <summary>
     /// Gets a <see cref="ValueTask{T}"/> bound to this source.
     /// </summary>
-    public ValueTask<PooledResponseBuffer> AsValueTask() => new(this, _core.Version);
+    public ValueTask<PooledResponseBuffer> AsValueTask()
+    {
+        return new(this, _core.Version);
+    }
 
     /// <summary>
     /// Gets the current version token.
@@ -6516,22 +6701,28 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         return true;
     }
 
-    public IResponseMemoryReservation? TakeResponseMemoryReservation() =>
-        Interlocked.Exchange(ref _responseMemoryReservation, null);
+    public IResponseMemoryReservation? TakeResponseMemoryReservation()
+    {
+        return Interlocked.Exchange(ref _responseMemoryReservation, null);
+    }
 
     /// <summary>
     /// Attempts to complete the request with response data.
     /// Returns false if already completed (cancelled or failed).
     /// </summary>
     public bool TryComplete(PooledResponseBuffer pooledBuffer)
-        => TryComplete(_core.Version, pooledBuffer, reservation: null);
+    {
+        return TryComplete(_core.Version, pooledBuffer, reservation: null);
+    }
 
     /// <summary>
     /// Attempts to complete the request with response data for the captured version.
     /// Returns false if the request was already completed or reused.
     /// </summary>
     public bool TryComplete(short expectedVersion, PooledResponseBuffer pooledBuffer)
-        => TryComplete(expectedVersion, pooledBuffer, reservation: null);
+    {
+        return TryComplete(expectedVersion, pooledBuffer, reservation: null);
+    }
 
     internal bool TryComplete(
         short expectedVersion,
@@ -6586,7 +6777,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// Returns false if already completed.
     /// </summary>
     public bool TrySetException(Exception exception)
-        => TrySetException(_core.Version, exception);
+    {
+        return TrySetException(_core.Version, exception);
+    }
 
     /// <summary>
     /// Attempts to complete the captured request version with an exception.
@@ -6611,7 +6804,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// Returns false if already completed.
     /// </summary>
     public bool TrySetCanceled()
-        => TrySetCanceled(_cancellationToken);
+    {
+        return TrySetCanceled(_cancellationToken);
+    }
 
     /// <summary>
     /// Attempts to cancel the request with the token that triggered cancellation.
@@ -6642,7 +6837,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int CreateState(short version, int state)
-        => ((ushort)version << 16) | state;
+    {
+        return ((ushort)version << 16) | state;
+    }
 
     private PooledResponseBuffer ParseAndSliceResponse(PooledResponseBuffer pooledBuffer)
     {
