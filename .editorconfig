@@ -175,7 +175,6 @@ dotnet_diagnostic.IDE0044.severity = suggestion
 dotnet_diagnostic.IDE0053.severity = suggestion
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE0061.severity = suggestion
-dotnet_diagnostic.IDE0065.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
 dotnet_diagnostic.IDE2000.severity = suggestion
 dotnet_diagnostic.IDE2001.severity = suggestion
