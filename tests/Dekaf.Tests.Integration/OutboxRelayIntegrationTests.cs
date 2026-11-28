@@ -438,9 +438,15 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             get;
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request,
-            CancellationToken cancellationToken = default) => inner.AcquireBucketLeasesAsync(request, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.AcquireBucketLeasesAsync(request, cancellationToken);
+        }
         public ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => inner.RenewBucketLeasesAsync(request, buckets, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.RenewBucketLeasesAsync(request, buckets, cancellationToken);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
         {
@@ -448,7 +454,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             return inner.GetBucketsWithPendingAsync(buckets, cancellationToken);
         }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => inner.GetNextBatchAsync(bucket, maxCount, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetNextBatchAsync(bucket, maxCount, cancellationToken);
+        }
         public async ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> messages,
             CancellationToken cancellationToken = default)
         {
@@ -469,10 +478,18 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
         {
             get;
         } = Channel.CreateUnbounded<TimeSpan>();
-        public override long GetTimestamp() => 1;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+        public override long GetTimestamp()
+        {
+            return 1;
+        }
+        public override DateTimeOffset GetUtcNow()
+        {
+            return DateTimeOffset.UnixEpoch;
+        }
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-            => new FrozenTimer(this);
+        {
+            return new FrozenTimer(this);
+        }
 
         private sealed class FrozenTimer(FrozenPollingTimeProvider owner) : ITimer
         {
@@ -487,7 +504,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             public void Dispose()
             {
             }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
@@ -749,7 +769,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
     private sealed class HoldingPublisher(IOutboxPublisher inner, Task release) : IOutboxPublisher
     {
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => inner.InitializeAsync(cancellationToken);
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return inner.InitializeAsync(cancellationToken);
+        }
         public async ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
@@ -759,7 +782,10 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             return result;
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class ObservedRenewalStore(EfCoreOutboxStore<OutboxContext> inner)
@@ -784,13 +810,25 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
             get; private set;
         } = [];
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request,
-            CancellationToken cancellationToken = default) => inner.AcquireBucketLeasesAsync(request, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.AcquireBucketLeasesAsync(request, cancellationToken);
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => inner.GetBucketsWithPendingAsync(buckets, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetBucketsWithPendingAsync(buckets, cancellationToken);
+        }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => inner.GetNextBatchAsync(bucket, maxCount, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.GetNextBatchAsync(bucket, maxCount, cancellationToken);
+        }
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> publishedMessages,
-            CancellationToken cancellationToken = default) => inner.MarkPublishedAsync(bucket, publishedMessages, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return inner.MarkPublishedAsync(bucket, publishedMessages, cancellationToken);
+        }
 
         public async ValueTask<bool> RenewBucketLeasesAsync(OutboxLeaseRequest request, IReadOnlyList<int> buckets,
             CancellationToken cancellationToken = default)
@@ -847,11 +885,17 @@ public class OutboxRelayIntegrationTests(KafkaTestContainer kafka) : KafkaIntegr
 
     public sealed class OutboxContext(DbContextOptions<OutboxContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 
     private sealed class ContextFactory(DbContextOptions<OutboxContext> options) : IDbContextFactory<OutboxContext>
     {
-        public OutboxContext CreateDbContext() => new(options);
+        public OutboxContext CreateDbContext()
+        {
+            return new(options);
+        }
     }
 }

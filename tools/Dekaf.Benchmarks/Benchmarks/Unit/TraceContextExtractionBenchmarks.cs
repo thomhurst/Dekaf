@@ -21,19 +21,34 @@ public class TraceContextExtractionBenchmarks
     private readonly Header[] _invalid = [new("traceparent", "zz-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"u8.ToArray())];
 
     [Benchmark]
-    public ActivityContext? Valid() => TraceContextPropagator.ExtractTraceContext(_valid);
+    public ActivityContext? Valid()
+    {
+        return TraceContextPropagator.ExtractTraceContext(_valid);
+    }
 
     [Benchmark]
-    public ActivityContext? WithTracestate() => TraceContextPropagator.ExtractTraceContext(_withState);
+    public ActivityContext? WithTracestate()
+    {
+        return TraceContextPropagator.ExtractTraceContext(_withState);
+    }
 
     [Benchmark]
-    public ActivityContext? InvalidVersion() => TraceContextPropagator.ExtractTraceContext(_invalid);
+    public ActivityContext? InvalidVersion()
+    {
+        return TraceContextPropagator.ExtractTraceContext(_invalid);
+    }
 
     [Benchmark]
-    public ActivityContext? NoHeaders() => TraceContextPropagator.ExtractTraceContext(null);
+    public ActivityContext? NoHeaders()
+    {
+        return TraceContextPropagator.ExtractTraceContext(null);
+    }
 
     [Benchmark]
-    public ActivityContext? NoListenerGuard() => DekafDiagnostics.Source.HasListeners()
-        ? TraceContextPropagator.ExtractTraceContext(_valid)
-        : null;
+    public ActivityContext? NoListenerGuard()
+    {
+        return DekafDiagnostics.Source.HasListeners()
+            ? TraceContextPropagator.ExtractTraceContext(_valid)
+            : null;
+    }
 }

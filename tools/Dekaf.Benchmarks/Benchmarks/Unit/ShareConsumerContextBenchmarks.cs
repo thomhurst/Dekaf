@@ -33,11 +33,20 @@ public class ShareConsumerContextBenchmarks
     }
 
     [Benchmark]
-    public long ParseSynchronousBatch() => _parsing.ParseSynchronousBatch();
+    public long ParseSynchronousBatch()
+    {
+        return _parsing.ParseSynchronousBatch();
+    }
 
     [Benchmark]
-    public long ParseWarmPreparedBatch() => _parsing.ParseWarmPreparedBatch();
+    public long ParseWarmPreparedBatch()
+    {
+        return _parsing.ParseWarmPreparedBatch();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _parsing.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _parsing.Cleanup();
+    }
 }

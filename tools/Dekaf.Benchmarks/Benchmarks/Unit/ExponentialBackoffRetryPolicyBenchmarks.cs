@@ -22,16 +22,25 @@ public class ExponentialBackoffRetryPolicyBenchmarks
     }
 
     [GlobalSetup]
-    public void Setup() => _policy = Create(Jitter);
+    public void Setup()
+    {
+        _policy = Create(Jitter);
+    }
 
     [Benchmark]
-    public TimeSpan? NextDelay() => _policy.GetNextDelay(Attempt, _failure);
-
-    private static ExponentialBackoffRetryPolicy Create(bool jitter) => new()
+    public TimeSpan? NextDelay()
     {
-        BaseDelay = TimeSpan.FromSeconds(1),
-        MaxDelay = TimeSpan.FromSeconds(30),
-        MaxAttempts = int.MaxValue,
-        Jitter = jitter
-    };
+        return _policy.GetNextDelay(Attempt, _failure);
+    }
+
+    private static ExponentialBackoffRetryPolicy Create(bool jitter)
+    {
+        return new()
+        {
+            BaseDelay = TimeSpan.FromSeconds(1),
+            MaxDelay = TimeSpan.FromSeconds(30),
+            MaxAttempts = int.MaxValue,
+            Jitter = jitter
+        };
+    }
 }

@@ -322,13 +322,15 @@ public sealed class InMemoryConsumerOffsetResetTests
         await Assert.That(cluster.GetCommittedOffset("group", partition)).IsEqualTo(0L);
     }
 
-    private static InMemoryConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster, AutoOffsetReset policy) =>
-        new(cluster, new InMemoryConsumerOptions
+    private static InMemoryConsumer<string, string> CreateConsumer(InMemoryKafkaCluster cluster, AutoOffsetReset policy)
+    {
+        return new(cluster, new InMemoryConsumerOptions
         {
             GroupId = "group",
             AutoOffsetReset = policy,
             AutoOffsetResetDuration = policy == AutoOffsetReset.ByDuration ? TimeSpan.FromHours(1) : null
         });
+    }
 
     private static async Task ProduceAsync(InMemoryKafkaCluster cluster, DateTimeOffset timestamp)
     {

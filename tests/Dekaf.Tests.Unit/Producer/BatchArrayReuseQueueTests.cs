@@ -6,7 +6,9 @@ namespace Dekaf.Tests.Unit.Producer;
 public class BatchArrayReuseQueueTests
 {
     private static PooledValueTaskSource<RecordMetadata>[] CreateTestArray()
-        => ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(16);
+    {
+        return ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(16);
+    }
 
     [Test]
     public async Task Enqueue_BelowCapacity_ThenDequeue_ReturnsArray()

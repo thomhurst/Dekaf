@@ -26,40 +26,70 @@ public sealed class AdapterStringSerializer : ISerializer<string>
 
 public sealed class NoopProducerAdapter : IKafkaProducer<string, string>
 {
-    public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => default;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        return default;
+    }
 
     public ValueTask<RecordMetadata> ProduceAsync(
         ProducerMessage<string, string> message,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
     public ValueTask<RecordMetadata> ProduceAsync(
         string topic,
         string? key,
         string value,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
-    public ValueTask FireAsync(ProducerMessage<string, string> message) => throw new NotSupportedException();
+    public ValueTask FireAsync(ProducerMessage<string, string> message)
+    {
+        throw new NotSupportedException();
+    }
 
-    public ValueTask FireAsync(string topic, string? key, string value) => throw new NotSupportedException();
+    public ValueTask FireAsync(string topic, string? key, string value)
+    {
+        throw new NotSupportedException();
+    }
 
     public ValueTask FireAsync(
         ProducerMessage<string, string> message,
-        Action<RecordMetadata, Exception?> deliveryHandler) => throw new NotSupportedException();
+        Action<RecordMetadata, Exception?> deliveryHandler)
+    {
+        throw new NotSupportedException();
+    }
 
     public Task<RecordMetadata[]> ProduceAllAsync(
         IEnumerable<ProducerMessage<string, string>> messages,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
     public Task<RecordMetadata[]> ProduceAllAsync(
         string topic,
         IEnumerable<(string? Key, string Value)> messages,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
-    public ValueTask FlushAsync(CancellationToken cancellationToken = default) => default;
+    public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+    {
+        return default;
+    }
 
     public ValueTask PurgeAsync(
         PurgeOptions options,
-        CancellationToken cancellationToken = default) => default;
+        CancellationToken cancellationToken = default)
+    {
+        return default;
+    }
 
     public void RegisterMetricForSubscription(ApplicationTelemetryMetric metric)
     {
@@ -69,21 +99,38 @@ public sealed class NoopProducerAdapter : IKafkaProducer<string, string>
     {
     }
 
-    public ITransaction<string, string> BeginTransaction() => throw new NotSupportedException();
-
-    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default) =>
+    public ITransaction<string, string> BeginTransaction()
+    {
         throw new NotSupportedException();
+    }
+
+    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
     public ValueTask InitTransactionsAsync(
         bool keepPreparedTransaction,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
     public ValueTask CompletePreparedTransactionAsync(
         PreparedTransactionState preparedState,
         bool committed,
-        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException();
+    }
 
-    public ITopicProducer<string, string> ForTopic(string topic) => throw new NotSupportedException();
+    public ITopicProducer<string, string> ForTopic(string topic)
+    {
+        throw new NotSupportedException();
+    }
 
-    public ValueTask DisposeAsync() => default;
+    public ValueTask DisposeAsync()
+    {
+        return default;
+    }
 }

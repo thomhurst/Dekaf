@@ -288,8 +288,10 @@ public sealed class AdminClientDetailedClientQuotaTests
         await Assert.ThrowsAsync<NotSupportedException>(() => unsupported.AlterClientQuotasDetailedAsync([]).AsTask());
     }
 
-    private static ClientQuotaAlteration[] Alterations() =>
-        [ClientQuotaAlteration.Set(Default, "consumer_byte_rate", 1024), ClientQuotaAlteration.Remove(Named, "producer_byte_rate")];
+    private static ClientQuotaAlteration[] Alterations()
+    {
+        return [ClientQuotaAlteration.Set(Default, "consumer_byte_rate", 1024), ClientQuotaAlteration.Remove(Named, "producer_byte_rate")];
+    }
 
     private static (AdminClient, IKafkaConnection) CreateAdmin(bool initializeMetadata = true, bool knownController = true)
     {
@@ -330,10 +332,14 @@ public sealed class AdminClientDetailedClientQuotaTests
         }, pool, manager), connection);
     }
 
-    private static AlterClientQuotasResponseEntry Entry(AlterClientQuotasRequestEntry entry, ErrorCode code = ErrorCode.None, string? message = null) =>
-        new() { Entity = entry.Entity, ErrorCode = code, ErrorMessage = message };
+    private static AlterClientQuotasResponseEntry Entry(AlterClientQuotasRequestEntry entry, ErrorCode code = ErrorCode.None, string? message = null)
+    {
+        return new() { Entity = entry.Entity, ErrorCode = code, ErrorMessage = message };
+    }
 
-    private static void Setup(IKafkaConnection connection, Func<AlterClientQuotasRequest, AlterClientQuotasResponse> response) =>
+    private static void Setup(IKafkaConnection connection, Func<AlterClientQuotasRequest, AlterClientQuotasResponse> response)
+    {
         connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(Arg.Any<AlterClientQuotasRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(response(call.Arg<AlterClientQuotasRequest>())));
+    }
 }

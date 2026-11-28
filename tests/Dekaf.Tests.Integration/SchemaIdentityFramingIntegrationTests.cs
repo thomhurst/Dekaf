@@ -342,10 +342,13 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         Assert.Fail("No Avro POCO share-consumer record was consumed.");
     }
 
-    private SchemaRegistryClient CreateRegistryClient() => new(new SchemaRegistryConfig
+    private SchemaRegistryClient CreateRegistryClient()
     {
-        Url = testInfra.RegistryUrl
-    });
+        return new(new SchemaRegistryConfig
+        {
+            Url = testInfra.RegistryUrl
+        });
+    }
 
     private sealed class RecordHeaderDeserializerDecorator<T>(IDeserializer<T> inner) :
         IDeserializer<T>,
@@ -359,8 +362,10 @@ public sealed class SchemaIdentityFramingIntegrationTests(
             inner is IAsyncDeserializerPreparer<T>
             && inner is not IAsyncDeserializerPreparationRequirement { RequiresPreparation: false };
 
-        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            inner.Deserialize(data, context);
+        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return inner.Deserialize(data, context);
+        }
 
         bool IAsyncDeserializerPreparer<T>.TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -379,10 +384,12 @@ public sealed class SchemaIdentityFramingIntegrationTests(
         ValueTask IAsyncDeserializerPreparer<T>.PrepareAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken) =>
-            inner is IAsyncDeserializerPreparer<T> preparer
+            CancellationToken cancellationToken)
+        {
+            return inner is IAsyncDeserializerPreparer<T> preparer
                 ? preparer.PrepareAsync(data, context, cancellationToken)
                 : default;
+        }
     }
 
     private static async Task PrimeShareConsumerAsync<TKey, TValue>(
@@ -463,8 +470,10 @@ internal sealed class TopicComponentAsyncSubjectNameStrategy : IAsyncSubjectName
         string topic,
         string? recordType,
         bool isKey,
-        CancellationToken cancellationToken = default) =>
-        new($"{topic}-{(isKey ? "key" : "value")}");
+        CancellationToken cancellationToken = default)
+    {
+        return new($"{topic}-{(isKey ? "key" : "value")}");
+    }
 }
 
 internal sealed class PassThroughSchemaRegistryRuleExecutor : ISchemaRegistryRuleExecutor
@@ -476,9 +485,15 @@ internal sealed class PassThroughSchemaRegistryRuleExecutor : ISchemaRegistryRul
 
     public ReadOnlyMemory<byte> TransformSerializedPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleContext context) => payload;
+        SchemaRegistryRuleContext context)
+    {
+        return payload;
+    }
 
     public ReadOnlyMemory<byte> TransformDeserializedPayload(
         ReadOnlyMemory<byte> payload,
-        SchemaRegistryRuleContext context) => payload;
+        SchemaRegistryRuleContext context)
+    {
+        return payload;
+    }
 }

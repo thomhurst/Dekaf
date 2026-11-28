@@ -11,7 +11,9 @@ public class GssapiSecurityLayerTests
     [Arguments(new byte[] { 3, 0, 16, 0 })]
     [Arguments(new byte[] { 7, 255, 255, 255 })]
     public void AuthenticationOnlyOffered_AcceptsOffer(byte[] offer)
-        => GssapiAuthenticator.ValidateSecurityLayerOffer(offer);
+    {
+        GssapiAuthenticator.ValidateSecurityLayerOffer(offer);
+    }
 
     [Test]
     [Arguments(new byte[] { })]
@@ -21,5 +23,7 @@ public class GssapiSecurityLayerTests
     [Arguments(new byte[] { 2, 0, 16, 0 })]
     [Arguments(new byte[] { 4, 0, 16, 0 })]
     public async Task MalformedOrUnsupportedOffer_RejectsAuthentication(byte[] offer)
-        => await Assert.That(() => GssapiAuthenticator.ValidateSecurityLayerOffer(offer)).Throws<AuthenticationException>();
+    {
+        await Assert.That(() => GssapiAuthenticator.ValidateSecurityLayerOffer(offer)).Throws<AuthenticationException>();
+    }
 }

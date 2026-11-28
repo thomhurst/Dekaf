@@ -8,8 +8,14 @@ internal sealed class WatchdogTestSignal
 {
     private readonly TaskCompletionSource<int> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal void Complete(int code = 0) => _completion.TrySetResult(code);
+    internal void Complete(int code = 0)
+    {
+        _completion.TrySetResult(code);
+    }
 
     // Continuations run asynchronously, so assertions and Thread.Join never run on the watchdog thread.
-    internal Task<int> WaitAsync() => _completion.Task;
+    internal Task<int> WaitAsync()
+    {
+        return _completion.Task;
+    }
 }

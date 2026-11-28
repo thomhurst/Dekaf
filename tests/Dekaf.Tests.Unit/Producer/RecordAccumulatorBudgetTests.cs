@@ -10,8 +10,9 @@ namespace Dekaf.Tests.Unit.Producer;
 /// </summary>
 public class RecordAccumulatorBudgetTests
 {
-    private static ProducerOptions CreateOptions(ulong bufferMemory) =>
-        new()
+    private static ProducerOptions CreateOptions(ulong bufferMemory)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "budget-test",
@@ -19,6 +20,7 @@ public class RecordAccumulatorBudgetTests
             BatchSize = 16384,
             LingerMs = 1000,
         };
+    }
 
     [Test]
     [Arguments(false)]

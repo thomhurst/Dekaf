@@ -35,7 +35,10 @@ public class PooledHeaderReturnBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _activity.Dispose();
+    public void Cleanup()
+    {
+        _activity.Dispose();
+    }
 
     [Benchmark]
     public void ReturnTracedHeaders()

@@ -37,7 +37,10 @@ public class KafkaFaultPlanBenchmarks
     }
 
     [IterationCleanup(Target = nameof(ProduceEmptyPlan))]
-    public void CleanupProducer() => _producer.DisposeAsync().GetAwaiter().GetResult();
+    public void CleanupProducer()
+    {
+        _producer.DisposeAsync().GetAwaiter().GetResult();
+    }
 
     [IterationSetup(Target = nameof(ProduceUnrelatedFaultPlan))]
     public void SetupUnrelatedFaultProducer()
@@ -54,8 +57,10 @@ public class KafkaFaultPlanBenchmarks
     }
 
     [IterationCleanup(Target = nameof(ProduceUnrelatedFaultPlan))]
-    public void CleanupUnrelatedFaultProducer() =>
+    public void CleanupUnrelatedFaultProducer()
+    {
         _unrelatedFaultProducer.DisposeAsync().GetAwaiter().GetResult();
+    }
 
     [IterationSetup(Target = nameof(ProduceTransactionEmptyPlan))]
     public void SetupTransactionProducer()
@@ -109,48 +114,68 @@ public class KafkaFaultPlanBenchmarks
     }
 
     [Benchmark]
-    public ValueTask ApplyEmptyPlan() => _emptyPlan.ApplyAsync(_scope);
+    public ValueTask ApplyEmptyPlan()
+    {
+        return _emptyPlan.ApplyAsync(_scope);
+    }
 
     [Benchmark]
-    public bool MatchShareSelector() => _matchingSharePlan.HasPotentialShareMatch(
-        KafkaFaultOperation.ShareConsume,
-        "shared",
-        0,
-        "workers");
+    public bool MatchShareSelector()
+    {
+        return _matchingSharePlan.HasPotentialShareMatch(
+            KafkaFaultOperation.ShareConsume,
+            "shared",
+            0,
+            "workers");
+    }
 
     [Benchmark]
-    public bool RejectShareSelector() => _nonMatchingSharePlan.HasPotentialShareMatch(
-        KafkaFaultOperation.ShareConsume,
-        "shared",
-        0,
-        "workers");
+    public bool RejectShareSelector()
+    {
+        return _nonMatchingSharePlan.HasPotentialShareMatch(
+            KafkaFaultOperation.ShareConsume,
+            "shared",
+            0,
+            "workers");
+    }
 
     [Benchmark]
-    public bool RejectEmptyShareIndex() => _emptyPlan.HasPotentialShareMatch(
-        KafkaFaultOperation.ShareConsume,
-        "shared",
-        0,
-        "workers");
+    public bool RejectEmptyShareIndex()
+    {
+        return _emptyPlan.HasPotentialShareMatch(
+            KafkaFaultOperation.ShareConsume,
+            "shared",
+            0,
+            "workers");
+    }
 
     [Benchmark]
     [InvocationCount(131072)]
-    public ValueTask<RecordMetadata> ProduceEmptyPlan() =>
-        _producer.ProduceAsync("orders", Key, Value);
+    public ValueTask<RecordMetadata> ProduceEmptyPlan()
+    {
+        return _producer.ProduceAsync("orders", Key, Value);
+    }
 
     [Benchmark]
     [InvocationCount(131072)]
-    public ValueTask<RecordMetadata> ProduceUnrelatedFaultPlan() =>
-        _unrelatedFaultProducer.ProduceAsync("orders", Key, Value);
+    public ValueTask<RecordMetadata> ProduceUnrelatedFaultPlan()
+    {
+        return _unrelatedFaultProducer.ProduceAsync("orders", Key, Value);
+    }
 
     [Benchmark]
     [InvocationCount(1048576)]
-    public ValueTask<RecordMetadata> ProduceTransactionEmptyPlan() =>
-        _transaction.ProduceAsync("orders", Key, Value);
+    public ValueTask<RecordMetadata> ProduceTransactionEmptyPlan()
+    {
+        return _transaction.ProduceAsync("orders", Key, Value);
+    }
 
     [Benchmark]
     [InvocationCount(1048576)]
-    public ValueTask<RecordMetadata> ProduceTransactionUnrelatedFaultPlan() =>
-        _unrelatedTransaction.ProduceAsync("orders", Key, Value);
+    public ValueTask<RecordMetadata> ProduceTransactionUnrelatedFaultPlan()
+    {
+        return _unrelatedTransaction.ProduceAsync("orders", Key, Value);
+    }
 
     [Benchmark(OperationsPerInvoke = ShareFaultCount)]
     [InvocationCount(1)]

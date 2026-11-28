@@ -279,11 +279,15 @@ public sealed class InMemoryStreamsGroupAssignorTests
             await release;
         }
 
-        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
+        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class RecordingListener : IStreamsGroupAssignmentListener
@@ -291,17 +295,25 @@ public sealed class InMemoryStreamsGroupAssignorTests
         private readonly System.Threading.Channels.Channel<string> _events =
             System.Threading.Channels.Channel.CreateUnbounded<string>();
 
-        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            Record("assigned", tasks);
+        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return Record("assigned", tasks);
+        }
 
-        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            Record("revoked", tasks);
+        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return Record("revoked", tasks);
+        }
 
-        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            Record("lost", tasks);
+        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return Record("lost", tasks);
+        }
 
-        public async Task<string> NextAsync() =>
-            await _events.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        public async Task<string> NextAsync()
+        {
+            return await _events.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        }
 
         private ValueTask Record(string kind, StreamsGroupAssignment tasks)
         {
@@ -329,8 +341,10 @@ public sealed class InMemoryStreamsGroupAssignorTests
         return member;
     }
 
-    private static StreamsGroupMemberOptions Options(string groupId, string? instanceId = null) =>
-        new() { GroupId = groupId, InstanceId = instanceId };
+    private static StreamsGroupMemberOptions Options(string groupId, string? instanceId = null)
+    {
+        return new() { GroupId = groupId, InstanceId = instanceId };
+    }
 
     private static string[] Tasks(InMemoryStreamsGroupMember member)
     {
@@ -346,16 +360,21 @@ public sealed class InMemoryStreamsGroupAssignorTests
         return tasks.ToArray();
     }
 
-    private static StreamsGroupTopology CreateTopology() => new()
+    private static StreamsGroupTopology CreateTopology()
     {
-        Epoch = 1,
-        Subtopologies = [Subtopology("sub-0", sourceTopics: ["input"])]
-    };
+        return new()
+        {
+            Epoch = 1,
+            Subtopologies = [Subtopology("sub-0", sourceTopics: ["input"])]
+        };
+    }
 
     private static StreamsGroupSubtopology Subtopology(
         string id,
         string[] sourceTopics,
-        StreamsGroupTopicInfo[]? repartitionSourceTopics = null) => new()
+        StreamsGroupTopicInfo[]? repartitionSourceTopics = null)
+    {
+        return new()
         {
             SubtopologyId = id,
             SourceTopics = sourceTopics,
@@ -365,4 +384,5 @@ public sealed class InMemoryStreamsGroupAssignorTests
             RepartitionSourceTopics = repartitionSourceTopics ?? [],
             CopartitionGroups = []
         };
+    }
 }

@@ -36,23 +36,32 @@ public class SchemaRegistryJsonataRuleBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public ReadOnlyMemory<byte> NoJsonataRule() =>
-        _executor.TransformSerializedPayload(Payload, _withoutRules);
+    public ReadOnlyMemory<byte> NoJsonataRule()
+    {
+        return _executor.TransformSerializedPayload(Payload, _withoutRules);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> DisabledJsonataRule() =>
-        _executor.TransformSerializedPayload(Payload, _disabledRule);
+    public ReadOnlyMemory<byte> DisabledJsonataRule()
+    {
+        return _executor.TransformSerializedPayload(Payload, _disabledRule);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> ActiveJsonataRule() =>
-        _executor.TransformSerializedPayload(Payload, _activeRule);
+    public ReadOnlyMemory<byte> ActiveJsonataRule()
+    {
+        return _executor.TransformSerializedPayload(Payload, _activeRule);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> IdentityJsonataReadRule() =>
-        _executor.TransformDeserializedPayload(Payload, _identityReadRule);
+    public ReadOnlyMemory<byte> IdentityJsonataReadRule()
+    {
+        return _executor.TransformDeserializedPayload(Payload, _identityReadRule);
+    }
 
-    private static SchemaRegistryRuleContext CreateContext(SchemaRule? rule) =>
-        new()
+    private static SchemaRegistryRuleContext CreateContext(SchemaRule? rule)
+    {
+        return new()
         {
             Topic = "benchmark-topic",
             Component = SerializationComponent.Value,
@@ -72,9 +81,11 @@ public class SchemaRegistryJsonataRuleBenchmarks
             },
             PayloadFormat = SchemaRegistryPayloadFormat.Json
         };
+    }
 
-    private static SchemaRule CreateRule(bool disabled) =>
-        new()
+    private static SchemaRule CreateRule(bool disabled)
+    {
+        return new()
         {
             Name = "jsonata-benchmark",
             Kind = SchemaRuleKind.Transform,
@@ -83,4 +94,5 @@ public class SchemaRegistryJsonataRuleBenchmarks
             Expr = "$merge([$, {'sum': left + right}])",
             Disabled = disabled
         };
+    }
 }

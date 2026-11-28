@@ -654,7 +654,9 @@ public sealed class ClusterMetadataTests
     }
 
     private static MetadataResponse CreateLeaderResponse(params int[] leaderIds)
-        => CreateLeaderResponse(CreateLeaderPartitions(leaderIds));
+    {
+        return CreateLeaderResponse(CreateLeaderPartitions(leaderIds));
+    }
 
     private static PartitionMetadata[] CreateLeaderPartitions(params int[] leaderIds)
     {

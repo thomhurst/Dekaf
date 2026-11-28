@@ -190,7 +190,9 @@ public sealed class KafkaProducerMetricsTests
     }
 
     private static string? GetTag(ReadOnlySpan<KeyValuePair<string, object?>> tags, string key)
-        => AccumulatorTestHelpers.GetTag(tags, key);
+    {
+        return AccumulatorTestHelpers.GetTag(tags, key);
+    }
 
     private static readonly string[] ProducerSuccessMetrics =
     [

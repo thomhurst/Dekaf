@@ -99,21 +99,41 @@ public partial class OutboxMetricTests
     private sealed class EmptyStore : IOutboxStore
     {
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(OutboxLeaseRequest request,
-            CancellationToken cancellationToken = default) => new(Array.Empty<int>());
+            CancellationToken cancellationToken = default)
+        {
+            return new(Array.Empty<int>());
+        }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => new(Array.Empty<int>());
+            CancellationToken cancellationToken = default)
+        {
+            return new(Array.Empty<int>());
+        }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
-            CancellationToken cancellationToken = default) => new(Array.Empty<OutboxMessage>());
+            CancellationToken cancellationToken = default)
+        {
+            return new(Array.Empty<OutboxMessage>());
+        }
         public ValueTask MarkPublishedAsync(int bucket, IReadOnlyList<OutboxMessage> messages,
-            CancellationToken cancellationToken = default) => default;
+            CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
     }
 
     private sealed class EmptyPublisher : IOutboxPublisher
     {
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => default;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return default;
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
-            string messageIdHeaderName, CancellationToken cancellationToken = default) =>
-            new(new OutboxPublishResult(messages.Count, null));
-        public ValueTask DisposeAsync() => default;
+            string messageIdHeaderName, CancellationToken cancellationToken = default)
+        {
+            return new(new OutboxPublishResult(messages.Count, null));
+        }
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 }

@@ -31,14 +31,23 @@ public class PartitionedTransactionalReadBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _gate.Dispose();
+    public void Cleanup()
+    {
+        _gate.Dispose();
+    }
 
     // One operation is a complete batch of enqueue, read and completion.
     [Benchmark(Baseline = true)]
-    public TopicPartitionOffset? Ungated() => RunBatch(_ungated, ref _ungatedOffset);
+    public TopicPartitionOffset? Ungated()
+    {
+        return RunBatch(_ungated, ref _ungatedOffset);
+    }
 
     [Benchmark]
-    public TopicPartitionOffset? Gated() => RunBatch(_gated, ref _gatedOffset);
+    public TopicPartitionOffset? Gated()
+    {
+        return RunBatch(_gated, ref _gatedOffset);
+    }
 
     private TopicPartitionOffset? RunBatch(PartitionLane<string, string> lane, ref long offset)
     {
@@ -55,10 +64,12 @@ public class PartitionedTransactionalReadBenchmarks
     }
 
     private static PartitionLane<string, string> CreateLane(TransactionReadGate? gate)
-        => new(new TopicPartition("transactional", 0), 32,
+    {
+        return new(new TopicPartition("transactional", 0), 32,
             static (_, _) => default, static _ =>
             {
             }, static (_, _) =>
             {
             }, readGate: gate);
+    }
 }

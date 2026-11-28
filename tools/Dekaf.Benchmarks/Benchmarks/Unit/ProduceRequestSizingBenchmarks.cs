@@ -15,9 +15,11 @@ public class ProduceRequestSizingBenchmarks
     } = null!;
 
     [Benchmark]
-    public int GetSingleBatchRequestBodySize() =>
-        ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
+    public int GetSingleBatchRequestBodySize()
+    {
+        return ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             Topic,
             encodedBatchSize: 1000);
+    }
 }

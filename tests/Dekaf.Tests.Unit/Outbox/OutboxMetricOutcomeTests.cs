@@ -352,34 +352,42 @@ public partial class OutboxMetricTests
         await Assert.That(capture.Gauge("dekaf.outbox.pending.oldest_age")).IsNull();
     }
 
-    private static OutboxMessage Row(long id) => new()
+    private static OutboxMessage Row(long id)
     {
-        Id = id,
-        MessageId = Guid.NewGuid(),
-        Bucket = 0,
-        Topic = "metric-topic",
-        CreatedAtUtc = DateTimeOffset.UnixEpoch,
-        Value = [1]
-    };
+        return new()
+        {
+            Id = id,
+            MessageId = Guid.NewGuid(),
+            Bucket = 0,
+            Topic = "metric-topic",
+            CreatedAtUtc = DateTimeOffset.UnixEpoch,
+            Value = [1]
+        };
+    }
 
-    private static OutboxRelayOptions Options(string name, bool sampleOnEveryRelay = false) => new()
+    private static OutboxRelayOptions Options(string name, bool sampleOnEveryRelay = false)
     {
-        MetricsName = name,
-        RelayId = "metric-relay",
-        BucketCount = 1,
-        BatchSize = 100,
-        LeaseDuration = TimeSpan.FromSeconds(60),
-        LeaseRenewInterval = TimeSpan.FromSeconds(20),
-        MaxPublishDuration = TimeSpan.FromSeconds(10),
-        PollInterval = TimeSpan.FromMinutes(1),
-        MetricsCollectionInterval = TimeSpan.FromSeconds(30),
-        MetricsCollectionTimeout = TimeSpan.FromSeconds(5),
-        CollectMetricsOnBucketZeroOwnerOnly = !sampleOnEveryRelay
-    };
+        return new()
+        {
+            MetricsName = name,
+            RelayId = "metric-relay",
+            BucketCount = 1,
+            BatchSize = 100,
+            LeaseDuration = TimeSpan.FromSeconds(60),
+            LeaseRenewInterval = TimeSpan.FromSeconds(20),
+            MaxPublishDuration = TimeSpan.FromSeconds(10),
+            PollInterval = TimeSpan.FromMinutes(1),
+            MetricsCollectionInterval = TimeSpan.FromSeconds(30),
+            MetricsCollectionTimeout = TimeSpan.FromSeconds(5),
+            CollectMetricsOnBucketZeroOwnerOnly = !sampleOnEveryRelay
+        };
+    }
 
     private static OutboxRelayService Relay(IOutboxStore store, IOutboxPublisher publisher,
-        string name, TimeProvider? time = null, bool sampleOnEveryRelay = false) =>
-        new(store, publisher, Options(name, sampleOnEveryRelay), NullLogger<OutboxRelayService>.Instance, time);
+        string name, TimeProvider? time = null, bool sampleOnEveryRelay = false)
+    {
+        return new(store, publisher, Options(name, sampleOnEveryRelay), NullLogger<OutboxRelayService>.Instance, time);
+    }
 
     private static Func<CancellationToken, Task> BindCycle(OutboxRelayService relay)
     {
@@ -430,7 +438,10 @@ public partial class OutboxMetricTests
             return new(Acquired);
         }
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets,
-            CancellationToken cancellationToken = default) => new(Rows.Count == 0 ? [] : Owned);
+            CancellationToken cancellationToken = default)
+        {
+            return new(Rows.Count == 0 ? [] : Owned);
+        }
         public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(int bucket, int maxCount,
             CancellationToken cancellationToken = default)
         {
@@ -481,14 +492,20 @@ public partial class OutboxMetricTests
             get; init;
         }
         internal int PublishCalls;
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => new(Initialization.WaitAsync(cancellationToken));
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return new(Initialization.WaitAsync(cancellationToken));
+        }
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages,
             string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref PublishCalls);
             return Handler?.Invoke(messages, cancellationToken) ?? new(new OutboxPublishResult(messages.Count, null));
         }
-        public ValueTask DisposeAsync() => default;
+        public ValueTask DisposeAsync()
+        {
+            return default;
+        }
     }
 
     private sealed class MetricCapture : IDisposable
@@ -575,14 +592,26 @@ public partial class OutboxMetricTests
             UnexpectedTags |= tags.Length != 1 || tags[0].Key != "outbox.name";
             return true;
         }
-        internal long Counter(string name) => _counters.GetValueOrDefault(name);
-        internal int Samples(string name) => _samples.GetValueOrDefault(name);
-        internal double? Gauge(string name) => _gauges.TryGetValue(name, out var value) ? value : null;
+        internal long Counter(string name)
+        {
+            return _counters.GetValueOrDefault(name);
+        }
+        internal int Samples(string name)
+        {
+            return _samples.GetValueOrDefault(name);
+        }
+        internal double? Gauge(string name)
+        {
+            return _gauges.TryGetValue(name, out var value) ? value : null;
+        }
         internal void Observe()
         {
             _gauges.Clear();
             _listener.RecordObservableInstruments();
         }
-        public void Dispose() => _listener.Dispose();
+        public void Dispose()
+        {
+            _listener.Dispose();
+        }
     }
 }

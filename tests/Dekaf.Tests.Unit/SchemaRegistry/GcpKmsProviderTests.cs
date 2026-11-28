@@ -296,14 +296,19 @@ public class GcpKmsProviderTests
                 Arg.Any<CancellationToken>());
     }
 
-    private static SchemaRegistryKmsKeyReference CreateKeyReference(string keyId = KeyResourceName) => new()
+    private static SchemaRegistryKmsKeyReference CreateKeyReference(string keyId = KeyResourceName)
     {
-        KmsType = GcpKmsProvider.DefaultType,
-        KmsKeyId = keyId
-    };
+        return new()
+        {
+            KmsType = GcpKmsProvider.DefaultType,
+            KmsKeyId = keyId
+        };
+    }
 
-    private static RpcException CreateRpcException(StatusCode statusCode, string detail) =>
-        new(new Status(statusCode, detail));
+    private static RpcException CreateRpcException(StatusCode statusCode, string detail)
+    {
+        return new(new Status(statusCode, detail));
+    }
 
     private static async Task<EncryptResponse> WaitForCancellationAsync(CancellationToken cancellationToken)
     {

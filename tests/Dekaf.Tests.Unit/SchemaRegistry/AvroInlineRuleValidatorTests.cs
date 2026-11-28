@@ -3016,19 +3016,25 @@ public partial class AvroInlineRuleValidatorTests
         return result;
     }
 
-    private static SerializationContext CreateContext() => new()
+    private static SerializationContext CreateContext()
     {
-        Topic = "validation-topic",
-        Component = SerializationComponent.Value
-    };
+        return new()
+        {
+            Topic = "validation-topic",
+            Component = SerializationComponent.Value
+        };
+    }
 
-    private static SchemaRule CreateRule(string name, string type, SchemaRuleMode mode) => new()
+    private static SchemaRule CreateRule(string name, string type, SchemaRuleMode mode)
     {
-        Name = name,
-        Type = type,
-        Kind = SchemaRuleKind.Transform,
-        Mode = mode
-    };
+        return new()
+        {
+            Name = name,
+            Type = type,
+            Kind = SchemaRuleKind.Transform,
+            Mode = mode
+        };
+    }
 
     private sealed class ReplacingRuleHandler(
         string type,
@@ -3059,11 +3065,17 @@ public partial class AvroInlineRuleValidatorTests
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 }
 
@@ -3092,11 +3104,15 @@ internal readonly struct InlineRulePocoCodec : IAvroPocoCodec<InlineRulePoco>
     public static string FullName => "Dekaf.Tests.InlineRulePoco";
     public static ReadOnlyMemory<AvroPocoField> Fields => s_fields;
 
-    public static void Write(ref AvroValueWriter writer, InlineRulePoco value) =>
+    public static void Write(ref AvroValueWriter writer, InlineRulePoco value)
+    {
         writer.WriteInt32(value.Age);
+    }
 
-    public static InlineRulePoco Read(ref AvroValueReader reader, AvroPocoReaderPlan plan) =>
-        new(reader.ReadInt32());
+    public static InlineRulePoco Read(ref AvroValueReader reader, AvroPocoReaderPlan plan)
+    {
+        return new(reader.ReadInt32());
+    }
 }
 
 internal sealed class InlineSpecificRecord : ISpecificRecord

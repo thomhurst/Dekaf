@@ -437,7 +437,10 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
 
         public ValueTask OnPartitionsAssignedAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask OnPartitionsRevokedAsync(
             IEnumerable<TopicPartition> partitions,
@@ -449,10 +452,15 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
 
         public ValueTask OnPartitionsLostAsync(
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public Task WaitForRevocationAsync(CancellationToken cancellationToken) =>
-            _revoked.Task.WaitAsync(cancellationToken);
+        public Task WaitForRevocationAsync(CancellationToken cancellationToken)
+        {
+            return _revoked.Task.WaitAsync(cancellationToken);
+        }
     }
 
     private sealed class BlockingAsyncDeserializer(int blockOnCall) : IAsyncDeserializer<string>
@@ -477,17 +485,25 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             return Encoding.UTF8.GetString(data.Span);
         }
 
-        public Task WaitUntilBlockedAsync(CancellationToken cancellationToken) =>
-            _blocked.Task.WaitAsync(cancellationToken);
+        public Task WaitUntilBlockedAsync(CancellationToken cancellationToken)
+        {
+            return _blocked.Task.WaitAsync(cancellationToken);
+        }
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
     }
 
     private sealed class CallbackDeserializer : IDeserializer<string>
     {
         private Action? _callback;
 
-        internal void SetCallback(Action callback) => _callback = callback;
+        internal void SetCallback(Action callback)
+        {
+            _callback = callback;
+        }
 
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {

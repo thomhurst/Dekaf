@@ -298,8 +298,10 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
 
     private static Task<ConsumeResult<string, string>> ConsumeThroughUnreplicatedTailAsync(
         IKafkaConsumer<string, string> consumer,
-        CancellationToken cancellationToken) =>
-        ConsumeRecordsAsync(consumer, TruncatedPosition, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return ConsumeRecordsAsync(consumer, TruncatedPosition, cancellationToken);
+    }
 
     private static async Task<ConsumeResult<string, string>> ConsumeRecordsAsync(
         IKafkaConsumer<string, string> consumer,
@@ -353,10 +355,12 @@ public sealed class ConsumerLogTruncationIntegrationTests(RackAwareKafkaContaine
         await producer.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static ILoggerFactory CreateLoggerFactory(CapturingLoggerProvider logs) =>
-        LoggerFactory.Create(builder =>
+    private static ILoggerFactory CreateLoggerFactory(CapturingLoggerProvider logs)
+    {
+        return LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddProvider(logs);
         });
+    }
 }

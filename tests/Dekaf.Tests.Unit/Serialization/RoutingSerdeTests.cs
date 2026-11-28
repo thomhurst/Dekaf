@@ -604,18 +604,24 @@ public sealed class RoutingSerdeTests
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static SerializationContext Context(string topic = "events") => new()
+    private static SerializationContext Context(string topic = "events")
     {
-        Topic = topic,
-        Component = SerializationComponent.Value
-    };
+        return new()
+        {
+            Topic = topic,
+            Component = SerializationComponent.Value
+        };
+    }
 
-    private static SerializationContext TombstoneContext(SerializationComponent component) => new()
+    private static SerializationContext TombstoneContext(SerializationComponent component)
     {
-        Topic = "events",
-        Component = component,
-        IsNull = true
-    };
+        return new()
+        {
+            Topic = "events",
+            Component = component,
+            IsNull = true
+        };
+    }
 
     private static byte[] Frame(int schemaId, params byte[] payload)
     {
@@ -633,7 +639,10 @@ public sealed class RoutingSerdeTests
 
     private sealed class EventDeserializer<T>(T value) : IDeserializer<T>
     {
-        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => value;
+        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return value;
+        }
     }
 
     private sealed class CapturingDeserializer(EventBase value) : IDeserializer<EventBase>
@@ -680,10 +689,12 @@ public sealed class RoutingSerdeTests
             get; private set;
         }
 
-        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            _prepared
+        public T Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return _prepared
                 ? value
                 : throw new InvalidOperationException("Deserializer was not prepared.");
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -810,7 +821,9 @@ public sealed class RoutingSerdeTests
         public void Serialize<TWriter>(T value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Serializer was not prepared.");
+        {
+            throw new InvalidOperationException("Serializer was not prepared.");
+        }
     }
 
     // Completes synchronously through an IValueTaskSource, which must be consumed to be recycled.
@@ -827,19 +840,29 @@ public sealed class RoutingSerdeTests
         public ValueTask PrepareAsync(
             T value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            new(this, token: 0);
+            CancellationToken cancellationToken = default)
+        {
+            return new(this, token: 0);
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Succeeded;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Succeeded;
+        }
 
-        public void GetResult(short token) => GetResultCount++;
+        public void GetResult(short token)
+        {
+            GetResultCount++;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) =>
+            ValueTaskSourceOnCompletedFlags flags)
+        {
             continuation(state);
+        }
 
         public void Serialize<TWriter>(T value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
@@ -872,8 +895,10 @@ public sealed class RoutingSerdeTests
         public ValueTask PrepareAsync(
             T value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("Router must request an exact admission.");
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             T value,
@@ -921,8 +946,10 @@ public sealed class RoutingSerdeTests
             string topic,
             string? recordType,
             bool isKey,
-            CancellationToken cancellationToken = default) =>
-            _subject is { } subject ? new(subject) : ResolveAsync(topic);
+            CancellationToken cancellationToken = default)
+        {
+            return _subject is { } subject ? new(subject) : ResolveAsync(topic);
+        }
 
         private async ValueTask<string> ResolveAsync(string topic)
         {

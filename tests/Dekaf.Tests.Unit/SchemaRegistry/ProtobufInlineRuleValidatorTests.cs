@@ -1667,11 +1667,14 @@ public sealed class ProtobufInlineRuleValidatorTests
         await Assert.That(calls).IsEmpty();
     }
 
-    private static SerializationContext CreateContext() => new()
+    private static SerializationContext CreateContext()
     {
-        Topic = "validation-topic",
-        Component = SerializationComponent.Value
-    };
+        return new()
+        {
+            Topic = "validation-topic",
+            Component = SerializationComponent.Value
+        };
+    }
 
     private static Schema CreateValidationSchema(string ageExpression)
     {
@@ -1702,7 +1705,9 @@ public sealed class ProtobufInlineRuleValidatorTests
     }
 
     private static byte[] CreateWireBytes(int schemaId, ValidationEnvelope message)
-        => CreateWireBytes(schemaId, message.ToByteArray());
+    {
+        return CreateWireBytes(schemaId, message.ToByteArray());
+    }
 
     private static byte[] CreateWireBytes(int schemaId, ReadOnlySpan<byte> payload)
     {
@@ -1874,8 +1879,9 @@ public sealed class ProtobufInlineRuleValidatorTests
 
     private static async Task<int> RegisterValidationSchema(
         MockSchemaRegistryClient registry,
-        SchemaRuleMode mode) =>
-        await registry.RegisterSchemaAsync(
+        SchemaRuleMode mode)
+    {
+        return await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Schema
             {
@@ -1888,23 +1894,29 @@ public sealed class ProtobufInlineRuleValidatorTests
                     HasFixedRuleCollections = true
                 }
             });
+    }
 
     private static SchemaRegistryRuleExecutor CreateReplacingExecutor(
         List<string> calls,
         ReadOnlyMemory<byte> domainReplacement,
-        ReadOnlyMemory<byte> encodingReplacement) =>
-        new([
+        ReadOnlyMemory<byte> encodingReplacement)
+    {
+        return new([
             new ReplacingRuleHandler("DOMAIN", domainReplacement, calls),
             new ReplacingRuleHandler("ENCODING", encodingReplacement, calls)
         ]);
+    }
 
-    private static SchemaRule CreateRule(string name, string type, SchemaRuleMode mode) => new()
+    private static SchemaRule CreateRule(string name, string type, SchemaRuleMode mode)
     {
-        Name = name,
-        Type = type,
-        Kind = SchemaRuleKind.Transform,
-        Mode = mode
-    };
+        return new()
+        {
+            Name = name,
+            Type = type,
+            Kind = SchemaRuleKind.Transform,
+            Mode = mode
+        };
+    }
 
     private static ValidationEnvelope CreateValidMessage()
     {
@@ -1957,11 +1969,17 @@ public sealed class ProtobufInlineRuleValidatorTests
     {
         public ReadOnlyMemory<byte> TransformSerializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
 
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
-            SchemaRegistryRuleContext context) => payload;
+            SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 
     private sealed class TrackingMemoryBufferWriter(int capacity) : IBufferWriter<byte>
@@ -1981,7 +1999,10 @@ public sealed class ProtobufInlineRuleValidatorTests
             get; private set;
         }
 
-        public void Advance(int count) => WrittenCount += count;
+        public void Advance(int count)
+        {
+            WrittenCount += count;
+        }
 
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
@@ -2014,35 +2035,56 @@ public sealed class ProtobufInlineRuleValidatorTests
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema value,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema value,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<string>> GetAllSubjectsAsync(
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema value,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

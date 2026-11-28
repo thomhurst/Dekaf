@@ -88,8 +88,9 @@ public sealed class ConsumeActivityTests
         return listener;
     }
 
-    private static KafkaConsumer<string, string> CreateConsumer() =>
-        new(
+    private static KafkaConsumer<string, string> CreateConsumer()
+    {
+        return new(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
@@ -97,6 +98,7 @@ public sealed class ConsumeActivityTests
             },
             Serializers.String,
             Serializers.String);
+    }
 
     private static Activity? InvokeStartConsumeActivity(
         KafkaConsumer<string, string> consumer,

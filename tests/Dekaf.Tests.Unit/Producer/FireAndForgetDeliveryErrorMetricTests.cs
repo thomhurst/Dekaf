@@ -96,12 +96,15 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
         }
     }
 
-    private static ProducerOptions CreateTestOptions() => new()
+    private static ProducerOptions CreateTestOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "fnf-delivery-error-metric-test",
-        LingerMs = 60_000
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "fnf-delivery-error-metric-test",
+            LingerMs = 60_000
+        };
+    }
 
     private static MeterListener CreateProduceErrorListener(
         string topic,

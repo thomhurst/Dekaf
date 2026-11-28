@@ -163,14 +163,22 @@ public class KafkaConsumerServiceDlqTests
             return true;
         }
 
-        public string GetDeadLetterTopic(string sourceTopic) => sourceTopic + ".DLQ";
+        public string GetDeadLetterTopic(string sourceTopic)
+        {
+            return sourceTopic + ".DLQ";
+        }
     }
 
     private sealed class NeverDeadLetterPolicy : IDeadLetterPolicy<string, string>
     {
         public bool ShouldDeadLetter(ConsumeResult<string, string> result, Exception exception, int failureCount)
-            => false;
+        {
+            return false;
+        }
 
-        public string GetDeadLetterTopic(string sourceTopic) => sourceTopic + ".DLQ";
+        public string GetDeadLetterTopic(string sourceTopic)
+        {
+            return sourceTopic + ".DLQ";
+        }
     }
 }

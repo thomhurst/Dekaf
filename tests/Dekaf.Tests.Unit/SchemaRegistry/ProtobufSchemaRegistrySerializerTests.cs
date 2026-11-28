@@ -10,8 +10,10 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public class ProtobufSchemaRegistrySerializerTests
 {
-    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false) =>
-        new() { Topic = topic, Component = isKey ? SerializationComponent.Key : SerializationComponent.Value };
+    private static SerializationContext CreateContext(string topic = "test-topic", bool isKey = false)
+    {
+        return new() { Topic = topic, Component = isKey ? SerializationComponent.Key : SerializationComponent.Value };
+    }
 
     private sealed class ReplacingRuleExecutor(byte[] serializedPayload) : ISchemaRegistryRuleExecutor
     {
@@ -31,7 +33,9 @@ public class ProtobufSchemaRegistrySerializerTests
         public ReadOnlyMemory<byte> TransformDeserializedPayload(
             ReadOnlyMemory<byte> payload,
             SchemaRegistryRuleContext context)
-            => payload;
+        {
+            return payload;
+        }
     }
 
     [Test]

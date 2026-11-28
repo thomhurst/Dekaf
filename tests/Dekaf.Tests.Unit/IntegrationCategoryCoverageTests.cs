@@ -86,8 +86,10 @@ public sealed class IntegrationCategoryCoverageTests
         }
     }
 
-    private static IEnumerable<AttributeSyntax> Attributes(SyntaxList<AttributeListSyntax> lists) =>
-        lists.SelectMany(list => list.Attributes);
+    private static IEnumerable<AttributeSyntax> Attributes(SyntaxList<AttributeListSyntax> lists)
+    {
+        return lists.SelectMany(list => list.Attributes);
+    }
 
     private static string AttributeName(AttributeSyntax attribute)
     {
@@ -101,10 +103,12 @@ public sealed class IntegrationCategoryCoverageTests
         return name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^9] : name;
     }
 
-    private static IEnumerable<string> CategoryNames(SyntaxList<AttributeListSyntax> lists) =>
-        Attributes(lists).Where(attribute => AttributeName(attribute) == "Category")
+    private static IEnumerable<string> CategoryNames(SyntaxList<AttributeListSyntax> lists)
+    {
+        return Attributes(lists).Where(attribute => AttributeName(attribute) == "Category")
             .Select(attribute => attribute.ArgumentList!.Arguments[0].Expression)
             .OfType<LiteralExpressionSyntax>().Select(expression => expression.Token.ValueText);
+    }
 
     private static string FindRepositoryRoot()
     {

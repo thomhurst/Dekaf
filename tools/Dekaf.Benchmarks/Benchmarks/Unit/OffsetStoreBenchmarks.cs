@@ -40,7 +40,10 @@ public class OffsetStoreBenchmarks
     }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _consumer.DisposeAsync();
+    public ValueTask Cleanup()
+    {
+        return _consumer.DisposeAsync();
+    }
 
     [Benchmark(Baseline = true)]
     public void RepeatedSingle()
@@ -52,16 +55,28 @@ public class OffsetStoreBenchmarks
     }
 
     [Benchmark]
-    public void SpanBatch() => _consumer.StoreOffsets(_offsets.AsSpan());
+    public void SpanBatch()
+    {
+        _consumer.StoreOffsets(_offsets.AsSpan());
+    }
 
     [Benchmark]
-    public void ArrayBatch() => _consumer.StoreOffsets(_offsets);
+    public void ArrayBatch()
+    {
+        _consumer.StoreOffsets(_offsets);
+    }
 
     [Benchmark]
-    public void ListBatch() => _consumer.StoreOffsets(_offsetList);
+    public void ListBatch()
+    {
+        _consumer.StoreOffsets(_offsetList);
+    }
 
     [Benchmark]
-    public void StructListBatch() => _consumer.StoreOffsets(_structOffsets);
+    public void StructListBatch()
+    {
+        _consumer.StoreOffsets(_structOffsets);
+    }
 
     private readonly struct StructOffsetList(TopicPartitionOffset[] offsets) : IReadOnlyList<TopicPartitionOffset>
     {
@@ -75,10 +90,15 @@ public class OffsetStoreBenchmarks
             }
         }
 
-        public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
-            ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        public IEnumerator<TopicPartitionOffset> GetEnumerator()
+        {
+            return ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => offsets.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return offsets.GetEnumerator();
+        }
     }
 }
 
@@ -191,11 +211,20 @@ public class ConsumeResultOffsetStoreBenchmarks
     }
 
     [Benchmark]
-    public void StoreOffset() => _consumer.StoreOffset(_result);
+    public void StoreOffset()
+    {
+        _consumer.StoreOffset(_result);
+    }
 
     [Benchmark]
-    public void StoreFetchedOffset() => _groupConsumer.StoreOffset(_fetchedResult);
+    public void StoreFetchedOffset()
+    {
+        _groupConsumer.StoreOffset(_fetchedResult);
+    }
 
     [Benchmark]
-    public void StoreConstructedOffsetGroupManaged() => _groupConsumer.StoreOffset(_result);
+    public void StoreConstructedOffsetGroupManaged()
+    {
+        _groupConsumer.StoreOffset(_result);
+    }
 }

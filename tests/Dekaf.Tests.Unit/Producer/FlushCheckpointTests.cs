@@ -951,17 +951,21 @@ public sealed class FlushCheckpointTests
         }
     }
 
-    private static ProducerOptions CreateOptions() => new()
+    private static ProducerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = "flush-checkpoint-tests",
-        BufferMemory = ulong.MaxValue,
-        BatchSize = 100,
-        LingerMs = 60_000
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "flush-checkpoint-tests",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100,
+            LingerMs = 60_000
+        };
+    }
 
     private static void EnqueueNullRecord(
-        RecordAccumulator accumulator, string topic, int partition, PooledValueTaskSource<RecordMetadata> completion) =>
+        RecordAccumulator accumulator, string topic, int partition, PooledValueTaskSource<RecordMetadata> completion)
+    {
         accumulator.EnqueueAppend(
             topic,
             partition,
@@ -973,6 +977,7 @@ public sealed class FlushCheckpointTests
             completion,
             CancellationToken.None,
             partitionCount: 2);
+    }
 
     private static async Task<ReadyBatch> DrainAsync(RecordAccumulator accumulator, TopicPartition topicPartition)
     {

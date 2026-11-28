@@ -105,24 +105,27 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(failure).IsSameReferenceAs(authorization);
     }
 
-    private static MetadataResponse RecoveredShareMetadata() => new()
+    private static MetadataResponse RecoveredShareMetadata()
     {
-        Brokers = [new BrokerMetadata { NodeId = 0, Host = "broker-0", Port = 9092 }],
-        Topics = [new TopicMetadata
+        return new()
         {
-            ErrorCode = ErrorCode.None,
-            Name = "first",
-            TopicId = KnownTopicId,
-            Partitions = [new PartitionMetadata
+            Brokers = [new BrokerMetadata { NodeId = 0, Host = "broker-0", Port = 9092 }],
+            Topics = [new TopicMetadata
             {
                 ErrorCode = ErrorCode.None,
-                PartitionIndex = 0,
-                LeaderId = 0,
-                ReplicaNodes = [0],
-                IsrNodes = [0]
+                Name = "first",
+                TopicId = KnownTopicId,
+                Partitions = [new PartitionMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    PartitionIndex = 0,
+                    LeaderId = 0,
+                    ReplicaNodes = [0],
+                    IsrNodes = [0]
+                }]
             }]
-        }]
-    };
+        };
+    }
 
     private static async ValueTask<MetadataResponse> WaitForShareMetadataCancellationAsync(CancellationToken token)
     {

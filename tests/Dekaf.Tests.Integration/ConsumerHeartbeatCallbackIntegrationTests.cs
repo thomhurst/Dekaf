@@ -104,7 +104,9 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
         public int LostCount => Volatile.Read(ref _lostCount);
 
         public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {

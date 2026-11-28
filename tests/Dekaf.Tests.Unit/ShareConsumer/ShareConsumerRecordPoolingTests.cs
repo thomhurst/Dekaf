@@ -374,7 +374,9 @@ public sealed class ShareConsumerRecordPoolingTests
 
     private static List<ShareConsumeResult<string, ReadOnlyMemory<byte>>> ParseBorrowedRecords(
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer, params string[] values)
-        => ParseBorrowedRecords(consumer, false, values);
+    {
+        return ParseBorrowedRecords(consumer, false, values);
+    }
 
     private static List<ShareConsumeResult<string, ReadOnlyMemory<byte>>> ParseBorrowedRecords(
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer, bool prepared, params string[] values)
@@ -890,20 +892,26 @@ public sealed class ShareConsumerRecordPoolingTests
             get; private set;
         }
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("The header-aware path must be used.");
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            out string value) =>
+            out string value)
+        {
             throw new InvalidOperationException("The header-aware path must be used.");
+        }
 
         public ValueTask PrepareAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new InvalidOperationException("The header-aware path must be used.");
+        }
 
         bool IRecordHeaderAsyncDeserializerPreparer<string>.TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -959,8 +967,10 @@ public sealed class ShareConsumerRecordPoolingTests
             return ValueTask.CompletedTask;
         }
 
-        void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names) =>
+        void IRecordHeaderRoutingProvider.CollectHeaderNames(List<string> names)
+        {
             names.Add("schema-guid");
+        }
     }
 
     private sealed class HeaderMutatingStringDeserializer(bool addMarker) :
@@ -985,8 +995,9 @@ public sealed class ShareConsumerRecordPoolingTests
         }
     }
 
-    private static ShareFetchResponsePartition CreatePartition(ReadOnlyMemory<byte> recordBytes) =>
-        new()
+    private static ShareFetchResponsePartition CreatePartition(ReadOnlyMemory<byte> recordBytes)
+    {
+        return new()
         {
             PartitionIndex = 0,
             CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
@@ -1001,6 +1012,7 @@ public sealed class ShareConsumerRecordPoolingTests
                 }
             ]
         };
+    }
 
     private sealed class HeaderValueCapturingStringDeserializer :
         IDeserializer<string>,

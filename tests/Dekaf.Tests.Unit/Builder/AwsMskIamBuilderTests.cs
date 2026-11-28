@@ -132,26 +132,39 @@ public sealed class AwsMskIamBuilderTests
             .Throws<InvalidOperationException>();
     }
 
-    private static AwsMskIamConfig CreateConfig() => new()
+    private static AwsMskIamConfig CreateConfig()
     {
-        Region = "us-east-1",
-        CredentialsProvider = new StaticAwsCredentialsProvider(new AwsCredentials("access", "secret"))
-    };
+        return new()
+        {
+            Region = "us-east-1",
+            CredentialsProvider = new StaticAwsCredentialsProvider(new AwsCredentials("access", "secret"))
+        };
+    }
 
     private static SaslMechanism GetSaslMechanism(object builder)
-        => GetField<SaslMechanism>(builder, "_saslMechanism");
+    {
+        return GetField<SaslMechanism>(builder, "_saslMechanism");
+    }
 
     private static AwsMskIamConfig? GetAwsMskIamConfig(object builder)
-        => GetField<AwsMskIamConfig?>(builder, "_awsMskIamConfig");
+    {
+        return GetField<AwsMskIamConfig?>(builder, "_awsMskIamConfig");
+    }
 
     private static string? GetSaslUsername(object builder)
-        => GetField<string?>(builder, "_saslUsername");
+    {
+        return GetField<string?>(builder, "_saslUsername");
+    }
 
     private static string? GetSaslPassword(object builder)
-        => GetField<string?>(builder, "_saslPassword");
+    {
+        return GetField<string?>(builder, "_saslPassword");
+    }
 
     private static bool GetSaslScramTokenAuth(object builder)
-        => GetField<bool>(builder, "_saslScramTokenAuth");
+    {
+        return GetField<bool>(builder, "_saslScramTokenAuth");
+    }
 
     private static T GetField<T>(object instance, string name)
     {

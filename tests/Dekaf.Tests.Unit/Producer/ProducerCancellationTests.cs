@@ -318,7 +318,9 @@ public class ProducerCancellationTests
     }
 
     private static void SetField<T>(object instance, string name, T value)
-        => instance.GetType()
+    {
+        instance.GetType()
             .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(instance, value);
+    }
 }

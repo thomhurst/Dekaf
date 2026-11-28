@@ -59,7 +59,10 @@ public class PendingResponseOwnershipBenchmarks
     {
         private int _readiness;
 
-        public void Reset() => _readiness = 0;
+        public void Reset()
+        {
+            _readiness = 0;
+        }
 
         public bool TryRetainExternalOwner(int generation)
         {
@@ -68,18 +71,29 @@ public class PendingResponseOwnershipBenchmarks
                 && Interlocked.CompareExchange(ref _readiness, readiness | 4, readiness) == readiness;
         }
 
-        public bool TryReleaseExternalOwner(int generation) =>
-            generation == 0 && (Interlocked.Or(ref _readiness, 8) & 8) == 0;
+        public bool TryReleaseExternalOwner(int generation)
+        {
+            return generation == 0 && (Interlocked.Or(ref _readiness, 8) & 8) == 0;
+        }
 
-        public ProduceResponse GetResult(short token) => throw new NotSupportedException();
+        public ProduceResponse GetResult(short token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => ValueTaskSourceStatus.Pending;
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return ValueTaskSourceStatus.Pending;
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) => throw new NotSupportedException();
+            ValueTaskSourceOnCompletedFlags flags)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Abandon(short token)
         {

@@ -533,16 +533,20 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
 
     private sealed class UnexpectedRouteDeserializer : IDeserializer<int>
     {
-        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("The configured header route was not selected.");
+        }
     }
 
     private sealed class MidBatchPreparer : IDeserializer<int>, IAsyncDeserializerPreparer<int>
     {
         internal int Preparations;
 
-        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
+        public int Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
             throw new InvalidOperationException("Use the preparation-aware path.");
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out int value)
         {

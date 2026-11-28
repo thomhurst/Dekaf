@@ -93,10 +93,16 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         await AssertProfileCredentialsAsync(credentials, overrideConfig ? "override-config" : "config");
     }
 
-    private static HttpClient CreateProfileHttpClient() => new(new CredentialHandler((_, _) =>
-        throw new NotSupportedException("Profile resolution must not make HTTP requests")));
+    private static HttpClient CreateProfileHttpClient()
+    {
+        return new(new CredentialHandler((_, _) =>
+            throw new NotSupportedException("Profile resolution must not make HTTP requests")));
+    }
 
-    private static string ConfigProfileFile(string prefix) => ProfileFile(prefix).Replace("[msk]", "[profile msk]");
+    private static string ConfigProfileFile(string prefix)
+    {
+        return ProfileFile(prefix).Replace("[msk]", "[profile msk]");
+    }
 
     private static async Task AssertProfileCredentialsAsync(AwsCredentials credentials, string prefix)
     {
@@ -119,6 +125,9 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             File.WriteAllText(Path.Combine(awsDirectory, "config"), ConfigProfileFile("config"));
         }
 
-        public void Dispose() => Directory.Delete(DirectoryPath, recursive: true);
+        public void Dispose()
+        {
+            Directory.Delete(DirectoryPath, recursive: true);
+        }
     }
 }

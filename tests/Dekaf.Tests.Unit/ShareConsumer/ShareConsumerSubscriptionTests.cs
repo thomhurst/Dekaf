@@ -326,8 +326,11 @@ public sealed class ShareConsumerSubscriptionTests
             Set("_memberEpoch", 1);
         }
 
-        private void Set(string name, object value) => typeof(ShareConsumerCoordinator)
-            .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Coordinator, value);
+        private void Set(string name, object value)
+        {
+            typeof(ShareConsumerCoordinator)
+                .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Coordinator, value);
+        }
         public void PrepareJoin()
         {
             Set("_state", CoordinatorState.Unjoined);
@@ -336,15 +339,30 @@ public sealed class ShareConsumerSubscriptionTests
             typeof(KafkaShareConsumer<string, string>).GetField("_initialized", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Consumer, true);
         }
-        public void MarkCoordinatorUnknown() => Set("_coordinatorId", -1);
-        public void ResetMemberEpoch() => Set("_memberEpoch", 0);
+        public void MarkCoordinatorUnknown()
+        {
+            Set("_coordinatorId", -1);
+        }
+        public void ResetMemberEpoch()
+        {
+            Set("_memberEpoch", 0);
+        }
         public Task? HeartbeatTask => (Task?)typeof(ShareConsumerCoordinator)
             .GetField("_heartbeatTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Coordinator);
-        public Task WaitForPendingRelease() => ((Task?)typeof(KafkaShareConsumer<string, string>)
-            .GetField("_pendingReleaseTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Consumer)
-            ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(5));
-        public ValueTask Heartbeat() => (ValueTask)SendHeartbeat.Invoke(Coordinator, [1, CancellationToken.None])!;
-        public static ShareGroupHeartbeatResponse Success() => new() { ErrorCode = ErrorCode.None, MemberEpoch = 1 };
+        public Task WaitForPendingRelease()
+        {
+            return ((Task?)typeof(KafkaShareConsumer<string, string>)
+                .GetField("_pendingReleaseTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Consumer)
+                ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        public ValueTask Heartbeat()
+        {
+            return (ValueTask)SendHeartbeat.Invoke(Coordinator, [1, CancellationToken.None])!;
+        }
+        public static ShareGroupHeartbeatResponse Success()
+        {
+            return new() { ErrorCode = ErrorCode.None, MemberEpoch = 1 };
+        }
         public async ValueTask DisposeAsync()
         {
             Set("_memberId", null!);

@@ -2173,7 +2173,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     private static TaskCompletionSource NewCompletionSource()
-        => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private static long[] Snapshot(
         ConcurrentDictionary<TopicPartition, List<long>> processed,
@@ -2426,19 +2428,29 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public void Subscribe(params string[] topics)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public void Subscribe(Func<string, bool> topicFilter)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public void SubscribePattern(string pattern)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public void Unsubscribe()
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public async IAsyncEnumerable<ConsumeResult<string, string>> ConsumeAsync(
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -2612,23 +2624,33 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public ValueTask CloseAsync(CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask CloseAsync(
             ConsumerCloseOptions options,
             CancellationToken cancellationToken = default)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask DisposeAsync()
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<long?> GetCommittedOffsetAsync(
             TopicPartition partition,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromResult(CommittedOffset);
+        {
+            return ValueTask.FromResult(CommittedOffset);
+        }
 
         public long? GetPosition(TopicPartition partition)
-            => null;
+        {
+            return null;
+        }
 
         public List<TopicPartitionOffset> SeekCalls
         {
@@ -2676,10 +2698,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public void Assign(params TopicPartition[] partitions)
-            => SetAssignment(partitions);
+        {
+            SetAssignment(partitions);
+        }
 
         public void Unassign()
-            => SetAssignment();
+        {
+            SetAssignment();
+        }
 
         public void IncrementalAssign(IEnumerable<TopicPartitionOffset> partitions)
         {
@@ -2773,12 +2799,16 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public WatermarkOffsets? GetWatermarkOffsets(TopicPartition topicPartition)
-            => null;
+        {
+            return null;
+        }
 
         public ValueTask<WatermarkOffsets> QueryWatermarkOffsetsAsync(
             TopicPartition topicPartition,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromResult(new WatermarkOffsets(0, 0));
+        {
+            return ValueTask.FromResult(new WatermarkOffsets(0, 0));
+        }
 
         public void SetAssignment(params TopicPartition[] partitions)
         {
@@ -2800,14 +2830,18 @@ public sealed partial class PartitionedConsumerRuntimeTests
         /// until its consume loop next synchronizes. Fetching starts only after publication.
         /// </summary>
         public void FireAssignedBeforePublication(params TopicPartition[] partitions)
-            => FireRebalanceListener(listener => listener.OnPartitionsAssignedAsync(partitions, CancellationToken.None));
+        {
+            FireRebalanceListener(listener => listener.OnPartitionsAssignedAsync(partitions, CancellationToken.None));
+        }
 
         /// <summary>
         /// Fires OnPartitionsRevoked while the published assignment still holds the partitions.
         /// Completes when the listeners return, as the coordinator awaits them.
         /// </summary>
         public Task FireRevokedBeforePublicationAsync(params TopicPartition[] partitions)
-            => FireRebalanceListenerAsync(listener => listener.OnPartitionsRevokedAsync(partitions, CancellationToken.None));
+        {
+            return FireRebalanceListenerAsync(listener => listener.OnPartitionsRevokedAsync(partitions, CancellationToken.None));
+        }
 
         /// <summary>Publishes an assignment and queues records for it in one step, without a callback.</summary>
         public void SetAssignmentAndEnqueue(
@@ -2839,7 +2873,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         /// <summary>Revokes the partitions; completes when the listeners return, as the coordinator awaits them.</summary>
         public Task RevokeFromCoordinatorAsync(params TopicPartition[] partitions)
-            => RevokeFromCoordinatorAsync(CancellationToken.None, partitions);
+        {
+            return RevokeFromCoordinatorAsync(CancellationToken.None, partitions);
+        }
 
         public Task RevokeFromCoordinatorAsync(CancellationToken callbackCancellation, params TopicPartition[] partitions)
         {
@@ -3092,10 +3128,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
             }
         }
 
-        public IEnumerator<TopicPartitionOffset> GetEnumerator() =>
-            ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        public IEnumerator<TopicPartitionOffset> GetEnumerator()
+        {
+            return ((IEnumerable<TopicPartitionOffset>)offsets).GetEnumerator();
+        }
 
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => offsets.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return offsets.GetEnumerator();
+        }
     }
 
     private sealed class CapturingLoggerFactory : ILoggerFactory
@@ -3105,7 +3146,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
             get;
         } = new();
 
-        public ILogger CreateLogger(string categoryName) => new CapturingLogger(Entries);
+        public ILogger CreateLogger(string categoryName)
+        {
+            return new CapturingLogger(Entries);
+        }
 
         public void AddProvider(ILoggerProvider provider)
         {
@@ -3118,9 +3162,15 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
     private sealed class CapturingLogger(ConcurrentQueue<LogEntry> entries) : ILogger
     {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,

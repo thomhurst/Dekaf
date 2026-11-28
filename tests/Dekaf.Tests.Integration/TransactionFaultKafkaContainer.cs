@@ -131,8 +131,10 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         ToxiproxyLane lane,
         CancellationToken cancellationToken,
         int afterMs = 0,
-        ToxiproxyDirection direction = ToxiproxyDirection.Downstream) =>
-        AddToxicAsync(lane, "reset_peer", direction, new ToxiproxyToxicAttributes(Timeout: afterMs), cancellationToken);
+        ToxiproxyDirection direction = ToxiproxyDirection.Downstream)
+    {
+        return AddToxicAsync(lane, "reset_peer", direction, new ToxiproxyToxicAttributes(Timeout: afterMs), cancellationToken);
+    }
 
     /// <summary>
     /// Black-holes the lane: the proxy still accepts TCP connections but no data gets through, so
@@ -144,8 +146,10 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         ToxiproxyLane lane,
         CancellationToken cancellationToken,
         int closeAfterMs = 0,
-        ToxiproxyDirection direction = ToxiproxyDirection.Downstream) =>
-        AddToxicAsync(lane, "timeout", direction, new ToxiproxyToxicAttributes(Timeout: closeAfterMs), cancellationToken);
+        ToxiproxyDirection direction = ToxiproxyDirection.Downstream)
+    {
+        return AddToxicAsync(lane, "timeout", direction, new ToxiproxyToxicAttributes(Timeout: closeAfterMs), cancellationToken);
+    }
 
     /// <summary>
     /// Closes each connection once it has carried <paramref name="bytes"/> in the given direction.
@@ -155,8 +159,10 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         ToxiproxyLane lane,
         long bytes,
         CancellationToken cancellationToken,
-        ToxiproxyDirection direction = ToxiproxyDirection.Downstream) =>
-        AddToxicAsync(lane, "limit_data", direction, new ToxiproxyToxicAttributes(Bytes: bytes), cancellationToken);
+        ToxiproxyDirection direction = ToxiproxyDirection.Downstream)
+    {
+        return AddToxicAsync(lane, "limit_data", direction, new ToxiproxyToxicAttributes(Bytes: bytes), cancellationToken);
+    }
 
     /// <summary>
     /// Takes the lane offline: the proxy closes its listener and every connection through it while
@@ -313,8 +319,10 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
         response.EnsureSuccessStatusCode();
     }
 
-    private static string GetProxyName(ToxiproxyLane lane) =>
-        lane == ToxiproxyLane.Producer ? ProducerProxyName : ConsumerProxyName;
+    private static string GetProxyName(ToxiproxyLane lane)
+    {
+        return lane == ToxiproxyLane.Producer ? ProducerProxyName : ConsumerProxyName;
+    }
 
     private async Task SetProxyEnabledAsync(string proxy, bool enabled, CancellationToken cancellationToken)
     {
@@ -394,12 +402,18 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
     }
 
     /// <summary>Adds broker settings a derived topology needs on top of the listeners and quorum.</summary>
-    protected virtual ContainerBuilder ConfigureKafka(ContainerBuilder builder) => builder;
+    protected virtual ContainerBuilder ConfigureKafka(ContainerBuilder builder)
+    {
+        return builder;
+    }
 
-    public override IAdminClient CreateAdminClient() => Kafka.CreateAdminClient()
-        .WithBootstrapServers(ProducerBootstrapServers)
-        .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
-        .Build();
+    public override IAdminClient CreateAdminClient()
+    {
+        return Kafka.CreateAdminClient()
+            .WithBootstrapServers(ProducerBootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+    }
 
     protected override async Task<string> TryGetBrokerLogTailAsync()
     {

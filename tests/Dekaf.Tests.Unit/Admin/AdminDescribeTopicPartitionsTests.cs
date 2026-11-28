@@ -206,7 +206,9 @@ public sealed class AdminDescribeTopicPartitionsTests
     private static DescribeTopicPartitionsResponse PageResponse(
         string topicName,
         int partitionIndex,
-        DescribeTopicPartitionsResponseCursor? nextCursor) => new()
+        DescribeTopicPartitionsResponseCursor? nextCursor)
+    {
+        return new()
         {
             ThrottleTimeMs = 0,
             Topics =
@@ -236,6 +238,7 @@ public sealed class AdminDescribeTopicPartitionsTests
         ],
             NextCursor = nextCursor
         };
+    }
 
     private sealed class AdminTestContext : IAsyncDisposable
     {
@@ -309,13 +312,25 @@ public sealed class AdminDescribeTopicPartitionsTests
             get;
         }
 
-        public void Enqueue(DescribeTopicPartitionsResponse response) => _responses.Enqueue(response);
+        public void Enqueue(DescribeTopicPartitionsResponse response)
+        {
+            _responses.Enqueue(response);
+        }
 
-        public T SingleRequest<T>() => RequestsOfType<T>().Single();
+        public T SingleRequest<T>()
+        {
+            return RequestsOfType<T>().Single();
+        }
 
-        public IReadOnlyList<T> RequestsOfType<T>() => _requests.OfType<T>().ToArray();
+        public IReadOnlyList<T> RequestsOfType<T>()
+        {
+            return _requests.OfType<T>().ToArray();
+        }
 
-        public async ValueTask AssertPoolNotDisposedAsync() => await _pool.DidNotReceive().DisposeAsync();
+        public async ValueTask AssertPoolNotDisposedAsync()
+        {
+            await _pool.DidNotReceive().DisposeAsync();
+        }
 
         public async ValueTask DisposeAsync()
         {

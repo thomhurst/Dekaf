@@ -70,7 +70,9 @@ public class StreamsGroupTopologyDescriptionUpdateProtocolBenchmarks
         string[] sourceTopics,
         string? sinkTopic,
         string[] stores,
-        string[] successors) => new()
+        string[] successors)
+    {
+        return new()
         {
             Name = name,
             NodeType = nodeType,
@@ -79,6 +81,7 @@ public class StreamsGroupTopologyDescriptionUpdateProtocolBenchmarks
             Stores = stores,
             Successors = successors
         };
+    }
 
     private static byte[] EncodeResponse()
     {

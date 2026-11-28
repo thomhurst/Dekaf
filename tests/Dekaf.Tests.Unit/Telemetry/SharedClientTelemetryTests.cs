@@ -49,6 +49,9 @@ public sealed class SharedClientTelemetryTests
     private sealed class Source(ClientTelemetryMetricCollector collector) : IRequestWriteSequenceSource, IClientTelemetrySource
     {
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => collector;
-        public long NextRequestWriteSequence() => 0;
+        public long NextRequestWriteSequence()
+        {
+            return 0;
+        }
     }
 }

@@ -35,16 +35,28 @@ public class SharedClientTelemetryBenchmarks
     }
 
     [Benchmark]
-    public object? Fetch() => _connection.GetTelemetryMetricCollector(_fetch);
+    public object? Fetch()
+    {
+        return _connection.GetTelemetryMetricCollector(_fetch);
+    }
 
     [Benchmark]
-    public object? Produce() => _connection.GetTelemetryMetricCollector(_produce);
+    public object? Produce()
+    {
+        return _connection.GetTelemetryMetricCollector(_produce);
+    }
 
     [Benchmark]
-    public object? Commit() => _connection.GetTelemetryMetricCollector(_commit, _collector);
+    public object? Commit()
+    {
+        return _connection.GetTelemetryMetricCollector(_commit, _collector);
+    }
 
     [Benchmark]
-    public object? OffsetQuery() => _connection.GetTelemetryMetricCollector(_offsetQuery);
+    public object? OffsetQuery()
+    {
+        return _connection.GetTelemetryMetricCollector(_offsetQuery);
+    }
 
     [Benchmark]
     public object? ObservedControlContext()
@@ -63,11 +75,17 @@ public class SharedClientTelemetryBenchmarks
     }
 
     [GlobalCleanup]
-    public async Task Cleanup() => await _connection.DisposeAsync();
+    public async Task Cleanup()
+    {
+        await _connection.DisposeAsync();
+    }
 
     private sealed class Source(ClientTelemetryMetricCollector collector) : IRequestWriteSequenceSource, IClientTelemetrySource
     {
         public ClientTelemetryMetricCollector? TelemetryMetricCollector => collector;
-        public long NextRequestWriteSequence() => 0;
+        public long NextRequestWriteSequence()
+        {
+            return 0;
+        }
     }
 }

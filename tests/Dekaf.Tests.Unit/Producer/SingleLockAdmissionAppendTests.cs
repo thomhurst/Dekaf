@@ -19,7 +19,9 @@ public sealed class SingleLockAdmissionAppendTests
         long capOverride,
         int batchSize,
         ulong bufferMemory = 64L * 1024 * 1024,
-        int lingerMs = 60_000) => new()
+        int lingerMs = 60_000)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "single-lock-admission",
@@ -30,16 +32,20 @@ public sealed class SingleLockAdmissionAppendTests
             DeliveryLatencyTargetMs = 10,
             UnackedByteBudgetCapOverride = capOverride,
         };
+    }
 
     private static RecordAccumulator CreateAccumulator(ProducerOptions options)
-        => new(options, resolveLeaderId: static (_, _) => LeaderNodeId);
+    {
+        return new(options, resolveLeaderId: static (_, _) => LeaderNodeId);
+    }
 
     private static ValueTask<bool> AppendSpansAsync(
         RecordAccumulator accumulator,
         ReadOnlySpan<byte> value,
         int partition = 0,
         CancellationToken cancellationToken = default)
-        => accumulator.AppendFromSpansAsync(
+    {
+        return accumulator.AppendFromSpansAsync(
             Topic,
             partition,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -51,6 +57,7 @@ public sealed class SingleLockAdmissionAppendTests
             headerCount: 0,
             callback: null,
             cancellationToken);
+    }
 
     private static async ValueTask SealAllAsync(RecordAccumulator accumulator)
     {
@@ -71,7 +78,9 @@ public sealed class SingleLockAdmissionAppendTests
     }
 
     private static int CountRecords(IEnumerable<ReadyBatch> batches)
-        => batches.Sum(static batch => batch.RecordBatch.Records.Count);
+    {
+        return batches.Sum(static batch => batch.RecordBatch.Records.Count);
+    }
 
     private static void RetireAll(RecordAccumulator accumulator, IEnumerable<ReadyBatch> batches)
     {

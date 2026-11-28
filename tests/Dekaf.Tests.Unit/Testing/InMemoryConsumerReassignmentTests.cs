@@ -515,7 +515,9 @@ public sealed class InMemoryConsumerReassignmentTests
 
     private static InMemoryConsumer<string, string> CreateConsumer(
         InMemoryKafkaCluster cluster, string member, OffsetCommitMode mode,
-        OffsetStoreTiming timing = OffsetStoreTiming.OnDelivery) => new(cluster, new InMemoryConsumerOptions
+        OffsetStoreTiming timing = OffsetStoreTiming.OnDelivery)
+    {
+        return new(cluster, new InMemoryConsumerOptions
         {
             GroupId = "group",
             MemberId = member,
@@ -523,13 +525,16 @@ public sealed class InMemoryConsumerReassignmentTests
             OffsetCommitMode = mode,
             OffsetStoreTiming = timing
         });
+    }
 
-    private static ValueTask<RecordMetadata> Produce(InMemoryProducer<string, string> producer, int partition, string value) =>
-        producer.ProduceAsync(new ProducerMessage<string, string>
+    private static ValueTask<RecordMetadata> Produce(InMemoryProducer<string, string> producer, int partition, string value)
+    {
+        return producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "topic",
             Partition = partition,
             Key = "key",
             Value = value
         });
+    }
 }

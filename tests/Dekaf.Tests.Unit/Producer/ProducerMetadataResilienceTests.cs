@@ -99,8 +99,11 @@ public sealed class ProducerMetadataResilienceTests
         await Assert.That(Stopwatch.GetElapsedTime(startedAt)).IsLessThan(TimeSpan.FromSeconds(5));
     }
 
-    private static ProducerInitializationHarness CreateHarness(int maxBlockMs) => new(
-        maxBlockMs: maxBlockMs,
-        idempotent: false,
-        metadataOptions: FastRetryMetadataOptions);
+    private static ProducerInitializationHarness CreateHarness(int maxBlockMs)
+    {
+        return new(
+            maxBlockMs: maxBlockMs,
+            idempotent: false,
+            metadataOptions: FastRetryMetadataOptions);
+    }
 }

@@ -43,10 +43,16 @@ public class HostedShareConsumerProcessingBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = RecordsPerBatch)]
-    public ValueTask<long> ProcessBatch() => ProcessRecords(RecordsPerBatch);
+    public ValueTask<long> ProcessBatch()
+    {
+        return ProcessRecords(RecordsPerBatch);
+    }
 
     [Benchmark]
-    public ValueTask<long> ProcessSingleRecord() => ProcessRecords(1);
+    public ValueTask<long> ProcessSingleRecord()
+    {
+        return ProcessRecords(1);
+    }
 
     private async ValueTask<long> ProcessRecords(int count)
     {
@@ -87,9 +93,13 @@ public class HostedShareConsumerProcessingBenchmarks
     {
         protected override IEnumerable<string> Topics => ["orders"];
         protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => handler?.Begin() ?? ValueTask.CompletedTask;
+        {
+            return handler?.Begin() ?? ValueTask.CompletedTask;
+        }
         protected override IKafkaProducer<byte[]?, byte[]?> CreateDeadLetterProducer()
-            => new InMemoryProducer<byte[]?, byte[]?>(new InMemoryKafkaCluster());
+        {
+            return new InMemoryProducer<byte[]?, byte[]?>(new InMemoryKafkaCluster());
+        }
     }
 
     private sealed class PendingHandler : IValueTaskSource
@@ -102,11 +112,22 @@ public class HostedShareConsumerProcessingBenchmarks
             Entered.Signal();
             return new ValueTask(this, _core.Version);
         }
-        internal void Complete() => _core.SetResult(true);
-        public void GetResult(short token) => _core.GetResult(token);
-        public ValueTaskSourceStatus GetStatus(short token) => _core.GetStatus(token);
+        internal void Complete()
+        {
+            _core.SetResult(true);
+        }
+        public void GetResult(short token)
+        {
+            _core.GetResult(token);
+        }
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _core.GetStatus(token);
+        }
         public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
-            => _core.OnCompleted(continuation, state, token, flags);
+        {
+            _core.OnCompleted(continuation, state, token, flags);
+        }
     }
 
     // The single, long-lived iterator supplies batches on demand. BDN controls invocation
@@ -136,9 +157,18 @@ public class HostedShareConsumerProcessingBenchmarks
         } = new HashSet<TopicPartition>();
         public string? MemberId => "benchmark";
         public int? AcquisitionLockTimeoutMs => 30_000;
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public IKafkaShareConsumer<string, string> Subscribe(params string[] topics) => this;
-        public IKafkaShareConsumer<string, string> Unsubscribe() => this;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public IKafkaShareConsumer<string, string> Subscribe(params string[] topics)
+        {
+            return this;
+        }
+        public IKafkaShareConsumer<string, string> Unsubscribe()
+        {
+            return this;
+        }
         public async IAsyncEnumerable<ShareConsumeResult<string, string>> PollAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             Available.RegisterShutdownToken(cancellationToken);
@@ -161,8 +191,14 @@ public class HostedShareConsumerProcessingBenchmarks
             }
             Accepted++;
         }
-        public ValueTask CommitAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask CloseAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask DisposeAsync()
         {
             Available.Dispose();
@@ -178,7 +214,9 @@ public class HostedShareConsumerProcessingBenchmarks
         }
         // Public rather than an interface-only member, so the fixture also compiles against the baseline.
         public void AbandonAcquisition(string topic, int partition, long offset)
-            => throw new InvalidOperationException("The success fixture never lets an acquisition lapse.");
+        {
+            throw new InvalidOperationException("The success fixture never lets an acquisition lapse.");
+        }
         public void EnableRawRecordTracking()
         {
         }

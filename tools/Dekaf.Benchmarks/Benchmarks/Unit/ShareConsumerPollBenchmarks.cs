@@ -477,7 +477,9 @@ public class ShareConsumerPollBenchmarks
     }
 
     internal void RepeatSubscription(bool batch)
-        => (batch ? _borrowed : _compatibility).Subscribe(Topic);
+    {
+        (batch ? _borrowed : _compatibility).Subscribe(Topic);
+    }
 
     internal void PrepareIdlePolling(bool batch)
     {
@@ -497,8 +499,14 @@ public class ShareConsumerPollBenchmarks
         return _idleMoveNext!();
     }
 
-    internal void PublishIdleAssignment() => _publishIdleAssignment!(AssignedPartition);
-    internal void PublishEmptyAssignment() => _publishIdleAssignment!(EmptyAssignment);
+    internal void PublishIdleAssignment()
+    {
+        _publishIdleAssignment!(AssignedPartition);
+    }
+    internal void PublishEmptyAssignment()
+    {
+        _publishIdleAssignment!(EmptyAssignment);
+    }
     private MetadataResponse? _missingLeader;
     private Timer? _metadataRestoreTimer;
     private TaskCompletionSource<bool>? _metadataRestored;
@@ -609,7 +617,9 @@ public class ShareConsumerPollBenchmarks
         }
 
         IEnumerator<TopicPartition> IEnumerable<TopicPartition>.GetEnumerator()
-            => ObservedMissingLeader ? base.GetEnumerator() : ObserveRouting();
+        {
+            return ObservedMissingLeader ? base.GetEnumerator() : ObserveRouting();
+        }
 
         private IEnumerator<TopicPartition> ObserveRouting()
         {
@@ -793,7 +803,9 @@ public class ShareConsumerPollBenchmarks
         private static async ValueTask<TResponse> AwaitMetadataAsync<TResponse>(
             Task<MetadataResponse> pending, CancellationToken token)
             where TResponse : IKafkaResponse
-            => (TResponse)(IKafkaResponse)await pending.WaitAsync(token);
+        {
+            return (TResponse)(IKafkaResponse)await pending.WaitAsync(token);
+        }
 
         internal void CompletePendingFetch()
         {
@@ -815,39 +827,99 @@ public class ShareConsumerPollBenchmarks
             _heartbeatCompletion.SetResult(_heartbeat);
         }
 
-        ShareGroupHeartbeatResponse IValueTaskSource<ShareGroupHeartbeatResponse>.GetResult(short token) => _heartbeatCompletion.GetResult(token);
-        ValueTaskSourceStatus IValueTaskSource<ShareGroupHeartbeatResponse>.GetStatus(short token) => _heartbeatCompletion.GetStatus(token);
+        ShareGroupHeartbeatResponse IValueTaskSource<ShareGroupHeartbeatResponse>.GetResult(short token)
+        {
+            return _heartbeatCompletion.GetResult(token);
+        }
+        ValueTaskSourceStatus IValueTaskSource<ShareGroupHeartbeatResponse>.GetStatus(short token)
+        {
+            return _heartbeatCompletion.GetStatus(token);
+        }
         void IValueTaskSource<ShareGroupHeartbeatResponse>.OnCompleted(Action<object?> continuation, object? state,
-            short token, ValueTaskSourceOnCompletedFlags flags) => _heartbeatCompletion.OnCompleted(continuation, state, token, flags);
+            short token, ValueTaskSourceOnCompletedFlags flags)
+        {
+            _heartbeatCompletion.OnCompleted(continuation, state, token, flags);
+        }
 
-        ShareFetchResponse IValueTaskSource<ShareFetchResponse>.GetResult(short token) => _completion.GetResult(token);
-        ValueTaskSourceStatus IValueTaskSource<ShareFetchResponse>.GetStatus(short token) => _completion.GetStatus(token);
+        ShareFetchResponse IValueTaskSource<ShareFetchResponse>.GetResult(short token)
+        {
+            return _completion.GetResult(token);
+        }
+        ValueTaskSourceStatus IValueTaskSource<ShareFetchResponse>.GetStatus(short token)
+        {
+            return _completion.GetStatus(token);
+        }
         void IValueTaskSource<ShareFetchResponse>.OnCompleted(Action<object?> continuation, object? state,
-            short token, ValueTaskSourceOnCompletedFlags flags) => _completion.OnCompleted(continuation, state, token, flags);
-        public ValueTask ConnectAsync(CancellationToken token = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            short token, ValueTaskSourceOnCompletedFlags flags)
+        {
+            _completion.OnCompleted(continuation, state, token, flags);
+        }
+        public ValueTask ConnectAsync(CancellationToken token = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short version, CancellationToken token = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short version, CancellationToken token = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short version, CancellationToken token = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request, short version, CancellationToken token = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse => throw new NotSupportedException();
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class Pool(IKafkaConnection connection) : IConnectionPool
     {
-        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken token = default) => ValueTask.FromResult(connection);
-        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken token = default) => ValueTask.FromResult(connection);
-        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken token = default) => ValueTask.FromResult(connection);
+        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken token = default)
+        {
+            return ValueTask.FromResult(connection);
+        }
+        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken token = default)
+        {
+            return ValueTask.FromResult(connection);
+        }
+        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken token = default)
+        {
+            return ValueTask.FromResult(connection);
+        }
         public void RegisterBroker(int id, string host, int port)
         {
         }
-        public ValueTask<int> ScaleConnectionGroupAsync(int id, int count, CancellationToken token = default) => ValueTask.FromResult(1);
-        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int id, int count, CancellationToken token = default) => ValueTask.FromResult<IKafkaConnection?>(null);
-        public ValueTask RemoveConnectionAsync(int id) => ValueTask.CompletedTask;
-        public ValueTask CloseAllAsync() => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask<int> ScaleConnectionGroupAsync(int id, int count, CancellationToken token = default)
+        {
+            return ValueTask.FromResult(1);
+        }
+        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int id, int count, CancellationToken token = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection?>(null);
+        }
+        public ValueTask RemoveConnectionAsync(int id)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask CloseAllAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

@@ -7,10 +7,13 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed class GroupProtocolConfigTests
 {
-    private static ConsumerOptions CreateOptions() => new()
+    private static ConsumerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"]
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"]
+        };
+    }
 
     #region ConsumerOptions Defaults
 

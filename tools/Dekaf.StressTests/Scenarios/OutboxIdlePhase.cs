@@ -57,12 +57,14 @@ internal sealed record OutboxWorkloadSnapshot(OutboxIdleSnapshot IdleWarmup, Out
     double ActiveRequestedSeconds, double ActiveWorkloadSeconds, long CommittedMessages, long UniqueConsumedMessages,
     long DuplicatePublications, OutboxOperationCounts ActiveOperations)
 {
-    public bool HasCompleteDuration(int configuredMinutes, double activeElapsedSeconds) =>
-        double.IsFinite(Idle.RequestedSeconds) && double.IsFinite(Idle.ElapsedSeconds)
+    public bool HasCompleteDuration(int configuredMinutes, double activeElapsedSeconds)
+    {
+        return double.IsFinite(Idle.RequestedSeconds) && double.IsFinite(Idle.ElapsedSeconds)
         && double.IsFinite(ActiveRequestedSeconds) && double.IsFinite(activeElapsedSeconds)
         && double.IsFinite(ActiveWorkloadSeconds) && ActiveWorkloadSeconds >= ActiveRequestedSeconds
         && activeElapsedSeconds >= ActiveWorkloadSeconds
         && Idle.RequestedSeconds > 0 && ActiveRequestedSeconds > 0
         && Math.Abs(Idle.RequestedSeconds + ActiveRequestedSeconds - configuredMinutes * 60) < 0.001
         && Idle.ElapsedSeconds >= Idle.RequestedSeconds && activeElapsedSeconds >= ActiveRequestedSeconds;
+    }
 }

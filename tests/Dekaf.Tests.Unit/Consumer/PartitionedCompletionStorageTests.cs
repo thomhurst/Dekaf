@@ -109,9 +109,11 @@ public class PartitionedCompletionStorageTests
         return [new(lane, trackResurrection: true), new(batch, trackResurrection: true)];
     }
 
-    private static CompletedOffsetRanges GetCompletionIdentity(PartitionLane<string, string> lane) =>
-        (CompletedOffsetRanges)typeof(PartitionLane<string, string>)
+    private static CompletedOffsetRanges GetCompletionIdentity(PartitionLane<string, string> lane)
+    {
+        return (CompletedOffsetRanges)typeof(PartitionLane<string, string>)
             .GetField("_completedRanges", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lane)!;
+    }
 
     [Test]
     [NotInParallel]
@@ -138,7 +140,10 @@ public class PartitionedCompletionStorageTests
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     // Keep TryGetTarget's temporary strong reference out of the GC-driving method.
-    private static bool IsAlive(WeakReference<object> reference) => reference.TryGetTarget(out _);
+    private static bool IsAlive(WeakReference<object> reference)
+    {
+        return reference.TryGetTarget(out _);
+    }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static (ConsumeResult<string, string>, WeakReference<object>)
@@ -818,13 +823,15 @@ public class PartitionedCompletionStorageTests
         await Assert.That(oldBatch.Nodes).IsNull();
     }
 
-    private static PartitionLane<string, string> CreateLane() =>
-        new(new TopicPartition("completion", 0), 32,
+    private static PartitionLane<string, string> CreateLane()
+    {
+        return new(new TopicPartition("completion", 0), 32,
             static (_, _) => default, static _ =>
             {
             }, static (_, _) =>
             {
             });
+    }
 
     private static ConsumeResult<string, string> Deliver(
         PartitionLane<string, string> lane, OffsetCompletionBatch batch, long offset)

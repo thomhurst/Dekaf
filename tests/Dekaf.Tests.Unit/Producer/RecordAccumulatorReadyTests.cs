@@ -1978,10 +1978,14 @@ public class RecordAccumulatorReadyTests
         } = type;
 
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
-            => throw new InvalidOperationException("Injected compression failure.");
+        {
+            throw new InvalidOperationException("Injected compression failure.");
+        }
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class ExpandingCompressionCodec(CompressionType type, int compressedSize)

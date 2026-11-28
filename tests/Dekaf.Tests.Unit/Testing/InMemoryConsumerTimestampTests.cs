@@ -152,8 +152,11 @@ public sealed class InMemoryConsumerTimestampTests
     }
 
     private static InMemoryConsumer<string, string> CreateConsumer(
-        InMemoryKafkaCluster cluster, IsolationLevel isolationLevel) => new(
-            cluster, new InMemoryConsumerOptions { IsolationLevel = isolationLevel });
+        InMemoryKafkaCluster cluster, IsolationLevel isolationLevel)
+    {
+        return new(
+                cluster, new InMemoryConsumerOptions { IsolationLevel = isolationLevel });
+    }
 
     private static async Task<long> QueryOffsetAsync(InMemoryConsumer<string, string> consumer, long timestamp)
     {
@@ -161,12 +164,15 @@ public sealed class InMemoryConsumerTimestampTests
         return offsets[Partition];
     }
 
-    private static ProducerMessage<string, string> Message(long timestamp) => new()
+    private static ProducerMessage<string, string> Message(long timestamp)
     {
-        Topic = Partition.Topic,
-        Partition = Partition.Partition,
-        Key = "key",
-        Value = "value",
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timestamp)
-    };
+        return new()
+        {
+            Topic = Partition.Topic,
+            Partition = Partition.Partition,
+            Key = "key",
+            Value = "value",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timestamp)
+        };
+    }
 }

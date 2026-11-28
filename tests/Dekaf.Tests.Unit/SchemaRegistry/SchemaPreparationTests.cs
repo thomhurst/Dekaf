@@ -960,8 +960,9 @@ public sealed class SchemaPreparationTests
     private static SchemaRegistrySerializer<int> CreateGenericSerializer(
         ISchemaRegistryClient registry,
         Schema schema,
-        bool autoRegisterSchemas = true) =>
-        new(
+        bool autoRegisterSchemas = true)
+    {
+        return new(
             registry,
             static (value, writer) =>
             {
@@ -971,6 +972,7 @@ public sealed class SchemaPreparationTests
             },
             () => schema,
             autoRegisterSchemas: autoRegisterSchemas);
+    }
 
     private static GenericRecord CreateAvroRecord(int id)
     {
@@ -1092,8 +1094,9 @@ public sealed class SchemaPreparationTests
         target.GetType().GetField(name, flags)!.SetValue(target, value);
     }
 
-    private static Schema CreateReferencedSchema(int version) =>
-        new()
+    private static Schema CreateReferencedSchema(int version)
+    {
+        return new()
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = "root",
@@ -1107,9 +1110,11 @@ public sealed class SchemaPreparationTests
                 }
             ]
         };
+    }
 
-    private static Schema CreateDataContractSchema(string owner, string ruleType = "ENCRYPT") =>
-        new()
+    private static Schema CreateDataContractSchema(string owner, string ruleType = "ENCRYPT")
+    {
+        return new()
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{}",
@@ -1149,6 +1154,7 @@ public sealed class SchemaPreparationTests
                 ]
             }
         };
+    }
 
     private sealed class ResolutionCounter
     {
@@ -1173,9 +1179,15 @@ public sealed class SchemaPreparationTests
             }
         }
 
-        public IEnumerator<SchemaReference> GetEnumerator() => values.GetEnumerator();
+        public IEnumerator<SchemaReference> GetEnumerator()
+        {
+            return values.GetEnumerator();
+        }
 
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 
     private sealed class PreparationPayload

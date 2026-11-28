@@ -214,10 +214,13 @@ public class OAuthBearerAuthenticatorTests
             .WithMessageContaining("GetTokenAsync");
     }
 
-    private static OAuthBearerToken CreateValidToken() => new()
+    private static OAuthBearerToken CreateValidToken()
     {
-        TokenValue = "valid-test-token",
-        Expiration = DateTimeOffset.UtcNow.AddHours(1),
-        PrincipalName = "test-user"
-    };
+        return new()
+        {
+            TokenValue = "valid-test-token",
+            Expiration = DateTimeOffset.UtcNow.AddHours(1),
+            PrincipalName = "test-user"
+        };
+    }
 }

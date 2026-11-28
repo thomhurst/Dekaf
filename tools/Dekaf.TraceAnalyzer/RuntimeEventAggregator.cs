@@ -73,13 +73,20 @@ public sealed class RuntimeEventAggregator
     }
 
     public void AddThreadPoolAdjustment(string reason)
-        => _threadPoolAdjustmentsByReason[reason] =
+    {
+        _threadPoolAdjustmentsByReason[reason] =
             _threadPoolAdjustmentsByReason.GetValueOrDefault(reason) + 1;
+    }
 
     public void AddException(string exceptionType)
-        => _exceptionsByType[exceptionType] = _exceptionsByType.GetValueOrDefault(exceptionType) + 1;
+    {
+        _exceptionsByType[exceptionType] = _exceptionsByType.GetValueOrDefault(exceptionType) + 1;
+    }
 
-    public void SetTraceDuration(double seconds) => _traceDurationSeconds = seconds;
+    public void SetTraceDuration(double seconds)
+    {
+        _traceDurationSeconds = seconds;
+    }
 
     public string RenderMarkdown()
     {

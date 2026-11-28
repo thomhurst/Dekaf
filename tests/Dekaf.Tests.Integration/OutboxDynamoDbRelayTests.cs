@@ -217,18 +217,24 @@ public sealed class OutboxDynamoDbRelayTests(KafkaTestContainer kafka) : KafkaIn
         }
     }
 
-    private static byte[] Serialize(string value) => System.Text.Encoding.UTF8.GetBytes(value);
-
-    private static TransactWriteItem BusinessPut(DynamoDbOutboxOptions options, string id) => new()
+    private static byte[] Serialize(string value)
     {
-        Put = new Put
+        return System.Text.Encoding.UTF8.GetBytes(value);
+    }
+
+    private static TransactWriteItem BusinessPut(DynamoDbOutboxOptions options, string id)
+    {
+        return new()
         {
-            TableName = options.TableName,
-            Item = new Dictionary<string, AttributeValue>
+            Put = new Put
             {
-                ["PK"] = new() { S = "ORDER#" + id },
-                ["SK"] = new() { S = "ORDER" }
+                TableName = options.TableName,
+                Item = new Dictionary<string, AttributeValue>
+                {
+                    ["PK"] = new() { S = "ORDER#" + id },
+                    ["SK"] = new() { S = "ORDER" }
+                }
             }
-        }
-    };
+        };
+    }
 }

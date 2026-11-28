@@ -125,7 +125,9 @@ public class IncrementalBatchBufferTests
     private static ProducerOptions CreateOptions(
         BufferMemoryAllocationStrategy strategy,
         int batchSize = 1024 * 1024,
-        int maxRequestSize = 1024 * 1024) => new()
+        int maxRequestSize = 1024 * 1024)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             BufferMemory = 64 * 1024 * 1024,
@@ -134,6 +136,7 @@ public class IncrementalBatchBufferTests
             LingerMs = 10_000,
             BufferMemoryAllocationStrategy = strategy
         };
+    }
 
     private static ReadyBatch CreateCompletedBatch(BufferMemoryAllocationStrategy strategy)
     {
@@ -152,8 +155,9 @@ public class IncrementalBatchBufferTests
         return batch.Complete()!;
     }
 
-    private static RecordAppendResult Append(PartitionBatch batch, long timestamp, byte[] value) =>
-        batch.TryAppendFromSpans(
+    private static RecordAppendResult Append(PartitionBatch batch, long timestamp, byte[] value)
+    {
+        return batch.TryAppendFromSpans(
             timestamp,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -164,6 +168,7 @@ public class IncrementalBatchBufferTests
             completionSource: null,
             callback: null,
             PartitionBatch.EstimateRecordSize(0, value.Length, null, 0));
+    }
 
     private static byte[] Write(RecordBatch batch, CompressionType compression)
     {

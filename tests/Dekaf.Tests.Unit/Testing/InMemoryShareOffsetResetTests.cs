@@ -421,6 +421,8 @@ public sealed class InMemoryShareOffsetResetTests
     {
         protected override IEnumerable<string> Topics => ["jobs"];
         protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

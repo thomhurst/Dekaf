@@ -197,10 +197,19 @@ internal sealed class ShareTelemetryObserver(Uri endpoint) : IDisposable
         return new ShareTelemetrySnapshot { Workers = observations, RetainedPayloads = rows.Length };
     }
 
-    private static bool PositiveSum(Metric[] metrics, string name) => metrics.Any(metric => metric.Name == name
-        && metric.Sum is { IsMonotonic: true, AggregationTemporality: 1 } sum && sum.DataPoints.Any(point => Value(point) > 0));
-    private static double Value(NumberDataPoint point) => point.ValueCase == NumberDataPoint.ValueOneofCase.AsInt ? point.AsInt : point.AsDouble;
-    public void Dispose() => _http.Dispose();
+    private static bool PositiveSum(Metric[] metrics, string name)
+    {
+        return metrics.Any(metric => metric.Name == name
+            && metric.Sum is { IsMonotonic: true, AggregationTemporality: 1 } sum && sum.DataPoints.Any(point => Value(point) > 0));
+    }
+    private static double Value(NumberDataPoint point)
+    {
+        return point.ValueCase == NumberDataPoint.ValueOneofCase.AsInt ? point.AsInt : point.AsDouble;
+    }
+    public void Dispose()
+    {
+        _http.Dispose();
+    }
 }
 
 internal sealed class ShareTelemetrySnapshot

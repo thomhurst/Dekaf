@@ -138,64 +138,196 @@ public static class DocContext
     public static readonly IReadOnlyList<TopicPartitionOffset> offsets = [];
     public static readonly IReadOnlyList<EventData> events = [];
 
-    public static ValueTask ProcessAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask ProcessAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask HandleMessageAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask HandleMessageAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask HandleOrderAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask HandleOrderAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    public static ValueTask ProcessAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ProcessAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandleMessageAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandleMessageAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandleOrderAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandleOrderAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
     public static void ProcessMessage<T>(T value)
     {
     }
-    public static ValueTask ProcessMessageAsync<T>(T value) => ValueTask.CompletedTask;
+    public static ValueTask ProcessMessageAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
     public static void ProcessOrder<T>(T value)
     {
     }
-    public static ValueTask BulkInsertAsync<T>(IEnumerable<T> values) => ValueTask.CompletedTask;
-    public static ValueTask ProcessOrderAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask ProcessOrderAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask ProcessBatchAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask ParkOnRetryTopicAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask ParkOnRetryTopicAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask UpdateUserAggregateAsync<T1, T2>(T1 key, T2 values) => ValueTask.CompletedTask;
-    public static ValueTask AnalyzeSampleAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask SaveBatchAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask SaveBatchAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask SaveAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask SaveAsync<T>(T value, CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    public static ValueTask SaveResultAsync<T1, T2>(T1 result, T2 transaction) => ValueTask.CompletedTask;
-    public static ValueTask SaveOffsetAsync<T1, T2>(T1 offset, T2 transaction) => ValueTask.CompletedTask;
-    public static ValueTask HandlePartitionRecordAsync<T>(T value) => ValueTask.CompletedTask;
-    public static ValueTask HandlePartitionRecordAsync<T1, T2, T3, T4>(T1 value1, T2 value2, T3 value3, T4 value4) => ValueTask.CompletedTask;
-    public static ValueTask HandleOrderAsync<T1, T2, T3>(T1 value1, T2 value2, T3 value3) => ValueTask.CompletedTask;
-    public static bool CanProcess<T>(T value) => true;
-    public static bool ShouldFlushOffset<T>(T value) => true;
-    public static ValueTask<bool> IsAlreadyProcessedAsync<T>(T value) => new(false);
-    public static DeserializedPayload ExpensiveDeserialization<T>(T value) => new();
+    public static ValueTask BulkInsertAsync<T>(IEnumerable<T> values)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ProcessOrderAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ProcessOrderAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ProcessBatchAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ParkOnRetryTopicAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask ParkOnRetryTopicAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask UpdateUserAggregateAsync<T1, T2>(T1 key, T2 values)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask AnalyzeSampleAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveBatchAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveBatchAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveResultAsync<T1, T2>(T1 result, T2 transaction)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveOffsetAsync<T1, T2>(T1 offset, T2 transaction)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandlePartitionRecordAsync<T>(T value)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandlePartitionRecordAsync<T1, T2, T3, T4>(T1 value1, T2 value2, T3 value3, T4 value4)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask HandleOrderAsync<T1, T2, T3>(T1 value1, T2 value2, T3 value3)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static bool CanProcess<T>(T value)
+    {
+        return true;
+    }
+    public static bool ShouldFlushOffset<T>(T value)
+    {
+        return true;
+    }
+    public static ValueTask<bool> IsAlreadyProcessedAsync<T>(T value)
+    {
+        return new(false);
+    }
+    public static DeserializedPayload ExpensiveDeserialization<T>(T value)
+    {
+        return new();
+    }
     public static void Process<T>(T value)
     {
     }
-    public static IReadOnlyList<TopicPartitionOffset> GetCompletedOffsets() => [];
-    public static IReadOnlyList<TopicPartitionOffset> GetCompletedOffsets<T>(T value) => [];
-    public static ValueTask<IReadOnlyList<TopicPartitionOffset>> LoadOffsetsFromDatabaseAsync() => new([]);
-    public static ValueTask SaveOffsetAsync(TopicPartition topicPartition, long nextOffset) => ValueTask.CompletedTask;
-    public static ValueTask SaveOffsetAsync<T1, T2, T3>(T1 value1, T2 value2, T3 value3) => ValueTask.CompletedTask;
-    public static ValueTask<IReadOnlyList<Order>> GetPendingOrdersAsync() => new([]);
-    public static IEnumerable<ProducerMessage<string, string>> GetMillionsOfMessages() => [];
-    public static byte[] ComputeSignature(byte[] input) => [];
-    public static ValueTask<IdentityToken> GetTokenFromIdentityProviderAsync(CancellationToken cancellationToken) => new(new IdentityToken());
-    public static ValueTask<AwsCredentialSet> LoadCredentialsAsync(CancellationToken cancellationToken) => new(new AwsCredentialSet());
-    public static ValueTask<string> GenerateMskIamTokenAsync(CancellationToken cancellationToken) => new("token");
-    public static ValueTask<OAuthBearerToken> GetSchemaRegistryTokenAsync(CancellationToken cancellationToken) => new(new OAuthBearerToken
+    public static IReadOnlyList<TopicPartitionOffset> GetCompletedOffsets()
     {
-        TokenValue = "token",
-        PrincipalName = "documentation-user",
-        Expiration = DateTimeOffset.UtcNow.AddMinutes(5)
-    });
-    public static ValueTask<byte[]> FetchEncryptionKeyAsync<T>(T value) => new([]);
-    public static byte[] Encrypt(byte[] input, byte[] encryptionKey) => input;
-    public static byte[] Decrypt(ReadOnlyMemory<byte> input, byte[] encryptionKey) => input.ToArray();
-    public static byte[] GetData() => [];
+        return [];
+    }
+    public static IReadOnlyList<TopicPartitionOffset> GetCompletedOffsets<T>(T value)
+    {
+        return [];
+    }
+    public static ValueTask<IReadOnlyList<TopicPartitionOffset>> LoadOffsetsFromDatabaseAsync()
+    {
+        return new([]);
+    }
+    public static ValueTask SaveOffsetAsync(TopicPartition topicPartition, long nextOffset)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask SaveOffsetAsync<T1, T2, T3>(T1 value1, T2 value2, T3 value3)
+    {
+        return ValueTask.CompletedTask;
+    }
+    public static ValueTask<IReadOnlyList<Order>> GetPendingOrdersAsync()
+    {
+        return new([]);
+    }
+    public static IEnumerable<ProducerMessage<string, string>> GetMillionsOfMessages()
+    {
+        return [];
+    }
+    public static byte[] ComputeSignature(byte[] input)
+    {
+        return [];
+    }
+    public static ValueTask<IdentityToken> GetTokenFromIdentityProviderAsync(CancellationToken cancellationToken)
+    {
+        return new(new IdentityToken());
+    }
+    public static ValueTask<AwsCredentialSet> LoadCredentialsAsync(CancellationToken cancellationToken)
+    {
+        return new(new AwsCredentialSet());
+    }
+    public static ValueTask<string> GenerateMskIamTokenAsync(CancellationToken cancellationToken)
+    {
+        return new("token");
+    }
+    public static ValueTask<OAuthBearerToken> GetSchemaRegistryTokenAsync(CancellationToken cancellationToken)
+    {
+        return new(new OAuthBearerToken
+        {
+            TokenValue = "token",
+            PrincipalName = "documentation-user",
+            Expiration = DateTimeOffset.UtcNow.AddMinutes(5)
+        });
+    }
+    public static ValueTask<byte[]> FetchEncryptionKeyAsync<T>(T value)
+    {
+        return new([]);
+    }
+    public static byte[] Encrypt(byte[] input, byte[] encryptionKey)
+    {
+        return input;
+    }
+    public static byte[] Decrypt(ReadOnlyMemory<byte> input, byte[] encryptionKey)
+    {
+        return input.ToArray();
+    }
+    public static byte[] GetData()
+    {
+        return [];
+    }
 }
 
 [AvroRecord(Name = "Order", Namespace = "example.orders")]
@@ -314,7 +446,10 @@ public sealed record EventData
     {
         get; init;
     } = "event";
-    public byte[] Serialize() => System.Text.Encoding.UTF8.GetBytes(Type);
+    public byte[] Serialize()
+    {
+        return System.Text.Encoding.UTF8.GetBytes(Type);
+    }
 }
 
 public sealed record DownstreamHealth
@@ -360,12 +495,18 @@ public sealed class OrderSerializer : ISerde<Order>
     {
     }
 
-    public Order Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => new();
+    public Order Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+    {
+        return new();
+    }
 }
 
 public class TracingInterceptor<TKey, TValue> : IProducerInterceptor<TKey, TValue>
 {
-    public ProducerMessage<TKey, TValue> OnSend(ProducerMessage<TKey, TValue> message) => message;
+    public ProducerMessage<TKey, TValue> OnSend(ProducerMessage<TKey, TValue> message)
+    {
+        return message;
+    }
     public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
     {
     }
@@ -373,7 +514,10 @@ public class TracingInterceptor<TKey, TValue> : IProducerInterceptor<TKey, TValu
 
 public class MetricsInterceptor<TKey, TValue> : IConsumerInterceptor<TKey, TValue>
 {
-    public ConsumeResult<TKey, TValue> OnConsume(ConsumeResult<TKey, TValue> result) => result;
+    public ConsumeResult<TKey, TValue> OnConsume(ConsumeResult<TKey, TValue> result)
+    {
+        return result;
+    }
     public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
     {
     }
@@ -381,7 +525,10 @@ public class MetricsInterceptor<TKey, TValue> : IConsumerInterceptor<TKey, TValu
 
 public sealed class AuditInterceptor : IProducerInterceptor<string, string>
 {
-    public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+    public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+    {
+        return message;
+    }
     public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
     {
     }
@@ -389,7 +536,10 @@ public sealed class AuditInterceptor : IProducerInterceptor<string, string>
 
 public sealed class OrderProducerInterceptor : IProducerInterceptor<string, Order>
 {
-    public ProducerMessage<string, Order> OnSend(ProducerMessage<string, Order> message) => message;
+    public ProducerMessage<string, Order> OnSend(ProducerMessage<string, Order> message)
+    {
+        return message;
+    }
     public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
     {
     }
@@ -397,7 +547,10 @@ public sealed class OrderProducerInterceptor : IProducerInterceptor<string, Orde
 
 public sealed class OrderConsumerInterceptor : IConsumerInterceptor<string, Order>
 {
-    public ConsumeResult<string, Order> OnConsume(ConsumeResult<string, Order> result) => result;
+    public ConsumeResult<string, Order> OnConsume(ConsumeResult<string, Order> result)
+    {
+        return result;
+    }
     public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
     {
     }
@@ -407,7 +560,10 @@ public class OrderConsumerService : KafkaConsumerService<string, string>
 {
     public OrderConsumerService() : base(null!, null!) { }
     protected override IEnumerable<string> Topics => ["orders"];
-    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class ShareOrderWorker : KafkaShareConsumerService<string, string>
@@ -418,28 +574,39 @@ public sealed class ShareOrderWorker : KafkaShareConsumerService<string, string>
         DeadLetterOptions? deadLetterOptions = null) : base(consumer, logger, deadLetterOptions) { }
     protected override IEnumerable<string> Topics => ["orders"];
     protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
-        => ValueTask.CompletedTask;
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public class OrderProcessorService : KafkaConsumerService<string, Order>
 {
     public OrderProcessorService() : base(null!, null!) { }
     protected override IEnumerable<string> Topics => ["orders"];
-    protected override ValueTask ProcessAsync(ConsumeResult<string, Order> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected override ValueTask ProcessAsync(ConsumeResult<string, Order> result, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class OrderService : KafkaConsumerService<string, string>
 {
     public OrderService() : base(null!, null!) { }
     protected override IEnumerable<string> Topics => ["orders"];
-    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class PaymentService : KafkaConsumerService<string, string>
 {
     public PaymentService() : base(null!, null!) { }
     protected override IEnumerable<string> Topics => ["payments"];
-    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public class OrderDbContext : DbContext
@@ -464,7 +631,10 @@ public class OrderProcessor : KafkaConsumerService<string, string>
 {
     public OrderProcessor() : base(null!, null!) { }
     protected override IEnumerable<string> Topics => ["orders"];
-    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected override ValueTask ProcessAsync(ConsumeResult<string, string> result, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class EnterprisePolicyHandler(HttpMessageHandler innerHandler)
@@ -499,44 +669,69 @@ public sealed class EncryptingOrderSerde(object keyVault) : IAsyncSerde<Order>
 public sealed class ApplicationOutboxTransport : IOutboxNotificationTransport
 {
     public ValueTask PublishAsync(ReadOnlyMemory<int> buckets, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("Documentation compilation fixture only.");
+    {
+        throw new NotSupportedException("Documentation compilation fixture only.");
+    }
 
     public Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("Documentation compilation fixture only.");
+    {
+        throw new NotSupportedException("Documentation compilation fixture only.");
+    }
 }
 
 public sealed class CustomOutboxStore : IOutboxStore
 {
     public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(
         OutboxLeaseRequest request,
-        CancellationToken cancellationToken = default) => new([]);
+        CancellationToken cancellationToken = default)
+    {
+        return new([]);
+    }
 
     public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(
         IReadOnlyList<int> buckets,
-        CancellationToken cancellationToken = default) => new([]);
+        CancellationToken cancellationToken = default)
+    {
+        return new([]);
+    }
 
     public ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(
         int bucket,
         int maxCount,
-        CancellationToken cancellationToken = default) => new([]);
+        CancellationToken cancellationToken = default)
+    {
+        return new([]);
+    }
 
     public ValueTask MarkPublishedAsync(
         int bucket,
         IReadOnlyList<OutboxMessage> publishedMessages,
-        CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class MyRebalanceListener : IRebalanceListener
 {
     public ValueTask OnPartitionsAssignedAsync(
         IEnumerable<TopicPartition> partitions,
-        CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask OnPartitionsRevokedAsync(
         IEnumerable<TopicPartition> partitions,
-        CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask OnPartitionsLostAsync(
         IEnumerable<TopicPartition> partitions,
-        CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
 }

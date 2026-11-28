@@ -114,10 +114,16 @@ public class RoutingSerdeBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public Event DeserializeDirect() => _deserializer.Deserialize(Data, _context);
+    public Event DeserializeDirect()
+    {
+        return _deserializer.Deserialize(Data, _context);
+    }
 
     [Benchmark]
-    public Event DeserializeByTopic() => _topicDeserializer.Deserialize(Data, _context);
+    public Event DeserializeByTopic()
+    {
+        return _topicDeserializer.Deserialize(Data, _context);
+    }
 
     [Benchmark]
     public Event DeserializePreparedByTopic()
@@ -131,7 +137,10 @@ public class RoutingSerdeBenchmarks
     }
 
     [Benchmark]
-    public Event DeserializeBySchemaId() => _schemaIdDeserializer.Deserialize(FramedData, _context);
+    public Event DeserializeBySchemaId()
+    {
+        return _schemaIdDeserializer.Deserialize(FramedData, _context);
+    }
 
     [Benchmark]
     public Event DeserializePreparedBySchemaId()
@@ -145,46 +154,58 @@ public class RoutingSerdeBenchmarks
     }
 
     [Benchmark]
-    public Event DeserializeByHeader() =>
-        _headerDeserializer.DeserializeWithHeaders(Data, _context, _headers);
+    public Event DeserializeByHeader()
+    {
+        return _headerDeserializer.DeserializeWithHeaders(Data, _context, _headers);
+    }
 
     [Benchmark]
-    public Event DeserializeByTopicThenHeader() =>
-        RecordHeaderDeserializer.Deserialize(
+    public Event DeserializeByTopicThenHeader()
+    {
+        return RecordHeaderDeserializer.Deserialize(
             _topicHeaderDeserializer,
             Data,
             _context,
             in _headerLookup);
+    }
 
     [Benchmark]
-    public Event DeserializeBySchemaIdThenHeader() =>
-        RecordHeaderDeserializer.Deserialize(
+    public Event DeserializeBySchemaIdThenHeader()
+    {
+        return RecordHeaderDeserializer.Deserialize(
             _schemaIdHeaderDeserializer,
             FramedData,
             _context,
             in _headerLookup);
+    }
 
     [Benchmark]
-    public Event DeserializeByPublicHeaderDecorator() =>
-        RecordHeaderDeserializer.Deserialize(
+    public Event DeserializeByPublicHeaderDecorator()
+    {
+        return RecordHeaderDeserializer.Deserialize(
             _decoratedHeaderDeserializer,
             Data,
             _context,
             in _headerLookup);
+    }
 
     [Benchmark]
-    public Event DeserializeCallerOwnedByTopicThenHeader() =>
-        RecordHeaderDeserializer.DeserializeCallerOwned(
+    public Event DeserializeCallerOwnedByTopicThenHeader()
+    {
+        return RecordHeaderDeserializer.DeserializeCallerOwned(
             _topicHeaderDeserializer,
             Data,
             _callerOwnedContext);
+    }
 
     [Benchmark]
-    public Event DeserializeCallerOwnedBySchemaIdThenHeader() =>
-        RecordHeaderDeserializer.DeserializeCallerOwned(
+    public Event DeserializeCallerOwnedBySchemaIdThenHeader()
+    {
+        return RecordHeaderDeserializer.DeserializeCallerOwned(
             _schemaIdHeaderDeserializer,
             FramedData,
             _callerOwnedContext);
+    }
 
     [Benchmark]
     public int SerializeDirect()
@@ -212,10 +233,16 @@ public class RoutingSerdeBenchmarks
 
     // Mirrors the producer's per-message sequence: prepare (completed synchronously), then serialize.
     [Benchmark]
-    public int PrepareAndSerializeByTopic() => PrepareAndSerialize(_topicSerializerAdmission);
+    public int PrepareAndSerializeByTopic()
+    {
+        return PrepareAndSerialize(_topicSerializerAdmission);
+    }
 
     [Benchmark]
-    public int PrepareAndSerializePreparedByTopic() => PrepareAndSerialize(_preparedTopicSerializer);
+    public int PrepareAndSerializePreparedByTopic()
+    {
+        return PrepareAndSerialize(_preparedTopicSerializer);
+    }
 
     private int PrepareAndSerialize(IAsyncSerializerPreparationAdmission<Event> serializer)
     {
@@ -242,7 +269,10 @@ public class RoutingSerdeBenchmarks
 
     internal sealed class EventDeserializer : IDeserializer<Event>
     {
-        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => Payload;
+        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Payload;
+        }
     }
 
     private sealed class RecordHeaderDeserializerDecorator(IDeserializer<Event> inner) :
@@ -251,8 +281,10 @@ public class RoutingSerdeBenchmarks
     {
         public bool ConsumesRecordHeaders => true;
 
-        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            inner.Deserialize(data, context);
+        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return inner.Deserialize(data, context);
+        }
     }
 
     private sealed class PreparedEventDeserializer :
@@ -262,7 +294,10 @@ public class RoutingSerdeBenchmarks
     {
         public bool RequiresPreparation => true;
 
-        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) => Payload;
+        public Event Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Payload;
+        }
 
         public bool TryDeserialize(
             ReadOnlyMemory<byte> data,
@@ -276,8 +311,10 @@ public class RoutingSerdeBenchmarks
         public ValueTask PrepareAsync(
             ReadOnlyMemory<byte> data,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     // Returns a non-default admission, so the router takes the SerializePrepared path that a
@@ -292,14 +329,18 @@ public class RoutingSerdeBenchmarks
         public ValueTask PrepareAsync(
             Event value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             Event value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            new(Admission);
+            CancellationToken cancellationToken = default)
+        {
+            return new(Admission);
+        }
 
         public void SerializePrepared<TWriter>(
             Event value,
@@ -313,8 +354,10 @@ public class RoutingSerdeBenchmarks
         }
 
         public void Serialize<TWriter>(Event value, ref TWriter destination, SerializationContext context)
-            where TWriter : IBufferWriter<byte>, allows ref struct =>
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
             throw new InvalidOperationException("Prepared route serialized without its admission.");
+        }
     }
 
     private sealed class EventSerializer : ISerializer<Event>
@@ -340,15 +383,25 @@ public class RoutingSerdeBenchmarks
         public int PriorityInCategory => 0;
         public bool AlwaysShow => true;
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase) =>
-            GetValue(summary, benchmarkCase, summary.Style);
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return GetValue(summary, benchmarkCase, summary.Style);
+        }
 
-        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
-            summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
+        public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style)
+        {
+            return summary[benchmarkCase]?.ResultStatistics?.Percentiles.Percentile(99)
                 .ToString("N3", style.CultureInfo) ?? "NA";
+        }
 
-        public bool IsAvailable(Summary summary) => true;
-        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => false;
+        public bool IsAvailable(Summary summary)
+        {
+            return true;
+        }
+        public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase)
+        {
+            return false;
+        }
     }
 }
 
@@ -437,37 +490,56 @@ public class HeaderRoutingLookupBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public RoutingSerdeBenchmarks.Event LinearMatched() =>
-        _router.DeserializeWithHeaders(Data, _context, _matchedHeaders);
+    public RoutingSerdeBenchmarks.Event LinearMatched()
+    {
+        return _router.DeserializeWithHeaders(Data, _context, _matchedHeaders);
+    }
 
     [Benchmark]
-    public RoutingSerdeBenchmarks.Event Matched() => Deserialize(in _matched);
+    public RoutingSerdeBenchmarks.Event Matched()
+    {
+        return Deserialize(in _matched);
+    }
 
     [Benchmark]
-    public RoutingSerdeBenchmarks.Event Fallback() => Deserialize(in _fallback);
+    public RoutingSerdeBenchmarks.Event Fallback()
+    {
+        return Deserialize(in _fallback);
+    }
 
     [Benchmark]
-    public RoutingSerdeBenchmarks.Event Null() => Deserialize(in _null);
+    public RoutingSerdeBenchmarks.Event Null()
+    {
+        return Deserialize(in _null);
+    }
 
     [Benchmark]
-    public bool LateAttachedNested() =>
-        _lateAttachedNested.TryGetLast("route-4", out _);
+    public bool LateAttachedNested()
+    {
+        return _lateAttachedNested.TryGetLast("route-4", out _);
+    }
 
     [Benchmark]
-    public bool RecordBatchLateAttachedNested() =>
-        _recordBatchLateAttachedNested.TryGetLast("route-4", out _);
+    public bool RecordBatchLateAttachedNested()
+    {
+        return _recordBatchLateAttachedNested.TryGetLast("route-4", out _);
+    }
 
-    private RoutingSerdeBenchmarks.Event Deserialize(in RecordHeaderRoutingLookup lookup) =>
-        RecordHeaderDeserializer.Deserialize(
+    private RoutingSerdeBenchmarks.Event Deserialize(in RecordHeaderRoutingLookup lookup)
+    {
+        return RecordHeaderDeserializer.Deserialize(
             _router,
             Data,
             _context,
             in lookup);
+    }
 
     private RecordHeaderRoutingLookup CreateLookup(
         RecordHeaderRoutingPlan plan,
-        Header routedHeader) =>
-        CreateLookup(plan, CreateHeaders(routedHeader));
+        Header routedHeader)
+    {
+        return CreateLookup(plan, CreateHeaders(routedHeader));
+    }
 
     private static RecordHeaderRoutingLookup CreateLookup(
         RecordHeaderRoutingPlan plan,
@@ -555,19 +627,34 @@ public class HeaderRoutingParseBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _schemaRegistry.Dispose();
+    public void Cleanup()
+    {
+        _schemaRegistry.Dispose();
+    }
 
     [Benchmark(Baseline = true)]
-    public int ParseWithoutRouting() => Parse(headerRoutingPlan: null);
+    public int ParseWithoutRouting()
+    {
+        return Parse(headerRoutingPlan: null);
+    }
 
     [Benchmark]
-    public int ParseNestedRouting() => Parse(_nestedPlan);
+    public int ParseNestedRouting()
+    {
+        return Parse(_nestedPlan);
+    }
 
     [Benchmark]
-    public int ParsePrefixSchemaRouting() => Parse(_prefixSchemaPlan);
+    public int ParsePrefixSchemaRouting()
+    {
+        return Parse(_prefixSchemaPlan);
+    }
 
     [Benchmark]
-    public int ParseThenAttachNestedRouting() => ParseThenAttachRouting();
+    public int ParseThenAttachNestedRouting()
+    {
+        return ParseThenAttachRouting();
+    }
 
     private int Parse(RecordHeaderRoutingPlan? headerRoutingPlan)
     {

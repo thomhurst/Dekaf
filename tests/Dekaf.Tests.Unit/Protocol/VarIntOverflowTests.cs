@@ -79,7 +79,10 @@ public class VarIntOverflowTests
     }
 
     // 0 means contiguous input; any other value splits the input into two segments there.
-    private static IEnumerable<int> SplitPositions(byte[] data) => Enumerable.Range(0, data.Length);
+    private static IEnumerable<int> SplitPositions(byte[] data)
+    {
+        return Enumerable.Range(0, data.Length);
+    }
 
     private static string Read(VarIntKind kind, byte[] data, int splitAt)
     {

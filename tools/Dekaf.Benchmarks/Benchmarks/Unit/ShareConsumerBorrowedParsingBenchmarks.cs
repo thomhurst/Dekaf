@@ -28,19 +28,34 @@ public class ShareConsumerBorrowedParsingBenchmarks
     }
 
     [Benchmark]
-    public ValueTask<long> ParseBorrowedSynchronousBatch() => _parsing.ParseBorrowedSynchronousBatch();
+    public ValueTask<long> ParseBorrowedSynchronousBatch()
+    {
+        return _parsing.ParseBorrowedSynchronousBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> ParseBorrowedWarmPreparedBatch() => _parsing.ParseBorrowedWarmPreparedBatch();
+    public ValueTask<long> ParseBorrowedWarmPreparedBatch()
+    {
+        return _parsing.ParseBorrowedWarmPreparedBatch();
+    }
 
     [Benchmark]
-    public ValueTask<long> ParseBorrowedColdPreparedBatch() => _parsing.ParseBorrowedColdPreparedBatch();
+    public ValueTask<long> ParseBorrowedColdPreparedBatch()
+    {
+        return _parsing.ParseBorrowedColdPreparedBatch();
+    }
 
     // A key miss resumes before value deserialization; a value miss retains the key.
     // Both paths must resume the record reader at the next complete record.
     [Benchmark]
-    public ValueTask<long> ParseBorrowedColdKeyPreparedBatch() => _parsing.ParseBorrowedColdKeyPreparedBatch();
+    public ValueTask<long> ParseBorrowedColdKeyPreparedBatch()
+    {
+        return _parsing.ParseBorrowedColdKeyPreparedBatch();
+    }
 
     [GlobalCleanup]
-    public ValueTask Cleanup() => _parsing.Cleanup();
+    public ValueTask Cleanup()
+    {
+        return _parsing.Cleanup();
+    }
 }

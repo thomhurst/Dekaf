@@ -121,7 +121,10 @@ public sealed class DependencyInjectionTests(KafkaTestContainer kafka) : KafkaIn
         public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
         {
         }
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+        }
     }
 
     [Test]

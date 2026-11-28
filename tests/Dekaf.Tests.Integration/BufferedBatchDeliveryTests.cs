@@ -143,15 +143,20 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
 
     private sealed class RejectAllRecords : IConsumerRecordFilter
     {
-        public bool ShouldDeserialize(in ConsumerRecordFilterContext record) => false;
+        public bool ShouldDeserialize(in ConsumerRecordFilterContext record)
+        {
+            return false;
+        }
     }
 
-    private ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(string group, CancellationToken cancellationToken) =>
-        Kafka.CreateConsumer<string, string>()
+    private ValueTask<IKafkaConsumer<string, string>> CreateConsumerAsync(string group, CancellationToken cancellationToken)
+    {
+        return Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithQueuedMinMessages(1)
             .WithAutoCommitInterval(TimeSpan.FromMilliseconds(100))
             .BuildAsync(cancellationToken);
+    }
 }

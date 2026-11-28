@@ -397,7 +397,10 @@ public class ProducerPoolMemoryBoundTests
     private static readonly ArenaPoolLimit IdleLimit = new(1, 1, RetainedBytes: 0);
     private static readonly ArenaPoolLimit DrainedLimit = new(1, 1, RetainedByteBudget.RetainNone);
 
-    private static ArenaPoolLimits CreateLimits() => new(IdleLimit, DrainedLimit);
+    private static ArenaPoolLimits CreateLimits()
+    {
+        return new(IdleLimit, DrainedLimit);
+    }
 
     [Test]
     public async Task ArenaPoolLimits_EffectiveLimit_IsTheLargestLiveRequest()
@@ -561,7 +564,10 @@ public class ProducerPoolMemoryBoundTests
             get; private set;
         }
 
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+        }
     }
 
     [Test]
@@ -1637,12 +1643,15 @@ public class ProducerPoolMemoryBoundTests
 
     #endregion
 
-    private static ProducerOptions CreateOptions(long bufferMemory, int batchSize = DefaultBatchSize) => new()
+    private static ProducerOptions CreateOptions(long bufferMemory, int batchSize = DefaultBatchSize)
     {
-        BootstrapServers = ["localhost:9092"],
-        BatchSize = batchSize,
-        BufferMemory = (ulong)bufferMemory,
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            BatchSize = batchSize,
+            BufferMemory = (ulong)bufferMemory,
+        };
+    }
 
     /// <summary>
     /// Prepares the process-wide arena pool for a test that follows an arena after returning it.
@@ -1734,11 +1743,14 @@ public class ProducerPoolMemoryBoundTests
     /// A thread can rent a batch another thread already returned, so several references may
     /// share one pooled batch. Count the distinct batches that survived collection.
     /// </summary>
-    private static int CountDistinctSurvivors(IEnumerable<WeakReference> references) => references
-        .Select(static reference => reference.Target)
-        .Where(static target => target is not null)
-        .Distinct(ReferenceEqualityComparer.Instance)
-        .Count();
+    private static int CountDistinctSurvivors(IEnumerable<WeakReference> references)
+    {
+        return references
+            .Select(static reference => reference.Target)
+            .Where(static target => target is not null)
+            .Distinct(ReferenceEqualityComparer.Instance)
+            .Count();
+    }
 
     private static void ForceFullCollection()
     {

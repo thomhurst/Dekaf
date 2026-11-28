@@ -30,6 +30,9 @@ public class ConsumerWatermarkWriteSequenceBenchmarks
     {
         private long _sequence;
 
-        public long NextRequestWriteSequence() => Interlocked.Increment(ref _sequence);
+        public long NextRequestWriteSequence()
+        {
+            return Interlocked.Increment(ref _sequence);
+        }
     }
 }

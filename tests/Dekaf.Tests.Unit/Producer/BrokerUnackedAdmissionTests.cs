@@ -20,7 +20,9 @@ public sealed class BrokerUnackedAdmissionTests
         int maxBlockMs = 60_000,
         int batchSize = 50,
         int connectionsPerBroker = 1,
-        Acks acks = Acks.Leader) => new()
+        Acks acks = Acks.Leader)
+    {
+        return new()
         {
             BootstrapServers = ["localhost:9092"],
             ClientId = "test-producer",
@@ -33,6 +35,7 @@ public sealed class BrokerUnackedAdmissionTests
             ConnectionsPerBroker = connectionsPerBroker,
             Acks = acks
         };
+    }
 
     [Test]
     public async Task ColdStartAdmission_UsesOneBatchPerConfiguredConnection()

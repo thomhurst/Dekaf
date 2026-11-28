@@ -9,8 +9,10 @@ internal sealed class CapturingLoggerProvider(Action<CapturedLogEntry>? entryCap
 
     public IReadOnlyCollection<CapturedLogEntry> Entries => _entries;
 
-    public ILogger CreateLogger(string categoryName) =>
-        new CapturingLogger(categoryName, _entries, entryCaptured);
+    public ILogger CreateLogger(string categoryName)
+    {
+        return new CapturingLogger(categoryName, _entries, entryCaptured);
+    }
 
     public void Dispose()
     {
@@ -23,9 +25,14 @@ internal sealed class CapturingLoggerProvider(Action<CapturedLogEntry>? entryCap
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull
-            => null;
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,

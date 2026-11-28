@@ -286,6 +286,8 @@ public sealed class OutboxDynamoDbClusterTests(DynamoDbLocalContainer dynamoDb)
         }
     }
 
-    private static string Describe(Dictionary<int, string> owners) =>
-        string.Join(' ', owners.OrderBy(owner => owner.Key).Select(owner => $"{owner.Key}={owner.Value}"));
+    private static string Describe(Dictionary<int, string> owners)
+    {
+        return string.Join(' ', owners.OrderBy(owner => owner.Key).Select(owner => $"{owner.Key}={owner.Value}"));
+    }
 }

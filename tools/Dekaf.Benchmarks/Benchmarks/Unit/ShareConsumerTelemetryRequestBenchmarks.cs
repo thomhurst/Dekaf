@@ -39,11 +39,20 @@ public class ShareConsumerTelemetryRequestBenchmarks
     }
 
     [Benchmark]
-    public Task ShareFetch() => _requests.ShareFetch();
+    public Task ShareFetch()
+    {
+        return _requests.ShareFetch();
+    }
 
     [Benchmark]
-    public Task ShareAcknowledge() => _requests.ShareAcknowledge();
+    public Task ShareAcknowledge()
+    {
+        return _requests.ShareAcknowledge();
+    }
 
     [GlobalCleanup]
-    public Task Cleanup() => _requests.Cleanup();
+    public Task Cleanup()
+    {
+        return _requests.Cleanup();
+    }
 }

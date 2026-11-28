@@ -24,7 +24,9 @@ internal static class AccumulatorTestHelpers
     /// append and CurrentBatch is already null.
     /// </summary>
     public static void KeepBatchesOpenDespiteAppLimitedBypass(RecordAccumulator accumulator)
-        => _ = accumulator.EnterBulkProduceScope();
+    {
+        _ = accumulator.EnterBulkProduceScope();
+    }
 
     /// <summary>
     /// Appends one null-key/null-value record carrying a freshly rented completion source

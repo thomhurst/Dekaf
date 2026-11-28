@@ -43,13 +43,20 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
     protected virtual string SchemaRegistryImage => "confluentinc/cp-schema-registry:7.9.0";
     protected virtual string KafkaImage => "apache/kafka:4.0.2";
 
-    protected virtual KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder) => builder;
+    protected virtual KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder)
+    {
+        return builder;
+    }
 
-    protected virtual Task StartKafkaContainerAsync(KafkaContainer container, CancellationToken cancellationToken) =>
-        container.StartAsync(cancellationToken);
+    protected virtual Task StartKafkaContainerAsync(KafkaContainer container, CancellationToken cancellationToken)
+    {
+        return container.StartAsync(cancellationToken);
+    }
 
-    protected virtual Task StartSchemaRegistryContainerAsync(IContainer container, CancellationToken cancellationToken) =>
-        container.StartAsync(cancellationToken);
+    protected virtual Task StartSchemaRegistryContainerAsync(IContainer container, CancellationToken cancellationToken)
+    {
+        return container.StartAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Bounds fixture startup. TUnit's <c>[Timeout]</c> covers only the test body, not shared
@@ -175,12 +182,14 @@ public class KafkaWithSchemaRegistryContainer : IAsyncInitializer, IAsyncDisposa
         }
     }
 
-    private Task StartLocalContainersAsync(StartupProgress startup, CancellationToken cancellationToken) =>
-        ContainerStartupRetry.RunAsync(
+    private Task StartLocalContainersAsync(StartupProgress startup, CancellationToken cancellationToken)
+    {
+        return ContainerStartupRetry.RunAsync(
             () => StartLocalContainersAttemptAsync(startup, cancellationToken),
             DisposeLocalContainersAsync,
             ContainerStartupRetry.IsKnownTransient,
             delay => Task.Delay(delay, cancellationToken));
+    }
 
     private async Task StartLocalContainersAttemptAsync(StartupProgress startup, CancellationToken cancellationToken)
     {
@@ -488,8 +497,10 @@ public sealed class KafkaWithAssociationSchemaRegistryContainer : KafkaWithSchem
     protected override string SchemaRegistryImage => "confluentinc/cp-schema-registry:8.2.0";
     protected override string KafkaImage => $"apache/kafka:{KafkaContainerDefault.DefaultTag}";
 
-    protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder) =>
-        KafkaContainerDefault.ConfigureBuilderForVersion(
+    protected override KafkaBuilder ConfigureKafkaBuilder(KafkaBuilder builder)
+    {
+        return KafkaContainerDefault.ConfigureBuilderForVersion(
             builder,
             KafkaContainerDefault.DefaultTag);
+    }
 }

@@ -267,9 +267,18 @@ public sealed class SerializationReentrancyTests
         await Assert.That(Text(output, 5)).IsEqualTo(json ? "{\"value\":\"outer\"}" : "outer");
     }
 
-    private static Schema Schema() => new() { SchemaType = SchemaType.Json, SchemaString = "{}" };
-    private static JsonSerializerOptions Options(CallbackConverter converter) => new() { Converters = { converter } };
-    private static string Text(ArrayBufferWriter<byte> buffer, int offset = 0) => Encoding.UTF8.GetString(buffer.WrittenSpan[offset..]);
+    private static Schema Schema()
+    {
+        return new() { SchemaType = SchemaType.Json, SchemaString = "{}" };
+    }
+    private static JsonSerializerOptions Options(CallbackConverter converter)
+    {
+        return new() { Converters = { converter } };
+    }
+    private static string Text(ArrayBufferWriter<byte> buffer, int offset = 0)
+    {
+        return Encoding.UTF8.GetString(buffer.WrittenSpan[offset..]);
+    }
     private static void Write(IBufferWriter<byte> writer, string value)
     {
         var count = Encoding.UTF8.GetBytes(value.AsSpan(), writer.GetSpan(Encoding.UTF8.GetByteCount(value)));
@@ -280,7 +289,10 @@ public sealed class SerializationReentrancyTests
 
     private sealed class CallbackConverter(Action callback) : JsonConverter<Payload>
     {
-        public override Payload Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+        public override Payload Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            throw new NotSupportedException();
+        }
         public override void Write(Utf8JsonWriter writer, Payload value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
@@ -313,7 +325,10 @@ public sealed class SerializationReentrancyTests
             }
             return Buffer.GetMemory(sizeHint);
         }
-        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return GetMemory(sizeHint).Span;
+        }
     }
 
     private sealed class CallbackRule(Action callback) : ISchemaRegistryRuleExecutor
@@ -331,6 +346,9 @@ public sealed class SerializationReentrancyTests
             }
             return payload;
         }
-        public ReadOnlyMemory<byte> TransformDeserializedPayload(ReadOnlyMemory<byte> payload, SchemaRegistryRuleContext context) => payload;
+        public ReadOnlyMemory<byte> TransformDeserializedPayload(ReadOnlyMemory<byte> payload, SchemaRegistryRuleContext context)
+        {
+            return payload;
+        }
     }
 }

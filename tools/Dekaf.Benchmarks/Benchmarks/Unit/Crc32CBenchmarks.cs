@@ -31,19 +31,27 @@ public class Crc32CBenchmarks
 
     [Benchmark(Baseline = true, Description = "CRC32C auto")]
     public uint Auto()
-        => Crc32C.Compute(_data);
+    {
+        return Crc32C.Compute(_data);
+    }
 
     [Benchmark(Description = "CRC32C x86 scalar")]
     public uint X86Scalar()
-        => Sse42.IsSupported ? Crc32C.ComputeHardwareX86Scalar(_data) : 0;
+    {
+        return Sse42.IsSupported ? Crc32C.ComputeHardwareX86Scalar(_data) : 0;
+    }
 
     [Benchmark(Description = "CRC32C x86 optimized")]
     public uint X86Optimized()
-        => Sse42.X64.IsSupported ? Crc32C.ComputeHardwareX86Optimized(_data) : 0;
+    {
+        return Sse42.X64.IsSupported ? Crc32C.ComputeHardwareX86Optimized(_data) : 0;
+    }
 
     [Benchmark(Description = "CRC32C software")]
     public uint Software()
-        => Crc32C.ComputeSoftware(_data);
+    {
+        return Crc32C.ComputeSoftware(_data);
+    }
 }
 
 /// <summary>
@@ -62,5 +70,7 @@ public class Crc32CCombineBenchmarks
 
     [Benchmark]
     public uint Combine()
-        => Crc32C.Combine(0xA1B2C3D4u, 0x10203040u, SuffixSize);
+    {
+        return Crc32C.Combine(0xA1B2C3D4u, 0x10203040u, SuffixSize);
+    }
 }

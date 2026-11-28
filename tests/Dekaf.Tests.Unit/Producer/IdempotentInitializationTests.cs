@@ -817,12 +817,15 @@ public sealed class IdempotentInitializationTests
     private static readonly TopicPartition Tp0 = new("test-topic", 0);
     private static readonly TopicPartition Tp1 = new("test-topic", 1);
 
-    private static InitProducerIdResponse ReplacementProducerId() => new()
+    private static InitProducerIdResponse ReplacementProducerId()
     {
-        ErrorCode = ErrorCode.None,
-        ProducerId = 5678,
-        ProducerEpoch = 0
-    };
+        return new()
+        {
+            ErrorCode = ErrorCode.None,
+            ProducerId = 5678,
+            ProducerEpoch = 0
+        };
+    }
 
     /// <summary>
     /// Drives the epoch to <see cref="short.MaxValue"/> through the same local bumps a real
@@ -854,5 +857,8 @@ public sealed class IdempotentInitializationTests
         }
     }
 
-    private static InitProducerIdResponse Success() => ProducerInitializationHarness.Success();
+    private static InitProducerIdResponse Success()
+    {
+        return ProducerInitializationHarness.Success();
+    }
 }

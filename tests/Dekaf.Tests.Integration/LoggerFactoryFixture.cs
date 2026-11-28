@@ -12,9 +12,12 @@ namespace Dekaf.Tests.Integration;
 /// </summary>
 internal static class LoggerFactoryFixture
 {
-    public static ILoggerFactory Create() => LoggerFactory.Create(builder =>
+    public static ILoggerFactory Create()
     {
-        builder.SetMinimumLevel(LogLevel.Debug);
-        builder.AddTUnit(TestContext.Current!);
-    });
+        return LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Debug);
+            builder.AddTUnit(TestContext.Current!);
+        });
+    }
 }

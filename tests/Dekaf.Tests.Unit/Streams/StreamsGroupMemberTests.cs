@@ -2472,20 +2472,30 @@ public sealed class StreamsGroupMemberTests
             get; init;
         }
 
-        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            RecordAsync("assigned", tasks, OnAssigned, cancellationToken);
+        public ValueTask OnTasksAssignedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return RecordAsync("assigned", tasks, OnAssigned, cancellationToken);
+        }
 
-        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            RecordAsync("revoked", tasks, OnRevoked, cancellationToken);
+        public ValueTask OnTasksRevokedAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return RecordAsync("revoked", tasks, OnRevoked, cancellationToken);
+        }
 
-        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken) =>
-            RecordAsync("lost", tasks, null, cancellationToken);
+        public ValueTask OnTasksLostAsync(StreamsGroupAssignment tasks, CancellationToken cancellationToken)
+        {
+            return RecordAsync("lost", tasks, null, cancellationToken);
+        }
 
-        public async Task<string> NextAsync() =>
-            await _events.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        public async Task<string> NextAsync()
+        {
+            return await _events.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        }
 
-        public async Task CallbackCompletedAsync() =>
+        public async Task CallbackCompletedAsync()
+        {
             await _completed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        }
 
         private async ValueTask RecordAsync(
             string kind,
@@ -2555,7 +2565,9 @@ public sealed class StreamsGroupMemberTests
 
     private static StreamsGroupMemberUpdate CreateInitialUpdate(
         int topologyEpoch = 0,
-        StreamsGroupTopologyDescription? description = null) => new()
+        StreamsGroupTopologyDescription? description = null)
+    {
+        return new()
         {
             EndpointInformationEpoch = 0,
             Topology = CreateTopology(topologyEpoch, description),
@@ -2567,83 +2579,96 @@ public sealed class StreamsGroupMemberTests
             TaskOffsets = [],
             TaskEndOffsets = []
         };
+    }
 
     private static StreamsGroupTopology CreateTopology(
         int epoch,
-        StreamsGroupTopologyDescription? description = null) => new()
+        StreamsGroupTopologyDescription? description = null)
+    {
+        return new()
         {
             Epoch = epoch,
             Subtopologies = [],
             Description = description
         };
+    }
 
-    private static StreamsGroupTopologyDescription CreateDescription(string sourceTopic = "input") => new()
+    private static StreamsGroupTopologyDescription CreateDescription(string sourceTopic = "input")
     {
-        Subtopologies =
-        [
-            new StreamsGroupTopologyDescriptionSubtopology
-            {
-                SubtopologyId = "0",
-                Nodes =
-                [
-                    new StreamsGroupTopologyNode
+        return new()
+        {
+            Subtopologies =
+            [
+                new StreamsGroupTopologyDescriptionSubtopology
+                {
+                    SubtopologyId = "0",
+                    Nodes =
+                    [
+                        new StreamsGroupTopologyNode
+                        {
+                            Name = "source",
+                            NodeType = StreamsGroupTopologyNodeType.Source,
+                            SourceTopics = [sourceTopic],
+                            Stores = [],
+                            Successors = ["sink"]
+                        },
+                        new StreamsGroupTopologyNode
+                        {
+                            Name = "sink",
+                            NodeType = StreamsGroupTopologyNodeType.Sink,
+                            SourceTopics = [],
+                            SinkTopic = "output",
+                            Stores = [],
+                            Successors = []
+                        }
+                    ]
+                }
+            ],
+            GlobalStores =
+            [
+                new StreamsGroupGlobalStore
+                {
+                    Source = new StreamsGroupTopologyNode
                     {
-                        Name = "source",
+                        Name = "global-source",
                         NodeType = StreamsGroupTopologyNodeType.Source,
-                        SourceTopics = [sourceTopic],
+                        SourceTopics = ["global-input"],
                         Stores = [],
-                        Successors = ["sink"]
+                        Successors = ["global-processor"]
                     },
-                    new StreamsGroupTopologyNode
+                    Processor = new StreamsGroupTopologyNode
                     {
-                        Name = "sink",
-                        NodeType = StreamsGroupTopologyNodeType.Sink,
+                        Name = "global-processor",
+                        NodeType = StreamsGroupTopologyNodeType.Processor,
                         SourceTopics = [],
-                        SinkTopic = "output",
-                        Stores = [],
+                        Stores = ["global-store"],
                         Successors = []
                     }
-                ]
-            }
-        ],
-        GlobalStores =
-        [
-            new StreamsGroupGlobalStore
-            {
-                Source = new StreamsGroupTopologyNode
-                {
-                    Name = "global-source",
-                    NodeType = StreamsGroupTopologyNodeType.Source,
-                    SourceTopics = ["global-input"],
-                    Stores = [],
-                    Successors = ["global-processor"]
-                },
-                Processor = new StreamsGroupTopologyNode
-                {
-                    Name = "global-processor",
-                    NodeType = StreamsGroupTopologyNodeType.Processor,
-                    SourceTopics = [],
-                    Stores = ["global-store"],
-                    Successors = []
                 }
-            }
-        ]
-    };
+            ]
+        };
+    }
 
-    private static StreamsGroupHeartbeatResponse RequiresDescription(StreamsGroupHeartbeatResponse response) => new()
+    private static StreamsGroupHeartbeatResponse RequiresDescription(StreamsGroupHeartbeatResponse response)
     {
-        ErrorCode = response.ErrorCode,
-        MemberId = response.MemberId,
-        MemberEpoch = response.MemberEpoch,
-        HeartbeatIntervalMs = response.HeartbeatIntervalMs,
-        ActiveTasks = response.ActiveTasks,
-        TopologyDescriptionRequired = true
-    };
+        return new()
+        {
+            ErrorCode = response.ErrorCode,
+            MemberId = response.MemberId,
+            MemberEpoch = response.MemberEpoch,
+            HeartbeatIntervalMs = response.HeartbeatIntervalMs,
+            ActiveTasks = response.ActiveTasks,
+            TopologyDescriptionRequired = true
+        };
+    }
 
-    private static StreamsGroupTopologyDescriptionUpdateResponse PublicationResponse(ErrorCode errorCode) => new()
+    private static StreamsGroupTopologyDescriptionUpdateResponse PublicationResponse(ErrorCode errorCode)
     {
-        ErrorCode = errorCode
-    };
+        return new()
+        {
+            ErrorCode = errorCode
+        };
+    }
 
     private static Task? GetPublicationTask(StreamsGroupMember member)
     {
@@ -2653,16 +2678,21 @@ public sealed class StreamsGroupMemberTests
             : (Task)publication.GetType().GetProperty("Task")!.GetValue(publication)!;
     }
 
-    private static StreamsGroupHeartbeatTaskIds TaskIds(string id, params int[] partitions) => new()
+    private static StreamsGroupHeartbeatTaskIds TaskIds(string id, params int[] partitions)
     {
-        SubtopologyId = id,
-        Partitions = partitions
-    };
+        return new()
+        {
+            SubtopologyId = id,
+            Partitions = partitions
+        };
+    }
 
     private static StreamsGroupHeartbeatResponse Success(
         int epoch,
         int heartbeatIntervalMs = 60_000,
-        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? active = null) => new()
+        IReadOnlyList<StreamsGroupHeartbeatTaskIds>? active = null)
+    {
+        return new()
         {
             ErrorCode = ErrorCode.None,
             MemberId = "member-1",
@@ -2670,6 +2700,7 @@ public sealed class StreamsGroupMemberTests
             HeartbeatIntervalMs = heartbeatIntervalMs,
             ActiveTasks = active
         };
+    }
 
     private static readonly FieldInfo HeartbeatTimerField = GetMemberField("_heartbeatTimer");
     private static readonly FieldInfo HeartbeatIntervalMsField = GetMemberField("_heartbeatIntervalMs");
@@ -2685,20 +2716,30 @@ public sealed class StreamsGroupMemberTests
         "QueueHeartbeat",
         BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-    private static void StopHeartbeatTimer(StreamsGroupMember member) =>
+    private static void StopHeartbeatTimer(StreamsGroupMember member)
+    {
         ((Timer)HeartbeatTimerField.GetValue(member)!).Change(Timeout.Infinite, Timeout.Infinite);
+    }
 
-    private static void SetHeartbeatIntervalMs(StreamsGroupMember member, int value) =>
+    private static void SetHeartbeatIntervalMs(StreamsGroupMember member, int value)
+    {
         HeartbeatIntervalMsField.SetValue(member, value);
+    }
 
-    private static bool QueueHeartbeat(StreamsGroupMember member) =>
-        (bool)QueueHeartbeatMethod.Invoke(member, null)!;
+    private static bool QueueHeartbeat(StreamsGroupMember member)
+    {
+        return (bool)QueueHeartbeatMethod.Invoke(member, null)!;
+    }
 
-    private static Task GetWorkerTask(StreamsGroupMember member) =>
-        (Task)WorkerTaskField.GetValue(member)!;
+    private static Task GetWorkerTask(StreamsGroupMember member)
+    {
+        return (Task)WorkerTaskField.GetValue(member)!;
+    }
 
-    private static ValueTask InvokeBackgroundHeartbeatAsync(StreamsGroupMember member) =>
-        (ValueTask)ProcessBackgroundHeartbeatMethod.Invoke(member, null)!;
+    private static ValueTask InvokeBackgroundHeartbeatAsync(StreamsGroupMember member)
+    {
+        return (ValueTask)ProcessBackgroundHeartbeatMethod.Invoke(member, null)!;
+    }
 
     private static bool CompleteCommandWriter(StreamsGroupMember member)
     {
@@ -2709,9 +2750,12 @@ public sealed class StreamsGroupMemberTests
         return (bool)tryComplete.Invoke(writer, [null])!;
     }
 
-    private static FieldInfo GetMemberField(string name) => typeof(StreamsGroupMember).GetField(
-        name,
-        BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static FieldInfo GetMemberField(string name)
+    {
+        return typeof(StreamsGroupMember).GetField(
+            name,
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+    }
 
     private sealed class Fixture(
         StreamsGroupMember member,
@@ -2722,13 +2766,16 @@ public sealed class StreamsGroupMemberTests
             get;
         } = member;
 
-        public void SetBrokers(bool available) => metadataManager.Metadata.Update(new MetadataResponse
+        public void SetBrokers(bool available)
         {
-            Brokers = available
-                ? [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }]
-                : [],
-            Topics = []
-        });
+            metadataManager.Metadata.Update(new MetadataResponse
+            {
+                Brokers = available
+                    ? [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }]
+                    : [],
+                Topics = []
+            });
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -2802,12 +2849,16 @@ public sealed class StreamsGroupMemberTests
             Channel.CreateUnbounded<PublicationAttempt>();
         public int PublicationAttemptCount => Volatile.Read(ref _publicationAttemptCount);
 
-        public void EnqueuePublication(StreamsGroupTopologyDescriptionUpdateResponse response) =>
+        public void EnqueuePublication(StreamsGroupTopologyDescriptionUpdateResponse response)
+        {
             _publicationResponses.Enqueue(_ => Task.FromResult(response));
+        }
 
         public void EnqueuePublication(
-            Func<CancellationToken, Task<StreamsGroupTopologyDescriptionUpdateResponse>> response) =>
+            Func<CancellationToken, Task<StreamsGroupTopologyDescriptionUpdateResponse>> response)
+        {
             _publicationResponses.Enqueue(response);
+        }
 
         public List<OffsetCommitRequest> OffsetCommitRequests
         {
@@ -2819,22 +2870,35 @@ public sealed class StreamsGroupMemberTests
         } = [];
         private readonly Queue<ErrorCode> _offsetCommitErrors = new();
 
-        public void EnqueueOffsetCommitError(ErrorCode error) => _offsetCommitErrors.Enqueue(error);
+        public void EnqueueOffsetCommitError(ErrorCode error)
+        {
+            _offsetCommitErrors.Enqueue(error);
+        }
 
-        public void EnqueueFindCoordinator(FindCoordinatorResponse response) =>
+        public void EnqueueFindCoordinator(FindCoordinatorResponse response)
+        {
             _findCoordinatorResponses.Enqueue(Task.FromResult(response));
+        }
 
-        public void EnqueueFindCoordinator(Task<FindCoordinatorResponse> response) =>
+        public void EnqueueFindCoordinator(Task<FindCoordinatorResponse> response)
+        {
             _findCoordinatorResponses.Enqueue(response);
+        }
 
-        public void EnqueueHeartbeat(StreamsGroupHeartbeatResponse response) =>
+        public void EnqueueHeartbeat(StreamsGroupHeartbeatResponse response)
+        {
             _heartbeatResponses.Enqueue(Task.FromResult(response));
+        }
 
-        public void EnqueueHeartbeat(Task<StreamsGroupHeartbeatResponse> response) =>
+        public void EnqueueHeartbeat(Task<StreamsGroupHeartbeatResponse> response)
+        {
             _heartbeatResponses.Enqueue(response);
+        }
 
-        public void EnqueuePreWriteHeartbeatFailure(Exception exception) =>
+        public void EnqueuePreWriteHeartbeatFailure(Exception exception)
+        {
             _preWriteHeartbeatFailures.Enqueue(exception);
+        }
 
         public ValueTask<TResponse> SendWithWriteObservationAsync<TRequest, TResponse>(
             TRequest request,
@@ -2859,8 +2923,10 @@ public sealed class StreamsGroupMemberTests
             Action requestWriteStarted,
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
-            where TResponse : IKafkaResponse =>
+            where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public async ValueTask<TResponse> SendAsync<TRequest, TResponse>(
             TRequest request,
@@ -2952,26 +3018,40 @@ public sealed class StreamsGroupMemberTests
 
         public ValueTask SendFireAndForgetAsync<TRequest, TResponse>(TRequest request, short apiVersion,
             CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(TRequest request, short apiVersion,
             CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request,
             short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(TRequest request,
             short apiVersion, CancellationToken cancellationToken = default)
-            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse =>
+            where TRequest : IKafkaRequest<TResponse> where TResponse : IKafkaResponse
+        {
             throw new NotSupportedException();
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         internal sealed record PublicationAttempt(
             StreamsGroupTopologyDescriptionUpdateRequest Request,
@@ -2984,19 +3064,22 @@ public sealed class StreamsGroupMemberTests
             } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        internal static FindCoordinatorResponse SuccessfulCoordinator() => new()
+        internal static FindCoordinatorResponse SuccessfulCoordinator()
         {
-            Coordinators =
-            [
-                new Coordinator
-                {
-                    Key = "streams-group",
-                    NodeId = 1,
-                    Host = "localhost",
-                    Port = 9092,
-                    ErrorCode = ErrorCode.None
-                }
-            ]
-        };
+            return new()
+            {
+                Coordinators =
+                [
+                    new Coordinator
+                    {
+                        Key = "streams-group",
+                        NodeId = 1,
+                        Host = "localhost",
+                        Port = 9092,
+                        ErrorCode = ErrorCode.None
+                    }
+                ]
+            };
+        }
     }
 }

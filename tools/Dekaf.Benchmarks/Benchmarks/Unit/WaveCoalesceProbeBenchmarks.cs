@@ -14,7 +14,10 @@ public class WaveCoalesceProbeBenchmarks
     private readonly Channel<int> _channel = Channel.CreateUnbounded<int>();
 
     [GlobalSetup]
-    public void Setup() => _channel.Writer.TryWrite(1);
+    public void Setup()
+    {
+        _channel.Writer.TryWrite(1);
+    }
 
     [Benchmark(Baseline = true)]
     public bool DeadlineFirst()
@@ -48,11 +51,17 @@ public class WaveCoalesceTailBenchmarks
     private readonly int _additionalBatchCount = 2;
 
     [Benchmark(Baseline = true)]
-    public long FixedTail() => _configuredQuietTicks;
+    public long FixedTail()
+    {
+        return _configuredQuietTicks;
+    }
 
     [Benchmark]
-    public long AdaptiveTail() => BrokerSender.SelectWaveCoalesceTailTicks(
-        _configuredQuietTicks,
-        _maximumArrivalGapTicks,
-        _additionalBatchCount);
+    public long AdaptiveTail()
+    {
+        return BrokerSender.SelectWaveCoalesceTailTicks(
+            _configuredQuietTicks,
+            _maximumArrivalGapTicks,
+            _additionalBatchCount);
+    }
 }

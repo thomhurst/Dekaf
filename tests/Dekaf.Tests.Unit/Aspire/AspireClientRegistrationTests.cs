@@ -319,8 +319,10 @@ public class AspireClientRegistrationTests
         await Assert.That(() => AspireDekafAdminClientExtensions.AddDekafAdminClient(null!, "messaging")).Throws<ArgumentNullException>();
     }
 
-    private static bool IsOpenTelemetry(ServiceDescriptor descriptor) =>
-        descriptor.ServiceType.Namespace?.StartsWith("OpenTelemetry", StringComparison.Ordinal) == true;
+    private static bool IsOpenTelemetry(ServiceDescriptor descriptor)
+    {
+        return descriptor.ServiceType.Namespace?.StartsWith("OpenTelemetry", StringComparison.Ordinal) == true;
+    }
 
     private sealed record ClientName(string Value);
 
@@ -332,7 +334,10 @@ public class AspireClientRegistrationTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["tasks"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OtherWorker(IKafkaShareConsumer<string, string> consumer)
@@ -343,6 +348,9 @@ public class AspireClientRegistrationTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["tasks"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> result, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

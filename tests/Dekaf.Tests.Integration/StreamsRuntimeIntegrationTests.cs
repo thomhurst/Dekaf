@@ -486,8 +486,10 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     // Every sentence adds one to "word" and one to its key's own word, spread over eight keys.
-    private static (string Key, string Value)[] Sentences(int from, int count) =>
-        Enumerable.Range(from, count).Select(i => ($"k{i % 8}", $"word k{i % 8}")).ToArray();
+    private static (string Key, string Value)[] Sentences(int from, int count)
+    {
+        return Enumerable.Range(from, count).Select(i => ($"k{i % 8}", $"word k{i % 8}")).ToArray();
+    }
 
     private RunningApp Start(Topology topology, Action<KafkaStreamsBuilder>? configure = null)
     {

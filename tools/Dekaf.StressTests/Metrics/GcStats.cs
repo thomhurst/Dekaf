@@ -119,15 +119,21 @@ internal sealed class GcStats : IDisposable
         _lastAllocatedBytes = current;
     }
 
-    public void Dispose() => _allocationSampler?.Dispose();
-
-    public GcSnapshot ToSnapshot() => new()
+    public void Dispose()
     {
-        Gen0Collections = Gen0,
-        Gen1Collections = Gen1,
-        Gen2Collections = Gen2,
-        AllocatedBytes = AllocatedBytes
-    };
+        _allocationSampler?.Dispose();
+    }
+
+    public GcSnapshot ToSnapshot()
+    {
+        return new()
+        {
+            Gen0Collections = Gen0,
+            Gen1Collections = Gen1,
+            Gen2Collections = Gen2,
+            AllocatedBytes = AllocatedBytes
+        };
+    }
 }
 
 internal sealed class GcSnapshot

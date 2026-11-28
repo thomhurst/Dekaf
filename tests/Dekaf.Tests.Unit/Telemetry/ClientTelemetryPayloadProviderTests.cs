@@ -115,8 +115,9 @@ public sealed class ClientTelemetryPayloadProviderTests
 
     private static ClientTelemetrySubscription Subscription(
         bool deltaTemporality,
-        sbyte compressionType = 0) =>
-        new(
+        sbyte compressionType = 0)
+    {
+        return new(
             ClientInstanceId: Guid.Parse("11111111-1111-1111-1111-111111111111"),
             SubscriptionId: 1,
             CompressionType: compressionType,
@@ -124,6 +125,7 @@ public sealed class ClientTelemetryPayloadProviderTests
             TelemetryMaxBytes: 65536,
             DeltaTemporality: deltaTemporality,
             RequestedMetrics: [string.Empty]);
+    }
 
     private static IReadOnlyList<OtlpMetric> DecodeMetricsData(ReadOnlyMemory<byte> payload)
     {
@@ -408,8 +410,10 @@ public sealed class ClientTelemetryPayloadProviderTests
             return value;
         }
 
-        public string ReadString() =>
-            Encoding.UTF8.GetString(ReadLengthDelimited().Span);
+        public string ReadString()
+        {
+            return Encoding.UTF8.GetString(ReadLengthDelimited().Span);
+        }
 
         public ulong ReadFixed64()
         {
@@ -419,8 +423,10 @@ public sealed class ClientTelemetryPayloadProviderTests
             return value;
         }
 
-        public double ReadDouble() =>
-            BitConverter.Int64BitsToDouble((long)ReadFixed64());
+        public double ReadDouble()
+        {
+            return BitConverter.Int64BitsToDouble((long)ReadFixed64());
+        }
 
         public ulong ReadVarint()
         {

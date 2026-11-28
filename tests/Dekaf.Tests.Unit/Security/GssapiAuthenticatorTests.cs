@@ -145,8 +145,10 @@ public class GssapiAuthenticatorTests
         return Task.CompletedTask;
     }
 
-    private static bool UsesNetStandardGssapiShim() =>
-        typeof(GssapiAuthenticator).GetField("_auth", BindingFlags.NonPublic | BindingFlags.Instance) is null;
+    private static bool UsesNetStandardGssapiShim()
+    {
+        return typeof(GssapiAuthenticator).GetField("_auth", BindingFlags.NonPublic | BindingFlags.Instance) is null;
+    }
 }
 
 public class GssapiConfigTests

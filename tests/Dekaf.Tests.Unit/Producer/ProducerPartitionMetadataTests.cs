@@ -275,11 +275,15 @@ public sealed class ProducerPartitionMetadataTests
         throw new InvalidOperationException("Cancellation did not stop metadata request.");
     }
 
-    private static T GetField<T>(object target, string name) =>
-        (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+    private static T GetField<T>(object target, string name)
+    {
+        return (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+    }
 
-    private static void SetField<T>(object target, string name, T value) =>
+    private static void SetField<T>(object target, string name, T value)
+    {
         target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(target, value);
+    }
 
     private sealed class NetworkProducerContext(
         KafkaProducer<string, string> producer,

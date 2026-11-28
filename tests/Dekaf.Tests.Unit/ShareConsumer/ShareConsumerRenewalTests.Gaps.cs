@@ -34,7 +34,9 @@ public sealed partial class ShareConsumerRenewalTests
 
     // Offset 4 is cut short with TruncatedFirstRecord, so only offsets 0 and 2 are delivered.
     private static long[] DeliveredOffsets(GapResponseTail tail)
-        => tail == GapResponseTail.TruncatedFirstRecord ? [0, 2] : GapResponseDataOffsets;
+    {
+        return tail == GapResponseTail.TruncatedFirstRecord ? [0, 2] : GapResponseDataOffsets;
+    }
 
     [Test]
     [Arguments(false, ShareAcknowledgementMode.Implicit, GapResponseTail.None, 500)]
@@ -290,9 +292,11 @@ public sealed partial class ShareConsumerRenewalTests
 
     private static Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushBatchAcknowledgements(
         KafkaShareConsumer<string, string> consumer)
-        => (Dictionary<TopicPartition, List<AcknowledgementBatchData>>)typeof(KafkaShareConsumer<string, string>)
+    {
+        return (Dictionary<TopicPartition, List<AcknowledgementBatchData>>)typeof(KafkaShareConsumer<string, string>)
             .GetMethod("FlushAcknowledgements", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, [false])!;
+    }
 
     private static ShareFetchResponse CreateGapFetchResponse(GapResponseTail tail = GapResponseTail.None)
     {

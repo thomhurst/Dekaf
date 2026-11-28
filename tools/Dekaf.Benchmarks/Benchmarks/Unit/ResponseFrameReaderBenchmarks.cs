@@ -82,19 +82,27 @@ public class ResponseFrameReaderBenchmarks
 
     [Benchmark]
     public async Task<long> SmallFrames_100B()
-        => await ReadAllFramesAsync(_smallFramesStream, _smallFramesReader, _smallFrameCount);
+    {
+        return await ReadAllFramesAsync(_smallFramesStream, _smallFramesReader, _smallFrameCount);
+    }
 
     [Benchmark]
     public async Task<long> LargeFrames_1MB()
-        => await ReadAllFramesAsync(_largeFramesStream, _largeFramesReader, _largeFrameCount);
+    {
+        return await ReadAllFramesAsync(_largeFramesStream, _largeFramesReader, _largeFrameCount);
+    }
 
     [Benchmark]
     public Task<long> AdmittedFetchFrames_1MB()
-        => ReadAdmittedFramesAsync(_admittedFramesStream, _admittedFramesReader, _largeFrameCount);
+    {
+        return ReadAdmittedFramesAsync(_admittedFramesStream, _admittedFramesReader, _largeFrameCount);
+    }
 
     [Benchmark(OperationsPerInvoke = 10_000)]
     public Task<long> AdmittedFetchFrames_100B()
-        => ReadAdmittedFramesAsync(_admittedSmallFramesStream, _admittedSmallFramesReader, _smallFrameCount);
+    {
+        return ReadAdmittedFramesAsync(_admittedSmallFramesStream, _admittedSmallFramesReader, _smallFrameCount);
+    }
 
     private async Task<long> ReadAdmittedFramesAsync(ChunkedReadStream stream, ResponseFrameReader reader, int count)
     {
@@ -118,13 +126,15 @@ public class ResponseFrameReaderBenchmarks
     }
 
     private ResponseFrameReader CreateReader(ChunkedReadStream stream, Action<bool>? onAdmissionWait = null)
-        => new(
+    {
+        return new(
             socket: null,
             stream,
             receiveBufferSize: ReceiveChunkSize,
             ResponseBufferPool.Default,
             _memoryPool,
             onAdmissionWait: onAdmissionWait);
+    }
 
     /// <summary>
     /// Reads every frame in the blob. The reader and stream live in <see cref="Setup"/> so
@@ -177,7 +187,10 @@ public class ResponseFrameReaderBenchmarks
     {
         private int _position;
 
-        public void Reset() => _position = 0;
+        public void Reset()
+        {
+            _position = 0;
+        }
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -196,13 +209,19 @@ public class ResponseFrameReaderBenchmarks
         }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            => new(Read(buffer.Span));
+        {
+            return new(Read(buffer.Span));
+        }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-            => Task.FromResult(Read(buffer.AsSpan(offset, count)));
+        {
+            return Task.FromResult(Read(buffer.AsSpan(offset, count)));
+        }
 
         public override int Read(byte[] buffer, int offset, int count)
-            => Read(buffer.AsSpan(offset, count));
+        {
+            return Read(buffer.AsSpan(offset, count));
+        }
 
         public override int Read(Span<byte> destination)
         {
@@ -215,8 +234,17 @@ public class ResponseFrameReaderBenchmarks
         public override void Flush()
         {
         }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

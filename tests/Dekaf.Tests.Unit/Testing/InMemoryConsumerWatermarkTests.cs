@@ -388,13 +388,16 @@ public sealed class InMemoryConsumerWatermarkTests
 
     private static InMemoryConsumer<string, string> CreateConsumer(
         InMemoryKafkaCluster cluster,
-        IsolationLevel isolationLevel) => new(
-            cluster,
-            new InMemoryConsumerOptions
-            {
-                AutoOffsetReset = AutoOffsetReset.Earliest,
-                IsolationLevel = isolationLevel
-            });
+        IsolationLevel isolationLevel)
+    {
+        return new(
+                cluster,
+                new InMemoryConsumerOptions
+                {
+                    AutoOffsetReset = AutoOffsetReset.Earliest,
+                    IsolationLevel = isolationLevel
+                });
+    }
 
     private static async Task ProduceCommittedAsync(InMemoryProducer<string, string> producer)
     {

@@ -5,11 +5,14 @@ namespace Dekaf.Tests.Unit.ShareConsumer;
 
 public sealed class ShareConsumerOptionsDefaultsTests
 {
-    private static ShareConsumerOptions CreateOptions() => new()
+    private static ShareConsumerOptions CreateOptions()
     {
-        BootstrapServers = ["localhost:9092"],
-        GroupId = "share-group"
-    };
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            GroupId = "share-group"
+        };
+    }
 
     [Test]
     public async Task ReconnectBackoffMs_DefaultsTo_50()

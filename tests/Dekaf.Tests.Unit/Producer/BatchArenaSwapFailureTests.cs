@@ -90,8 +90,9 @@ public class BatchArenaSwapFailureTests
         return batch;
     }
 
-    private static RecordAppendResult Append(PartitionBatch batch, byte[] value) =>
-        batch.TryAppendFromSpans(
+    private static RecordAppendResult Append(PartitionBatch batch, byte[] value)
+    {
+        return batch.TryAppendFromSpans(
             timestamp: 0,
             keyData: default,
             keyIsNull: true,
@@ -102,4 +103,5 @@ public class BatchArenaSwapFailureTests
             completionSource: null,
             callback: null,
             estimatedSize: 0);
+    }
 }

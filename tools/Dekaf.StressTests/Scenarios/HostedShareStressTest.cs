@@ -229,7 +229,9 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
 
     internal StressTestResult CreateResult(StressTestOptions options, DateTime started,
         ProducerWorkloadResult run, ThroughputTracker measured, LatencyTracker latency,
-        IKafkaProducer<string, byte[]> producer) => new()
+        IKafkaProducer<string, byte[]> producer)
+    {
+        return new()
         {
             Scenario = Name,
             Client = Client,
@@ -247,6 +249,7 @@ internal sealed class HostedShareStressTest(bool telemetryEnabled = false) : ISt
             ProducerDeliveryDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options)
                 ?? throw new InvalidOperationException("Hosted-share results require producer delivery diagnostics.")
         };
+    }
 
     private sealed class Worker(IKafkaShareConsumer<string, byte[]> consumer, HostedShareWorkloadState state)
         : KafkaShareConsumerService<string, byte[]>(consumer,
@@ -323,7 +326,10 @@ internal sealed class HostedShareWorkloadState
         _throughput = throughput;
     }
 
-    public void RecordProduced() => Produced++;
+    public void RecordProduced()
+    {
+        Produced++;
+    }
 
     public bool Process(byte[]? payload)
     {
@@ -370,7 +376,10 @@ internal sealed class HostedShareWorkloadState
         }
     }
 
-    public void RecordFailure(Exception exception) => Interlocked.CompareExchange(ref _failure, exception, null);
+    public void RecordFailure(Exception exception)
+    {
+        Interlocked.CompareExchange(ref _failure, exception, null);
+    }
     public void ThrowIfFailed()
     {
         if (Volatile.Read(ref _failure) is { } failure)

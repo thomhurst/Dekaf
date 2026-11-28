@@ -43,10 +43,16 @@ public class ClientInstanceIdentityBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public Guid? ReadUnavailable() => _unavailable.ClientInstanceId;
+    public Guid? ReadUnavailable()
+    {
+        return _unavailable.ClientInstanceId;
+    }
 
     [Benchmark]
-    public Guid? ReadAvailable() => _available.ClientInstanceId;
+    public Guid? ReadAvailable()
+    {
+        return _available.ClientInstanceId;
+    }
 
     [GlobalCleanup]
     public async Task Cleanup()

@@ -128,7 +128,10 @@ static void RunOpenTelemetrySmoke()
 
 file sealed class AotProducerInterceptor : IProducerInterceptor<string, string>
 {
-    public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message) => message;
+    public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
+    {
+        return message;
+    }
 
     public void OnAcknowledgement(RecordMetadata metadata, Exception? exception)
     {
@@ -147,12 +150,17 @@ file sealed class AotHostedConsumerService(
     protected override ValueTask ProcessAsync(
         ConsumeResult<string, string> result,
         CancellationToken cancellationToken)
-        => ValueTask.CompletedTask;
+    {
+        return ValueTask.CompletedTask;
+    }
 }
 
 file sealed class AotConsumerInterceptor : IConsumerInterceptor<string, string>
 {
-    public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result) => result;
+    public ConsumeResult<string, string> OnConsume(ConsumeResult<string, string> result)
+    {
+        return result;
+    }
 
     public void OnCommit(IReadOnlyList<TopicPartitionOffset> offsets)
     {

@@ -70,7 +70,10 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
         Timestamp = DateTimeOffset.UnixEpoch
     };
 
-    public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask<RecordMetadata> ProduceAsync(
         ProducerMessage<TKey, TValue> message,
@@ -92,8 +95,10 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
         TKey? key,
         TValue value,
         CancellationToken cancellationToken = default)
-        => ((IProducerFastPath<TKey, TValue>)this).ProduceAsync(
+    {
+        return ((IProducerFastPath<TKey, TValue>)this).ProduceAsync(
             topic, key, value, headers: null, partition: null, timestamp: null, cancellationToken);
+    }
 
     ValueTask<RecordMetadata> IProducerFastPath<TKey, TValue>.ProduceAsync(
         string topic,
@@ -139,7 +144,10 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
         return Task.FromResult(results.ToArray());
     }
 
-    public ValueTask FireAsync(ProducerMessage<TKey, TValue> message) => ValueTask.CompletedTask;
+    public ValueTask FireAsync(ProducerMessage<TKey, TValue> message)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     ValueTask IProducerFastPath<TKey, TValue>.FireAsync(
         string topic,
@@ -161,27 +169,42 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask FireAsync(string topic, TKey? key, TValue value) => ValueTask.CompletedTask;
+    public ValueTask FireAsync(string topic, TKey? key, TValue value)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask FireAsync(
         ProducerMessage<TKey, TValue> message,
         Action<RecordMetadata, Exception?> deliveryHandler)
-        => ValueTask.CompletedTask;
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public Task<RecordMetadata[]> ProduceAllAsync(
         IEnumerable<ProducerMessage<TKey, TValue>> messages,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(Array.Empty<RecordMetadata>());
+    {
+        return Task.FromResult(Array.Empty<RecordMetadata>());
+    }
 
     public Task<RecordMetadata[]> ProduceAllAsync(
         string topic,
         IEnumerable<(TKey? Key, TValue Value)> messages,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(Array.Empty<RecordMetadata>());
+    {
+        return Task.FromResult(Array.Empty<RecordMetadata>());
+    }
 
-    public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 
-    public ValueTask PurgeAsync(PurgeOptions options, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask PurgeAsync(PurgeOptions options, CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public void RegisterMetricForSubscription(ApplicationTelemetryMetric metric)
     {
@@ -191,20 +214,36 @@ internal sealed class FastPathProducerSpy<TKey, TValue> : IKafkaProducer<TKey, T
     {
     }
 
-    public ITransaction<TKey, TValue> BeginTransaction() => throw new NotSupportedException();
+    public ITransaction<TKey, TValue> BeginTransaction()
+    {
+        throw new NotSupportedException();
+    }
 
-    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default)
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask InitTransactionsAsync(bool keepPreparedTransaction, CancellationToken cancellationToken = default)
-        => ValueTask.CompletedTask;
+    {
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask CompletePreparedTransactionAsync(
         PreparedTransactionState preparedState,
         bool committed,
         CancellationToken cancellationToken = default)
-        => ValueTask.CompletedTask;
+    {
+        return ValueTask.CompletedTask;
+    }
 
-    public ITopicProducer<TKey, TValue> ForTopic(string topic) => new TopicProducer<TKey, TValue>(this, topic, ownsProducer: false);
+    public ITopicProducer<TKey, TValue> ForTopic(string topic)
+    {
+        return new TopicProducer<TKey, TValue>(this, topic, ownsProducer: false);
+    }
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        return ValueTask.CompletedTask;
+    }
 }

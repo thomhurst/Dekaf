@@ -394,7 +394,9 @@ public sealed class AdminLogDirsTests
         int partition,
         long size,
         long offsetLag,
-        bool isFuture) => new()
+        bool isFuture)
+    {
+        return new()
         {
             ThrottleTimeMs = 0,
             ErrorCode = ErrorCode.None,
@@ -427,6 +429,7 @@ public sealed class AdminLogDirsTests
                 }
             ]
         };
+    }
 
     private static DescribeLogDirsResponseDir DescribeDirectory(
         string logDir,
@@ -434,7 +437,9 @@ public sealed class AdminLogDirsTests
         int partition,
         long offsetLag,
         bool isFuture,
-        ErrorCode errorCode = ErrorCode.None) => new()
+        ErrorCode errorCode = ErrorCode.None)
+    {
+        return new()
         {
             ErrorCode = errorCode,
             LogDir = logDir,
@@ -456,10 +461,13 @@ public sealed class AdminLogDirsTests
                 }
             ]
         };
+    }
 
     private static AlterReplicaLogDirsResponse AlterResponse(
         string topicName,
-        params (int Partition, ErrorCode ErrorCode)[] partitions) => new()
+        params (int Partition, ErrorCode ErrorCode)[] partitions)
+    {
+        return new()
         {
             ThrottleTimeMs = 0,
             Results =
@@ -477,6 +485,7 @@ public sealed class AdminLogDirsTests
                 }
             ]
         };
+    }
 
     private sealed class AdminTestContext : IAsyncDisposable
     {
@@ -537,7 +546,10 @@ public sealed class AdminLogDirsTests
                 _metadataManager);
         }
 
-        private IKafkaConnection GetConnection(int brokerId) => _connections[brokerId];
+        private IKafkaConnection GetConnection(int brokerId)
+        {
+            return _connections[brokerId];
+        }
 
         private IKafkaConnection CreateConnection(int brokerId)
         {
@@ -591,22 +603,37 @@ public sealed class AdminLogDirsTests
             get;
         }
 
-        public void EnqueueDescribe(DescribeLogDirsResponse response) => _describeResponses.Enqueue(response);
+        public void EnqueueDescribe(DescribeLogDirsResponse response)
+        {
+            _describeResponses.Enqueue(response);
+        }
 
-        public void FailNextDescribe(Exception exception) => _nextDescribeException = exception;
+        public void FailNextDescribe(Exception exception)
+        {
+            _nextDescribeException = exception;
+        }
 
-        public void EnqueueAlter(AlterReplicaLogDirsResponse response) => _alterResponses.Enqueue(response);
+        public void EnqueueAlter(AlterReplicaLogDirsResponse response)
+        {
+            _alterResponses.Enqueue(response);
+        }
 
-        public IReadOnlyList<T> RequestsOfType<T>() => _requests
-            .Select(static request => request.Request)
-            .OfType<T>()
-            .ToArray();
+        public IReadOnlyList<T> RequestsOfType<T>()
+        {
+            return _requests
+                .Select(static request => request.Request)
+                .OfType<T>()
+                .ToArray();
+        }
 
-        public IReadOnlyList<T> RequestsForBroker<T>(int brokerId) => _requests
-            .Where(request => request.BrokerId == brokerId)
-            .Select(static request => request.Request)
-            .OfType<T>()
-            .ToArray();
+        public IReadOnlyList<T> RequestsForBroker<T>(int brokerId)
+        {
+            return _requests
+                .Where(request => request.BrokerId == brokerId)
+                .Select(static request => request.Request)
+                .OfType<T>()
+                .ToArray();
+        }
 
         public async ValueTask DisposeAsync()
         {

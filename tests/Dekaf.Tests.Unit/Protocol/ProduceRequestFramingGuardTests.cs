@@ -100,26 +100,29 @@ public sealed class ProduceRequestFramingGuardTests
         }
     }
 
-    private static RecordBatch CreateBatch() => new()
+    private static RecordBatch CreateBatch()
     {
-        BaseOffset = 0,
-        BaseTimestamp = 1000,
-        MaxTimestamp = 1000,
-        LastOffsetDelta = 0,
-        ProducerId = -1,
-        ProducerEpoch = -1,
-        BaseSequence = -1,
-        Records =
-        [
-            new Record
-            {
-                OffsetDelta = 0,
-                TimestampDelta = 0,
-                Key = "key"u8.ToArray(),
-                Value = "value"u8.ToArray()
-            }
-        ]
-    };
+        return new()
+        {
+            BaseOffset = 0,
+            BaseTimestamp = 1000,
+            MaxTimestamp = 1000,
+            LastOffsetDelta = 0,
+            ProducerId = -1,
+            ProducerEpoch = -1,
+            BaseSequence = -1,
+            Records =
+            [
+                new Record
+                {
+                    OffsetDelta = 0,
+                    TimestampDelta = 0,
+                    Key = "key"u8.ToArray(),
+                    Value = "value"u8.ToArray()
+                }
+            ]
+        };
+    }
 
     /// <summary>
     /// Single-batch list that applies a mutation on the second indexer access. The size pass
@@ -151,6 +154,9 @@ public sealed class ProduceRequestFramingGuardTests
             yield return batch;
         }
 
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

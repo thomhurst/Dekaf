@@ -559,17 +559,25 @@ public class ShareConsumerConfigurationRegistrationTests
             .IsEqualTo(new KafkaShareConsumerServiceKey(typeof(Worker), "orders"));
     }
 
-    private static IKafkaShareConsumer<string, string> Own<TService>(IServiceProvider provider, object? serviceKey = null) =>
-        provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(KafkaShareConsumerServiceKey.For<TService>(serviceKey));
+    private static IKafkaShareConsumer<string, string> Own<TService>(IServiceProvider provider, object? serviceKey = null)
+    {
+        return provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(KafkaShareConsumerServiceKey.For<TService>(serviceKey));
+    }
 
     private static void Configure(ShareConsumerBuilder<string, string> consumer)
-        => consumer.WithBootstrapServers("localhost:9092").WithGroupId("shared-group");
+    {
+        consumer.WithBootstrapServers("localhost:9092").WithGroupId("shared-group");
+    }
 
-    private static IConfiguration Configuration(Dictionary<string, string?> values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    private static IConfiguration Configuration(Dictionary<string, string?> values)
+    {
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    }
 
-    private static ShareConsumerOptions Options(IKafkaShareConsumer<string, string> consumer) =>
-        (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+    private static ShareConsumerOptions Options(IKafkaShareConsumer<string, string> consumer)
+    {
+        return (ShareConsumerOptions)consumer.GetType().GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
+    }
 
     private sealed record Settings(string ClientId);
 
@@ -581,7 +589,10 @@ public class ShareConsumerConfigurationRegistrationTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class DeadLetterWorker(IKafkaShareConsumer<string, string> consumer, DeadLetterOptions? deadLetter = null)
@@ -596,7 +607,10 @@ public class ShareConsumerConfigurationRegistrationTests
             get;
         } = deadLetter;
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class OtherWorker(IKafkaShareConsumer<string, string> consumer)
@@ -607,6 +621,9 @@ public class ShareConsumerConfigurationRegistrationTests
             get;
         } = consumer;
         protected override IEnumerable<string> Topics => ["orders"];
-        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        protected override ValueTask ProcessAsync(ShareConsumeResult<string, string> record, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

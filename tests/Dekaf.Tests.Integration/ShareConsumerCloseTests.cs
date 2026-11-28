@@ -77,8 +77,10 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
             get;
         } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context) =>
-            Serializers.String.Deserialize(data, context);
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
 
         public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
         {

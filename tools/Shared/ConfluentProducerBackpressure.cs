@@ -35,5 +35,7 @@ internal static class ConfluentProducerBackpressure
     }
 
     private static bool ShouldRetry(long startedAt, TimeSpan? retryTimeout)
-        => !retryTimeout.HasValue || Stopwatch.GetElapsedTime(startedAt) < retryTimeout.Value;
+    {
+        return !retryTimeout.HasValue || Stopwatch.GetElapsedTime(startedAt) < retryTimeout.Value;
+    }
 }

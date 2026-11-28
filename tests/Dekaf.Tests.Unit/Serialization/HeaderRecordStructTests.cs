@@ -188,10 +188,15 @@ public class HeaderRecordStructTests
 
     private sealed class NonArrayMemoryManager(byte[] bytes) : MemoryManager<byte>
     {
-        public override Span<byte> GetSpan() => bytes;
+        public override Span<byte> GetSpan()
+        {
+            return bytes;
+        }
 
-        public override MemoryHandle Pin(int elementIndex = 0) =>
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
             throw new NotSupportedException();
+        }
 
         public override void Unpin()
         {

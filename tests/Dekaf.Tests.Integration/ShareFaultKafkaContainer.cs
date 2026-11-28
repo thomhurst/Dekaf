@@ -17,15 +17,18 @@ public sealed class ShareFaultKafkaContainer : TransactionFaultKafkaContainer
     } = KafkaContainerDefault.ParseVersion(KafkaContainerDefault.DefaultTag);
 
     // The same share settings as KafkaContainerDefault, sized for a single broker.
-    protected override ContainerBuilder ConfigureKafka(ContainerBuilder builder) => builder
-        .WithEnvironment("KAFKA_GROUP_SHARE_ENABLE", "true")
-        .WithEnvironment("KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS", "classic,consumer,share")
-        .WithEnvironment("KAFKA_GROUP_SHARE_RECORD_LOCK_DURATION_MS", "15000")
-        .WithEnvironment("KAFKA_GROUP_SHARE_MIN_RECORD_LOCK_DURATION_MS", "5000")
-        .WithEnvironment("KAFKA_GROUP_SHARE_MAX_RECORD_LOCK_DURATION_MS", "60000")
-        .WithEnvironment("KAFKA_GROUP_SHARE_MIN_SESSION_TIMEOUT_MS", "6000")
-        .WithEnvironment("KAFKA_GROUP_SHARE_MIN_HEARTBEAT_INTERVAL_MS", "1000")
-        .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR", "1")
-        .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR", "1")
-        .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS", "3");
+    protected override ContainerBuilder ConfigureKafka(ContainerBuilder builder)
+    {
+        return builder
+            .WithEnvironment("KAFKA_GROUP_SHARE_ENABLE", "true")
+            .WithEnvironment("KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS", "classic,consumer,share")
+            .WithEnvironment("KAFKA_GROUP_SHARE_RECORD_LOCK_DURATION_MS", "15000")
+            .WithEnvironment("KAFKA_GROUP_SHARE_MIN_RECORD_LOCK_DURATION_MS", "5000")
+            .WithEnvironment("KAFKA_GROUP_SHARE_MAX_RECORD_LOCK_DURATION_MS", "60000")
+            .WithEnvironment("KAFKA_GROUP_SHARE_MIN_SESSION_TIMEOUT_MS", "6000")
+            .WithEnvironment("KAFKA_GROUP_SHARE_MIN_HEARTBEAT_INTERVAL_MS", "1000")
+            .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR", "1")
+            .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR", "1")
+            .WithEnvironment("KAFKA_SHARE_COORDINATOR_STATE_TOPIC_NUM_PARTITIONS", "3");
+    }
 }

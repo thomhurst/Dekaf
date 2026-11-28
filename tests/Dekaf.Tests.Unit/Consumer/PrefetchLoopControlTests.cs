@@ -112,29 +112,32 @@ public sealed class PrefetchLoopControlTests
         await Assert.That(consecutiveErrors).IsEqualTo(50);
     }
 
-    private static Exception CreateFailure(string kind) => kind switch
+    private static Exception CreateFailure(string kind)
     {
-        "connection-refused" => new SocketException((int)SocketError.ConnectionRefused),
-        "connection-reset" => new IOException(
-            "connection reset", new SocketException((int)SocketError.ConnectionReset)),
-        "setup-timeout" => new TimeoutException("connection setup timed out"),
-        "dns" => new DnsResolutionException("broker-1", 9092, new SocketException((int)SocketError.HostNotFound)),
-        "metadata-refresh-unreachable" => new InvalidOperationException(
-            "Failed to refresh metadata from any broker",
-            new SocketException((int)SocketError.ConnectionRefused)),
-        "aggregate-transport" => new AggregateException(new IOException("connection reset")),
-        "rebalance-timeout" => new KafkaTimeoutException(
-            TimeoutKind.Rebalance,
-            TimeSpan.FromSeconds(60),
-            TimeSpan.FromSeconds(60),
-            "Group join timed out"),
-        "unexpected" => new InvalidOperationException("unexpected"),
-        "metadata-refresh-authentication" => new InvalidOperationException(
-            "Failed to refresh metadata from any broker",
-            new AuthenticationException("SASL authentication failed")),
-        "non-retriable-kafka" => new KafkaException(ErrorCode.InvalidRequest, "not retriable"),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
-    };
+        return kind switch
+        {
+            "connection-refused" => new SocketException((int)SocketError.ConnectionRefused),
+            "connection-reset" => new IOException(
+                "connection reset", new SocketException((int)SocketError.ConnectionReset)),
+            "setup-timeout" => new TimeoutException("connection setup timed out"),
+            "dns" => new DnsResolutionException("broker-1", 9092, new SocketException((int)SocketError.HostNotFound)),
+            "metadata-refresh-unreachable" => new InvalidOperationException(
+                "Failed to refresh metadata from any broker",
+                new SocketException((int)SocketError.ConnectionRefused)),
+            "aggregate-transport" => new AggregateException(new IOException("connection reset")),
+            "rebalance-timeout" => new KafkaTimeoutException(
+                TimeoutKind.Rebalance,
+                TimeSpan.FromSeconds(60),
+                TimeSpan.FromSeconds(60),
+                "Group join timed out"),
+            "unexpected" => new InvalidOperationException("unexpected"),
+            "metadata-refresh-authentication" => new InvalidOperationException(
+                "Failed to refresh metadata from any broker",
+                new AuthenticationException("SASL authentication failed")),
+            "non-retriable-kafka" => new KafkaException(ErrorCode.InvalidRequest, "not retriable"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
+        };
+    }
 
     [Test]
     public async Task RecordConsecutiveError_UnexpectedFailureIncrementsCount()

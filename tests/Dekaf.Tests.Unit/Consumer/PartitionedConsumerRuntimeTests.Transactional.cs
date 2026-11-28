@@ -502,7 +502,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         IOffsetCommitObserver? observer = null,
         PartitionedProcessingControl? control = null,
         TimeSpan? stopTimeout = null)
-        => new()
+    {
+        return new()
         {
             Control = control,
             StopTimeout = stopTimeout ?? new PartitionedProcessingOptions().StopTimeout,
@@ -513,6 +514,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             MaxConcurrentHandlersPerPartition = maxConcurrentHandlersPerPartition,
             CommitObserver = observer
         };
+    }
 
     /// <summary>
     /// Records the output handlers produce into each transaction, the offsets each commit carries,
@@ -524,11 +526,13 @@ public sealed partial class PartitionedConsumerRuntimeTests
         public ValueTask<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> GetCommittedOffsetsAsync(
             IReadOnlyCollection<TopicPartition> partitions,
             CancellationToken cancellationToken = default)
-            => ValueTask.FromResult<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>>(
+        {
+            return ValueTask.FromResult<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>>(
                 new Dictionary<TopicPartition, TopicPartitionOffset>
                 {
                     [new TopicPartition(committed.Topic, committed.Partition)] = committed
                 });
+        }
     }
 
     private sealed class FakeTransactions
@@ -586,7 +590,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
             }
         }
 
-        public void Produce(long offset) => Produce(0, offset);
+        public void Produce(long offset)
+        {
+            Produce(0, offset);
+        }
 
         public void Produce(int partition, long offset)
         {
@@ -637,7 +644,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         }
 
         public Task<FakeTransaction> WaitForCommitAsync(long offset, CancellationToken cancellationToken)
-            => WaitForCommitAsync(new TopicPartition("topic-a", 0), offset, cancellationToken);
+        {
+            return WaitForCommitAsync(new TopicPartition("topic-a", 0), offset, cancellationToken);
+        }
 
         public async Task<FakeTransaction> WaitForCommitAsync(TopicPartition partition, long offset, CancellationToken cancellationToken)
         {

@@ -31,19 +31,29 @@ public class BrokerThrottleBenchmarks
     private readonly short _version = 1;
 
     [Benchmark(Baseline = true)]
-    public bool SharedBrokerThrottleFastPath() =>
-        _unthrottled.WaitAsync(CancellationToken.None, CancellationToken.None).IsCompletedSuccessfully;
+    public bool SharedBrokerThrottleFastPath()
+    {
+        return _unthrottled.WaitAsync(CancellationToken.None, CancellationToken.None).IsCompletedSuccessfully;
+    }
 
     [Benchmark]
-    public bool SharedBrokerLookupFastPath() =>
-        _states.TryGetValue(1, out var state) &&
+    public bool SharedBrokerLookupFastPath()
+    {
+        return _states.TryGetValue(1, out var state) &&
         state.WaitAsync(CancellationToken.None, CancellationToken.None).IsCompletedSuccessfully;
+    }
 
     [Benchmark(OperationsPerInvoke = PolicyLookups)]
-    public int ShouldClientThrottleVersionGated() => CountClientThrottled(_versionGatedApiKeys);
+    public int ShouldClientThrottleVersionGated()
+    {
+        return CountClientThrottled(_versionGatedApiKeys);
+    }
 
     [Benchmark(OperationsPerInvoke = PolicyLookups)]
-    public int ShouldClientThrottleSchemaDefault() => CountClientThrottled(_schemaDefaultApiKeys);
+    public int ShouldClientThrottleSchemaDefault()
+    {
+        return CountClientThrottled(_schemaDefaultApiKeys);
+    }
 
     private int CountClientThrottled(ApiKey[] apiKeys)
     {

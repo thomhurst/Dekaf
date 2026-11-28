@@ -90,22 +90,29 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(handler.RequestCount).IsEqualTo(useStaticToken ? 1 : 4);
     }
 
-    private static OAuthBearerConfig CreateConnectionOAuthConfig(int refreshBufferSeconds = 60) => new()
+    private static OAuthBearerConfig CreateConnectionOAuthConfig(int refreshBufferSeconds = 60)
     {
-        TokenEndpointUrl = "http://localhost/token",
-        ClientId = "test-client",
-        ClientSecret = "test-secret",
-        TokenRefreshBufferSeconds = refreshBufferSeconds
-    };
+        return new()
+        {
+            TokenEndpointUrl = "http://localhost/token",
+            ClientId = "test-client",
+            ClientSecret = "test-secret",
+            TokenRefreshBufferSeconds = refreshBufferSeconds
+        };
+    }
 
-    private static OAuthBearerAuthenticator CreateConnectionOAuthAuthenticator(KafkaConnection connection) =>
-        (OAuthBearerAuthenticator)typeof(KafkaConnection)
+    private static OAuthBearerAuthenticator CreateConnectionOAuthAuthenticator(KafkaConnection connection)
+    {
+        return (OAuthBearerAuthenticator)typeof(KafkaConnection)
             .GetMethod("CreateOAuthBearerAuthenticator", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(connection, null)!;
+    }
 
-    private static OAuthBearerTokenProvider? GetConnectionOwnedOAuthProvider(KafkaConnection connection) =>
-        (OAuthBearerTokenProvider?)typeof(KafkaConnection)
+    private static OAuthBearerTokenProvider? GetConnectionOwnedOAuthProvider(KafkaConnection connection)
+    {
+        return (OAuthBearerTokenProvider?)typeof(KafkaConnection)
             .GetField("_ownedTokenProvider", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection);
+    }
 
     private sealed class ConnectionOAuthTokenHandler : HttpMessageHandler
     {

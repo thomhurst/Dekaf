@@ -135,9 +135,11 @@ public class PartitionedOffsetGapTests
         }
     }
 
-    private static CompletedOffsetRanges Ranges(PartitionLane<string, string> lane) =>
-        (CompletedOffsetRanges)typeof(PartitionLane<string, string>)
+    private static CompletedOffsetRanges Ranges(PartitionLane<string, string> lane)
+    {
+        return (CompletedOffsetRanges)typeof(PartitionLane<string, string>)
             .GetField("_completedRanges", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lane)!;
+    }
 
     [Test]
     public async Task ConcurrentPublicationAndCompletion_PreservesDeliveredPredecessors()
@@ -204,12 +206,14 @@ public class PartitionedOffsetGapTests
         await Assert.That(lane.GetCommitOffset()).IsEqualTo(new TopicPartitionOffset("gaps", 0, 14, 3));
     }
 
-    private static PartitionLane<string, string> CreateLane() =>
-        new(new TopicPartition("gaps", 0), 16, static (_, _) => default, static _ =>
+    private static PartitionLane<string, string> CreateLane()
+    {
+        return new(new TopicPartition("gaps", 0), 16, static (_, _) => default, static _ =>
         {
         }, static (_, _) =>
         {
         });
+    }
 
     private static ConsumeResult<string, string> Deliver(PartitionLane<string, string> lane, long offset, int epoch)
     {

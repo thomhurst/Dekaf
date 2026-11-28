@@ -293,6 +293,8 @@ public sealed class BrokerThrottleStateTests
 
     private static ClientTelemetryMetric Metric(
         ClientTelemetryMetricSnapshot snapshot,
-        string name) => snapshot.Metrics.Single(metric => metric.Name == name);
-
+        string name)
+    {
+        return snapshot.Metrics.Single(metric => metric.Name == name);
+    }
 }

@@ -6,14 +6,19 @@ namespace Dekaf.Tests.Unit.Protocol;
 
 internal static class WireFormatSnapshotSupport
 {
-    internal static Type? GetRequestInterface(Type type) => type.GetInterfaces()
-        .SingleOrDefault(static implemented =>
-            implemented.IsGenericType &&
-            implemented.GetGenericTypeDefinition() == typeof(IKafkaRequest<>));
+    internal static Type? GetRequestInterface(Type type)
+    {
+        return type.GetInterfaces()
+            .SingleOrDefault(static implemented =>
+                implemented.IsGenericType &&
+                implemented.GetGenericTypeDefinition() == typeof(IKafkaRequest<>));
+    }
 
-    internal static T GetStaticProperty<T>(Type type, string propertyName) =>
-        (T)(type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+    internal static T GetStaticProperty<T>(Type type, string propertyName)
+    {
+        return (T)(type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? throw new InvalidOperationException($"{type.FullName} has no static {propertyName} property."));
+    }
 
     internal static class HexDump
     {

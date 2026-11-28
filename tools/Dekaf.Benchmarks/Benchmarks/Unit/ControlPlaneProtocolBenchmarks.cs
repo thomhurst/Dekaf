@@ -31,7 +31,10 @@ public class ControlPlaneProtocolBenchmarks
     private byte[] _describeGroupsV5 = null!;
 
     [GlobalSetup]
-    public void Setup() => _describeGroupsV5 = Convert.FromBase64String(DescribeGroupsV5Fixture);
+    public void Setup()
+    {
+        _describeGroupsV5 = Convert.FromBase64String(DescribeGroupsV5Fixture);
+    }
 
     [Benchmark]
     public DescribeGroupsResponse ReadDescribeGroupsV5()

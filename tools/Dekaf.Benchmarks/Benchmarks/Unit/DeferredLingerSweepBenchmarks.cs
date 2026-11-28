@@ -39,18 +39,24 @@ public class DeferredLingerSweepBenchmarks
         ExpireLinger(_reactivationAccumulator);
     }
 
-    private static RecordAccumulator CreateAccumulator() => new(new ProducerOptions
+    private static RecordAccumulator CreateAccumulator()
     {
-        BootstrapServers = ["localhost:9092"],
-        BufferMemory = ulong.MaxValue,
-        BatchSize = 100_000,
-        LingerMs = 0,
-        EnableIdempotence = false,
-        MaxInFlightRequestsPerConnection = 2
-    });
+        return new(new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 100_000,
+            LingerMs = 0,
+            EnableIdempotence = false,
+            MaxInFlightRequestsPerConnection = 2
+        });
+    }
 
     [Benchmark]
-    public void ExpiredBatchBlockedByPipelineBatch() => ExpireLinger(_accumulator);
+    public void ExpiredBatchBlockedByPipelineBatch()
+    {
+        ExpireLinger(_accumulator);
+    }
 
     [Benchmark]
     public void ReactivatedBatchSealsAfterPredecessorExit()

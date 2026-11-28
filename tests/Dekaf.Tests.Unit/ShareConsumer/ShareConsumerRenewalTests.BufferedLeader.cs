@@ -198,33 +198,36 @@ public sealed partial class ShareConsumerRenewalTests
         }
     }
 
-    private static MetadataResponse BufferedLeaderMetadata(int leader) => new()
+    private static MetadataResponse BufferedLeaderMetadata(int leader)
     {
-        Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
-        Topics = [new TopicMetadata
+        return new()
         {
-            ErrorCode = ErrorCode.None,
-            Name = "topic",
-            TopicId = TopicId,
-            Partitions =
-            [
-                new PartitionMetadata
-                {
-                    ErrorCode = ErrorCode.None,
-                    PartitionIndex = 0,
-                    LeaderId = leader,
-                    ReplicaNodes = [1],
-                    IsrNodes = [1]
-                },
-                new PartitionMetadata
-                {
-                    ErrorCode = ErrorCode.None,
-                    PartitionIndex = 1,
-                    LeaderId = 1,
-                    ReplicaNodes = [1],
-                    IsrNodes = [1]
-                }
-            ]
-        }]
-    };
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics = [new TopicMetadata
+            {
+                ErrorCode = ErrorCode.None,
+                Name = "topic",
+                TopicId = TopicId,
+                Partitions =
+                [
+                    new PartitionMetadata
+                    {
+                        ErrorCode = ErrorCode.None,
+                        PartitionIndex = 0,
+                        LeaderId = leader,
+                        ReplicaNodes = [1],
+                        IsrNodes = [1]
+                    },
+                    new PartitionMetadata
+                    {
+                        ErrorCode = ErrorCode.None,
+                        PartitionIndex = 1,
+                        LeaderId = 1,
+                        ReplicaNodes = [1],
+                        IsrNodes = [1]
+                    }
+                ]
+            }]
+        };
+    }
 }

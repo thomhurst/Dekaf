@@ -51,25 +51,32 @@ public class RetryHelperDeadlineBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _metadata.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public void Cleanup()
+    {
+        _metadata.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 
     /// <summary>The shape of a consumer offset commit.</summary>
     [Benchmark(Baseline = true)]
-    public ValueTask VoidSuccessCall() =>
-        RetryHelper.WithRetryAsync(
+    public ValueTask VoidSuccessCall()
+    {
+        return RetryHelper.WithRetryAsync(
             VoidSuccess,
             _metadata,
             CancellationToken.None,
             deadline: Deadline);
+    }
 
     /// <summary>The shape of a committed-offset fetch or an admin read.</summary>
     [Benchmark]
-    public ValueTask<int> ResultSuccessCall() =>
-        RetryHelper.WithRetryAsync(
+    public ValueTask<int> ResultSuccessCall()
+    {
+        return RetryHelper.WithRetryAsync(
             ResultSuccess,
             _metadata,
             CancellationToken.None,
             deadline: Deadline);
+    }
 
     [Benchmark]
     public ValueTask<int> OneTransportRetry()
@@ -87,20 +94,40 @@ public class RetryHelperDeadlineBenchmarks
 
     private sealed class NoConnectionPool : IConnectionPool
     {
-        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken token = default) =>
+        public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken token = default)
+        {
             throw new NotSupportedException();
-        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken token = default) =>
+        }
+        public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken token = default)
+        {
             throw new NotSupportedException();
-        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken token = default) =>
+        }
+        public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken token = default)
+        {
             throw new NotSupportedException();
+        }
         public void RegisterBroker(int id, string host, int port)
         {
         }
-        public ValueTask<int> ScaleConnectionGroupAsync(int id, int count, CancellationToken token = default) => ValueTask.FromResult(1);
-        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int id, int count, CancellationToken token = default) =>
-            ValueTask.FromResult<IKafkaConnection?>(null);
-        public ValueTask RemoveConnectionAsync(int id) => ValueTask.CompletedTask;
-        public ValueTask CloseAllAsync() => ValueTask.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask<int> ScaleConnectionGroupAsync(int id, int count, CancellationToken token = default)
+        {
+            return ValueTask.FromResult(1);
+        }
+        public ValueTask<IKafkaConnection?> ShrinkConnectionGroupAsync(int id, int count, CancellationToken token = default)
+        {
+            return ValueTask.FromResult<IKafkaConnection?>(null);
+        }
+        public ValueTask RemoveConnectionAsync(int id)
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask CloseAllAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }

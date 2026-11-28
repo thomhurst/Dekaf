@@ -1199,7 +1199,10 @@ public class KafkaConnectionCapabilityHandshakeTests
     }
 
     // Invoke inline so the first socket accept is registered before client startup.
-    private static Task StartServerEagerly(Func<Task> server) => server();
+    private static Task StartServerEagerly(Func<Task> server)
+    {
+        return server();
+    }
 
     private static async Task WaitUntilAsync(
         Func<bool> predicate,
@@ -1236,19 +1239,23 @@ public class KafkaConnectionCapabilityHandshakeTests
         int correlationId,
         ErrorCode errorCode,
         params ApiVersion[] versions)
-        => BuildResponseCore(correlationId, errorCode, null, null, versions);
+    {
+        return BuildResponseCore(correlationId, errorCode, null, null, versions);
+    }
 
     private static byte[] BuildFeatureResponse(
         int correlationId,
         long finalizedFeaturesEpoch,
         short transactionVersion,
         IReadOnlyList<ApiVersion> versions)
-        => BuildResponseCore(
+    {
+        return BuildResponseCore(
             correlationId,
             ErrorCode.None,
             finalizedFeaturesEpoch,
             transactionVersion,
             versions);
+    }
 
     private static byte[] BuildResponseCore(
         int correlationId,

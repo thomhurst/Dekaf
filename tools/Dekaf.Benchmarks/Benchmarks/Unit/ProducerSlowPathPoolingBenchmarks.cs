@@ -47,12 +47,16 @@ public class ProducerSlowPathPoolingBenchmarks
     }
 
     [Benchmark]
-    public ValueTask FinishProduceAsync() =>
-        _finish(_source.QueueResult(), activity: null, Topic);
+    public ValueTask FinishProduceAsync()
+    {
+        return _finish(_source.QueueResult(), activity: null, Topic);
+    }
 
     [Benchmark]
-    public ValueTask FinishProduceAsyncWithCallback() =>
-        _finishWithCallback(_source.QueueResult(), DeliveryHandler);
+    public ValueTask FinishProduceAsyncWithCallback()
+    {
+        return _finishWithCallback(_source.QueueResult(), DeliveryHandler);
+    }
 
     private sealed class DeferredBoolSource : IValueTaskSource<bool>, IThreadPoolWorkItem
     {
@@ -65,17 +69,28 @@ public class ProducerSlowPathPoolingBenchmarks
             return new ValueTask<bool>(this, _core.Version);
         }
 
-        void IThreadPoolWorkItem.Execute() => _core.SetResult(true);
+        void IThreadPoolWorkItem.Execute()
+        {
+            _core.SetResult(true);
+        }
 
-        public bool GetResult(short token) => _core.GetResult(token);
+        public bool GetResult(short token)
+        {
+            return _core.GetResult(token);
+        }
 
-        public ValueTaskSourceStatus GetStatus(short token) => _core.GetStatus(token);
+        public ValueTaskSourceStatus GetStatus(short token)
+        {
+            return _core.GetStatus(token);
+        }
 
         public void OnCompleted(
             Action<object?> continuation,
             object? state,
             short token,
-            ValueTaskSourceOnCompletedFlags flags) =>
+            ValueTaskSourceOnCompletedFlags flags)
+        {
             _core.OnCompleted(continuation, state, token, flags);
+        }
     }
 }

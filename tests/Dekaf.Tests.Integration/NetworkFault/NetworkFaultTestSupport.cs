@@ -33,13 +33,15 @@ internal sealed class ConnectionHandshakeObserver : IDisposable
         }
     }
 
-    public ILoggerFactory CreateLoggerFactory() =>
-        LoggerFactory.Create(builder =>
+    public ILoggerFactory CreateLoggerFactory()
+    {
+        return LoggerFactory.Create(builder =>
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddTUnit(TestContext.Current!);
             builder.AddProvider(_provider);
         });
+    }
 
     /// <summary>Completes once more than <paramref name="baseline"/> handshakes have started.</summary>
     public Task WaitForHandshakeAfterAsync(int baseline, CancellationToken cancellationToken)
@@ -59,7 +61,10 @@ internal sealed class ConnectionHandshakeObserver : IDisposable
         return waiter.Completion.Task.WaitAsync(cancellationToken);
     }
 
-    public void Dispose() => _provider.Dispose();
+    public void Dispose()
+    {
+        _provider.Dispose();
+    }
 
     private void Observe(CapturedLogEntry entry)
     {

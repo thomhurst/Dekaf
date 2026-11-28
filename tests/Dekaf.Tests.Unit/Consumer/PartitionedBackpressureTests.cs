@@ -718,7 +718,10 @@ public sealed class PartitionedBackpressureTests
         }
     }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class FullBatchConsumer : PartitionedConsumerRuntimeTests.TestConsumer
     {

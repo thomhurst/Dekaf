@@ -96,7 +96,8 @@ public class UnassignmentTests
     }
 
     private static IKafkaConsumer<string, string> CreateConsumer(bool inMemory, InMemoryKafkaCluster cluster)
-        => inMemory
+    {
+        return inMemory
             ? new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions { GroupId = "unassign-test" })
             : new KafkaConsumer<string, string>(new ConsumerOptions
             {
@@ -104,4 +105,5 @@ public class UnassignmentTests
                 ClientId = "unassign-test",
                 GroupId = "unassign-test"
             }, Serializers.String, Serializers.String);
+    }
 }

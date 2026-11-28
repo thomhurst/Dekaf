@@ -47,10 +47,15 @@ public class TopicProducerProduceAllBenchmarks
     }
 
     [Benchmark]
-    public Task<RecordMetadata[]> ProduceAllAsync() => _producer.ProduceAllAsync(GetMessages());
+    public Task<RecordMetadata[]> ProduceAllAsync()
+    {
+        return _producer.ProduceAllAsync(GetMessages());
+    }
 
-    private IEnumerable<TopicProducerMessage<string, string>> GetMessages() =>
-        Source is MessageSource.Array ? _messages : EnumerateMessages();
+    private IEnumerable<TopicProducerMessage<string, string>> GetMessages()
+    {
+        return Source is MessageSource.Array ? _messages : EnumerateMessages();
+    }
 
     private IEnumerable<TopicProducerMessage<string, string>> EnumerateMessages()
     {
@@ -70,17 +75,26 @@ public class TopicProducerProduceAllBenchmarks
             _expectedCount = expectedCount;
         }
 
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             ProducerMessage<string, string> message,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask<RecordMetadata> ProduceAsync(
             string topic,
             string? key,
             string value,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         ValueTask<RecordMetadata> IProducerFastPath<string, string>.ProduceAsync(
             string topic,
@@ -89,7 +103,10 @@ public class TopicProducerProduceAllBenchmarks
             Headers? headers,
             int? partition,
             DateTimeOffset? timestamp,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+            CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
 
         ValueTask IProducerFastPath<string, string>.FireAsync(
             string topic,
@@ -98,15 +115,27 @@ public class TopicProducerProduceAllBenchmarks
             Headers? headers,
             int? partition,
             DateTimeOffset? timestamp,
-            Action<RecordMetadata, Exception?>? deliveryHandler) => throw new NotSupportedException();
+            Action<RecordMetadata, Exception?>? deliveryHandler)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask FireAsync(ProducerMessage<string, string> message) => throw new NotSupportedException();
+        public ValueTask FireAsync(ProducerMessage<string, string> message)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask FireAsync(string topic, string? key, string value) => throw new NotSupportedException();
+        public ValueTask FireAsync(string topic, string? key, string value)
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask FireAsync(
             ProducerMessage<string, string> message,
-            Action<RecordMetadata, Exception?> deliveryHandler) => throw new NotSupportedException();
+            Action<RecordMetadata, Exception?> deliveryHandler)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RecordMetadata[]> ProduceAllAsync(
             IEnumerable<ProducerMessage<string, string>> messages,
@@ -129,7 +158,10 @@ public class TopicProducerProduceAllBenchmarks
         public Task<RecordMetadata[]> ProduceAllAsync(
             string topic,
             IEnumerable<(string? Key, string Value)> messages,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RecordMetadata[]> ProduceAllAsync(
             string topic,
@@ -150,13 +182,16 @@ public class TopicProducerProduceAllBenchmarks
             return Task.FromResult(results);
         }
 
-        private static RecordMetadata CreateMetadata(int index) => new()
+        private static RecordMetadata CreateMetadata(int index)
         {
-            Topic = "benchmark-topic",
-            Partition = index % 3,
-            Offset = index,
-            Timestamp = DateTimeOffset.UnixEpoch,
-        };
+            return new()
+            {
+                Topic = "benchmark-topic",
+                Partition = index % 3,
+                Offset = index,
+                Timestamp = DateTimeOffset.UnixEpoch,
+            };
+        }
 
         private void ValidateCount(int count)
         {
@@ -166,9 +201,15 @@ public class TopicProducerProduceAllBenchmarks
             }
         }
 
-        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask PurgeAsync(PurgeOptions options, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask PurgeAsync(PurgeOptions options, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public void RegisterMetricForSubscription(ApplicationTelemetryMetric metric)
         {
@@ -178,23 +219,40 @@ public class TopicProducerProduceAllBenchmarks
         {
         }
 
-        public ITransaction<string, string> BeginTransaction() => throw new NotSupportedException();
+        public ITransaction<string, string> BeginTransaction()
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InitTransactionsAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask InitTransactionsAsync(
             bool keepPreparedTransaction,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask CompletePreparedTransactionAsync(
             PreparedTransactionState preparedState,
             bool committed,
-            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ITopicProducer<string, string> ForTopic(string topic) =>
-            new TopicProducer<string, string>(this, topic, ownsProducer: false);
+        public ITopicProducer<string, string> ForTopic(string topic)
+        {
+            return new TopicProducer<string, string>(this, topic, ownsProducer: false);
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 }
 
@@ -253,14 +311,17 @@ public class TopicProducerMessageMaterializationBenchmarks
         return checksum;
     }
 
-    private IEnumerable<TopicProducerMessage<string, string>> GetMessages() => Source switch
+    private IEnumerable<TopicProducerMessage<string, string>> GetMessages()
     {
-        EnumerableSource.Iterator => EnumerateMessages(),
-        EnumerableSource.Queue => _queue,
-        EnumerableSource.Stack => _stack,
-        EnumerableSource.SortedSet => _sortedSet,
-        _ => throw new ArgumentOutOfRangeException(),
-    };
+        return Source switch
+        {
+            EnumerableSource.Iterator => EnumerateMessages(),
+            EnumerableSource.Queue => _queue,
+            EnumerableSource.Stack => _stack,
+            EnumerableSource.SortedSet => _sortedSet,
+            _ => throw new ArgumentOutOfRangeException(),
+        };
+    }
 
     private IEnumerable<TopicProducerMessage<string, string>> EnumerateMessages()
     {

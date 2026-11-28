@@ -1495,19 +1495,22 @@ public class KafkaProducerFastPathTests
         return producer;
     }
 
-    private static TopicInfo CreateTopicInfo(int partitionCount = 1) => new()
+    private static TopicInfo CreateTopicInfo(int partitionCount = 1)
     {
-        Name = Topic,
-        Partitions = Enumerable.Range(0, partitionCount)
-            .Select(partition => new PartitionInfo
-            {
-                PartitionIndex = partition,
-                LeaderId = 0,
-                ReplicaNodes = [0],
-                IsrNodes = [0]
-            })
-            .ToArray()
-    };
+        return new()
+        {
+            Name = Topic,
+            Partitions = Enumerable.Range(0, partitionCount)
+                .Select(partition => new PartitionInfo
+                {
+                    PartitionIndex = partition,
+                    LeaderId = 0,
+                    ReplicaNodes = [0],
+                    IsrNodes = [0]
+                })
+                .ToArray()
+        };
+    }
 
     private static void SeedProducerMetadata(
         KafkaProducer<string, string> producer,
@@ -1718,7 +1721,9 @@ public class KafkaProducerFastPathTests
     }
 
     private static ValueTask StopProducerBackgroundLoopsAsync(KafkaProducer<string, string> producer)
-        => producer.StopSenderLoopsForTestingAsync();
+    {
+        return producer.StopSenderLoopsForTestingAsync();
+    }
 
     private static T GetInstanceField<T>(object target, string name)
     {
@@ -1737,10 +1742,14 @@ public class KafkaProducerFastPathTests
     }
 
     private static string GetKeyString(Dekaf.Protocol.Records.Record record)
-        => Encoding.UTF8.GetString(record.Key.Span);
+    {
+        return Encoding.UTF8.GetString(record.Key.Span);
+    }
 
     private static string GetValueString(Dekaf.Protocol.Records.Record record)
-        => Encoding.UTF8.GetString(record.Value.Span);
+    {
+        return Encoding.UTF8.GetString(record.Value.Span);
+    }
 
     private static string GetHeaderValueString(Dekaf.Protocol.Records.Record record)
     {
@@ -1839,19 +1848,25 @@ public class KafkaProducerFastPathTests
         public ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            new(new SerializerPreparationAdmission("subject", 1, PreparedSchema));
+            CancellationToken cancellationToken = default)
+        {
+            return new(new SerializerPreparationAdmission("subject", 1, PreparedSchema));
+        }
 
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Prepared serialization admission was not used.");
+        {
+            throw new InvalidOperationException("Prepared serialization admission was not used.");
+        }
 
         public void SerializePrepared<TWriter>(
             string value,
@@ -1878,13 +1893,18 @@ public class KafkaProducerFastPathTests
 
         public bool ProducesRecordHeaders => true;
 
-        internal void ReleasePreparation() => _preparation.TrySetResult();
+        internal void ReleasePreparation()
+        {
+            _preparation.TrySetResult();
+        }
 
         public async ValueTask PrepareAsync(
             string value,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             await _preparation.Task.WaitAsync(cancellationToken);
+        }
 
         public async ValueTask<SerializerPreparationAdmission> PrepareForSerializationAsync(
             string value,
@@ -1898,7 +1918,9 @@ public class KafkaProducerFastPathTests
         public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Prepared serialization admission was not used.");
+        {
+            throw new InvalidOperationException("Prepared serialization admission was not used.");
+        }
 
         public void SerializePrepared<TWriter>(
             string value,
@@ -1939,7 +1961,9 @@ public class KafkaProducerFastPathTests
             SerializationContext context)
             where TWriter : IBufferWriter<byte>
             , allows ref struct
-            => throw new InvalidOperationException("Serialization failed.");
+        {
+            throw new InvalidOperationException("Serialization failed.");
+        }
     }
 
     private sealed class ThrowingAsyncStringSerializer : IAsyncSerializer<string>
@@ -1950,8 +1974,10 @@ public class KafkaProducerFastPathTests
             string value,
             IBufferWriter<byte> destination,
             SerializationContext context,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromException(new InvalidOperationException("Serialization failed."));
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromException(new InvalidOperationException("Serialization failed."));
+        }
     }
 
     private sealed class OverlappingRecordHeaderAsyncSerializer : IAsyncSerializer<string>, IRecordHeaderSerializer
@@ -1968,7 +1994,10 @@ public class KafkaProducerFastPathTests
         internal Task FirstEntered => _firstEntered.Task;
         internal Task SecondAddedHeader => _secondAddedHeader.Task;
 
-        internal void ReleaseSecond() => _releaseSecond.TrySetResult();
+        internal void ReleaseSecond()
+        {
+            _releaseSecond.TrySetResult();
+        }
 
         public async ValueTask SerializeAsync(
             string value,
@@ -2049,7 +2078,10 @@ public class KafkaProducerFastPathTests
 
     private sealed class BatchAwarePartitioner : IPartitioner, IBatchCompletionAwarePartitioner
     {
-        public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount) => 0;
+        public int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount)
+        {
+            return 0;
+        }
 
         public void OnBatchComplete(string topic, int partitionCount)
         {

@@ -437,16 +437,24 @@ public partial class AwsKmsProviderTests
 
     private static SchemaRegistryKmsKeyReference CreateKeyReference(
         string keyId = KeyArn,
-        string type = AwsKmsProvider.DefaultType) => new()
+        string type = AwsKmsProvider.DefaultType)
+    {
+        return new()
         {
             KmsType = type,
             KmsKeyId = keyId
         };
+    }
 
-    private static byte[] ReadAll(MemoryStream stream) => stream.ToArray();
+    private static byte[] ReadAll(MemoryStream stream)
+    {
+        return stream.ToArray();
+    }
 
-    private static EncryptResponse CreateEncryptResponse() =>
-        new() { CiphertextBlob = new MemoryStream([4, 5, 6]) };
+    private static EncryptResponse CreateEncryptResponse()
+    {
+        return new() { CiphertextBlob = new MemoryStream([4, 5, 6]) };
+    }
 
     private static async Task<EncryptResponse> WaitForCancellationAsync(CancellationToken cancellationToken)
     {

@@ -154,57 +154,82 @@ public class ProtobufInlineValidationBenchmarks
     }
 
     [Benchmark]
-    public void ValidateRules() => _validator.Validate(_payload, schemaId: 1, failFast: false);
+    public void ValidateRules()
+    {
+        _validator.Validate(_payload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMergedMapMessageValue() =>
+    public void ValidateMergedMapMessageValue()
+    {
         _validator.Validate(_mergedMapValuePayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSemanticMessageEquality() =>
+    public void ValidateSemanticMessageEquality()
+    {
         _semanticEqualityValidator.Validate(_semanticEqualityPayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateFloatingSemanticMessageEquality() =>
+    public void ValidateFloatingSemanticMessageEquality()
+    {
         _semanticEqualityValidator.Validate(_floatingSemanticEqualityPayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateUnknownFieldSemanticEquality() =>
+    public void ValidateUnknownFieldSemanticEquality()
+    {
         _semanticEqualityValidator.Validate(_unknownSemanticEqualityPayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMapMessageEquality() =>
+    public void ValidateMapMessageEquality()
+    {
         _mapEqualityValidator.Validate(_mapEqualityPayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateCollectionEquality() =>
+    public void ValidateCollectionEquality()
+    {
         _collectionEqualityValidator.Validate(
             _collectionEqualityPayload,
             schemaId: 1,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateAbsentWrapper() =>
+    public void ValidateAbsentWrapper()
+    {
         _presenceValidator.Validate(ReadOnlyMemory<byte>.Empty, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMessageRootSize() =>
+    public void ValidateMessageRootSize()
+    {
         _rootSizeValidator.Validate(_rootSizePayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSInt32() =>
+    public void ValidateSInt32()
+    {
         _sint32Validator.Validate(_sint32Payload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSimpleLargePayload() =>
+    public void ValidateSimpleLargePayload()
+    {
         _sint32Validator.Validate(_simpleLargePayload, schemaId: 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEditionClosedEnum() =>
+    public void ValidateEditionClosedEnum()
+    {
         _editionClosedEnumValidator.Validate(
             _editionClosedEnumPayload,
             schemaId: 1,
             failFast: false);
+    }
 
     [Benchmark]
     public void ValidateAlternatingRegisteredSchemas()
@@ -218,22 +243,28 @@ public class ProtobufInlineValidationBenchmarks
     }
 
     [Benchmark]
-    public bool ValidateFloatingLiteralComparison() => _floatingLiteralRule.Evaluate(
-            ValidationCelValue.FromFloating(0.1d),
-            nowUnixMilliseconds: 0,
-            default,
-            default,
-            equalityGeneration: 0)
-        .Boolean;
+    public bool ValidateFloatingLiteralComparison()
+    {
+        return _floatingLiteralRule.Evaluate(
+                ValidationCelValue.FromFloating(0.1d),
+                nowUnixMilliseconds: 0,
+                default,
+                default,
+                equalityGeneration: 0)
+            .Boolean;
+    }
 
     [Benchmark]
-    public bool ValidateMixedNumericComparison() => _mixedNumericRule.Evaluate(
-            ValidationCelValue.FromNumber(9007199254740993m),
-            nowUnixMilliseconds: 0,
-            default,
-            default,
-            equalityGeneration: 0)
-        .Boolean;
+    public bool ValidateMixedNumericComparison()
+    {
+        return _mixedNumericRule.Evaluate(
+                ValidationCelValue.FromNumber(9007199254740993m),
+                nowUnixMilliseconds: 0,
+                default,
+                default,
+                equalityGeneration: 0)
+            .Boolean;
+    }
 
     [Benchmark]
     public void SerializeValidated()
@@ -426,38 +457,60 @@ public class ProtobufInlineValidationBenchmarks
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema schema,
-            CancellationToken cancellationToken = default) => Task.FromResult(1);
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(1);
+        }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema schema,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

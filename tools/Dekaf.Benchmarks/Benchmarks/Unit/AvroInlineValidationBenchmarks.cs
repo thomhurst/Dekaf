@@ -917,158 +917,224 @@ public class AvroInlineValidationBenchmarks
     }
 
     [Benchmark]
-    public void ValidateWarmedValidPayload() =>
+    public void ValidateWarmedValidPayload()
+    {
         _validator.Validate(_payload, 1, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualArraysWithIdenticalEncoding() =>
+    public void ValidateEqualArraysWithIdenticalEncoding()
+    {
         _arrayEqualityValidator.Validate(_equalArrayPayload, 2, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualArraysWithDifferentBlocks() =>
+    public void ValidateEqualArraysWithDifferentBlocks()
+    {
         _arrayEqualityValidator.Validate(_segmentedArrayPayload, 2, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateConditionalEqualArraysWithDifferentBlocks() =>
+    public void ValidateConditionalEqualArraysWithDifferentBlocks()
+    {
         _conditionalArrayEqualityValidator.Validate(_segmentedArrayPayload, 10, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateConditionalArraySize() =>
+    public void ValidateConditionalArraySize()
+    {
         _conditionalArraySizeValidator.Validate(
             _conditionalArraySizePayload,
             21,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualUnionArraysControl() =>
+    public void ValidateEqualUnionArraysControl()
+    {
         _unionArrayEqualityValidator.Validate(
             _equalUnionArrayControlPayload,
             17,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualUnionArraysWithDifferentOrdering() =>
+    public void ValidateEqualUnionArraysWithDifferentOrdering()
+    {
         _unionArrayEqualityValidator.Validate(
             _equalUnionArrayReorderedPayload,
             17,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualUnionAndConcreteArrays() =>
+    public void ValidateEqualUnionAndConcreteArrays()
+    {
         _unionConcreteArrayEqualityValidator.Validate(
             _equalUnionConcreteArrayPayload,
             20,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEqualMapsWithDifferentOrder() =>
+    public void ValidateEqualMapsWithDifferentOrder()
+    {
         _mapEqualityValidator.Validate(_reorderedMapPayload, 3, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRecordSize() =>
+    public void ValidateRecordSize()
+    {
         _recordSizeValidator.Validate(_recordSizePayload, 4, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMemberOnlyRecordRule() =>
+    public void ValidateMemberOnlyRecordRule()
+    {
         _memberOnlyRecordValidator.Validate(_memberOnlyRecordPayload, 11, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNullableAggregateMembers() =>
+    public void ValidateNullableAggregateMembers()
+    {
         _nullableAggregateValidator.Validate(_nullableAggregatePayload, 5, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMixedFloatingComparison() =>
+    public void ValidateMixedFloatingComparison()
+    {
         _mixedFloatingValidator.Validate(_mixedFloatingPayload, 6, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMixedFloatingArithmetic() =>
+    public void ValidateMixedFloatingArithmetic()
+    {
         _mixedFloatingArithmeticValidator.Validate(
             _mixedFloatingArithmeticPayload,
             14,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNaNAggregateInequality() =>
+    public void ValidateNaNAggregateInequality()
+    {
         _nanAggregateValidator.Validate(_nanAggregatePayload, 7, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRootNaNAggregateInequality() =>
+    public void ValidateRootNaNAggregateInequality()
+    {
         _rootNanAggregateValidator.Validate(_rootNanAggregatePayload, 8, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateEnumRule() =>
+    public void ValidateEnumRule()
+    {
         _enumValidator.Validate(_enumPayload, 9, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRootArrayWithNestedRules() =>
+    public void ValidateRootArrayWithNestedRules()
+    {
         _rootArrayNestedValidator.Validate(_rootArrayNestedPayload, 12, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRootArrayWithoutSizeDemand() =>
+    public void ValidateRootArrayWithoutSizeDemand()
+    {
         _rootArrayHasValidator.Validate(_rootArrayNestedPayload, 18, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMemberArrayWithoutSizeDemand() =>
+    public void ValidateMemberArrayWithoutSizeDemand()
+    {
         _memberArrayHasValidator.Validate(_rootArrayNestedPayload, 19, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMapMemberWithNestedRules() =>
+    public void ValidateMapMemberWithNestedRules()
+    {
         _mapMemberNestedValidator.Validate(_mapMemberNestedPayload, 13, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMapMemberWithoutSizeDemand() =>
+    public void ValidateMapMemberWithoutSizeDemand()
+    {
         _mapMemberAggregateValidator.Validate(_mapMemberNestedPayload, 20, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateUnionMemberWithNestedRules() =>
+    public void ValidateUnionMemberWithNestedRules()
+    {
         _unionMemberNestedValidator.Validate(_unionMemberNestedPayload, 14, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMixedRootMemberWithNestedRules() =>
+    public void ValidateMixedRootMemberWithNestedRules()
+    {
         _mixedRootMemberNestedValidator.Validate(
             _mixedRootMemberNestedPayload,
             15,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateMixedRootWithAggregateFieldRule() =>
+    public void ValidateMixedRootWithAggregateFieldRule()
+    {
         _mixedRootFieldRuleValidator.Validate(_mixedRootFieldRulePayload, 21, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateAggregateFieldMemberWithNestedRules() =>
+    public void ValidateAggregateFieldMemberWithNestedRules()
+    {
         _fieldMemberNestedValidator.Validate(_fieldMemberNestedPayload, 28, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateDescendantFieldMemberWithNestedRules() =>
+    public void ValidateDescendantFieldMemberWithNestedRules()
+    {
         _descendantFieldMemberNestedValidator.Validate(
             _descendantFieldMemberNestedPayload,
             30,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateUnionMapFieldMemberWithNestedRules() =>
+    public void ValidateUnionMapFieldMemberWithNestedRules()
+    {
         _unionMapFieldMemberNestedValidator.Validate(
             _unionMapFieldMemberNestedPayload,
             30,
             failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateSchemaRuledAggregateFieldSize() =>
+    public void ValidateSchemaRuledAggregateFieldSize()
+    {
         _schemaRuledFieldSizeValidator.Validate(_schemaRuledFieldSizePayload, 22, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateNestedMemberFrames() =>
+    public void ValidateNestedMemberFrames()
+    {
         _nestedMemberFrameValidator.Validate(_nestedMemberFramePayload, 16, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRecursivePayload() =>
+    public void ValidateRecursivePayload()
+    {
         _recursiveValidationValidator.Validate(_recursiveValidationPayload, 31, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRecursivePrefix() =>
+    public void ValidateRecursivePrefix()
+    {
         _recursivePrefixValidator.Validate(_recursivePrefixPayload, 32, failFast: false);
+    }
 
     [Benchmark]
-    public void ValidateRecursiveFieldRule() =>
+    public void ValidateRecursiveFieldRule()
+    {
         _recursiveFieldRuleValidator.Validate(_recursiveFieldRulePayload, 33, failFast: false);
+    }
 }

@@ -113,20 +113,23 @@ public sealed class ProducerWarmupTests
         await latency.WaitForDeliverySamplesAsync();
     }
 
-    private static ProducerWorkloadResult Cycle(double workloadSeconds, double drainSeconds = 0, long errors = 0) => new(
-        workloadSeconds,
-        new ThroughputSnapshot
-        {
-            TotalMessages = 10,
-            TotalBytes = 100,
-            TotalErrors = errors,
-            ElapsedSeconds = workloadSeconds + drainSeconds,
-            AverageMessagesPerSecond = 1,
-            AverageMegabytesPerSecond = 1,
-            MessagesPerSecondSamples = [],
-            RuntimeStart = new RuntimeObservation(),
-            RuntimeEnd = new RuntimeObservation(),
-            IntervalSamples = []
-        },
-        new GcSnapshot { Gen0Collections = 0, Gen1Collections = 0, Gen2Collections = 0, AllocatedBytes = 0 });
+    private static ProducerWorkloadResult Cycle(double workloadSeconds, double drainSeconds = 0, long errors = 0)
+    {
+        return new(
+            workloadSeconds,
+            new ThroughputSnapshot
+            {
+                TotalMessages = 10,
+                TotalBytes = 100,
+                TotalErrors = errors,
+                ElapsedSeconds = workloadSeconds + drainSeconds,
+                AverageMessagesPerSecond = 1,
+                AverageMegabytesPerSecond = 1,
+                MessagesPerSecondSamples = [],
+                RuntimeStart = new RuntimeObservation(),
+                RuntimeEnd = new RuntimeObservation(),
+                IntervalSamples = []
+            },
+            new GcSnapshot { Gen0Collections = 0, Gen1Collections = 0, Gen2Collections = 0, AllocatedBytes = 0 });
+    }
 }

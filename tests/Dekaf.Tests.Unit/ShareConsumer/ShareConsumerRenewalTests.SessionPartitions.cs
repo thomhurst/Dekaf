@@ -448,46 +448,53 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     private static int[] FetchedPartitions(ShareFetchRequest request)
-        => request.Topics.SelectMany(static topic => topic.Partitions)
+    {
+        return request.Topics.SelectMany(static topic => topic.Partitions)
             .Select(static partition => partition.PartitionIndex).ToArray();
+    }
 
     private static int[] ForgottenPartitions(ShareFetchRequest request)
-        => request.ForgottenTopicsData?.SelectMany(static topic => topic.Partitions).ToArray() ?? [];
-
-    private static MetadataResponse SessionMetadata(int partition1Leader, int partition0Leader = 1) => new()
     {
-        Brokers =
-        [
-            new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
-            new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
-        ],
-        Topics =
-        [
-            new TopicMetadata
-            {
-                ErrorCode = ErrorCode.None,
-                Name = "topic",
-                TopicId = TopicId,
-                Partitions =
-                [
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 0,
-                        LeaderId = partition0Leader,
-                        ReplicaNodes = [partition0Leader],
-                        IsrNodes = [partition0Leader]
-                    },
-                    new PartitionMetadata
-                    {
-                        ErrorCode = ErrorCode.None,
-                        PartitionIndex = 1,
-                        LeaderId = partition1Leader,
-                        ReplicaNodes = [partition1Leader],
-                        IsrNodes = [partition1Leader]
-                    }
-                ]
-            }
-        ]
-    };
+        return request.ForgottenTopicsData?.SelectMany(static topic => topic.Partitions).ToArray() ?? [];
+    }
+
+    private static MetadataResponse SessionMetadata(int partition1Leader, int partition0Leader = 1)
+    {
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
+                new BrokerMetadata { NodeId = 2, Host = "localhost", Port = 9093 }
+            ],
+            Topics =
+            [
+                new TopicMetadata
+                {
+                    ErrorCode = ErrorCode.None,
+                    Name = "topic",
+                    TopicId = TopicId,
+                    Partitions =
+                    [
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 0,
+                            LeaderId = partition0Leader,
+                            ReplicaNodes = [partition0Leader],
+                            IsrNodes = [partition0Leader]
+                        },
+                        new PartitionMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            PartitionIndex = 1,
+                            LeaderId = partition1Leader,
+                            ReplicaNodes = [partition1Leader],
+                            IsrNodes = [partition1Leader]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
 }

@@ -140,7 +140,10 @@ internal sealed class OutboxWorkloadState
         return true;
     }
 
-    public void RecordFailure(Exception exception) => Interlocked.CompareExchange(ref _failure, exception, null);
+    public void RecordFailure(Exception exception)
+    {
+        Interlocked.CompareExchange(ref _failure, exception, null);
+    }
 
     public void ThrowIfFailed()
     {

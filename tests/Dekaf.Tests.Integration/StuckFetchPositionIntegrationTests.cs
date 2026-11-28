@@ -142,7 +142,9 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendFireAndForgetAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public async Task<TResponse> SendPipelinedAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -166,7 +168,9 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return inner.SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         public async Task<TResponse> SendPipelinedWithCallerTimeoutAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
@@ -186,9 +190,14 @@ public sealed class StuckFetchPositionIntegrationTests(KafkaTestContainer kafka)
         }
 
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
-            => inner.ConnectAsync(cancellationToken);
+        {
+            return inner.ConnectAsync(cancellationToken);
+        }
 
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return inner.DisposeAsync();
+        }
 
         private void MutateFetchResponse<TResponse>(TResponse response)
             where TResponse : IKafkaResponse

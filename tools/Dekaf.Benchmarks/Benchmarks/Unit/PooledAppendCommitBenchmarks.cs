@@ -162,12 +162,14 @@ public class PooledAppendCommitBenchmarks
         return new PooledMemory(buffer, valueSize);
     }
 
-    private static int ReadGeneration(RecordAccumulator accumulator) =>
-        typeof(RecordAccumulator)
+    private static int ReadGeneration(RecordAccumulator accumulator)
+    {
+        return typeof(RecordAccumulator)
             .GetProperty("TransactionalAppendGeneration", BindingFlags.Instance | BindingFlags.NonPublic)
             ?.GetValue(accumulator) is int generation
                 ? generation
                 : 0;
+    }
 
     private static int EncodedRecordSize(int valueLength)
     {

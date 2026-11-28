@@ -11,7 +11,10 @@ public class ProducerRetryWaitBenchmarks
     private readonly AsyncAutoResetSignal _signal = new();
 
     [Benchmark(Baseline = true)]
-    public Task TimedPoll() => Task.Delay(1);
+    public Task TimedPoll()
+    {
+        return Task.Delay(1);
+    }
 
     [Benchmark]
     public ValueTask<bool> SignaledWait()
@@ -21,5 +24,8 @@ public class ProducerRetryWaitBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _signal.Dispose();
+    public void Cleanup()
+    {
+        _signal.Dispose();
+    }
 }

@@ -255,16 +255,21 @@ public sealed class SchemaRegistryHttpPipelineTests
         await Assert.That(certificates[0].GetCertHashString()).IsEqualTo(certificate.Thumbprint);
     }
 
-    private static SchemaRegistryConfig NewConfig() => new() { Url = "http://schema-registry.local" };
+    private static SchemaRegistryConfig NewConfig()
+    {
+        return new() { Url = "http://schema-registry.local" };
+    }
 
-    private static SocketsHttpHandler UnwrapSocketsHandler(HttpMessageHandler handler) =>
-        handler switch
+    private static SocketsHttpHandler UnwrapSocketsHandler(HttpMessageHandler handler)
+    {
+        return handler switch
         {
             SocketsHttpHandler socketsHandler => socketsHandler,
             DelegatingHandler delegatingHandler when delegatingHandler.InnerHandler is SocketsHttpHandler socketsHandler =>
                 socketsHandler,
             _ => throw new InvalidOperationException($"Unexpected handler type {handler.GetType().Name}.")
         };
+    }
 
     private sealed class TrackingHandler : HttpMessageHandler
     {
@@ -299,8 +304,10 @@ public sealed class SchemaRegistryHttpPipelineTests
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken)
+        {
             throw new InvalidOperationException("handler failure");
+        }
     }
 }
 

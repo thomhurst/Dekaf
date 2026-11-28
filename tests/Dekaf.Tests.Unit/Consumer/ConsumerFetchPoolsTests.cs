@@ -348,13 +348,17 @@ public sealed class ConsumerFetchPoolsTests
     private static List<FetchRequestTopic> InvokeBuildFetchRequestTopics(
         KafkaConsumer<string, string> consumer,
         List<TopicPartition> partitions)
-        => InvokeBuildFetchRequestTopics(consumer, partitions, 0, partitions.Count, brokerId: 1);
+    {
+        return InvokeBuildFetchRequestTopics(consumer, partitions, 0, partitions.Count, brokerId: 1);
+    }
 
     private static List<FetchRequestTopic> InvokeBuildFetchRequestTopics(
         KafkaConsumer<string, string> consumer,
         List<TopicPartition> partitions,
         int brokerId)
-        => InvokeBuildFetchRequestTopics(consumer, partitions, 0, partitions.Count, brokerId);
+    {
+        return InvokeBuildFetchRequestTopics(consumer, partitions, 0, partitions.Count, brokerId);
+    }
 
     private static List<FetchRequestTopic> InvokeBuildFetchRequestTopics(
         KafkaConsumer<string, string> consumer,
@@ -398,20 +402,26 @@ public sealed class ConsumerFetchPoolsTests
         return ((System.Collections.ICollection)cache).Count;
     }
 
-    private static List<TopicPartition> CreateTemplateCachePartitions() =>
-    [
+    private static List<TopicPartition> CreateTemplateCachePartitions()
+    {
+        return [
         new("topic-a", 0),
         new("topic-a", 1),
         new("topic-b", 0),
         new("topic-b", 1)
     ];
+    }
 
-    private static string GetPartitionOrder(IReadOnlyList<FetchRequestTopic> topics) =>
-        string.Join(',', topics.SelectMany(static topic => topic.Partitions).Select(static partition => partition.Partition));
+    private static string GetPartitionOrder(IReadOnlyList<FetchRequestTopic> topics)
+    {
+        return string.Join(',', topics.SelectMany(static topic => topic.Partitions).Select(static partition => partition.Partition));
+    }
 
-    private static string GetTopicPartitionOrder(IReadOnlyList<FetchRequestTopic> topics) =>
-        string.Join(',', topics.SelectMany(static topic => topic.Partitions.Select(
+    private static string GetTopicPartitionOrder(IReadOnlyList<FetchRequestTopic> topics)
+    {
+        return string.Join(',', topics.SelectMany(static topic => topic.Partitions.Select(
             partition => $"{topic.Topic}:{partition.Partition}")));
+    }
 
     private static async Task AssertFetchPoolsRentClearedLists()
     {

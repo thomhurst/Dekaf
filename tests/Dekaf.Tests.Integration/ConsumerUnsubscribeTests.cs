@@ -207,7 +207,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         public ValueTask OnPartitionsAssignedAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
 
         public async ValueTask OnPartitionsRevokedAsync(
             IRebalanceConsumer consumer,
@@ -228,7 +231,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         public ValueTask OnPartitionsLostAsync(
             IRebalanceConsumer consumer,
             IEnumerable<TopicPartition> partitions,
-            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     [Test]
@@ -355,7 +361,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         public int AssignedCallCount => Volatile.Read(ref _assignedCalls);
 
-        public HashSet<int> RevokedSnapshot() => _revoked.Select(tp => tp.Partition).ToHashSet();
+        public HashSet<int> RevokedSnapshot()
+        {
+            return _revoked.Select(tp => tp.Partition).ToHashSet();
+        }
 
         public ValueTask OnPartitionsAssignedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
@@ -373,7 +382,9 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         }
 
         public ValueTask OnPartitionsLostAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class ConsumeLoop : IAsyncDisposable
@@ -401,8 +412,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             return loop;
         }
 
-        public List<ConsumeResult<string, string>> ValuesFrom(string topic, string value) =>
-            _records.Where(record => record.Topic == topic && record.Value == value).ToList();
+        public List<ConsumeResult<string, string>> ValuesFrom(string topic, string value)
+        {
+            return _records.Where(record => record.Topic == topic && record.Value == value).ToList();
+        }
 
         public async ValueTask DisposeAsync()
         {

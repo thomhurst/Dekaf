@@ -949,8 +949,10 @@ public sealed class TransactionalProduceFaultTests
 
     private sealed class ImmediateRetryPolicy : Dekaf.Retry.IRetryPolicy
     {
-        public TimeSpan? GetNextDelay(int attemptNumber, Exception exception) =>
-            attemptNumber <= 3 ? TimeSpan.Zero : null;
+        public TimeSpan? GetNextDelay(int attemptNumber, Exception exception)
+        {
+            return attemptNumber <= 3 ? TimeSpan.Zero : null;
+        }
     }
 
     /// <summary>Throws a retriable error the first time it serializes one value.</summary>
@@ -983,7 +985,10 @@ public sealed class TransactionalProduceFaultTests
 
         protected virtual bool BlocksInSerialize => true;
 
-        public void Release() => _release.Set();
+        public void Release()
+        {
+            _release.Set();
+        }
 
         public void Dispose()
         {
@@ -1042,7 +1047,10 @@ public sealed class TransactionalProduceFaultTests
 
         public Task Entered => _entered.Task;
 
-        public void Release() => _release.TrySetResult();
+        public void Release()
+        {
+            _release.TrySetResult();
+        }
 
         public async ValueTask SerializeAsync(
             string value,
@@ -1062,13 +1070,16 @@ public sealed class TransactionalProduceFaultTests
         }
     }
 
-    private static ProducerMessage<string, string> Message(int partition) => new()
+    private static ProducerMessage<string, string> Message(int partition)
     {
-        Topic = Topic,
-        Key = "key",
-        Value = "value",
-        Partition = partition
-    };
+        return new()
+        {
+            Topic = Topic,
+            Key = "key",
+            Value = "value",
+            Partition = partition
+        };
+    }
 
     private sealed class TransactionalProduceHarness : IAsyncDisposable
     {
@@ -1217,15 +1228,18 @@ public sealed class TransactionalProduceFaultTests
             await _pool.DisposeAsync();
         }
 
-        private static PartitionMetadata Partition(int index) => new()
+        private static PartitionMetadata Partition(int index)
         {
-            ErrorCode = ErrorCode.None,
-            PartitionIndex = index,
-            LeaderId = 1,
-            LeaderEpoch = 0,
-            ReplicaNodes = [1],
-            IsrNodes = [1]
-        };
+            return new()
+            {
+                ErrorCode = ErrorCode.None,
+                PartitionIndex = index,
+                LeaderId = 1,
+                LeaderEpoch = 0,
+                ReplicaNodes = [1],
+                IsrNodes = [1]
+            };
+        }
     }
 
     internal readonly record struct ProducedBatch(
@@ -1310,7 +1324,9 @@ public sealed class TransactionalProduceFaultTests
         }
 
         public Task WaitForAbortAsync(CancellationToken cancellationToken)
-            => _abortReceived.Task.WaitAsync(cancellationToken);
+        {
+            return _abortReceived.Task.WaitAsync(cancellationToken);
+        }
 
         public Task WaitForProduceAttemptsAsync(int count, CancellationToken cancellationToken)
         {
@@ -1427,7 +1443,9 @@ public sealed class TransactionalProduceFaultTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => SendPipelinedAfterWriteAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        {
+            return SendPipelinedAfterWriteAsync<TRequest, TResponse>(request, apiVersion, cancellationToken);
+        }
 
         private async Task<TResponse> AnswerProduceAsync<TResponse>(ProduceRequest produce)
             where TResponse : IKafkaResponse
@@ -1555,7 +1573,9 @@ public sealed class TransactionalProduceFaultTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedAsync<TRequest, TResponse>(
             TRequest request,
@@ -1563,7 +1583,9 @@ public sealed class TransactionalProduceFaultTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public ValueTask SendFireAndForgetWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1571,7 +1593,9 @@ public sealed class TransactionalProduceFaultTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<TResponse> SendPipelinedWithCallerTimeoutAsync<TRequest, TResponse>(
             TRequest request,
@@ -1579,15 +1603,26 @@ public sealed class TransactionalProduceFaultTests
             CancellationToken cancellationToken = default)
             where TRequest : IKafkaRequest<TResponse>
             where TResponse : IKafkaResponse
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
-        public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            return ValueTask.CompletedTask;
+        }
 
         int IRetirableKafkaConnection.LeaseCount => 0;
         int IRetirableKafkaConnection.ActiveOperationCount => 0;
-        bool IRetirableKafkaConnection.TryAcquireLease() => true;
+        bool IRetirableKafkaConnection.TryAcquireLease()
+        {
+            return true;
+        }
         void IRetirableKafkaConnection.ReleaseLease()
         {
         }

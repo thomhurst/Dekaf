@@ -85,8 +85,10 @@ public class SchemaRegistrySubjectNameBenchmarks
     }
 
     [Benchmark]
-    public string CreateDistinctEqualTopicInstance() =>
-        new("benchmark-topic".AsSpan());
+    public string CreateDistinctEqualTopicInstance()
+    {
+        return new("benchmark-topic".AsSpan());
+    }
 
     [Benchmark]
     public string ResolveTopicSubjectFromNewEqualTopicInstance()

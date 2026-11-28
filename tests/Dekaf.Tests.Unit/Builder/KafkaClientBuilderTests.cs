@@ -526,5 +526,8 @@ public sealed class KafkaClientBuilderTests
         object sender,
         System.Security.Cryptography.X509Certificates.X509Certificate? certificate,
         System.Security.Cryptography.X509Certificates.X509Chain? chain,
-        SslPolicyErrors sslPolicyErrors) => sslPolicyErrors == SslPolicyErrors.None;
+        SslPolicyErrors sslPolicyErrors)
+    {
+        return sslPolicyErrors == SslPolicyErrors.None;
+    }
 }

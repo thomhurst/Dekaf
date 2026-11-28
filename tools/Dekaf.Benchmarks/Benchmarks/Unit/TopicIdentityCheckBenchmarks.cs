@@ -42,14 +42,20 @@ public class TopicIdentityCheckBenchmarks
     }
 
     [Benchmark(Baseline = true)]
-    public ValueTask DelegateControl() =>
-        s_control(CancellationToken.None, null, Guid.Empty);
+    public ValueTask DelegateControl()
+    {
+        return s_control(CancellationToken.None, null, Guid.Empty);
+    }
 
     [Benchmark]
-    public ValueTask UnchangedMetadataSnapshot() =>
-        _identityCheck(CancellationToken.None, null, Guid.Empty);
+    public ValueTask UnchangedMetadataSnapshot()
+    {
+        return _identityCheck(CancellationToken.None, null, Guid.Empty);
+    }
 
     [GlobalCleanup]
-    public void Cleanup() =>
+    public void Cleanup()
+    {
         _consumer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 }

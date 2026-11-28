@@ -270,27 +270,32 @@ public sealed partial class AdminClientRemoveMembersTests
         }
     }
 
-    private static void SetupCoordinator(IKafkaConnection connection) =>
+    private static void SetupCoordinator(IKafkaConnection connection)
+    {
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CoordinatorResponse(1)));
+    }
 
-    private static FindCoordinatorResponse CoordinatorResponse(int nodeId) => new()
+    private static FindCoordinatorResponse CoordinatorResponse(int nodeId)
     {
-        Coordinators =
-        [
-            new Coordinator
-            {
-                Key = GroupId,
-                NodeId = nodeId,
-                Host = "localhost",
-                Port = 9091 + nodeId,
-                ErrorCode = ErrorCode.None
-            }
-        ]
-    };
+        return new()
+        {
+            Coordinators =
+            [
+                new Coordinator
+                {
+                    Key = GroupId,
+                    NodeId = nodeId,
+                    Host = "localhost",
+                    Port = 9091 + nodeId,
+                    ErrorCode = ErrorCode.None
+                }
+            ]
+        };
+    }
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(
         short leaveGroupMinVersion,
@@ -347,19 +352,22 @@ public sealed partial class AdminClientRemoveMembersTests
             connection);
     }
 
-    private static MetadataResponse CreateMetadata() => new()
+    private static MetadataResponse CreateMetadata()
     {
-        Brokers =
-        [
-            new BrokerMetadata
-            {
-                NodeId = 1,
-                Host = "localhost",
-                Port = 9092
-            }
-        ],
-        ClusterId = "test-cluster",
-        ControllerId = 1,
-        Topics = []
-    };
+        return new()
+        {
+            Brokers =
+            [
+                new BrokerMetadata
+                {
+                    NodeId = 1,
+                    Host = "localhost",
+                    Port = 9092
+                }
+            ],
+            ClusterId = "test-cluster",
+            ControllerId = 1,
+            Topics = []
+        };
+    }
 }

@@ -243,7 +243,10 @@ public sealed partial class KafkaConsumerServiceTests
         {
             get; set;
         } = null!;
-        public IDisposable RegisterRuntimeRebalanceListener(IRebalanceListener listener) => Register(listener);
+        public IDisposable RegisterRuntimeRebalanceListener(IRebalanceListener listener)
+        {
+            return Register(listener);
+        }
         public bool IsLeavingGroup => false;
         public OffsetCommitMode OffsetCommitMode
         {
@@ -267,23 +270,77 @@ public sealed partial class KafkaConsumerServiceTests
         public IConsumerPositions Positions => Inner.Positions;
         public IConsumerPartitions Partitions => Inner.Partitions;
         public IConsumerOffsets Offsets => Inner.Offsets;
-        public void Subscribe(params string[] topics) => Inner.Subscribe(topics);
-        public void Subscribe(Func<string, bool> filter) => Inner.Subscribe(filter);
-        public void SubscribePattern(string pattern) => Inner.SubscribePattern(pattern);
-        public void Unsubscribe() => Inner.Unsubscribe();
-        public IAsyncEnumerable<ConsumeResult<string, string>> ConsumeAsync(CancellationToken cancellationToken = default) => Inner.ConsumeAsync(cancellationToken);
-        public ValueTask<ConsumeResult<string, string>?> ConsumeOneAsync(TimeSpan timeout, CancellationToken cancellationToken = default) => Inner.ConsumeOneAsync(timeout, cancellationToken);
-        public IAsyncEnumerable<ConsumeBatch<string, string>> ConsumeBatchAsync(CancellationToken cancellationToken = default) => Inner.ConsumeBatchAsync(cancellationToken);
-        public IAsyncEnumerable<ConsumeRawBatch> ConsumeRawBatchAsync(CancellationToken cancellationToken = default) => Inner.ConsumeRawBatchAsync(cancellationToken);
-        public void RegisterMetricForSubscription(Dekaf.Telemetry.ApplicationTelemetryMetric metric) => Inner.RegisterMetricForSubscription(metric);
-        public void UnregisterMetricFromSubscription(string name) => Inner.UnregisterMetricFromSubscription(name);
-        public ValueTask CommitAsync(CancellationToken cancellationToken = default) => Inner.CommitAsync(cancellationToken);
-        public ValueTask CommitAsync(IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default) => Inner.CommitAsync(offsets, cancellationToken);
-        public void StoreOffset(ConsumeResult<string, string> result) => Inner.StoreOffset(result);
-        public void StoreOffset(TopicPartitionOffset offset) => Inner.StoreOffset(offset);
-        public ValueTask InitializeAsync(CancellationToken cancellationToken = default) => Inner.InitializeAsync(cancellationToken);
-        public ValueTask CloseAsync(CancellationToken cancellationToken = default) => Inner.CloseAsync(cancellationToken);
-        public ValueTask CloseAsync(ConsumerCloseOptions options, CancellationToken cancellationToken = default) => Inner.CloseAsync(options, cancellationToken);
-        public ValueTask DisposeAsync() => Inner.DisposeAsync();
+        public void Subscribe(params string[] topics)
+        {
+            Inner.Subscribe(topics);
+        }
+        public void Subscribe(Func<string, bool> filter)
+        {
+            Inner.Subscribe(filter);
+        }
+        public void SubscribePattern(string pattern)
+        {
+            Inner.SubscribePattern(pattern);
+        }
+        public void Unsubscribe()
+        {
+            Inner.Unsubscribe();
+        }
+        public IAsyncEnumerable<ConsumeResult<string, string>> ConsumeAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.ConsumeAsync(cancellationToken);
+        }
+        public ValueTask<ConsumeResult<string, string>?> ConsumeOneAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            return Inner.ConsumeOneAsync(timeout, cancellationToken);
+        }
+        public IAsyncEnumerable<ConsumeBatch<string, string>> ConsumeBatchAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.ConsumeBatchAsync(cancellationToken);
+        }
+        public IAsyncEnumerable<ConsumeRawBatch> ConsumeRawBatchAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.ConsumeRawBatchAsync(cancellationToken);
+        }
+        public void RegisterMetricForSubscription(Dekaf.Telemetry.ApplicationTelemetryMetric metric)
+        {
+            Inner.RegisterMetricForSubscription(metric);
+        }
+        public void UnregisterMetricFromSubscription(string name)
+        {
+            Inner.UnregisterMetricFromSubscription(name);
+        }
+        public ValueTask CommitAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.CommitAsync(cancellationToken);
+        }
+        public ValueTask CommitAsync(IEnumerable<TopicPartitionOffset> offsets, CancellationToken cancellationToken = default)
+        {
+            return Inner.CommitAsync(offsets, cancellationToken);
+        }
+        public void StoreOffset(ConsumeResult<string, string> result)
+        {
+            Inner.StoreOffset(result);
+        }
+        public void StoreOffset(TopicPartitionOffset offset)
+        {
+            Inner.StoreOffset(offset);
+        }
+        public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.InitializeAsync(cancellationToken);
+        }
+        public ValueTask CloseAsync(CancellationToken cancellationToken = default)
+        {
+            return Inner.CloseAsync(cancellationToken);
+        }
+        public ValueTask CloseAsync(ConsumerCloseOptions options, CancellationToken cancellationToken = default)
+        {
+            return Inner.CloseAsync(options, cancellationToken);
+        }
+        public ValueTask DisposeAsync()
+        {
+            return Inner.DisposeAsync();
+        }
     }
 }

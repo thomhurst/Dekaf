@@ -39,13 +39,16 @@ internal static class ContainerStartupRetry
         }
     }
 
-    internal static bool IsKnownTransient(Exception exception) =>
-        IsPortBindingCollision(exception) ||
+    internal static bool IsKnownTransient(Exception exception)
+    {
+        return IsPortBindingCollision(exception) ||
         IsKafkaStartupScriptBusy(exception) ||
         IsRegistryUnavailable(exception);
+    }
 
-    internal static bool IsPortBindingCollision(Exception exception) =>
-        Contains(exception, static candidate =>
+    internal static bool IsPortBindingCollision(Exception exception)
+    {
+        return Contains(exception, static candidate =>
             candidate is DockerApiException &&
             (candidate.Message.Contains("port is already allocated", StringComparison.OrdinalIgnoreCase) ||
              candidate.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase) ||
@@ -53,16 +56,20 @@ internal static class ContainerStartupRetry
              candidate.Message.Contains(
                  "Only one usage of each socket address",
                  StringComparison.OrdinalIgnoreCase)));
+    }
 
-    internal static bool IsKafkaStartupScriptBusy(Exception exception) =>
-        Contains(exception, static candidate =>
+    internal static bool IsKafkaStartupScriptBusy(Exception exception)
+    {
+        return Contains(exception, static candidate =>
             candidate is ContainerNotRunningException &&
             candidate.Message.Contains(
                 "/testcontainers.sh: Text file busy",
                 StringComparison.Ordinal));
+    }
 
-    internal static bool IsRegistryUnavailable(Exception exception) =>
-        Contains(exception, static candidate =>
+    internal static bool IsRegistryUnavailable(Exception exception)
+    {
+        return Contains(exception, static candidate =>
         {
             if (candidate is not DockerApiException dockerException)
             {
@@ -81,6 +88,7 @@ internal static class ContainerStartupRetry
                    (message.Contains("/v2/", StringComparison.OrdinalIgnoreCase) &&
                     RegistryTimeouts.Any(timeout => message.Contains(timeout, StringComparison.OrdinalIgnoreCase)));
         });
+    }
 
     // Docker daemon wording when the registry does not answer in time (Go net/http errors).
     private static readonly string[] RegistryTimeouts =
@@ -91,11 +99,14 @@ internal static class ContainerStartupRetry
         "i/o timeout"
     ];
 
-    private static TimeSpan GetRetryDelay(int failedAttempt) => failedAttempt switch
+    private static TimeSpan GetRetryDelay(int failedAttempt)
     {
-        1 => TimeSpan.FromSeconds(5),
-        _ => TimeSpan.FromSeconds(15)
-    };
+        return failedAttempt switch
+        {
+            1 => TimeSpan.FromSeconds(5),
+            _ => TimeSpan.FromSeconds(15)
+        };
+    }
 
     private static bool Contains(Exception exception, Func<Exception, bool> predicate)
     {

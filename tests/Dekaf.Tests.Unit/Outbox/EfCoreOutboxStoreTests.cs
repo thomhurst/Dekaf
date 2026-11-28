@@ -33,22 +33,31 @@ public class EfCoreOutboxStoreTests
     public sealed class MappedContext(DbContextOptions<MappedContext> options, string prefix) : DbContext(options)
     {
         public string Prefix => prefix;
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox(new OutboxModelOptions
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            MessagesTableName = prefix + "_messages",
-            LeasesTableName = prefix + "_leases",
-            RelaysTableName = prefix + "_relays"
-        });
+            modelBuilder.UseDekafOutbox(new OutboxModelOptions
+            {
+                MessagesTableName = prefix + "_messages",
+                LeasesTableName = prefix + "_leases",
+                RelaysTableName = prefix + "_relays"
+            });
+        }
     }
 
     public sealed class MappedModelCacheKeyFactory : IModelCacheKeyFactory
     {
-        public object Create(DbContext context, bool designTime) => (context.GetType(), ((MappedContext)context).Prefix, designTime);
+        public object Create(DbContext context, bool designTime)
+        {
+            return (context.GetType(), ((MappedContext)context).Prefix, designTime);
+        }
     }
 
     private sealed class MappedContextFactory(DbContextOptions<MappedContext> options, string prefix) : IDbContextFactory<MappedContext>
     {
-        public MappedContext CreateDbContext() => new(options, prefix);
+        public MappedContext CreateDbContext()
+        {
+            return new(options, prefix);
+        }
     }
 
     [Test]
@@ -412,10 +421,12 @@ public class EfCoreOutboxStoreTests
 
     private const string RelaysTable = "\"dekaf_outbox_relays\"";
 
-    private static bool IsClaim(System.Data.Common.DbCommand command) =>
-        command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
+    private static bool IsClaim(System.Data.Common.DbCommand command)
+    {
+        return command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
         && command.CommandText.Contains("\"dekaf_outbox_leases\"", StringComparison.Ordinal)
         && command.CommandText.Contains("\"Owner\" IS NULL", StringComparison.Ordinal);
+    }
 
     private static async Task<OutboxRelayInstance> RelayAsync(SqliteOutboxDatabase db, string relayId)
     {
@@ -456,9 +467,15 @@ public class EfCoreOutboxStoreTests
             get; private set;
         }
 
-        public void Arm(Func<System.Data.Common.DbCommand, bool> match) => Volatile.Write(ref _match, match);
+        public void Arm(Func<System.Data.Common.DbCommand, bool> match)
+        {
+            Volatile.Write(ref _match, match);
+        }
 
-        public void Open() => _open.TrySetResult();
+        public void Open()
+        {
+            _open.TrySetResult();
+        }
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
@@ -634,12 +651,15 @@ public class EfCoreOutboxStoreTests
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
 
-    private static OutboxLeaseRequest Request(string relayId, int bucketCount = 4) => new()
+    private static OutboxLeaseRequest Request(string relayId, int bucketCount = 4)
     {
-        RelayId = relayId,
-        BucketCount = bucketCount,
-        LeaseDuration = TimeSpan.FromSeconds(30)
-    };
+        return new()
+        {
+            RelayId = relayId,
+            BucketCount = bucketCount,
+            LeaseDuration = TimeSpan.FromSeconds(30)
+        };
+    }
 
     [Test]
     public async Task SingleRelay_AcquiresAllBuckets()
@@ -1019,33 +1039,44 @@ public class EfCoreOutboxStoreTests
 
     public sealed class CustomNamesContext(DbContextOptions<CustomNamesContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
             modelBuilder.UseDekafOutbox(new OutboxModelOptions
             {
                 MessagesTableName = "custom_outbox",
                 LeasesTableName = "custom_outbox_leases",
                 RelaysTableName = "custom_outbox_relays"
             });
+        }
     }
 
     private sealed class CustomNamesFactory(DbContextOptions<CustomNamesContext> options)
         : IDbContextFactory<CustomNamesContext>
     {
-        public CustomNamesContext CreateDbContext() => new(options);
+        public CustomNamesContext CreateDbContext()
+        {
+            return new(options);
+        }
     }
 
-    private static OutboxMessage NewRow(int bucket, string value) => new()
+    private static OutboxMessage NewRow(int bucket, string value)
     {
-        MessageId = Guid.NewGuid(),
-        Bucket = bucket,
-        Topic = "topic",
-        Value = System.Text.Encoding.UTF8.GetBytes(value),
-        CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
-    };
+        return new()
+        {
+            MessageId = Guid.NewGuid(),
+            Bucket = bucket,
+            Topic = "topic",
+            Value = System.Text.Encoding.UTF8.GetBytes(value),
+            CreatedAtUtc = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero)
+        };
+    }
 
     public sealed class OutboxTestContext(DbContextOptions<OutboxTestContext> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 
     /// <summary>
@@ -1097,10 +1128,15 @@ public class EfCoreOutboxStoreTests
             get;
         } = new();
 
-        public OutboxTestContext CreateContext() => new(_options);
+        public OutboxTestContext CreateContext()
+        {
+            return new(_options);
+        }
 
         public EfCoreOutboxStore<OutboxTestContext> CreateStore()
-            => new(new ContextFactory(_options), Time);
+        {
+            return new(new ContextFactory(_options), Time);
+        }
 
         public async Task InsertRowsAsync(params OutboxMessage[] rows)
         {
@@ -1112,12 +1148,18 @@ public class EfCoreOutboxStoreTests
             await context.SaveChangesAsync();
         }
 
-        public void Dispose() => _connection.Dispose();
+        public void Dispose()
+        {
+            _connection.Dispose();
+        }
 
         private sealed class ContextFactory(DbContextOptions<OutboxTestContext> options)
             : IDbContextFactory<OutboxTestContext>
         {
-            public OutboxTestContext CreateDbContext() => new(options);
+            public OutboxTestContext CreateDbContext()
+            {
+                return new(options);
+            }
         }
     }
 }

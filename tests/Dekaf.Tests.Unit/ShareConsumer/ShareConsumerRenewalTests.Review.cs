@@ -127,7 +127,13 @@ public sealed partial class ShareConsumerRenewalTests
                 return ranges[index];
             }
         }
-        public IEnumerator<ShareFetchAcquiredRecords> GetEnumerator() => ((IEnumerable<ShareFetchAcquiredRecords>)ranges).GetEnumerator();
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public IEnumerator<ShareFetchAcquiredRecords> GetEnumerator()
+        {
+            return ((IEnumerable<ShareFetchAcquiredRecords>)ranges).GetEnumerator();
+        }
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

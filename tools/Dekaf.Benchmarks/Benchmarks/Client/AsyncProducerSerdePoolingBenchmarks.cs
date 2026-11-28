@@ -133,8 +133,10 @@ public class AsyncProducerSerdePoolingBenchmarks
     }
 
     [Benchmark]
-    public ValueTask FireAsync_CompletedSerializerWithCapacityTightHeaders() =>
-        _producer.FireAsync(_messageWithCapacityTightHeaders);
+    public ValueTask FireAsync_CompletedSerializerWithCapacityTightHeaders()
+    {
+        return _producer.FireAsync(_messageWithCapacityTightHeaders);
+    }
 
     [Benchmark(OperationsPerInvoke = Operations)]
     public async Task FireAsync_YieldingSerializer()
@@ -157,22 +159,28 @@ public class AsyncProducerSerdePoolingBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = Operations)]
-    public void HeaderPool_SaturatedSupportedConcurrency() => SaturateHeaderPool();
-
-    private static DekafProducer.ProducerOptions CreateOptions(string clientId) => new()
+    public void HeaderPool_SaturatedSupportedConcurrency()
     {
-        BootstrapServers = ["localhost:9092"],
-        ClientId = clientId,
-        BufferMemory = (ulong)FixtureCapacityBytes,
-        BatchSize = 1_048_576,
-        LingerMs = 1_000,
-        RequestTimeoutMs = 500,
-        DeliveryTimeoutMs = 1_000,
-        CloseTimeoutMs = 1_000,
-        EnableIdempotence = false,
-        ValueTaskSourcePoolSize = Operations,
-        UnackedByteBudgetCapOverride = FixtureCapacityBytes
-    };
+        SaturateHeaderPool();
+    }
+
+    private static DekafProducer.ProducerOptions CreateOptions(string clientId)
+    {
+        return new()
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = clientId,
+            BufferMemory = (ulong)FixtureCapacityBytes,
+            BatchSize = 1_048_576,
+            LingerMs = 1_000,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1_000,
+            CloseTimeoutMs = 1_000,
+            EnableIdempotence = false,
+            ValueTaskSourcePoolSize = Operations,
+            UnackedByteBudgetCapOverride = FixtureCapacityBytes
+        };
+    }
 
     private void SaturateHeaderPool()
     {

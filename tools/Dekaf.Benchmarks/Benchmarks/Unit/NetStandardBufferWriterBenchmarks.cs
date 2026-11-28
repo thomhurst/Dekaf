@@ -53,5 +53,8 @@ public class NetStandardBufferWriterBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _loadContext.Unload();
+    public void Cleanup()
+    {
+        _loadContext.Unload();
+    }
 }

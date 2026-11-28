@@ -148,22 +148,32 @@ public sealed class DekafBuilderOutboxExtensionsTests
     }
 
     /// <summary>The registrations, without the initialization service that only AddDekaf adds.</summary>
-    private static string Describe(IServiceCollection services) => string.Join('\n', services
-        .Where(descriptor => descriptor.ImplementationType?.Name != "DekafInitializationService")
-        .Select(descriptor =>
-            $"{descriptor.Lifetime} {descriptor.ServiceType} <- {descriptor.ImplementationType?.ToString() ?? "factory"}"));
+    private static string Describe(IServiceCollection services)
+    {
+        return string.Join('\n', services
+            .Where(descriptor => descriptor.ImplementationType?.Name != "DekafInitializationService")
+            .Select(descriptor =>
+                $"{descriptor.Lifetime} {descriptor.ServiceType} <- {descriptor.ImplementationType?.ToString() ?? "factory"}"));
+    }
 
     public sealed class Context(DbContextOptions<Context> options) : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.UseDekafOutbox();
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.UseDekafOutbox();
+        }
     }
 
     private sealed class Transport : IOutboxNotificationTransport
     {
-        public ValueTask PublishAsync(ReadOnlyMemory<int> buckets, CancellationToken cancellationToken = default) =>
-            ValueTask.CompletedTask;
+        public ValueTask PublishAsync(ReadOnlyMemory<int> buckets, CancellationToken cancellationToken = default)
+        {
+            return ValueTask.CompletedTask;
+        }
 
-        public Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public Task ListenAsync(Action<int> notifyCommitted, CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
     }
 }

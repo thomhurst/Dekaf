@@ -116,7 +116,9 @@ public class HostedConsumerProcessingBenchmarks
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result,
             CancellationToken cancellationToken)
-            => handlerSuspends ? SuspendAsync() : ValueTask.CompletedTask;
+        {
+            return handlerSuspends ? SuspendAsync() : ValueTask.CompletedTask;
+        }
 
         private static async ValueTask SuspendAsync()
         {
@@ -197,17 +199,23 @@ public class HostedConsumerDiscardBenchmarks
         protected override ValueTask ProcessAsync(
             ConsumeResult<string, string> result,
             CancellationToken cancellationToken)
-            => throw Failure;
+        {
+            throw Failure;
+        }
 
         protected override ValueTask OnErrorAsync(
             Exception exception,
             ConsumeResult<string, string>? result,
             CancellationToken cancellationToken)
-            => ValueTask.CompletedTask;
+        {
+            return ValueTask.CompletedTask;
+        }
 
         protected override ValueTask<MessageFailureDisposition> GetFailureDispositionAsync(
             MessageFailureContext<string, string> context,
             CancellationToken cancellationToken)
-            => new(MessageFailureDisposition.Discard);
+        {
+            return new(MessageFailureDisposition.Discard);
+        }
     }
 }

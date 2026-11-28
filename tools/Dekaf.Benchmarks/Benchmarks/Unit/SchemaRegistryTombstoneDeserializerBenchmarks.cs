@@ -89,25 +89,46 @@ public class SchemaRegistryTombstoneDeserializerBenchmarks
     }
 
     [Benchmark]
-    public GenericRecord AvroNonNull() => _avro.Deserialize(_avroWireData, _valueContext);
+    public GenericRecord AvroNonNull()
+    {
+        return _avro.Deserialize(_avroWireData, _valueContext);
+    }
 
     [Benchmark]
-    public StringValue ProtobufNonNull() => _protobuf.Deserialize(_protobufWireData, _valueContext);
+    public StringValue ProtobufNonNull()
+    {
+        return _protobuf.Deserialize(_protobufWireData, _valueContext);
+    }
 
     [Benchmark]
-    public string JsonNonNull() => _json.Deserialize(_jsonWireData, _valueContext);
+    public string JsonNonNull()
+    {
+        return _json.Deserialize(_jsonWireData, _valueContext);
+    }
 
     [Benchmark]
-    public int GenericNonNull() => _generic.Deserialize(_jsonWireData, _valueContext);
+    public int GenericNonNull()
+    {
+        return _generic.Deserialize(_jsonWireData, _valueContext);
+    }
 
     [Benchmark]
-    public GenericRecord? AvroTombstone() => _avro.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    public GenericRecord? AvroTombstone()
+    {
+        return _avro.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    }
 
     [Benchmark]
-    public StringValue? ProtobufTombstone() => _protobuf.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    public StringValue? ProtobufTombstone()
+    {
+        return _protobuf.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    }
 
     [Benchmark]
-    public string? JsonTombstone() => _json.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    public string? JsonTombstone()
+    {
+        return _json.Deserialize(ReadOnlyMemory<byte>.Empty, _tombstoneContext);
+    }
 
     [Benchmark]
     public int GenericTombstone()
@@ -166,41 +187,63 @@ public class SchemaRegistryTombstoneDeserializerBenchmarks
             return true;
         }
 
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(schema);
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(schema);
+        }
 
         public Task<int> RegisterSchemaAsync(
             string subject,
             Schema candidate,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<RegisteredSchema> GetSchemaBySubjectAsync(
             string subject,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<int> GetOrRegisterSchemaAsync(
             string subject,
             Schema candidate,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default)
+        {
             throw new NotSupportedException();
+        }
+
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(
             string subject,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<bool> IsCompatibleAsync(
             string subject,
             Schema candidate,
             string version = "latest",
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public Task<IReadOnlyList<int>> DeleteSubjectAsync(
             string subject,
             bool permanent = false,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
 
         public void Dispose()
         {

@@ -20,7 +20,10 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             get; private set;
         }
 
-        public void SetCallback(Action callback) => _callback = callback;
+        public void SetCallback(Action callback)
+        {
+            _callback = callback;
+        }
 
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
@@ -904,22 +907,26 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         await Assert.That(batches.Current.Single().Offset).IsEqualTo(1);
     }
 
-    private ValueTask<IKafkaProducer<string, string>> CreatePauseTestProducerAsync() =>
-        Kafka.CreateProducer<string, string>()
+    private ValueTask<IKafkaProducer<string, string>> CreatePauseTestProducerAsync()
+    {
+        return Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("pause-prefetch-producer")
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private ValueTask<IKafkaConsumer<string, string>> CreatePauseTestConsumerAsync(
-        int maxPollRecords = int.MaxValue) =>
-        Kafka.CreateConsumer<string, string>()
+        int maxPollRecords = int.MaxValue)
+    {
+        return Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithClientId("pause-prefetch-consumer")
             .WithQueuedMinMessages(100)
             .WithMaxPollRecords(maxPollRecords)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
+    }
 
     private static async Task ProducePauseTestRecordsAsync(
         IKafkaProducer<string, string> producer,

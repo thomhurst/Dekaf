@@ -166,7 +166,11 @@ dotnet_diagnostic.IDE1006.severity = warning
 # suggestions so editors still offer the fixes without flooding every build log (#4198).
 # Raise a rule back to warning once its violations are fixed.
 dotnet_diagnostic.IDE0008.severity = suggestion
-dotnet_diagnostic.IDE0022.severity = suggestion
 dotnet_diagnostic.IDE0055.severity = suggestion
 dotnet_diagnostic.IDE1006.severity = suggestion
 dotnet_diagnostic.IDE2003.severity = suggestion
+
+# Dekaf: IDE0022 (block bodies for methods) is enforced everywhere except src/, whose
+# violations #4228 tracks. Delete this section once src/ follows it.
+[src/**.cs]
+dotnet_diagnostic.IDE0022.severity = suggestion

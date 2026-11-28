@@ -55,10 +55,16 @@ public class SchemaRegistryAesSivBenchmarks
     }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> Encrypt() => _handler.TransformSerializedPayload(_plaintext, _context);
+    public ReadOnlyMemory<byte> Encrypt()
+    {
+        return _handler.TransformSerializedPayload(_plaintext, _context);
+    }
 
     [Benchmark]
-    public ReadOnlyMemory<byte> Decrypt() => _handler.TransformDeserializedPayload(_ciphertext, _context);
+    public ReadOnlyMemory<byte> Decrypt()
+    {
+        return _handler.TransformDeserializedPayload(_ciphertext, _context);
+    }
 
     private sealed class KeyRegistry : ISchemaRegistryClient
     {
@@ -77,17 +83,47 @@ public class SchemaRegistryAesSivBenchmarks
             KeyMaterial = Convert.ToBase64String(new byte[64])
         });
 
-        public Task<Kek> GetKekAsync(string name, bool deleted = false, CancellationToken cancellationToken = default) => KeyEncryptionKey;
+        public Task<Kek> GetKekAsync(string name, bool deleted = false, CancellationToken cancellationToken = default)
+        {
+            return KeyEncryptionKey;
+        }
         public Task<Dek> GetDekAsync(string kekName, string subject, DekAlgorithm? algorithm = null,
-            bool deleted = false, CancellationToken cancellationToken = default) => DataEncryptionKey;
-        public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<RegisteredSchema> GetSchemaBySubjectAsync(string subject, string version = "latest", CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> IsCompatibleAsync(string subject, Schema schema, string version = "latest", CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            bool deleted = false, CancellationToken cancellationToken = default)
+        {
+            return DataEncryptionKey;
+        }
+        public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<RegisteredSchema> GetSchemaBySubjectAsync(string subject, string version = "latest", CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<IReadOnlyList<string>> GetAllSubjectsAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<bool> IsCompatibleAsync(string subject, Schema schema, string version = "latest", CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+        public Task<IReadOnlyList<int>> DeleteSubjectAsync(string subject, bool permanent = false, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
         public void Dispose()
         {
         }
