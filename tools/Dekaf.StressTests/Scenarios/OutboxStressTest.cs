@@ -257,7 +257,10 @@ internal sealed class OutboxStressTest : IStressTestScenario
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error) { state.RecordFailure(error); }
+        catch (Exception error)
+        {
+            state.RecordFailure(error);
+        }
     }
 
     private static async Task VerifyRollbackAsync(IDbContextFactory<OutboxContext> factory, StressTestOptions options,

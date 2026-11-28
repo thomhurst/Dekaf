@@ -1211,7 +1211,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             throw new ObjectDisposedException(nameof(ConsumerCoordinator));
         }
 
-
         if (string.IsNullOrEmpty(_options.GroupId))
         {
             return;

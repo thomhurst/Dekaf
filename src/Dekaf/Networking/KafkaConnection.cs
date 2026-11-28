@@ -2274,7 +2274,6 @@ public sealed partial class KafkaConnection :
         return Math.Max(DefaultPreSerializeInitialCapacity, (int)hintedCapacity);
     }
 
-
     /// <summary>
     /// Pre-serializes a request outside the write lock, then acquires the lock to write
     /// the pre-serialized bytes and flush. This minimizes lock hold time by keeping

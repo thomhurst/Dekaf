@@ -1,4 +1,9 @@
 #if NETSTANDARD2_0
+using System.Buffers;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
 namespace System.Buffers
 {
 [global::Microsoft.CodeAnalysis.EmbeddedAttribute]
@@ -95,7 +100,6 @@ internal ref struct SequenceReader<T>
         return default;
     }
 }
-
 }
 
 namespace System.Threading
@@ -192,9 +196,6 @@ internal static class ConcurrentCollectionCompatibilityExtensions
 
 namespace System.Net.Sockets
 {
-using System.Buffers;
-using System.Runtime.InteropServices;
-
 internal static class SocketCompatibilityExtensions
 {
     public static async ValueTask<int> ReceiveAsync(this Socket socket, Memory<byte> buffer, SocketFlags socketFlags)
@@ -237,9 +238,6 @@ internal static partial class DekafValueTaskPolyfill
 
 namespace Dekaf.NetStandard
 {
-using System.Net;
-using System.Security.Cryptography;
-
 internal static class ArrayCompat
 {
     public const int MaxLength = 0x7FFFFFC7;

@@ -43,9 +43,9 @@ public class WaveCoalesceProbeBenchmarks
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 5, iterationCount: 10)]
 public class WaveCoalesceTailBenchmarks
 {
-    private long _configuredQuietTicks = 1_000;
-    private long _maximumArrivalGapTicks = 100;
-    private int _additionalBatchCount = 2;
+    private readonly long _configuredQuietTicks = 1_000;
+    private readonly long _maximumArrivalGapTicks = 100;
+    private readonly int _additionalBatchCount = 2;
 
     [Benchmark(Baseline = true)]
     public long FixedTail() => _configuredQuietTicks;

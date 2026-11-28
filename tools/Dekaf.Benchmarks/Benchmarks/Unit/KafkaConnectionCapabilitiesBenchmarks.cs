@@ -12,7 +12,10 @@ public class KafkaConnectionCapabilitiesBenchmarks
     private readonly ConcurrentDictionary<(ApiKey Key, short Min, short Max), short> _dictionary = new();
     private ApiVersionsResponse _response = null!;
     private KafkaConnectionCapabilities _capabilities = null!;
+    // Volatile.Read takes this field by ref, which a readonly field does not allow.
+#pragma warning disable IDE0044
     private int _volatileProducerVersion = 13;
+#pragma warning restore IDE0044
 
     [GlobalSetup]
     public void Setup()

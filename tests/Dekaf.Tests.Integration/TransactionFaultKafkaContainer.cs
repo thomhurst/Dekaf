@@ -421,7 +421,6 @@ public class TransactionFaultKafkaContainer : KafkaTestContainer
             ToxiproxyJsonContext.Default.ToxiproxyProxyConfiguration).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
     }
-
 }
 
 internal sealed record ToxiproxyProxyConfiguration(

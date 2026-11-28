@@ -1,6 +1,6 @@
-namespace Dekaf.Tests.Unit.Internal;
-
 using Dekaf.Internal;
+
+namespace Dekaf.Tests.Unit.Internal;
 
 [NotInParallel]
 public class MemoryBudgetDispatchTests

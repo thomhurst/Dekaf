@@ -263,7 +263,7 @@ internal sealed class BufferWriterStream : Stream
 /// </summary>
 internal sealed class ReadOnlySequenceStream : Stream
 {
-    private ReadOnlySequence<byte> _sequence;
+    private readonly ReadOnlySequence<byte> _sequence;
     private SequencePosition _position;
 
     public ReadOnlySequenceStream(ReadOnlySequence<byte> sequence)

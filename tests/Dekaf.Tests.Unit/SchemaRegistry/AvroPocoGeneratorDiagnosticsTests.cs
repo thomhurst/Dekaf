@@ -102,6 +102,35 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     }
 
     [Test]
+    [Arguments("System.Collections.Generic.List<string?>?")]
+    [Arguments("System.Collections.Generic.List<string?>")]
+    [Arguments("string?[]?")]
+    [Arguments("System.Collections.Generic.Dictionary<string, string?>?")]
+    [Arguments("System.Collections.Generic.List<Child?>")]
+    [Arguments("System.Collections.Generic.List<System.Collections.Generic.List<string?>?>")]
+    [Arguments("System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string?>?>")]
+    [Arguments("System.Collections.Generic.List<int?>")]
+    public async Task Generator_NullableCollectionElements_CompileWithoutWarnings(string typeName)
+    {
+        var compilation = CSharpCompilation.Create(
+            "NullableElementCompilation",
+            [CSharpSyntaxTree.ParseText(
+                "using Dekaf.SchemaRegistry.Avro.Poco; " +
+                $"[AvroRecord] public partial class Value {{ public {typeName} Items {{ get; set; }} = null!; }} " +
+                "[AvroRecord] public partial class Child { public int Id { get; set; } }")],
+            PlatformReferences,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+        var problems = output.GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .ToArray();
+
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(problems).IsEmpty().Because(string.Join(Environment.NewLine, problems.Select(static problem => problem.ToString())));
+    }
+
+    [Test]
     [Arguments("public Child Item { get; set; } = new();", "[AvroRecord(Namespace = \"\")] public partial class Child { public int Id { get; set; } }", "Child")]
     [Arguments("public Child Item { get; set; } = new();", "[AvroRecord] public partial class Child { public int Id { get; set; } }", "Child")]
     [Arguments("public Models.Child Item { get; set; } = new();", "namespace Models { [AvroRecord(Namespace = \"\")] public partial class Child { public int Id { get; set; } } }", "Child")]

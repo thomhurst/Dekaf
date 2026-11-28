@@ -1,6 +1,6 @@
-namespace Dekaf.Consumer;
-
 using Dekaf.Retry;
+
+namespace Dekaf.Consumer;
 
 internal readonly record struct PrefetchFailureKey(int BrokerId, int ConnectionIndex);
 

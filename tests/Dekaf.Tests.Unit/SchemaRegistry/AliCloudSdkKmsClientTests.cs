@@ -182,7 +182,10 @@ public sealed class AliCloudSdkKmsClientTests
                     await _server;
                 }
                 catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
-                finally { _stopping.Dispose(); }
+                finally
+                {
+                    _stopping.Dispose();
+                }
             }
         }
     }

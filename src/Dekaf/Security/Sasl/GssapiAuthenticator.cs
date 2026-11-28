@@ -28,8 +28,8 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
     private readonly GssapiConfig _config;
     private readonly string _targetHost;
     private NegotiateAuthentication? _auth;
-#endif
     private GssapiState _state = GssapiState.Initial;
+#endif
     private bool _disposed;
 
     private enum GssapiState
@@ -62,7 +62,11 @@ public sealed class GssapiAuthenticator : ISaslAuthenticator, IDisposable
     public string MechanismName => "GSSAPI";
 
     /// <inheritdoc />
+#if NETSTANDARD2_0
+    public bool IsComplete => false;
+#else
     public bool IsComplete => _state == GssapiState.Complete;
+#endif
 
     /// <inheritdoc />
     public byte[] GetInitialResponse()

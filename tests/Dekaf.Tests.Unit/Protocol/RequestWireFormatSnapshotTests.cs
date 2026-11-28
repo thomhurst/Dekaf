@@ -377,5 +377,4 @@ public class RequestWireFormatSnapshotTests
                     ? 42L
                     : 1_234_567_890L;
     }
-
 }

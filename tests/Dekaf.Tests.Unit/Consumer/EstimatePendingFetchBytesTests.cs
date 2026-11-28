@@ -105,5 +105,4 @@ public class EstimatePendingFetchBytesTests
         await Assert.That(overhead).IsEqualTo(38 + 12);
         await Assert.That(bytes).IsGreaterThan(batch.BatchLength);
     }
-
 }

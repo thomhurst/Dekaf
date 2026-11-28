@@ -1,8 +1,8 @@
-namespace Dekaf.Tests.Unit.Consumer;
-
 using Dekaf.Consumer;
 using Dekaf.Internal;
 using Dekaf.Producer;
+
+namespace Dekaf.Tests.Unit.Consumer;
 
 // Full isolation (keyless NotInParallel): these tests assert exact shares of the
 // process-global DekafMemoryBudget, which every producer/consumer Build() in the suite

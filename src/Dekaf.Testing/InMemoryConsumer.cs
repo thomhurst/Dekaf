@@ -432,7 +432,6 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
         _options.EnableAutoOffsetStore &&
         _options.OffsetStoreTiming == OffsetStoreTiming.OnDelivery;
 
-
     IReadOnlySet<TopicPartition> IConsumerPartitions.Assignment => Assignment;
 
     IReadOnlySet<TopicPartition> IConsumerPartitions.Paused => Paused;

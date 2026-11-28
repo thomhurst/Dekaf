@@ -1,4 +1,5 @@
 using System.Text;
+using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using Testcontainers.Kafka;
 
@@ -57,7 +58,7 @@ public sealed class KafkaTestEnvironment : IAsyncDisposable
             .WithPortBinding(9092, true)
             .WithResourceMapping(
                 RunWrapperScript,
-                "/etc/kafka/docker/run",
+                FilePath.Of("/etc/kafka/docker/run"),
                 0,
                 0,
                 UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |

@@ -110,7 +110,6 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // unless a metrics listener polls.
     private readonly ProducerStateSource _stateSource;
 
-
     // Explicit initialization: users must call InitializeAsync() or use BuildAsync() before producing.
     private volatile bool _initialized;
     private readonly SemaphoreSlim _initLock = new(1, 1);
@@ -964,7 +963,6 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             transactionalGeneration,
             cancellationToken);
 
-
     private ValueTask<RecordMetadata> ProduceAsync(
         ProducerMessage<TKey, TValue> message,
         ProduceContinuationMode continuationMode,
@@ -1270,7 +1268,6 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             return new SerializerPreparationLease(keyTask.Result, valueTask.Result);
         }
     }
-
 
     private ValueTask<RecordMetadata> ProduceAsync(
         string topic,
@@ -2131,7 +2128,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
                 return FinishProduceAsync(appendResult, activity: null, topic);
             }
-            catch (KafkaTimeoutException) { throw; }
+            catch (KafkaTimeoutException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 LogFireAndForgetProduceFailed(ex, topic);
@@ -2682,7 +2682,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     deliveryHandler(default, refused);
                 }
-                catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+                catch (Exception cbEx)
+                {
+                    LogBatchCleanupStepFailed(cbEx);
+                }
                 return false;
             }
         }
@@ -2725,7 +2728,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     deliveryHandler(default, ex);
                 }
-                catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+                catch (Exception cbEx)
+                {
+                    LogBatchCleanupStepFailed(cbEx);
+                }
                 return default;
             }
 
@@ -2809,7 +2815,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     deliveryHandler(default, ex);
                 }
-                catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+                catch (Exception cbEx)
+                {
+                    LogBatchCleanupStepFailed(cbEx);
+                }
                 return default;
             }
         }
@@ -5712,7 +5721,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             _accumulator.ReturnReadyBatch(batch);
         }
-        catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+        catch (Exception returnEx)
+        {
+            LogBatchCleanupStepFailed(returnEx);
+        }
     }
 
     private void FailAndCleanupBatch(ReadyBatch batch, int expectedGeneration, Exception ex)
@@ -5747,7 +5759,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 _accumulator.CompleteTerminalBookkeepingAndReturnReadyBatch(batch);
             }
-            catch (Exception returnEx) { LogBatchCleanupStepFailed(returnEx); }
+            catch (Exception returnEx)
+            {
+                LogBatchCleanupStepFailed(returnEx);
+            }
         }
     }
 
@@ -5757,7 +5772,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             CompleteInflightEntry(batch);
         }
-        catch (Exception cleanupEx) { LogBatchCleanupStepFailed(cleanupEx); }
+        catch (Exception cleanupEx)
+        {
+            LogBatchCleanupStepFailed(cleanupEx);
+        }
         try
         {
             if (sendCompletionClaimed)
@@ -5769,19 +5787,28 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 batch.Fail(ex);
             }
         }
-        catch (Exception failEx) { LogBatchCleanupStepFailed(failEx); }
+        catch (Exception failEx)
+        {
+            LogBatchCleanupStepFailed(failEx);
+        }
         try
         {
             _accumulator.ReleaseBatchMemory(batch);
         }
-        catch (Exception memEx) { LogBatchCleanupStepFailed(memEx); }
+        catch (Exception memEx)
+        {
+            LogBatchCleanupStepFailed(memEx);
+        }
         // Remove from tracking BEFORE returning to pool. ReturnReadyBatch is idempotent
         // (atomic _returnedToPool flag), so this is safe even if another path races.
         try
         {
             _accumulator.OnBatchExitsPipeline(batch);
         }
-        catch (Exception exitEx) { LogBatchCleanupStepFailed(exitEx); }
+        catch (Exception exitEx)
+        {
+            LogBatchCleanupStepFailed(exitEx);
+        }
     }
 
     /// <summary>
@@ -6998,7 +7025,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 deliveryHandler(default, ex);
             }
-            catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+            catch (Exception cbEx)
+            {
+                LogBatchCleanupStepFailed(cbEx);
+            }
         }
     }
 
@@ -7436,7 +7466,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             {
                 deliveryHandler(default, ex);
             }
-            catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+            catch (Exception cbEx)
+            {
+                LogBatchCleanupStepFailed(cbEx);
+            }
         }
     }
 
@@ -8064,7 +8097,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 {
                     deliveryHandler(default, ex);
                 }
-                catch (Exception cbEx) { LogBatchCleanupStepFailed(cbEx); }
+                catch (Exception cbEx)
+                {
+                    LogBatchCleanupStepFailed(cbEx);
+                }
             }
             else
             {

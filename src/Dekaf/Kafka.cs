@@ -1,6 +1,6 @@
-namespace Dekaf;
+using Dekaf.Admin;
 
-using Admin;
+namespace Dekaf;
 
 /// <summary>
 /// Main entry point for creating Kafka clients.

@@ -507,7 +507,6 @@ public sealed class ResponseFrameReaderTests
 
         return combined;
     }
-
 }
 
 /// <summary>

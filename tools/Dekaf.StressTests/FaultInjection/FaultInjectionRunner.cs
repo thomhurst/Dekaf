@@ -460,7 +460,10 @@ internal static class FaultInjectionRunner
                     _ = await transactionalTask.ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { Console.WriteLine($"  Transactional producer cleanup failed: {ex.Message}"); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  Transactional producer cleanup failed: {ex.Message}");
+                }
             }
 
             if (producer is not null)
@@ -471,7 +474,10 @@ internal static class FaultInjectionRunner
                         producer.DisposeAsync(),
                         StressTestHelpers.OperationTimeout).ConfigureAwait(false);
                 }
-                catch (Exception ex) { Console.WriteLine($"  Producer cleanup failed: {ex.Message}"); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  Producer cleanup failed: {ex.Message}");
+                }
             }
         }
     }
@@ -854,7 +860,10 @@ internal static class FaultInjectionRunner
                         {
                             await transaction.DisposeAsync().ConfigureAwait(false);
                         }
-                        catch (Exception ex) { lastFailure = ex; }
+                        catch (Exception ex)
+                        {
+                            lastFailure = ex;
+                        }
                     }
                 }
 

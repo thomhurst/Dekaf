@@ -602,5 +602,4 @@ public sealed class ProducerWorkloadTests
             Directory.Delete(directory, recursive: true);
         }
     }
-
 }

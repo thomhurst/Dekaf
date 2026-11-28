@@ -58,7 +58,10 @@ internal sealed class MemoryBudgetDispatcher
                 {
                     producer.OnBudgetChanged(producerLimit);
                 }
-                catch (Exception ex) { ReportBookkeepingError(ex); }
+                catch (Exception ex)
+                {
+                    ReportBookkeepingError(ex);
+                }
             }
             foreach (var consumer in consumers)
             {
@@ -66,7 +69,10 @@ internal sealed class MemoryBudgetDispatcher
                 {
                     consumer.OnBudgetChanged(consumerLimit);
                 }
-                catch (Exception ex) { ReportBookkeepingError(ex); }
+                catch (Exception ex)
+                {
+                    ReportBookkeepingError(ex);
+                }
             }
         }
 

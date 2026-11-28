@@ -1899,7 +1899,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // before it is published.
     internal static Action<object>? BeforePendingRevocationsPublishedForTest;
 
-
     // Partition EOF tracking
     private readonly ConcurrentDictionary<TopicPartition, long> _lagEndOffsets = new();  // Visible end offset per partition for the lag gauge (thread-safe for prefetch)
     private readonly ConcurrentDictionary<TopicPartition, byte> _eofEmitted = new(); // Partitions where EOF has been emitted (lock-free)
@@ -10200,7 +10199,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-
     public void StoreOffset(TopicPartitionOffset offset)
     {
         TopicPartitionOffsetValidator.Validate(offset, nameof(offset));
@@ -12001,7 +11999,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 cts.Cancel();
             }
-            catch (ObjectDisposedException) { continue; }
+            catch (ObjectDisposedException)
+            {
+                continue;
+            }
         }
     }
 
@@ -13933,7 +13934,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 _batchIterationEpoch.EndPublication();
             }
-
         }
         Volatile.Write(ref _lastCoordinatorAssignmentVersion, -1);
         Volatile.Write(ref _observedTopicIdentityMarker, assignmentSnapshot);
@@ -15141,7 +15141,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-
     /// <summary>
     /// Updates the watermark cache from a fetch response partition.
     /// The fetch response contains HighWatermark and LogStartOffset which correspond to
@@ -15670,8 +15669,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     private int GetLastConsumedLeaderEpoch(TopicPartition partition) =>
         _lastConsumedLeaderEpochs.GetValueOrDefault(partition, -1);
-
-
 
     private bool ResetToDivergingEpoch(
         string topic,

@@ -2274,7 +2274,6 @@ internal sealed class ProtobufMemberNode(FieldDescriptor descriptor)
         }
         return key;
     }
-
 }
 
 internal ref struct ProtobufOneofSelections

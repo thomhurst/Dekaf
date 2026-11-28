@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="SSH.NET" PrivateAssets="All" />
+    <PackageReference Include="SSH.NET" />
     <PackageReference Include="Testcontainers.Kafka" />
   </ItemGroup>
 

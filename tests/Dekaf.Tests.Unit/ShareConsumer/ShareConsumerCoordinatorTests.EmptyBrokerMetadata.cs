@@ -83,7 +83,10 @@ public sealed partial class ShareConsumerCoordinatorTests
             await Assert.That(async () => await join).Throws<OperationCanceledException>();
             await Assert.That(harness.Coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
         }
-        finally { cancellation.Cancel(); }
+        finally
+        {
+            cancellation.Cancel();
+        }
     }
 
     [Test]

@@ -64,7 +64,6 @@ public sealed class BrokerSenderTests
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
 
-
         var sender = new BrokerSender(
             brokerId: 1,
             connectionPool,
@@ -104,7 +103,6 @@ public sealed class BrokerSenderTests
         var options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
-
 
         var sender = new BrokerSender(
             brokerId: 1,
@@ -182,7 +180,6 @@ public sealed class BrokerSenderTests
         var options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
-
 
         var transactionCalled = false;
         var sender = new BrokerSender(

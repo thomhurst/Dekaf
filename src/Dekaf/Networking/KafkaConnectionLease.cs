@@ -92,5 +92,4 @@ internal static class ConnectionPoolLeaseExtensions
             await Task.Delay(LeaseRetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
-
 }
