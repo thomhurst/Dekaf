@@ -568,6 +568,8 @@ public class TlsEncryptionTests(TlsKafkaContainer tlsKafka)
     }
 
     [Test]
+    [SkipOnMacOS("SslStream on macOS uses SecureTransport, which has no TLS 1.3: a TLS 1.3-only client "
+        + "fails the handshake with PlatformNotSupportedException before contacting the broker.")]
     public async Task Producer_WithExplicitTls13Protocol_SuccessfullyProduces()
     {
         // Arrange - explicitly request TLS 1.3
