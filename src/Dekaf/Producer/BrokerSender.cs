@@ -992,7 +992,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private int _nextStablePartitionOrdinal;
 
     // Adaptive connection scaling state (send-loop owned, single-threaded)
-    private bool _adaptiveScalingEnabled;
+    private readonly bool _adaptiveScalingEnabled;
     private readonly bool _canPhysicallyShrinkConnections;
     private bool _hasScaledConnectionGroup;
     private readonly int _minConnectionCount; // Initial ConnectionsPerBroker — never scale below this
