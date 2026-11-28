@@ -4,6 +4,7 @@ using System.Text;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using Testcontainers.Kafka;
 using DekafLib = Dekaf;
@@ -722,7 +723,7 @@ public static class Program
             .WithPortBinding(9092, true)
             .WithResourceMapping(
                 KafkaRunWrapperScript,
-                "/etc/kafka/docker/run",
+                FilePath.Of("/etc/kafka/docker/run"),
                 0,
                 0,
                 UnixFileModes.UserRead | UnixFileModes.UserWrite | UnixFileModes.UserExecute |

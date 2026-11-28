@@ -5,6 +5,7 @@ using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
 using Dekaf.Security.Sasl;
+using DotNet.Testcontainers.Builders;
 using Testcontainers.Kafka;
 
 namespace Dekaf.Tests.Integration.Security;
@@ -72,8 +73,8 @@ public sealed class RequiresLocalKerberosAttribute() : SkipAttribute(
 internal sealed class KerberosKafkaContainer(LocalKerberosRealm realm) : KafkaContainerDefault
 {
     protected override KafkaBuilder ConfigureBuilder(KafkaBuilder builder) => base.ConfigureBuilder(builder)
-        .WithResourceMapping(File.ReadAllBytes(realm.ServerKeytab), "/tmp/kafka.keytab")
-        .WithResourceMapping(File.ReadAllBytes(realm.Configuration), "/tmp/krb5.conf")
+        .WithResourceMapping(File.ReadAllBytes(realm.ServerKeytab), FilePath.Of("/tmp/kafka.keytab"))
+        .WithResourceMapping(File.ReadAllBytes(realm.Configuration), FilePath.Of("/tmp/krb5.conf"))
         .WithEnvironment("KAFKA_OPTS", "-Djava.security.krb5.conf=/tmp/krb5.conf")
         .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:SASL_PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT")
         .WithEnvironment("KAFKA_SASL_ENABLED_MECHANISMS", "GSSAPI")
