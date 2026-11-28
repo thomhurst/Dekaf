@@ -86,7 +86,7 @@ public sealed class TelemetryProtocolMessageTests
     [Test]
     public async Task PushTelemetryResponse_V0_ReadsError()
     {
-        var data = new byte[]
+        byte[] data = new byte[]
         {
             0x00, 0x00, 0x00, 0x7B,
             0x00, 0x75,
@@ -150,12 +150,12 @@ public sealed class TelemetryProtocolMessageTests
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var resourceCount = reader.ReadUnsignedVarInt();
-        var topicType = reader.ReadInt8();
-        var clientMetricsType = reader.ReadInt8();
-        var groupType = reader.ReadInt8();
+        int resourceCount = reader.ReadUnsignedVarInt();
+        sbyte topicType = reader.ReadInt8();
+        sbyte clientMetricsType = reader.ReadInt8();
+        sbyte groupType = reader.ReadInt8();
         reader.SkipTaggedFields();
-        var readerEnd = reader.End;
+        bool readerEnd = reader.End;
 
         await Assert.That(resourceCount).IsEqualTo(4);
         await Assert.That(topicType).IsEqualTo((sbyte)2);
@@ -182,7 +182,7 @@ public sealed class TelemetryProtocolMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ListConfigResourcesResponse)ListConfigResourcesResponse.Read(ref reader, version: 1);
-        var readerEnd = reader.End;
+        bool readerEnd = reader.End;
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(10);
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);

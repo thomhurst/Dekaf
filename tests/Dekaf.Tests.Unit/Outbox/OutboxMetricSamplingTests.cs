@@ -23,7 +23,7 @@ public partial class OutboxMetricTests
         };
         var publisher = new MetricPublisher { Initialization = queryEntered.Task };
         // The publisher waits for the query here, so the query cannot wait for a lease.
-        using var relay = Relay(store, publisher, "blocked-sample", sampleOnEveryRelay: true);
+        using OutboxRelayService relay = Relay(store, publisher, "blocked-sample", sampleOnEveryRelay: true);
         await relay.StartAsync(timeout.Token);
         try
         {
@@ -57,7 +57,7 @@ public partial class OutboxMetricTests
                 _ => new(new OutboxPendingMetrics(0, null))
             }
         };
-        using var relay = Relay(store, new MetricPublisher(), "cadence", time);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "cadence", time);
         await relay.StartAsync(CancellationToken.None);
         try
         {
@@ -110,7 +110,7 @@ public partial class OutboxMetricTests
         var time = new ManualTimeProvider();
         var release = new TaskCompletionSource<OutboxPendingMetrics?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new SamplingStore { Query = (_, token) => new(release.Task.WaitAsync(token)) };
-        using var relay = Relay(store, new MetricPublisher(), "sample-timeout", time);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "sample-timeout", time);
         await relay.StartAsync(timeout.Token);
         try
         {
@@ -139,7 +139,7 @@ public partial class OutboxMetricTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var time = new ManualTimeProvider();
         var store = new SamplingStore { Query = static (_, _) => throw new InvalidOperationException("must not query") };
-        using var relay = Relay(store, new MetricPublisher(), "disabled-sample", time);
+        using OutboxRelayService relay = Relay(store, new MetricPublisher(), "disabled-sample", time);
         await relay.StartAsync(timeout.Token);
         try
         {
@@ -193,7 +193,7 @@ public partial class OutboxMetricTests
         }
         public async ValueTask<OutboxPendingMetrics?> GetPendingMetricsAsync(CancellationToken cancellationToken = default)
         {
-            var call = Interlocked.Increment(ref Calls);
+            int call = Interlocked.Increment(ref Calls);
             Started.Writer.TryWrite(call);
             try
             {

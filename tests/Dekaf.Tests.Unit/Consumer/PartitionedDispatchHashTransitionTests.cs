@@ -14,7 +14,7 @@ public class PartitionedDispatchHashTransitionTests
     [Arguments(128, 65536)]
     public async Task CollisionThreshold_DoesNotReadUnrelatedActiveKeys(int unrelatedCount, int keySize)
     {
-        var count = unrelatedCount + 9;
+        int count = unrelatedCount + 9;
         var input = new PartitionLane<ReadOnlyMemory<byte>, int>(new TopicPartition("dispatch", 0), count,
             static (_, _) => default, static _ =>
             {
@@ -22,9 +22,9 @@ public class PartitionedDispatchHashTransitionTests
             {
             });
         var memory = new CountingMemory[count];
-        for (var offset = 0; offset < count; offset++)
+        for (int offset = 0; offset < count; offset++)
         {
-            var key = memory[offset] = new CountingMemory(keySize);
+            CountingMemory key = memory[offset] = new CountingMemory(keySize);
             BinaryPrimitives.WriteInt32LittleEndian(
                 key.Bytes.AsSpan(offset < unrelatedCount ? keySize - sizeof(int) : keySize - 32),
                 offset + 1);
@@ -39,13 +39,13 @@ public class PartitionedDispatchHashTransitionTests
         // Observe the transition itself without counting their initial lookup work.
         memory[unrelatedCount].FirstRead = () =>
         {
-            for (var index = 0; index < unrelatedCount; index++)
+            for (int index = 0; index < unrelatedCount; index++)
             {
                 memory[index].Reads = 0;
             }
         };
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processed = 0;
+        int processed = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, int>(
             new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(input), 1, 2, count,
             (records, _) =>
@@ -53,11 +53,11 @@ public class PartitionedDispatchHashTransitionTests
                 processed++;
                 return records[0].Offset < 2 ? new ValueTask(release.Task) : default;
             }, automaticCompletion: true);
-        var running = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             await Assert.That(dispatcher.LaneCount).IsEqualTo(count);
-            for (var index = 0; index < unrelatedCount; index++)
+            for (int index = 0; index < unrelatedCount; index++)
             {
                 await Assert.That(memory[index].Reads).IsEqualTo(0);
             }
@@ -88,7 +88,7 @@ public class PartitionedDispatchHashTransitionTests
             });
         var probe = new CountingMemory(1024);
         probe.Bytes[0] = 0x80;
-        for (var offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < recordCount; offset++)
         {
             ReadOnlyMemory<byte> key;
             if (offset == 0)
@@ -105,7 +105,7 @@ public class PartitionedDispatchHashTransitionTests
             }
             else
             {
-                var bytes = new byte[1024];
+                byte[] bytes = new byte[1024];
                 bytes[^32] = (byte)offset;
                 key = bytes;
             }
@@ -123,7 +123,7 @@ public class PartitionedDispatchHashTransitionTests
             new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(input), 1, 2, recordCount,
             (records, _) => records[0].Offset < 2 ? new ValueTask(release.Task) : default,
             automaticCompletion: true);
-        var running = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             await Assert.That(dispatcher.LaneCount).IsEqualTo(recordCount);
@@ -166,25 +166,25 @@ public class PartitionedDispatchHashTransitionTests
     {
         // Include two unrelated sampled lanes, colliding lanes, an empty key and
         // a wire-null key, then repeat all identities using separate backing arrays.
-        var keyCount = collisionCount + 4;
-        var recordCount = keyCount * 2;
+        int keyCount = collisionCount + 4;
+        int recordCount = keyCount * 2;
         var input = new PartitionLane<TKey, int>(new TopicPartition("dispatch", 0), recordCount,
             static (_, _) => default, static _ =>
             {
             }, static (_, _) =>
             {
             });
-        for (var offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < recordCount; offset++)
         {
-            var identity = offset % keyCount;
-            var isNull = identity == keyCount - 1;
-            var key = identity >= keyCount - 2 ? [] : new byte[1024];
+            int identity = offset % keyCount;
+            bool isNull = identity == keyCount - 1;
+            byte[] key = identity >= keyCount - 2 ? [] : new byte[1024];
             if (key.Length != 0)
             {
                 BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(identity < 2 ? 1020 : 992), identity + 1);
             }
 
-            var value = new byte[sizeof(int)];
+            byte[] value = new byte[sizeof(int)];
             var record = new ConsumeResult<TKey, int>("dispatch", 0, offset,
                 key, isNull, value, false, null, 0, TimestampType.CreateTime, null,
                 deserializer, Serializers.Int32);
@@ -193,14 +193,14 @@ public class PartitionedDispatchHashTransitionTests
 
         await input.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var active = new int[keyCount];
-        var completed = new int[keyCount];
+        int[] active = new int[keyCount];
+        int[] completed = new int[keyCount];
         var dispatcher = new KeyOrderedPartitionDispatcher<TKey, int>(
             new PartitionProcessorContext<TKey, int>(input), 1, 2, recordCount,
             async (records, _) =>
             {
-                var record = records[0];
-                var identity = checked((int)(record.Offset % keyCount));
+                ConsumeResult<TKey, int> record = records[0];
+                int identity = checked((int)(record.Offset % keyCount));
                 if (Interlocked.Increment(ref active[identity]) != 1 || completed[identity] != record.Offset / keyCount)
                 {
                     throw new InvalidOperationException("Equal keys overlapped or arrived out of order.");
@@ -220,7 +220,7 @@ public class PartitionedDispatchHashTransitionTests
                     Interlocked.Decrement(ref active[identity]);
                 }
             }, automaticCompletion: true);
-        var running = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             // Both workers are held, so every remaining input has been assigned
@@ -233,7 +233,7 @@ public class PartitionedDispatchHashTransitionTests
             await running.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        foreach (var count in completed)
+        foreach (int count in completed)
         {
             await Assert.That(count).IsEqualTo(2);
         }
@@ -254,7 +254,7 @@ public class PartitionedDispatchHashTransitionTests
     {
         public ArraySegment<byte> Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
-            return MemoryMarshal.TryGetArray(data, out var segment) ? segment : throw new InvalidOperationException();
+            return MemoryMarshal.TryGetArray(data, out ArraySegment<byte> segment) ? segment : throw new InvalidOperationException();
         }
     }
 
@@ -275,7 +275,7 @@ public class PartitionedDispatchHashTransitionTests
 
         public override Span<byte> GetSpan()
         {
-            var callback = FirstRead;
+            Action? callback = FirstRead;
             FirstRead = null;
             callback?.Invoke();
             Reads++;

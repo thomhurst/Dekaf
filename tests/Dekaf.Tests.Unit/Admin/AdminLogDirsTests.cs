@@ -28,9 +28,9 @@ public sealed class AdminLogDirsTests
         var missing = new TopicPartitionReplica("topic-a", 1, 1);
 
         IAdminClient client = context.Client;
-        var result = await client.DescribeReplicaLogDirsAsync([existing, missing]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await client.DescribeReplicaLogDirsAsync([existing, missing]);
 
-        var request = context.RequestsOfType<DescribeLogDirsRequest>().Single();
+        DescribeLogDirsRequest request = context.RequestsOfType<DescribeLogDirsRequest>().Single();
         await Assert.That(request.Topics).IsNotNull();
         await Assert.That(request.Topics![0].Topic).IsEqualTo("topic-a");
         await Assert.That(request.Topics[0].Partitions).IsEquivalentTo([0, 1]);
@@ -54,13 +54,13 @@ public sealed class AdminLogDirsTests
         var brokerOne = new TopicPartitionReplica("topic-a", 0, 1);
         var brokerTwo = new TopicPartitionReplica("topic-b", 1, 2);
 
-        var result = await context.Client.DescribeReplicaLogDirsAsync([brokerOne, brokerOne, brokerTwo]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await context.Client.DescribeReplicaLogDirsAsync([brokerOne, brokerOne, brokerTwo]);
 
-        var requests = context.RequestsOfType<DescribeLogDirsRequest>();
-        var brokerOneRequest = context.RequestsForBroker<DescribeLogDirsRequest>(1).Single();
-        var brokerTwoRequest = context.RequestsForBroker<DescribeLogDirsRequest>(2).Single();
-        var brokerOneTopic = brokerOneRequest.Topics!.Single();
-        var brokerTwoTopic = brokerTwoRequest.Topics!.Single();
+        IReadOnlyList<DescribeLogDirsRequest> requests = context.RequestsOfType<DescribeLogDirsRequest>();
+        DescribeLogDirsRequest brokerOneRequest = context.RequestsForBroker<DescribeLogDirsRequest>(1).Single();
+        DescribeLogDirsRequest brokerTwoRequest = context.RequestsForBroker<DescribeLogDirsRequest>(2).Single();
+        DescribeLogDirsRequestTopic brokerOneTopic = brokerOneRequest.Topics!.Single();
+        DescribeLogDirsRequestTopic brokerTwoTopic = brokerTwoRequest.Topics!.Single();
         await Assert.That(requests.Count).IsEqualTo(2);
         await Assert.That(requests.SelectMany(static request => request.Topics!).Select(static topic => topic.Topic))
             .IsEquivalentTo(["topic-a", "topic-b"]);
@@ -76,7 +76,7 @@ public sealed class AdminLogDirsTests
     {
         await using var context = new AdminTestContext();
 
-        var result = await context.Client.DescribeReplicaLogDirsAsync([]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await context.Client.DescribeReplicaLogDirsAsync([]);
 
         await Assert.That(result).IsEmpty();
         await Assert.That(context.RequestsOfType<DescribeLogDirsRequest>()).IsEmpty();
@@ -98,7 +98,7 @@ public sealed class AdminLogDirsTests
     [Test]
     public async Task DescribeReplicaLogDirsAsync_UnsupportedAdminClient_ThrowsNotSupportedException()
     {
-        var client = Substitute.For<IAdminClient>();
+        IAdminClient client = Substitute.For<IAdminClient>();
 
         async Task Act()
         {
@@ -121,7 +121,7 @@ public sealed class AdminLogDirsTests
         var brokerOne = new TopicPartitionReplica("topic-a", 0, 1);
         var brokerTwo = new TopicPartitionReplica("topic-b", 1, 2);
 
-        var result = await context.Client.DescribeReplicaLogDirsAsync([brokerOne, brokerTwo]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await context.Client.DescribeReplicaLogDirsAsync([brokerOne, brokerTwo]);
 
         await Assert.That(result.Values.Count(static value => value.ErrorCode == ErrorCode.None)).IsEqualTo(1);
         await Assert.That(result.Values.Count(static value => value.ErrorCode == ErrorCode.BrokerNotAvailable)).IsEqualTo(1);
@@ -148,7 +148,7 @@ public sealed class AdminLogDirsTests
         var online = new TopicPartitionReplica("topic-a", 0, 1);
         var unresolved = new TopicPartitionReplica("topic-a", 1, 1);
 
-        var result = await context.Client.DescribeReplicaLogDirsAsync([online, unresolved]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await context.Client.DescribeReplicaLogDirsAsync([online, unresolved]);
 
         await Assert.That(result[online].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result[online].CurrentReplicaLogDir).IsEqualTo("/data-online");
@@ -185,7 +185,7 @@ public sealed class AdminLogDirsTests
         var first = new TopicPartitionReplica("topic-a", 0, 1);
         var second = new TopicPartitionReplica("topic-b", 1, 1);
 
-        var result = await context.Client.DescribeReplicaLogDirsAsync([first, second]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await context.Client.DescribeReplicaLogDirsAsync([first, second]);
 
         await Assert.That(result[first].ErrorCode).IsEqualTo(ErrorCode.KafkaStorageError);
         await Assert.That(result[second].ErrorCode).IsEqualTo(ErrorCode.LogDirNotFound);
@@ -250,14 +250,14 @@ public sealed class AdminLogDirsTests
         context.EnqueueDescribe(DescribeResponse("/data-1", "topic-a", partition: 0, size: 100, offsetLag: 2, isFuture: false));
         context.EnqueueDescribe(DescribeResponse("/data-2", "topic-a", partition: 1, size: 200, offsetLag: 3, isFuture: true));
 
-        var result = await context.Client.DescribeLogDirsAsync(
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>> result = await context.Client.DescribeLogDirsAsync(
             [1, 2],
             [new TopicPartition("topic-a", 0)]);
 
-        var requests = context.RequestsOfType<DescribeLogDirsRequest>();
-        var brokerOneReplica = result[1]["/data-1"].ReplicaInfos[new TopicPartition("topic-a", 0)];
-        var brokerTwoReplica = result[2]["/data-2"].ReplicaInfos[new TopicPartition("topic-a", 1)];
-        var topics = requests[0].Topics!;
+        IReadOnlyList<DescribeLogDirsRequest> requests = context.RequestsOfType<DescribeLogDirsRequest>();
+        ReplicaLogDirInfo brokerOneReplica = result[1]["/data-1"].ReplicaInfos[new TopicPartition("topic-a", 0)];
+        ReplicaLogDirInfo brokerTwoReplica = result[2]["/data-2"].ReplicaInfos[new TopicPartition("topic-a", 1)];
+        IReadOnlyList<DescribeLogDirsRequestTopic> topics = requests[0].Topics!;
 
         await Assert.That(requests.Count).IsEqualTo(2);
         await Assert.That(requests[0].Topics).IsNotNull();
@@ -282,14 +282,14 @@ public sealed class AdminLogDirsTests
         var brokerOneSecond = new TopicPartitionReplica("topic-a", 1, 1);
         var brokerTwo = new TopicPartitionReplica("topic-b", 0, 2);
 
-        var result = await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+        IReadOnlyDictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo> result = await context.Client.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
         {
             [brokerOneFirst] = "/data-1",
             [brokerOneSecond] = "/data-2",
             [brokerTwo] = "/data-3"
         });
 
-        var requests = context.RequestsOfType<AlterReplicaLogDirsRequest>();
+        IReadOnlyList<AlterReplicaLogDirsRequest> requests = context.RequestsOfType<AlterReplicaLogDirsRequest>();
         var brokerOneDirs = requests[0].Dirs.ToDictionary(static d => d.Path);
 
         await Assert.That(requests.Count).IsEqualTo(2);
@@ -508,7 +508,7 @@ public sealed class AdminLogDirsTests
             _pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(callInfo => new ValueTask<IKafkaConnection>(
                     GetConnection(callInfo.ArgAt<int>(0))));
-            var bootstrapConnection = GetConnection(1);
+            IKafkaConnection bootstrapConnection = GetConnection(1);
             _pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(new ValueTask<IKafkaConnection>(bootstrapConnection));
 
@@ -553,7 +553,7 @@ public sealed class AdminLogDirsTests
 
         private IKafkaConnection CreateConnection(int brokerId)
         {
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.BrokerId.Returns(brokerId);
             connection.Host.Returns("localhost");
             connection.Port.Returns(9091 + brokerId);
@@ -566,13 +566,13 @@ public sealed class AdminLogDirsTests
                 .Returns(callInfo =>
                 {
                     _requests.Enqueue((brokerId, callInfo.ArgAt<DescribeLogDirsRequest>(0)));
-                    var exception = Interlocked.Exchange(ref _nextDescribeException, null);
+                    Exception? exception = Interlocked.Exchange(ref _nextDescribeException, null);
                     if (exception is not null)
                     {
                         throw exception;
                     }
 
-                    if (!_describeResponses.TryDequeue(out var response))
+                    if (!_describeResponses.TryDequeue(out DescribeLogDirsResponse? response))
                     {
                         throw new InvalidOperationException($"No queued response for {nameof(DescribeLogDirsRequest)}.");
                     }
@@ -587,7 +587,7 @@ public sealed class AdminLogDirsTests
                 .Returns(callInfo =>
                 {
                     _requests.Enqueue((brokerId, callInfo.ArgAt<AlterReplicaLogDirsRequest>(0)));
-                    if (!_alterResponses.TryDequeue(out var response))
+                    if (!_alterResponses.TryDequeue(out AlterReplicaLogDirsResponse? response))
                     {
                         throw new InvalidOperationException($"No queued response for {nameof(AlterReplicaLogDirsRequest)}.");
                     }

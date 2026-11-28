@@ -45,8 +45,8 @@ public sealed class ShareResponseArrayBoundsTests
     [Arguments(ResponseArrayTarget.StreamsTaskPartitions)]
     public async Task Read_HostileArrayCount_RejectsBeforeAllocation(ResponseArrayTarget target)
     {
-        var payload = CreatePayload(target);
-        var expectedMessage = UsesAbsoluteCap(target) ? "exceeds maximum" : "Invalid protocol data";
+        byte[] payload = CreatePayload(target);
+        string expectedMessage = UsesAbsoluteCap(target) ? "exceeds maximum" : "Invalid protocol data";
 
         await Assert.That(() => ReadContiguous(payload, target))
             .ThrowsExactly<MalformedProtocolDataException>()
@@ -217,7 +217,7 @@ public sealed class ShareResponseArrayBoundsTests
 
     private static void WriteEmptyArraysBefore(ref KafkaProtocolWriter writer, int count)
     {
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             writer.WriteUnsignedVarInt(1);
         }
@@ -238,7 +238,7 @@ public sealed class ShareResponseArrayBoundsTests
 
     private static void ReadSegmented(byte[] payload, ResponseArrayTarget target)
     {
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(payload, payload.Length / 2);
         var reader = new KafkaProtocolReader(sequence);
         ReadTarget(ref reader, target);
     }

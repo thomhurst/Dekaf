@@ -10,8 +10,8 @@ public class ConsumerEofTrackingTests
         var eofEmitted = new ConcurrentDictionary<TopicPartition, byte>();
         var tp = new TopicPartition("test", 0);
 
-        var first = eofEmitted.TryAdd(tp, 0);
-        var second = eofEmitted.TryAdd(tp, 0);
+        bool first = eofEmitted.TryAdd(tp, 0);
+        bool second = eofEmitted.TryAdd(tp, 0);
 
         await Assert.That(first).IsTrue();
         await Assert.That(second).IsFalse();
@@ -25,7 +25,7 @@ public class ConsumerEofTrackingTests
 
         eofEmitted.TryAdd(tp, 0);
         eofEmitted.TryRemove(tp, out _);
-        var reAdded = eofEmitted.TryAdd(tp, 0);
+        bool reAdded = eofEmitted.TryAdd(tp, 0);
 
         await Assert.That(reAdded).IsTrue();
     }
@@ -34,19 +34,19 @@ public class ConsumerEofTrackingTests
     public async Task ConcurrentAddRemove_DoesNotCorrupt()
     {
         var eofEmitted = new ConcurrentDictionary<TopicPartition, byte>();
-        var partitions = Enumerable.Range(0, 100)
+        TopicPartition[] partitions = Enumerable.Range(0, 100)
             .Select(i => new TopicPartition("test", i)).ToArray();
 
         var addTask = Task.Run(() =>
         {
-            for (var i = 0; i < 10_000; i++)
+            for (int i = 0; i < 10_000; i++)
             {
                 eofEmitted.TryAdd(partitions[i % 100], 0);
             }
         });
         var removeTask = Task.Run(() =>
         {
-            for (var i = 0; i < 10_000; i++)
+            for (int i = 0; i < 10_000; i++)
             {
                 eofEmitted.TryRemove(partitions[i % 100], out _);
             }

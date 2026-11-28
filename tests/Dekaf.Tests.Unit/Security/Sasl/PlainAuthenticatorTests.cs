@@ -10,7 +10,7 @@ public sealed class PlainAuthenticatorTests
     {
         var authenticator = new PlainAuthenticator("user", "pass", "authz");
 
-        var response = authenticator.GetInitialResponse();
+        byte[] response = authenticator.GetInitialResponse();
 
         await Assert.That(response).IsEquivalentTo(Encoding.UTF8.GetBytes("authz\0user\0pass"));
         await Assert.That(authenticator.IsComplete).IsTrue();
@@ -20,7 +20,7 @@ public sealed class PlainAuthenticatorTests
     public async Task Clear_ZeroesInitialResponse()
     {
         var authenticator = new PlainAuthenticator("user", "pass");
-        var response = authenticator.GetInitialResponse();
+        byte[] response = authenticator.GetInitialResponse();
 
         SaslCredentialBuffers.Clear(response);
 

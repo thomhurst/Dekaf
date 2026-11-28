@@ -12,7 +12,7 @@ public sealed class ExponentialRetryBackoffTests
         double randomValue,
         double expectedDelayMs)
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             initialDelayMs: 100,
             maximumDelayMs: 1000,
             failureCount: 1,
@@ -24,9 +24,9 @@ public sealed class ExponentialRetryBackoffTests
     [Test]
     public async Task RepeatedFailures_DoubleAndCapBeforeJitter()
     {
-        var secondFailure = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 2, 0.5);
-        var fourthFailureLowJitter = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 4, 0.0);
-        var fifthFailureLowJitter = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 5, 0.0);
+        double secondFailure = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 2, 0.5);
+        double fourthFailureLowJitter = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 4, 0.0);
+        double fifthFailureLowJitter = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 5, 0.0);
 
         await Assert.That(secondFailure).IsEqualTo(200);
         await Assert.That(fourthFailureLowJitter).IsEqualTo(640);
@@ -39,7 +39,7 @@ public sealed class ExponentialRetryBackoffTests
     [Arguments(1.0, 1200.0)]
     public async Task AtMaximum_PreservesTwentyPercentJitter(double randomValue, double expectedDelayMs)
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 10, randomValue);
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(100, 1000, 10, randomValue);
 
         await Assert.That(delayMs).IsEqualTo(expectedDelayMs).Within(0.001);
     }
@@ -52,7 +52,7 @@ public sealed class ExponentialRetryBackoffTests
         double randomValue,
         double expectedDelayMs)
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             initialDelayMs: 5000,
             maximumDelayMs: 1000,
             failureCount: 1,
@@ -64,7 +64,7 @@ public sealed class ExponentialRetryBackoffTests
     [Test]
     public async Task ExtremeFailureCount_CapsWithoutOverflow()
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             initialDelayMs: 1,
             maximumDelayMs: int.MaxValue,
             failureCount: int.MaxValue,
@@ -78,7 +78,7 @@ public sealed class ExponentialRetryBackoffTests
     [Arguments(100, 0)]
     public async Task ZeroBound_DisablesDelay(int initialDelayMs, int maximumDelayMs)
     {
-        var delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
+        double delayMs = ExponentialRetryBackoff.CalculateDelayMilliseconds(
             initialDelayMs,
             maximumDelayMs,
             failureCount: 10,

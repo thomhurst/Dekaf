@@ -14,15 +14,15 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task InjectTraceContext_NullActivity_ReturnsOriginalHeaders()
     {
-        var headers = new Headers().Add("existing", "value");
-        var result = TraceContextPropagator.InjectTraceContext(headers, null);
+        Headers headers = new Headers().Add("existing", "value");
+        Headers? result = TraceContextPropagator.InjectTraceContext(headers, null);
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
     [Test]
     public async Task InjectTraceContext_NullActivityNullHeaders_ReturnsNull()
     {
-        var result = TraceContextPropagator.InjectTraceContext(null, null);
+        Headers? result = TraceContextPropagator.InjectTraceContext(null, null);
         await Assert.That(result).IsNull();
     }
 
@@ -36,13 +36,13 @@ public sealed class TraceContextPropagatorTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
-        var result = TraceContextPropagator.InjectTraceContext(null, activity);
+        Headers? result = TraceContextPropagator.InjectTraceContext(null, activity);
         await Assert.That(result).IsNotNull();
 
-        var traceparent = result!.GetFirstAsString("traceparent");
+        string? traceparent = result!.GetFirstAsString("traceparent");
         await Assert.That(traceparent).IsNotNull();
         await Assert.That(traceparent).IsEqualTo(
             $"00-{activity!.TraceId}-{activity.SpanId}-{(activity.Recorded ? "01" : "00")}");
@@ -51,11 +51,11 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task InjectTraceContext_DeferredHeaderWritesExpectedWireValue()
     {
-        using var activity = new Activity("trace-wire")
+        using Activity activity = new Activity("trace-wire")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
-        var headers = TraceContextPropagator.InjectTraceContext(new Headers(1), activity)!;
-        var header = headers[0];
+        Headers headers = TraceContextPropagator.InjectTraceContext(new Headers(1), activity)!;
+        Header header = headers[0];
         var output = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(output);
 
@@ -71,13 +71,13 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task DeferredHeader_WithValue_UsesReplacementValue()
     {
-        using var activity = new Activity("trace-replacement")
+        using Activity activity = new Activity("trace-replacement")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         var deferred = Header.CreateDeferredTraceparent("traceparent", activity);
-        var replacement = "replacement"u8.ToArray();
+        byte[] replacement = "replacement"u8.ToArray();
 
-        var replaced = deferred with { Value = replacement };
+        Header replaced = deferred with { Value = replacement };
 
         await Assert.That(replaced.Value.Span.SequenceEqual(replacement)).IsTrue();
         await Assert.That(replaced.GetValueAsString()).IsEqualTo("replacement");
@@ -102,19 +102,19 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task InjectTraceContext_DeferredTracestateWritesExpectedWireValue()
     {
-        using var activity = new Activity("tracestate-wire")
+        using Activity activity = new Activity("tracestate-wire")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=välue";
-        var header = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)![1];
+        Header header = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)![1];
         var output = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(output);
 
         HeaderProtocol.Write(in header, ref writer);
-        var encoded = new byte[HeaderProtocol.CalculateSize(in header)];
-        var offset = 0;
+        byte[] encoded = new byte[HeaderProtocol.CalculateSize(in header)];
+        int offset = 0;
         HeaderProtocol.Encode(in header, encoded, ref offset);
-        var encodedMatchesWriter = encoded.AsSpan().SequenceEqual(output.WrittenSpan);
+        bool encodedMatchesWriter = encoded.AsSpan().SequenceEqual(output.WrittenSpan);
 
         await Assert.That(output.WrittenSpan[0]).IsEqualTo((byte)20);
         await Assert.That(Encoding.UTF8.GetString(output.WrittenSpan.Slice(1, 10))).IsEqualTo("tracestate");
@@ -127,13 +127,13 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task ReturnPooledHeaders_ClearsDeferredActivityReference()
     {
-        using var activity = new Activity("trace-retention")
+        using Activity activity = new Activity("trace-retention")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=value";
-        var headers = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)!;
-        var pooledHeaders = ProducerContainerPools.Headers.Rent(headers.Count);
-        for (var i = 0; i < headers.Count; i++)
+        Headers headers = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)!;
+        Header[] pooledHeaders = ProducerContainerPools.Headers.Rent(headers.Count);
+        for (int i = 0; i < headers.Count; i++)
         {
             pooledHeaders[i] = headers[i];
         }
@@ -147,18 +147,18 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task ReturnPooledHeaders_ClearsTrackedActivityBeforeAppendedHeaders()
     {
-        using var activity = new Activity("trace-retention-with-appended-header")
+        using Activity activity = new Activity("trace-retention-with-appended-header")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=value";
-        var headers = new Headers(4).Add("existing", "value");
+        Headers headers = new Headers(4).Add("existing", "value");
         TraceContextPropagator.InjectTraceContext(headers, activity);
         headers.Add("serializer", "appended");
 
         KafkaProducer<string, string>.RentAndFillHeaders(
             headers,
-            out var pooledHeaders,
-            out var headerCount);
+            out Header[] pooledHeaders,
+            out int headerCount);
         RecordAccumulator.ReturnPooledHeaders(pooledHeaders, headerCount);
 
         await Assert.That(pooledHeaders[0].Key).IsEqualTo("existing");
@@ -170,11 +170,11 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task RemoveDeferredTraceContext_RestoresCallerOwnedHeaders()
     {
-        using var firstActivity = new Activity("first-trace")
+        using Activity firstActivity = new Activity("first-trace")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         firstActivity.TraceStateString = "vendor=value";
-        var headers = new Headers(3).Add("existing", "value");
+        Headers headers = new Headers(3).Add("existing", "value");
 
         TraceContextPropagator.InjectTraceContext(headers, firstActivity);
         headers.RemoveDeferredTraceContext();
@@ -187,11 +187,11 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task RemoveDeferredTraceContext_PreservesHeadersAppendedAfterInjection()
     {
-        using var activity = new Activity("trace-with-serializer-header")
+        using Activity activity = new Activity("trace-with-serializer-header")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=value";
-        var headers = new Headers(4).Add("existing", "value");
+        Headers headers = new Headers(4).Add("existing", "value");
 
         TraceContextPropagator.InjectTraceContext(headers, activity);
         headers.Add("serializer", "appended");
@@ -206,11 +206,11 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task RemoveDeferredTraceContext_TracksHeadersRemovedBeforeInjectionSlot()
     {
-        using var activity = new Activity("trace-with-removed-leading-header")
+        using Activity activity = new Activity("trace-with-removed-leading-header")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=value";
-        var headers = new Headers(5)
+        Headers headers = new Headers(5)
             .Add("remove", "value")
             .Add("existing", "value");
 
@@ -227,11 +227,11 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task RemoveDeferredTraceContext_RemovesTracestateAfterTraceparentRemoval()
     {
-        using var activity = new Activity("trace-with-removed-traceparent")
+        using Activity activity = new Activity("trace-with-removed-traceparent")
             .SetIdFormat(ActivityIdFormat.W3C)
             .Start();
         activity.TraceStateString = "vendor=value";
-        var headers = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)!;
+        Headers headers = TraceContextPropagator.InjectTraceContext(new Headers(2), activity)!;
 
         headers.Remove("traceparent");
         headers.RemoveDeferredTraceContext();
@@ -249,15 +249,15 @@ public sealed class TraceContextPropagatorTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
         activity!.TraceStateString = "vendor=value";
 
-        var result = TraceContextPropagator.InjectTraceContext(null, activity);
+        Headers? result = TraceContextPropagator.InjectTraceContext(null, activity);
         await Assert.That(result).IsNotNull();
 
-        var traceparent = result!.GetFirstAsString("traceparent");
-        var tracestate = result.GetFirstAsString("tracestate");
+        string? traceparent = result!.GetFirstAsString("traceparent");
+        string? tracestate = result.GetFirstAsString("tracestate");
         await Assert.That(traceparent).IsNotNull();
         await Assert.That(tracestate).IsEqualTo("vendor=value");
     }
@@ -265,7 +265,7 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task ExtractTraceContext_NullHeaders_ReturnsNull()
     {
-        var result = TraceContextPropagator.ExtractTraceContext(null);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(null);
         await Assert.That(result).IsNull();
     }
 
@@ -273,7 +273,7 @@ public sealed class TraceContextPropagatorTests
     public async Task ExtractTraceContext_EmptyHeaders_ReturnsNull()
     {
         var headers = new List<Header>();
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNull();
     }
 
@@ -285,7 +285,7 @@ public sealed class TraceContextPropagatorTests
             new("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"u8.ToArray())
         };
 
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.TraceId.ToString()).IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
         await Assert.That(result.Value.SpanId.ToString()).IsEqualTo("00f067aa0ba902b7");
@@ -301,7 +301,7 @@ public sealed class TraceContextPropagatorTests
             new("traceparent", "invalid"u8.ToArray())
         };
 
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNull();
     }
 
@@ -314,7 +314,7 @@ public sealed class TraceContextPropagatorTests
             new("tracestate", "vendor=value"u8.ToArray())
         };
 
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.TraceState).IsEqualTo("vendor=value");
     }
@@ -327,7 +327,7 @@ public sealed class TraceContextPropagatorTests
             new("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"u8.ToArray())
         };
 
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.TraceFlags).IsEqualTo(ActivityTraceFlags.None);
     }
@@ -342,18 +342,18 @@ public sealed class TraceContextPropagatorTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
         await Assert.That(activity).IsNotNull();
 
         // Inject
-        var headers = TraceContextPropagator.InjectTraceContext(null, activity);
+        Headers? headers = TraceContextPropagator.InjectTraceContext(null, activity);
         await Assert.That(headers).IsNotNull();
 
         // Convert to IReadOnlyList<Header> for extract
-        var headerList = headers!.ToList();
+        IReadOnlyList<Header> headerList = headers!.ToList();
 
         // Extract
-        var extracted = TraceContextPropagator.ExtractTraceContext(headerList);
+        ActivityContext? extracted = TraceContextPropagator.ExtractTraceContext(headerList);
         await Assert.That(extracted).IsNotNull();
         await Assert.That(extracted!.Value.TraceId.ToString()).IsEqualTo(activity!.TraceId.ToString());
         await Assert.That(extracted.Value.SpanId.ToString()).IsEqualTo(activity.SpanId.ToString());
@@ -367,7 +367,7 @@ public sealed class TraceContextPropagatorTests
             new("other-header", "value"u8.ToArray())
         };
 
-        var result = TraceContextPropagator.ExtractTraceContext(headers);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers);
         await Assert.That(result).IsNull();
     }
 
@@ -381,10 +381,10 @@ public sealed class TraceContextPropagatorTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        using var activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
-        var headers = new Headers().Add("existing", "value");
+        using Activity? activity = DekafDiagnostics.Source.StartActivity("test", ActivityKind.Producer);
+        Headers headers = new Headers().Add("existing", "value");
 
-        var result = TraceContextPropagator.InjectTraceContext(headers, activity);
+        Headers? result = TraceContextPropagator.InjectTraceContext(headers, activity);
         await Assert.That(result).IsSameReferenceAs(headers);
         await Assert.That(result!.GetFirstAsString("existing")).IsEqualTo("value");
         await Assert.That(result.GetFirstAsString("traceparent")).IsNotNull();

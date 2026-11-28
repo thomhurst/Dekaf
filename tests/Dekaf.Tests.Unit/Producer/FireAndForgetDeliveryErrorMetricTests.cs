@@ -16,22 +16,22 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
     [NotInParallel("MeterListener")]
     public async Task Fail_FireAndForgetRecords_CountsProduceErrors()
     {
-        var topic = $"fnf-errors-{Guid.NewGuid():N}";
+        string topic = $"fnf-errors-{Guid.NewGuid():N}";
         long produceErrors = 0;
 
-        using var listener = CreateProduceErrorListener(topic, v => produceErrors += v);
+        using MeterListener listener = CreateProduceErrorListener(topic, v => produceErrors += v);
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         try
         {
-            for (var i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++)
             {
                 await AppendFireAndForgetAsync(accumulator, topic);
             }
 
-            var readyBatch = AccumulatorTestHelpers.CompleteCurrentBatch(accumulator, topic);
+            ReadyBatch readyBatch = AccumulatorTestHelpers.CompleteCurrentBatch(accumulator, topic);
             readyBatch.Fail(new InvalidOperationException("Simulated delivery failure"));
 
             await Assert.That(produceErrors).IsEqualTo(3);
@@ -46,12 +46,12 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
     [NotInParallel("MeterListener")]
     public async Task Fail_MixedBatch_CountsOnlyRecordsWithoutCompletionSources()
     {
-        var topic = $"fnf-errors-{Guid.NewGuid():N}";
+        string topic = $"fnf-errors-{Guid.NewGuid():N}";
         long produceErrors = 0;
 
-        using var listener = CreateProduceErrorListener(topic, v => produceErrors += v);
+        using MeterListener listener = CreateProduceErrorListener(topic, v => produceErrors += v);
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -61,10 +61,10 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
             // Two awaited records (completion sources observe the failure themselves and
             // the ProduceAsync awaiter increments the metric) plus one fire-and-forget
             // record that only ReadyBatch.Fail can account for.
-            var completions = new[] { pool.Rent(), pool.Rent() };
-            foreach (var completion in completions)
+            PooledValueTaskSource<RecordMetadata>[] completions = new[] { pool.Rent(), pool.Rent() };
+            foreach (PooledValueTaskSource<RecordMetadata> completion in completions)
             {
-                var appended = accumulator.TryAppendWithCompletion(
+                bool appended = accumulator.TryAppendWithCompletion(
                     topic,
                     partition: 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -78,13 +78,13 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
 
             await AppendFireAndForgetAsync(accumulator, topic);
 
-            var readyBatch = AccumulatorTestHelpers.CompleteCurrentBatch(accumulator, topic);
+            ReadyBatch readyBatch = AccumulatorTestHelpers.CompleteCurrentBatch(accumulator, topic);
             readyBatch.Fail(new InvalidOperationException("Simulated delivery failure"));
 
             await Assert.That(produceErrors).IsEqualTo(1);
 
             // Observe the completion source exceptions so they don't surface elsewhere.
-            foreach (var completion in completions)
+            foreach (PooledValueTaskSource<RecordMetadata> completion in completions)
             {
                 await Assert.That(async () => await completion.Task).Throws<InvalidOperationException>();
             }
@@ -113,7 +113,7 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
         // Resolved before the listener starts: touching DekafMetrics inside the
         // InstrumentPublished callback can re-enter its static initializer and
         // poison the type for the whole test process.
-        var produceErrorsName = DekafMetrics.ProduceErrors.Name;
+        string produceErrorsName = DekafMetrics.ProduceErrors.Name;
 
         var listener = new MeterListener
         {
@@ -141,7 +141,7 @@ public sealed class FireAndForgetDeliveryErrorMetricTests
 
     private static async Task AppendFireAndForgetAsync(RecordAccumulator accumulator, string topic)
     {
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),

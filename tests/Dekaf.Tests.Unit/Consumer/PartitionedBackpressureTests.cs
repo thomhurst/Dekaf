@@ -15,17 +15,17 @@ public sealed class PartitionedBackpressureTests
     {
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(new TopicPartition("backpressure", 0));
-        var requestCommit = NewSignal();
-        var unprocessedCommitReturned = NewSignal();
-        var markProcessed = NewSignal();
-        var processedCommitReturned = NewSignal();
-        var releaseFirst = NewSignal();
-        var allProcessed = NewSignal();
+        TaskCompletionSource requestCommit = NewSignal();
+        TaskCompletionSource unprocessedCommitReturned = NewSignal();
+        TaskCompletionSource markProcessed = NewSignal();
+        TaskCompletionSource processedCommitReturned = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource allProcessed = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset == 0)
                 {
@@ -99,12 +99,12 @@ public sealed class PartitionedBackpressureTests
         var partition = new TopicPartition("backpressure", 0);
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(partition);
-        var releaseFirst = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stop = new CancellationTokenSource();
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset == 0)
                 {
@@ -127,7 +127,7 @@ public sealed class PartitionedBackpressureTests
         {
             await consumer.ThirdRecordRead.Task.WaitAsync(timeout.Token);
             // The revoke callback returns only after the drain, which waits for releaseFirst.
-            var revoked = Task.CompletedTask;
+            Task revoked = Task.CompletedTask;
             if (shutdown)
             {
                 await stop.CancelAsync();
@@ -147,7 +147,7 @@ public sealed class PartitionedBackpressureTests
             }
             else
             {
-                var completed = await Task.WhenAny(consumer.BatchAdvanced.Task, running).WaitAsync(timeout.Token);
+                Task completed = await Task.WhenAny(consumer.BatchAdvanced.Task, running).WaitAsync(timeout.Token);
                 if (completed == running)
                 {
                     await running;
@@ -178,12 +178,12 @@ public sealed class PartitionedBackpressureTests
         var partition = new TopicPartition("backpressure", 0);
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(partition);
-        var keepHandler = NewSignal();
+        TaskCompletionSource keepHandler = NewSignal();
         var delivered = new List<long>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 delivered.Add(record.Offset);
                 context.MarkProcessed(record);
@@ -232,9 +232,9 @@ public sealed class PartitionedBackpressureTests
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(new TopicPartition("backpressure", 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var _ in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> _ in context.Messages.WithCancellation(token))
             {
                 await consumer.ThirdRecordRead.Task.WaitAsync(token);
                 return;
@@ -277,12 +277,12 @@ public sealed class PartitionedBackpressureTests
     {
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(new TopicPartition("backpressure", 0));
-        var trigger = NewSignal();
+        TaskCompletionSource trigger = NewSignal();
         var failure = new InvalidOperationException("backpressure handler failure");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var _ in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> _ in context.Messages.WithCancellation(token))
             {
                 await trigger.Task.WaitAsync(token);
                 throw failure;
@@ -336,15 +336,15 @@ public sealed class PartitionedBackpressureTests
         var partition = new TopicPartition("backpressure", 0);
         var consumer = new FullBatchConsumer();
         consumer.SetAssignment(partition);
-        var releaseFirst = NewSignal();
-        var oldStopped = NewSignal();
-        var replacementStarted = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource oldStopped = NewSignal();
+        TaskCompletionSource replacementStarted = NewSignal();
         var replacementRecords = new System.Collections.Concurrent.ConcurrentQueue<long>();
-        var generation = 0;
+        int generation = 0;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            var firstGeneration = Interlocked.Increment(ref generation) == 1;
+            bool firstGeneration = Interlocked.Increment(ref generation) == 1;
             if (!firstGeneration)
             {
                 await Assert.That(oldStopped.Task.IsCompleted).IsTrue();
@@ -353,7 +353,7 @@ public sealed class PartitionedBackpressureTests
 
             try
             {
-                await foreach (var record in context.Messages.WithCancellation(token))
+                await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
                 {
                     if (firstGeneration)
                     {
@@ -392,7 +392,7 @@ public sealed class PartitionedBackpressureTests
             await consumer.ThirdRecordRead.Task.WaitAsync(timeout.Token);
             // The coordinator delivers the reassignment only after the revoke callback returns,
             // which is after the old lane has drained.
-            var revoked = consumer.RevokeFromCoordinatorAsync(partition);
+            Task revoked = consumer.RevokeFromCoordinatorAsync(partition);
             await Assert.That(revoked.IsCompleted).IsFalse();
             releaseFirst.TrySetResult();
             await revoked.WaitAsync(timeout.Token);
@@ -419,7 +419,7 @@ public sealed class PartitionedBackpressureTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stop = new CancellationTokenSource();
         using var commitQueued = new ManualResetEventSlim();
-        var releaseFirst = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
         var consumer = new FullBatchConsumer
         {
             BeforeThirdRecordReturns = () =>
@@ -431,9 +431,9 @@ public sealed class PartitionedBackpressureTests
             }
         };
         consumer.SetAssignment(new TopicPartition("backpressure", 0));
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset == 0)
                 {
@@ -444,7 +444,7 @@ public sealed class PartitionedBackpressureTests
                 }
 
                 context.MarkProcessed(record);
-                var commit = context.CommitProcessedAsync(token);
+                ValueTask commit = context.CommitProcessedAsync(token);
                 commitQueued.Set();
                 await commit;
             }
@@ -489,12 +489,12 @@ public sealed class PartitionedBackpressureTests
     {
         var consumer = new FullBatchConsumer { CommitStarted = NewSignal(), ReleaseCommit = NewSignal() };
         consumer.SetAssignment(new TopicPartition("backpressure", 0));
-        var releaseFirst = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stop = new CancellationTokenSource();
         using var handlerCancellation = new CancellationTokenSource();
-        var assignedProcessorStarts = 0;
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        int assignedProcessorStarts = 0;
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
             if (context.TopicPartition.Topic == "assigned-during-stop")
             {
@@ -502,7 +502,7 @@ public sealed class PartitionedBackpressureTests
             }
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, handlerCancellation.Token);
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 if (record.Offset == 0)
                 {
@@ -549,7 +549,7 @@ public sealed class PartitionedBackpressureTests
                 .Throws<OperationCanceledException>();
             await Assert.That(running.IsCanceled).IsTrue();
             await Assert.That(assignedProcessorStarts).IsEqualTo(0);
-            var shouldDrain = stopPolicy == PartitionStopPolicy.Drain && !cancelHandler && !stallCommit;
+            bool shouldDrain = stopPolicy == PartitionStopPolicy.Drain && !cancelHandler && !stallCommit;
             await Assert.That(consumer.CommitCalls.Count).IsEqualTo(shouldDrain ? 2 : 0);
             if (shouldDrain)
             {
@@ -572,12 +572,12 @@ public sealed class PartitionedBackpressureTests
     {
         var consumer = new FullBatchConsumer { CommitStarted = NewSignal(), ReleaseCommit = NewSignal() };
         consumer.SetAssignment(new TopicPartition("backpressure", 0), new TopicPartition("failing", 0));
-        var releaseFirst = NewSignal();
-        var failOther = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource failOther = NewSignal();
         var failure = new InvalidOperationException("failure during commit grace");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var stop = new CancellationTokenSource();
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
             if (context.TopicPartition.Topic == "failing")
             {
@@ -585,7 +585,7 @@ public sealed class PartitionedBackpressureTests
                 throw failure;
             }
 
-            await foreach (var record in context.Messages.WithCancellation(token))
+            await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
             {
                 await releaseFirst.Task.WaitAsync(token);
                 context.MarkProcessed(record);
@@ -643,18 +643,18 @@ public sealed class PartitionedBackpressureTests
                 keyData: default, isKeyNull: true, valueData: default, isValueNull: true,
                 headers: null, timestampMs: 0, timestampType: TimestampType.NotAvailable,
                 leaderEpoch: null, keyDeserializer: null, valueDeserializer: null)).ToArray());
-        var started = NewSignal();
-        var cancelled = NewSignal();
-        var finished = NewSignal();
-        var release = NewSignal();
-        var startedCount = 0;
-        var cancelledCount = 0;
-        var finishedCount = 0;
+        TaskCompletionSource started = NewSignal();
+        TaskCompletionSource cancelled = NewSignal();
+        TaskCompletionSource finished = NewSignal();
+        TaskCompletionSource release = NewSignal();
+        int startedCount = 0;
+        int cancelledCount = 0;
+        int finishedCount = 0;
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var stop = new CancellationTokenSource();
         var runtime = new PartitionedConsumerRuntime<string, string>(consumer, async (context, token) =>
         {
-            using var registration = token.Register(() =>
+            using CancellationTokenRegistration registration = token.Register(() =>
             {
                 if (Interlocked.Increment(ref cancelledCount) == laneCount)
                 {
@@ -663,7 +663,7 @@ public sealed class PartitionedBackpressureTests
             });
             try
             {
-                await foreach (var record in context.Messages.WithCancellation(token))
+                await foreach (ConsumeResult<string, string> record in context.Messages.WithCancellation(token))
                 {
                     context.MarkProcessed(record);
                     if (Interlocked.Increment(ref startedCount) == laneCount)
@@ -688,7 +688,7 @@ public sealed class PartitionedBackpressureTests
             StopPolicy = PartitionStopPolicy.Drain,
             StopTimeout = TimeSpan.FromSeconds(30)
         }, logger: null);
-        var running = runtime.RunAsync(stop.Token).AsTask();
+        Task running = runtime.RunAsync(stop.Token).AsTask();
         try
         {
             await started.Task.WaitAsync(watchdog.Token);

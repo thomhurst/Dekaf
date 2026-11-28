@@ -18,10 +18,10 @@ public class MemoryReleasedAtomicityTests
     public async Task TrySetMemoryReleased_FirstCall_ReturnsTrue()
     {
         // Arrange
-        var batch = CreateMinimalBatch();
+        ReadyBatch batch = CreateMinimalBatch();
 
         // Act
-        var result = batch.TrySetMemoryReleased();
+        bool result = batch.TrySetMemoryReleased();
 
         // Assert
         await Assert.That(result).IsTrue();
@@ -31,11 +31,11 @@ public class MemoryReleasedAtomicityTests
     public async Task TrySetMemoryReleased_SecondCall_ReturnsFalse()
     {
         // Arrange
-        var batch = CreateMinimalBatch();
+        ReadyBatch batch = CreateMinimalBatch();
         batch.TrySetMemoryReleased();
 
         // Act
-        var result = batch.TrySetMemoryReleased();
+        bool result = batch.TrySetMemoryReleased();
 
         // Assert
         await Assert.That(result).IsFalse();
@@ -45,7 +45,7 @@ public class MemoryReleasedAtomicityTests
     public async Task MemoryReleased_AfterTrySet_ReturnsTrue()
     {
         // Arrange
-        var batch = CreateMinimalBatch();
+        ReadyBatch batch = CreateMinimalBatch();
         await Assert.That(batch.MemoryReleased).IsFalse();
 
         // Act
@@ -65,17 +65,17 @@ public class MemoryReleasedAtomicityTests
         // on CI runners with limited cores. Math.Max(2, ...) ensures at least 2 threads
         // always compete. 500 iterations is sufficient to catch race conditions
         // (Barrier synchronizes all threads per iteration).
-        var threadCount = Math.Max(2, Environment.ProcessorCount);
+        int threadCount = Math.Max(2, Environment.ProcessorCount);
         const int iterations = 500;
-        var failedIterations = 0;
+        int failedIterations = 0;
 
-        for (var iter = 0; iter < iterations; iter++)
+        for (int iter = 0; iter < iterations; iter++)
         {
-            var batch = CreateMinimalBatch();
-            var trueCount = 0;
+            ReadyBatch batch = CreateMinimalBatch();
+            int trueCount = 0;
             var barrier = new Barrier(threadCount);
 
-            var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
             {
                 barrier.SignalAndWait();
                 if (batch.TrySetMemoryReleased())
@@ -124,24 +124,24 @@ public class MemoryReleasedAtomicityTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            for (var i = 0; i < batchCount; i++)
+            for (int i = 0; i < batchCount; i++)
             {
                 await accumulator.AppendAsync(
                     "test-topic", i % 10, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
             }
 
-            var bufferedBefore = accumulator.BufferedBytes;
+            long bufferedBefore = accumulator.BufferedBytes;
             await Assert.That(bufferedBefore).IsGreaterThan(0);
 
             // Collect batches by sealing them
             var batches = new List<(ReadyBatch Batch, int DataSize)>();
-            for (var p = 0; p < 10; p++)
+            for (int p = 0; p < 10; p++)
             {
-                if (accumulator.TryGetBatch("test-topic", p, out var partBatch) && partBatch is not null)
+                if (accumulator.TryGetBatch("test-topic", p, out PartitionBatch? partBatch) && partBatch is not null)
                 {
-                    var overestimatedBytes = partBatch.OverestimatedBytes;
-                    var readyBatch = partBatch.Complete();
+                    int overestimatedBytes = partBatch.OverestimatedBytes;
+                    ReadyBatch? readyBatch = partBatch.Complete();
                     if (overestimatedBytes > 0)
                     {
                         accumulator.ReleaseMemory(overestimatedBytes);
@@ -162,9 +162,9 @@ public class MemoryReleasedAtomicityTests
             const int releaserThreads = 4;
             var tasks = new List<Task>();
 
-            foreach (var (batch, _) in batches)
+            foreach ((ReadyBatch batch, int _) in batches)
             {
-                for (var t = 0; t < releaserThreads; t++)
+                for (int t = 0; t < releaserThreads; t++)
                 {
                     tasks.Add(Task.Run(() => accumulator.ReleaseBatchMemory(batch)));
                 }
@@ -173,7 +173,7 @@ public class MemoryReleasedAtomicityTests
             await Task.WhenAll(tasks);
 
             // The critical assertion: buffer must never go negative
-            var bufferedAfter = accumulator.BufferedBytes;
+            long bufferedAfter = accumulator.BufferedBytes;
             await Assert.That(bufferedAfter).IsGreaterThanOrEqualTo(0);
 
             // Should be exactly zero since we released all batches
@@ -190,7 +190,7 @@ public class MemoryReleasedAtomicityTests
     {
         // ReadyBatch is pooled. After Reset(), a recycled batch must allow
         // a fresh TrySetMemoryReleased() call to succeed.
-        var batch = CreateMinimalBatch();
+        ReadyBatch batch = CreateMinimalBatch();
 
         // First lifecycle
         await Assert.That(batch.TrySetMemoryReleased()).IsTrue();
@@ -231,7 +231,7 @@ public class MemoryReleasedAtomicityTests
 
     private static void ClearCurrentBatches(RecordAccumulator accumulator)
     {
-        for (var p = 0; p < 10; p++)
+        for (int p = 0; p < 10; p++)
         {
             accumulator.ClearCurrentBatch("test-topic", p);
         }

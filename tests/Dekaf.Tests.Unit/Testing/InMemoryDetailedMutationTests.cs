@@ -14,16 +14,16 @@ public sealed class InMemoryDetailedMutationTests
         cluster.CreateTopic("existing");
         await using var admin = new InMemoryAdminClient(cluster);
         IAdminClient client = admin;
-        var created = await client.CreateTopicsDetailedAsync([new() { Name = "new" }, new() { Name = "existing" }]);
+        IReadOnlyDictionary<string, AdminMutationResult> created = await client.CreateTopicsDetailedAsync([new() { Name = "new" }, new() { Name = "existing" }]);
         await Assert.That(created["new"].IsSuccess).IsTrue();
         await Assert.That(created["existing"].ErrorCode).IsEqualTo(ErrorCode.TopicAlreadyExists);
-        var deleted = await client.DeleteTopicsDetailedAsync(["new", "missing"]);
+        IReadOnlyDictionary<string, AdminMutationResult> deleted = await client.DeleteTopicsDetailedAsync(["new", "missing"]);
         await Assert.That(deleted["new"].IsSuccess).IsTrue();
         await Assert.That(deleted["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(cluster.ListTopics()).IsEquivalentTo(["existing"]);
-        var id = (await client.DescribeTopicsAsync(["existing"]))["existing"].TopicId;
+        Guid id = (await client.DescribeTopicsAsync(["existing"]))["existing"].TopicId;
         var missing = Guid.NewGuid();
-        var byId = await client.DeleteTopicsDetailedAsync([id, missing]);
+        IReadOnlyDictionary<Guid, AdminMutationResult> byId = await client.DeleteTopicsDetailedAsync([id, missing]);
         await Assert.That(byId[id].IsSuccess).IsTrue();
         await Assert.That(byId[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
         await Assert.That(cluster.ListTopics()).IsEmpty();
@@ -47,7 +47,7 @@ public sealed class InMemoryDetailedMutationTests
             ["orders"] = new() { TotalCount = 2, ReplicaAssignments = [[0]] },
             ["missing"] = new() { TotalCount = 2 }
         };
-        var validated = await admin.CreatePartitionsDetailedAsync(expand, new() { ValidateOnly = true });
+        IReadOnlyDictionary<string, AdminMutationResult> validated = await admin.CreatePartitionsDetailedAsync(expand, new() { ValidateOnly = true });
         await Assert.That(validated["orders"].IsSuccess).IsTrue();
         await Assert.That(validated["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(cluster.GetTopicPartitions("orders").Count).IsEqualTo(1);
@@ -60,13 +60,13 @@ public sealed class InMemoryDetailedMutationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "paused"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "paused"));
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.CreateTopicsDetailedAsync([new() { Name = "done" }, new() { Name = "paused" }, new() { Name = "remaining" }],
+        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = admin.CreateTopicsDetailedAsync([new() { Name = "done" }, new() { Name = "paused" }, new() { Name = "remaining" }],
             cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<string, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         barrier.Release();
         await Assert.That(results["done"].IsSuccess).IsTrue();
         await Assert.That(results["paused"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
@@ -81,13 +81,13 @@ public sealed class InMemoryDetailedMutationTests
         await using var admin = new InMemoryAdminClient(cluster);
         var scope = new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "retry");
         cluster.FaultPlan.Fail(scope, new KafkaException(ErrorCode.NotController, "confirmed rejection"));
-        var barrier = cluster.FaultPlan.PauseNext(scope);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.CreateTopicsDetailedAsync([new() { Name = "retry" }, new() { Name = "remaining" }],
+        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = admin.CreateTopicsDetailedAsync([new() { Name = "retry" }, new() { Name = "remaining" }],
             cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<string, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         barrier.Release();
 
         await Assert.That(results["retry"].ErrorCode).IsEqualTo(ErrorCode.NotController);
@@ -109,7 +109,7 @@ public sealed class InMemoryDetailedMutationTests
             new KafkaException(errorCode, "confirmed rejection"));
         cluster.FaultPlan.FaultConsumed += _ => cancellation.Cancel();
 
-        var results = await admin.CreateTopicsDetailedAsync(
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync(
             [new() { Name = "done" }, new() { Name = "rejected" }, new() { Name = "remaining" }],
             cancellationToken: cancellation.Token);
 
@@ -128,7 +128,7 @@ public sealed class InMemoryDetailedMutationTests
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: "denied"), new KafkaException(ErrorCode.TopicAuthorizationFailed, "original denial"));
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: "retry"), new KafkaException(ErrorCode.NotController, "moved"));
-        var results = await admin.CreateTopicsDetailedAsync([new() { Name = "done" }, new() { Name = "denied" }, new() { Name = "retry" }]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.CreateTopicsDetailedAsync([new() { Name = "done" }, new() { Name = "denied" }, new() { Name = "retry" }]);
         await Assert.That(results["done"].IsSuccess).IsTrue();
         await Assert.That(results["retry"].IsSuccess).IsTrue();
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
@@ -146,7 +146,7 @@ public sealed class InMemoryDetailedMutationTests
         var invalid = new TopicPartition("orders", 1);
         var cancel = new TopicPartition("orders", 2);
         var missing = new TopicPartition("missing", 0);
-        var results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await admin.AlterPartitionReassignmentsDetailedAsync(new Dictionary<TopicPartition, Optional<NewPartitionReassignment>>
         {
             [good] = NewPartitionReassignment.ToReplicas(0),
             [invalid] = NewPartitionReassignment.ToReplicas(9),
@@ -164,9 +164,9 @@ public sealed class InMemoryDetailedMutationTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
-        var brokerIds = new[] { 0 };
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "orders"));
-        var pending = admin.CreateTopicsDetailedAsync([new()
+        int[] brokerIds = new[] { 0 };
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: "orders"));
+        Task<IReadOnlyDictionary<string, AdminMutationResult>> pending = admin.CreateTopicsDetailedAsync([new()
         {
             Name = "orders",
             NumPartitions = -1,

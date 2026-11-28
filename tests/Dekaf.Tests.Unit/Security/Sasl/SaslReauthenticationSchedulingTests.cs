@@ -14,7 +14,7 @@ public sealed class SaslReauthenticationSchedulingTests
     {
         // Typical OAUTHBEARER scenario: token expires in 1 hour
         var config = new SaslReauthenticationConfig();
-        var authTime = DateTimeOffset.UtcNow;
+        DateTimeOffset authTime = DateTimeOffset.UtcNow;
 
         var state = new SaslSessionState(3_600_000, config, authTime);
 
@@ -23,11 +23,11 @@ public sealed class SaslReauthenticationSchedulingTests
         await Assert.That(state.ReauthenticationDelayMs).IsEqualTo(3_240_000L);
 
         // Not time yet at 50 minutes
-        var at50Minutes = authTime.AddMinutes(50);
+        DateTimeOffset at50Minutes = authTime.AddMinutes(50);
         await Assert.That(state.ShouldReauthenticateNow(at50Minutes)).IsFalse();
 
         // Time to re-auth at 55 minutes (past 54 min deadline)
-        var at55Minutes = authTime.AddMinutes(55);
+        DateTimeOffset at55Minutes = authTime.AddMinutes(55);
         await Assert.That(state.ShouldReauthenticateNow(at55Minutes)).IsTrue();
     }
 
@@ -39,7 +39,7 @@ public sealed class SaslReauthenticationSchedulingTests
         {
             ReauthenticationThreshold = 0.85
         };
-        var authTime = DateTimeOffset.UtcNow;
+        DateTimeOffset authTime = DateTimeOffset.UtcNow;
 
         var state = new SaslSessionState(86_400_000, config, authTime);
 
@@ -84,7 +84,7 @@ public sealed class SaslReauthenticationSchedulingTests
         await Assert.That(firstState.ReauthenticationDelayMs).IsEqualTo(54_000L);
 
         // Re-auth happens at 54 seconds. Broker reports new 60-second session
-        var reauthTime = firstAuthTime.AddMilliseconds(54_000);
+        DateTimeOffset reauthTime = firstAuthTime.AddMilliseconds(54_000);
         var secondState = new SaslSessionState(60_000, config, reauthTime);
 
         // Second state should compute delay from its own auth time
@@ -92,7 +92,7 @@ public sealed class SaslReauthenticationSchedulingTests
         await Assert.That(secondState.ReauthenticationDelayMs).IsEqualTo(54_000L);
 
         // The new deadline should be 54 seconds after the re-auth time
-        var expectedDeadline = reauthTime.AddMilliseconds(54_000);
+        DateTimeOffset expectedDeadline = reauthTime.AddMilliseconds(54_000);
         await Assert.That(secondState.ReauthenticationDeadline).IsEqualTo(expectedDeadline);
     }
 

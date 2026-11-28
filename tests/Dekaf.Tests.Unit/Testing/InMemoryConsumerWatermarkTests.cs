@@ -20,15 +20,15 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         consumer.Assign(Partition);
         consumer.Seek(new TopicPartitionOffset(Partition.Topic, Partition.Partition, 2));
-        var expectedHigh = isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L;
+        long expectedHigh = isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L;
 
-        var queried = await consumer.QueryWatermarkOffsetsAsync(Partition);
-        var cached = consumer.GetWatermarkOffsets(Partition)!.Value;
+        WatermarkOffsets queried = await consumer.QueryWatermarkOffsetsAsync(Partition);
+        WatermarkOffsets cached = consumer.GetWatermarkOffsets(Partition)!.Value;
 
         await Assert.That(queried.Low).IsEqualTo(0L);
         await Assert.That(queried.High).IsEqualTo(expectedHigh);
@@ -62,18 +62,18 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         consumer.Assign(Partition);
-        var end = isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L;
-        var expectedOffset = Math.Max(0, end - offsetCount);
+        long end = isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L;
+        long expectedOffset = Math.Max(0, end - offsetCount);
 
-        var tail = await consumer.SeekToTailAsync(Partition, offsetCount);
+        TopicPartitionOffset tail = await consumer.SeekToTailAsync(Partition, offsetCount);
 
         await Assert.That(tail.Offset).IsEqualTo(expectedOffset);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(expectedOffset);
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (offsetCount == 0)
         {
             await Assert.That(record).IsNull();
@@ -95,9 +95,9 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         consumer.Assign(Partition);
 
         if (allAssignedPartitions)
@@ -113,7 +113,7 @@ public sealed class InMemoryConsumerWatermarkTests
             .IsEqualTo(isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         await transaction.CommitAsync();
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (isolationLevel == IsolationLevel.ReadCommitted)
         {
             await Assert.That(record!.Value.Offset).IsEqualTo(10L);
@@ -135,7 +135,7 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
@@ -158,7 +158,7 @@ public sealed class InMemoryConsumerWatermarkTests
         await Assert.That(consumer.GetPosition(Partition))
             .IsEqualTo(isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L);
         await transaction.CommitAsync();
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (isolationLevel == IsolationLevel.ReadCommitted)
         {
             await Assert.That(record!.Value.Offset).IsEqualTo(10L);
@@ -211,7 +211,7 @@ public sealed class InMemoryConsumerWatermarkTests
         };
         await producer.ProduceAsync(message);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(message);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
@@ -219,7 +219,7 @@ public sealed class InMemoryConsumerWatermarkTests
             .IsEqualTo(isolationLevel == IsolationLevel.ReadCommitted ? 1L : 2L);
 
         await transaction.CommitAsync();
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (isolationLevel == IsolationLevel.ReadCommitted)
         {
             await Assert.That(record!.Value.Offset).IsEqualTo(1L);
@@ -241,7 +241,7 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
@@ -258,7 +258,7 @@ public sealed class InMemoryConsumerWatermarkTests
             .IsEqualTo(isolationLevel == IsolationLevel.ReadCommitted ? 10L : 15L);
 
         await transaction.CommitAsync();
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         if (isolationLevel == IsolationLevel.ReadCommitted)
         {
             await Assert.That(record!.Value.Offset).IsEqualTo(10L);
@@ -286,7 +286,7 @@ public sealed class InMemoryConsumerWatermarkTests
         };
         await producer.ProduceAsync(message);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(message);
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
@@ -313,11 +313,11 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         consumer.Assign(Partition);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         var offsets = new List<long> { snapshot.Current.Offset };
@@ -331,7 +331,7 @@ public sealed class InMemoryConsumerWatermarkTests
             offsets.Add(snapshot.Current.Offset);
         }
 
-        var expectedEnd = isolationLevel == IsolationLevel.ReadCommitted ? 10 : 15;
+        int expectedEnd = isolationLevel == IsolationLevel.ReadCommitted ? 10 : 15;
         await Assert.That(offsets).IsEquivalentTo(Enumerable.Range(0, expectedEnd).Select(offset => (long)offset));
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo((long)expectedEnd);
     }
@@ -352,7 +352,7 @@ public sealed class InMemoryConsumerWatermarkTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceCommittedAsync(producer);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await ProducePendingAsync(transaction);
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.DeleteRecordsAsync(new Dictionary<TopicPartition, long> { [Partition] = deletedBefore });
@@ -364,9 +364,9 @@ public sealed class InMemoryConsumerWatermarkTests
                 IsolationLevel = isolationLevel
             });
         consumer.Assign(Partition);
-        var expectedEnd = isolationLevel == IsolationLevel.ReadCommitted ? deletedBefore : 15L;
+        long expectedEnd = isolationLevel == IsolationLevel.ReadCommitted ? deletedBefore : 15L;
 
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(Partition);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(Partition);
         await Assert.That(watermarks.Low).IsEqualTo(deletedBefore);
         await Assert.That(watermarks.High).IsEqualTo(expectedEnd);
         await Assert.That(consumer.GetWatermarkOffsets(Partition)!.Value).IsEqualTo(watermarks);
@@ -384,9 +384,9 @@ public sealed class InMemoryConsumerWatermarkTests
 
         await transaction.CommitAsync();
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
-        var produced = await ordinaryProducer.ProduceAsync(Partition.Topic, "after", "after");
-        var record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var expectedNext = expectedEnd < 15 ? expectedEnd : produced.Offset;
+        RecordMetadata produced = await ordinaryProducer.ProduceAsync(Partition.Topic, "after", "after");
+        ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        long expectedNext = expectedEnd < 15 ? expectedEnd : produced.Offset;
         await Assert.That(record!.Value.Offset).IsEqualTo(expectedNext);
     }
 
@@ -405,7 +405,7 @@ public sealed class InMemoryConsumerWatermarkTests
 
     private static async Task ProduceCommittedAsync(InMemoryProducer<string, string> producer)
     {
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(Partition.Topic, $"key-{i}", $"committed-{i}");
         }
@@ -413,7 +413,7 @@ public sealed class InMemoryConsumerWatermarkTests
 
     private static async Task ProducePendingAsync(ITransaction<string, string> transaction)
     {
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
             await transaction.ProduceAsync(Partition.Topic, $"key-{i}", $"pending-{i}");
         }

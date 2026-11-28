@@ -12,9 +12,9 @@ public sealed class FetchSessionHandlerTests
     public async Task Build_FirstRequest_UsesInitialEpochAndFullPartitionSet()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
-        var build = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult build = handler.Build(topics, clusterMetadata: null);
 
         await Assert.That(build.SessionId).IsEqualTo(0);
         await Assert.That(build.SessionEpoch).IsEqualTo(0);
@@ -27,18 +27,18 @@ public sealed class FetchSessionHandlerTests
     public async Task Build_AfterSuccessfulInitialResponse_SendsOnlyChangedPartitions()
     {
         var handler = new FetchSessionHandler();
-        var initial = Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024));
+        List<FetchRequestTopic> initial = Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024));
 
         handler.Build(initial, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var unchanged = handler.Build(initial, clusterMetadata: null);
+        FetchSessionBuildResult unchanged = handler.Build(initial, clusterMetadata: null);
         await Assert.That(unchanged.SessionId).IsEqualTo(42);
         await Assert.That(unchanged.SessionEpoch).IsEqualTo(1);
         await Assert.That(unchanged.IsFull).IsFalse();
         await Assert.That(unchanged.Topics).IsEmpty();
 
-        var changed = handler.Build(Topics(("topic-a", 0, 101, 1024), ("topic-a", 1, 200, 1024)), clusterMetadata: null);
+        FetchSessionBuildResult changed = handler.Build(Topics(("topic-a", 0, 101, 1024), ("topic-a", 1, 200, 1024)), clusterMetadata: null);
         await Assert.That(changed.Topics).Count().IsEqualTo(1);
         await Assert.That(changed.Topics[0].Partitions).Count().IsEqualTo(1);
         await Assert.That(changed.Topics[0].Partitions[0].Partition).IsEqualTo(0);
@@ -49,17 +49,17 @@ public sealed class FetchSessionHandlerTests
     public async Task IncrementalSession_ContinuesAcrossV16AndV18Requests()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.Build(topics, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var version18 = handler.Build(topics, clusterMetadata: null);
-        var version18Bytes = Serialize(version18, version: 18);
+        FetchSessionBuildResult version18 = handler.Build(topics, clusterMetadata: null);
+        byte[] version18Bytes = Serialize(version18, version: 18);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var version16 = handler.Build(topics, clusterMetadata: null);
-        var version16Bytes = Serialize(version16, version: 16);
+        FetchSessionBuildResult version16 = handler.Build(topics, clusterMetadata: null);
+        byte[] version16Bytes = Serialize(version16, version: 16);
 
         await Assert.That(version18.SessionId).IsEqualTo(42);
         await Assert.That(version18.SessionEpoch).IsEqualTo(1);
@@ -72,12 +72,12 @@ public sealed class FetchSessionHandlerTests
     public async Task Build_LastFetchedEpochChanged_SendsPartitionUpdate()
     {
         var handler = new FetchSessionHandler();
-        var initial = TopicsWithEpoch(lastFetchedEpoch: 7);
+        List<FetchRequestTopic> initial = TopicsWithEpoch(lastFetchedEpoch: 7);
 
         handler.Build(initial, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var changed = handler.Build(TopicsWithEpoch(lastFetchedEpoch: -1), clusterMetadata: null);
+        FetchSessionBuildResult changed = handler.Build(TopicsWithEpoch(lastFetchedEpoch: -1), clusterMetadata: null);
 
         await Assert.That(changed.Topics).Count().IsEqualTo(1);
         await Assert.That(changed.Topics[0].Partitions).Count().IsEqualTo(1);
@@ -88,13 +88,13 @@ public sealed class FetchSessionHandlerTests
     public async Task Build_IncrementalDetectsForgottenPartitions()
     {
         var topicId = Guid.NewGuid();
-        var metadata = Metadata("topic-a", topicId);
+        ClusterMetadata metadata = Metadata("topic-a", topicId);
         var handler = new FetchSessionHandler();
 
         handler.Build(Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024)), metadata);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var build = handler.Build(Topics(("topic-a", 1, 200, 1024)), metadata);
+        FetchSessionBuildResult build = handler.Build(Topics(("topic-a", 1, 200, 1024)), metadata);
 
         await Assert.That(build.ForgottenTopicsData).IsNotNull();
         await Assert.That(build.ForgottenTopicsData![0].Topic).IsEqualTo("topic-a");
@@ -110,7 +110,7 @@ public sealed class FetchSessionHandlerTests
         handler.Build(Topics(("topic-a", 0, 100, 1024)), clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
 
-        var build = handler.Build([], clusterMetadata: null);
+        FetchSessionBuildResult build = handler.Build([], clusterMetadata: null);
 
         await Assert.That(build.SessionId).IsEqualTo(42);
         await Assert.That(build.SessionEpoch).IsEqualTo(-1);
@@ -122,13 +122,13 @@ public sealed class FetchSessionHandlerTests
     public async Task HandleResponse_FetchSessionIdNotFound_ResetsToInitial()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.Build(topics, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
         handler.HandleResponse(Response(sessionId: 0, ErrorCode.FetchSessionIdNotFound));
 
-        var build = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult build = handler.Build(topics, clusterMetadata: null);
 
         await Assert.That(build.SessionId).IsEqualTo(0);
         await Assert.That(build.SessionEpoch).IsEqualTo(0);
@@ -139,13 +139,13 @@ public sealed class FetchSessionHandlerTests
     public async Task HandleResponse_InvalidEpoch_ClosesExistingAndAttemptsNewSession()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.Build(topics, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
         handler.HandleResponse(Response(sessionId: 42, ErrorCode.InvalidFetchSessionEpoch));
 
-        var build = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult build = handler.Build(topics, clusterMetadata: null);
 
         await Assert.That(build.SessionId).IsEqualTo(42);
         await Assert.That(build.SessionEpoch).IsEqualTo(0);
@@ -156,7 +156,7 @@ public sealed class FetchSessionHandlerTests
     public async Task HandleResponse_FullReplyWithoutSession_AfterInvalidEpoch_DropsTheStaleSessionId()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.Build(topics, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
@@ -164,11 +164,11 @@ public sealed class FetchSessionHandlerTests
 
         // The full request that closes session 42 is answered without a new session,
         // for example because the broker's session cache is full.
-        var retry = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult retry = handler.Build(topics, clusterMetadata: null);
         await Assert.That(retry.IsFull).IsTrue();
         handler.HandleResponse(Response(sessionId: 0));
 
-        var next = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult next = handler.Build(topics, clusterMetadata: null);
 
         await Assert.That(handler.HasActiveSession).IsFalse();
         await Assert.That(next.SessionId).IsEqualTo(0);
@@ -180,17 +180,17 @@ public sealed class FetchSessionHandlerTests
     public async Task HandleResponse_IncrementalReplyWithoutSession_StartsANewSession()
     {
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.Build(topics, clusterMetadata: null);
         handler.HandleResponse(Response(sessionId: 42));
-        var incremental = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult incremental = handler.Build(topics, clusterMetadata: null);
         await Assert.That(incremental.IsFull).IsFalse();
 
         // A successful reply without a session id means the broker closed the session.
         handler.HandleResponse(Response(sessionId: 0));
 
-        var next = handler.Build(topics, clusterMetadata: null);
+        FetchSessionBuildResult next = handler.Build(topics, clusterMetadata: null);
 
         await Assert.That(handler.HasActiveSession).IsFalse();
         await Assert.That(next.SessionId).IsEqualTo(0);
@@ -204,9 +204,9 @@ public sealed class FetchSessionHandlerTests
     {
         var oldTopicId = Guid.NewGuid();
         var newTopicId = Guid.NewGuid();
-        var metadata = Metadata("topic-a", oldTopicId);
+        ClusterMetadata metadata = Metadata("topic-a", oldTopicId);
         var handler = new FetchSessionHandler();
-        var topics = Topics(("topic-a", 0, 100, 1024));
+        List<FetchRequestTopic> topics = Topics(("topic-a", 0, 100, 1024));
 
         handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
         handler.HandleResponse(Response(sessionId: 42));
@@ -215,7 +215,7 @@ public sealed class FetchSessionHandlerTests
         handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
         handler.HandleResponse(Response(sessionId: 42));
 
-        var resolved = handler.TryResolveResponseTopicName(oldTopicId, out var topic);
+        bool resolved = handler.TryResolveResponseTopicName(oldTopicId, out string topic);
 
         await Assert.That(resolved).IsTrue();
         await Assert.That(topic).IsEqualTo("topic-a");
@@ -251,9 +251,9 @@ public sealed class FetchSessionHandlerTests
     private static List<FetchRequestTopic> Topics(params (string Topic, int Partition, long Offset, int MaxBytes)[] partitions)
     {
         var grouped = new Dictionary<string, List<FetchRequestPartition>>();
-        foreach (var (topic, partition, offset, maxBytes) in partitions)
+        foreach ((string topic, int partition, long offset, int maxBytes) in partitions)
         {
-            if (!grouped.TryGetValue(topic, out var list))
+            if (!grouped.TryGetValue(topic, out List<FetchRequestPartition>? list))
             {
                 list = [];
                 grouped[topic] = list;
@@ -268,7 +268,7 @@ public sealed class FetchSessionHandlerTests
         }
 
         var result = new List<FetchRequestTopic>(grouped.Count);
-        foreach (var (topic, topicPartitions) in grouped)
+        foreach ((string topic, List<FetchRequestPartition> topicPartitions) in grouped)
         {
             result.Add(new FetchRequestTopic
             {

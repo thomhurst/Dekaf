@@ -16,7 +16,7 @@ internal static class AspireTestHost
 {
     internal static HostApplicationBuilder HostBuilder(params (string Key, string? Value)[] configuration)
     {
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration.AddInMemoryCollection(configuration.Select(entry => new KeyValuePair<string, string?>(entry.Key, entry.Value)));
         return builder;
     }

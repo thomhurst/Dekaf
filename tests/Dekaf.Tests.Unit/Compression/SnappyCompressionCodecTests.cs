@@ -22,7 +22,7 @@ public class SnappyCompressionCodecTests
     public async Task CompressDecompress_RoundTrip_SmallData()
     {
         var codec = new SnappyCompressionCodec();
-        var original = "Hello, Kafka with Snappy compression!"u8.ToArray();
+        byte[] original = "Hello, Kafka with Snappy compression!"u8.ToArray();
         var compressedBuffer = new ArrayBufferWriter<byte>();
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
@@ -36,7 +36,7 @@ public class SnappyCompressionCodecTests
     public async Task CompressDecompress_RoundTrip_LargeData()
     {
         var codec = new SnappyCompressionCodec(blockSize: 1024);
-        var original = new byte[10000];
+        byte[] original = new byte[10000];
         Random.Shared.NextBytes(original);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -53,7 +53,7 @@ public class SnappyCompressionCodecTests
     {
         // Repetitive data compresses well
         var codec = new SnappyCompressionCodec();
-        var original = Encoding.UTF8.GetBytes(new string('A', 10000));
+        byte[] original = Encoding.UTF8.GetBytes(new string('A', 10000));
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         var decompressedBuffer = new ArrayBufferWriter<byte>();
@@ -70,13 +70,13 @@ public class SnappyCompressionCodecTests
     public async Task Compress_ProducesXerialMagicHeader()
     {
         var codec = new SnappyCompressionCodec();
-        var data = "test"u8.ToArray();
+        byte[] data = "test"u8.ToArray();
         var compressedBuffer = new ArrayBufferWriter<byte>();
 
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
 
         // Xerial magic header: 0x82 0x53 0x4e 0x41 0x50 0x50 0x59 0x00
-        var expectedMagic = new byte[] { 0x82, 0x53, 0x4e, 0x41, 0x50, 0x50, 0x59, 0x00 };
+        byte[] expectedMagic = new byte[] { 0x82, 0x53, 0x4e, 0x41, 0x50, 0x50, 0x59, 0x00 };
         await Assert.That(compressedBuffer.WrittenSpan.Slice(0, 8).ToArray()).IsEquivalentTo(expectedMagic);
     }
 
@@ -84,12 +84,12 @@ public class SnappyCompressionCodecTests
     public async Task Compress_DefaultBlockSize_UsesSingleBlockForOneMiB()
     {
         var codec = new SnappyCompressionCodec();
-        var original = Enumerable.Range(0, 1024 * 1024).Select(static i => (byte)i).ToArray();
+        byte[] original = Enumerable.Range(0, 1024 * 1024).Select(static i => (byte)i).ToArray();
         var compressedBuffer = new ArrayBufferWriter<byte>();
 
         codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
 
-        var blockCount = CountXerialBlocks(compressedBuffer.WrittenSpan);
+        int blockCount = CountXerialBlocks(compressedBuffer.WrittenSpan);
         await Assert.That(blockCount).IsEqualTo(1);
     }
 
@@ -97,7 +97,7 @@ public class SnappyCompressionCodecTests
     public async Task Decompress_MalformedRawPayload_Throws()
     {
         var codec = new SnappyCompressionCodec();
-        var invalidData = new byte[] { 0x80 }; // Truncated raw Snappy uncompressed-length varint.
+        byte[] invalidData = new byte[] { 0x80 }; // Truncated raw Snappy uncompressed-length varint.
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         await Assert.That(() => codec.Decompress(new ReadOnlySequence<byte>(invalidData), decompressedBuffer))
@@ -108,7 +108,7 @@ public class SnappyCompressionCodecTests
     public async Task Decompress_UnterminatedRawLength_ThrowsInvalidData()
     {
         var codec = new SnappyCompressionCodec();
-        var invalidData = new byte[] { 0x80, 0x80, 0x80, 0x80, 0x80 };
+        byte[] invalidData = new byte[] { 0x80, 0x80, 0x80, 0x80, 0x80 };
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         await Assert.That(() => codec.Decompress(new ReadOnlySequence<byte>(invalidData), decompressedBuffer))
@@ -119,12 +119,12 @@ public class SnappyCompressionCodecTests
     public async Task Decompress_DestinationThrowsInvalidOperation_PreservesException()
     {
         var codec = new SnappyCompressionCodec();
-        var original = "destination failure"u8.ToArray();
-        var compressed = new byte[Snappier.Snappy.GetMaxCompressedLength(original.Length)];
-        var compressedLength = Snappier.Snappy.Compress(original, compressed);
+        byte[] original = "destination failure"u8.ToArray();
+        byte[] compressed = new byte[Snappier.Snappy.GetMaxCompressedLength(original.Length)];
+        int compressedLength = Snappier.Snappy.Compress(original, compressed);
         var expected = new InvalidOperationException("Cannot grow buffer: maximum size reached.");
 
-        var exception = await Assert.That(() => codec.Decompress(
+        InvalidOperationException? exception = await Assert.That(() => codec.Decompress(
                 new ReadOnlySequence<byte>(compressed.AsMemory(0, compressedLength)),
                 new InvalidOperationBufferWriter(expected)))
             .ThrowsExactly<InvalidOperationException>();
@@ -137,7 +137,7 @@ public class SnappyCompressionCodecTests
     {
         var codec = new SnappyCompressionCodec();
         // Complete xerial magic, but no version or minimum-compatible-version fields.
-        var truncatedData = new byte[] { 0x82, 0x53, 0x4e, 0x41, 0x50, 0x50, 0x59, 0x00 };
+        byte[] truncatedData = new byte[] { 0x82, 0x53, 0x4e, 0x41, 0x50, 0x50, 0x59, 0x00 };
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         await Assert.That(() => codec.Decompress(new ReadOnlySequence<byte>(truncatedData), decompressedBuffer))
@@ -149,7 +149,7 @@ public class SnappyCompressionCodecTests
     public async Task CompressDecompress_EmptyData()
     {
         var codec = new SnappyCompressionCodec();
-        var original = Array.Empty<byte>();
+        byte[] original = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         var decompressedBuffer = new ArrayBufferWriter<byte>();
@@ -165,7 +165,7 @@ public class SnappyCompressionCodecTests
     {
         // Use small block size to force multiple blocks
         var codec = new SnappyCompressionCodec(blockSize: 100);
-        var original = new byte[500];
+        byte[] original = new byte[500];
         Random.Shared.NextBytes(original);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -181,9 +181,9 @@ public class SnappyCompressionCodecTests
     public async Task Decompress_RawSnappyPayload_PreservesData()
     {
         var codec = new SnappyCompressionCodec();
-        var original = Encoding.UTF8.GetBytes(new string('R', 10_000));
-        var compressed = new byte[Snappier.Snappy.GetMaxCompressedLength(original.Length)];
-        var compressedLength = Snappier.Snappy.Compress(original, compressed);
+        byte[] original = Encoding.UTF8.GetBytes(new string('R', 10_000));
+        byte[] compressed = new byte[Snappier.Snappy.GetMaxCompressedLength(original.Length)];
+        int compressedLength = Snappier.Snappy.Compress(original, compressed);
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         codec.Decompress(
@@ -230,10 +230,10 @@ public class SnappyCompressionCodecTests
         var codec = new SnappyCompressionCodec();
 
         // Create a multi-segment ReadOnlySequence
-        var segment1 = new byte[] { 1, 2, 3, 4, 5 };
-        var segment2 = new byte[] { 6, 7, 8, 9, 10 };
+        byte[] segment1 = new byte[] { 1, 2, 3, 4, 5 };
+        byte[] segment2 = new byte[] { 6, 7, 8, 9, 10 };
         var firstSegment = new TestMemorySegment<byte>(segment1);
-        var lastSegment = firstSegment.Append(segment2);
+        TestMemorySegment<byte> lastSegment = firstSegment.Append(segment2);
         var multiSegmentSequence = new ReadOnlySequence<byte>(firstSegment, 0, lastSegment, segment2.Length);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -242,7 +242,7 @@ public class SnappyCompressionCodecTests
         codec.Compress(multiSegmentSequence, compressedBuffer);
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        var expected = segment1.Concat(segment2).ToArray();
+        byte[] expected = segment1.Concat(segment2).ToArray();
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expected);
     }
 
@@ -250,15 +250,15 @@ public class SnappyCompressionCodecTests
     public async Task Decompress_MultiSegmentCompressedInput_RoundTrips()
     {
         var codec = new SnappyCompressionCodec(blockSize: 1024);
-        var original = Enumerable.Range(0, 10_000).Select(static i => (byte)i).ToArray();
+        byte[] original = Enumerable.Range(0, 10_000).Select(static i => (byte)i).ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
-        var compressed = compressedBuffer.WrittenMemory;
+        ReadOnlyMemory<byte> compressed = compressedBuffer.WrittenMemory;
 
         var firstSegment = new TestMemorySegment<byte>(compressed[..5]);
-        var secondSegment = firstSegment.Append(compressed.Slice(5, 20));
-        var thirdSegment = secondSegment.Append(compressed[25..]);
+        TestMemorySegment<byte> secondSegment = firstSegment.Append(compressed.Slice(5, 20));
+        TestMemorySegment<byte> thirdSegment = secondSegment.Append(compressed[25..]);
         var compressedSequence = new ReadOnlySequence<byte>(
             firstSegment,
             0,
@@ -277,7 +277,7 @@ public class SnappyCompressionCodecTests
         // Pins that the codec's thread-cached scratch state (multi-segment compression
         // buffer, decompression destination tracker) never leaks between operations.
         // Guards the reuse contract that #2352 (pooled Snappier instances) must preserve.
-        var payload = new byte[8192];
+        byte[] payload = new byte[8192];
         new Random(42).NextBytes(payload);
         var reused = new SnappyCompressionCodec(blockSize: 1024);
 
@@ -285,10 +285,10 @@ public class SnappyCompressionCodecTests
         // aligned split (4096) leaves every block inside one segment, so Compress would take
         // the IsSingleSegment fast path and never touch the thread-cached scratch buffer this
         // test exists to pin. 4097 straddles the fifth block across both segments.
-        var straddlingSplit = (payload.Length / 2) + 1;
+        int straddlingSplit = (payload.Length / 2) + 1;
 
         ArrayBufferWriter<byte> reusedOutput = null!;
-        for (var cycle = 0; cycle < 3; cycle++)
+        for (int cycle = 0; cycle < 3; cycle++)
         {
             reusedOutput = new ArrayBufferWriter<byte>(payload.Length + 128);
             reused.Compress(CreateMultiSegmentSequence(payload, straddlingSplit), reusedOutput);
@@ -313,16 +313,16 @@ public class SnappyCompressionCodecTests
         // round-trip independently. Catches cross-thread corruption if the thread-local
         // caches are ever replaced with a shared pool without proper ownership handoff.
         var codec = new SnappyCompressionCodec(blockSize: 4096);
-        var failures = 0;
+        int failures = 0;
 
         Parallel.For(0, 8, worker =>
         {
             var random = new Random(worker);
-            for (var iteration = 0; iteration < 50; iteration++)
+            for (int iteration = 0; iteration < 50; iteration++)
             {
-                var payload = new byte[random.Next(1, 16384)];
+                byte[] payload = new byte[random.Next(1, 16384)];
                 random.NextBytes(payload);
-                var source = iteration % 2 == 0
+                ReadOnlySequence<byte> source = iteration % 2 == 0
                     ? new ReadOnlySequence<byte>(payload)
                     : CreateMultiSegmentSequence(payload);
 
@@ -351,12 +351,12 @@ public class SnappyCompressionCodecTests
     private static int CountXerialBlocks(ReadOnlySpan<byte> compressed)
     {
         const int headerSize = 16;
-        var offset = headerSize;
-        var blocks = 0;
+        int offset = headerSize;
+        int blocks = 0;
 
         while (offset < compressed.Length)
         {
-            var blockLength = BinaryPrimitives.ReadInt32BigEndian(compressed.Slice(offset, 4));
+            int blockLength = BinaryPrimitives.ReadInt32BigEndian(compressed.Slice(offset, 4));
             offset += 4 + blockLength;
             blocks++;
         }

@@ -29,16 +29,16 @@ public sealed partial class ConsumeOneFastPathTests
                 CreateRecord(1, "b", "two"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         var tp = new TopicPartition(Topic, Partition);
 
-        var firstTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> firstTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
         await Assert.That(firstTask.IsCompletedSuccessfully).IsTrue();
-        var first = await firstTask;
+        ConsumeResult<string, string>? first = await firstTask;
 
-        var secondTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> secondTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
         await Assert.That(secondTask.IsCompletedSuccessfully).IsTrue();
-        var second = await secondTask;
+        ConsumeResult<string, string>? second = await secondTask;
 
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(20L);
@@ -57,18 +57,18 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
         var deserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         await deserializer.PreparationStarted.Task;
 
         await Assert.That(consume.IsCompleted).IsFalse();
         deserializer.ReleasePreparation();
 
-        var result = await consume;
+        ConsumeResult<string, string>? result = await consume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("one");
         await Assert.That(deserializer.PrepareCount).IsEqualTo(1);
@@ -83,15 +83,15 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
         var deserializer = new PreparationNotRequiredStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(consume.IsCompletedSuccessfully).IsTrue();
-        var result = await consume;
+        ConsumeResult<string, string>? result = await consume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("one");
         await Assert.That(deserializer.PrepareCallCount).IsEqualTo(0);
@@ -110,13 +110,13 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new HeaderMutatingStringDeserializer(addMarker: true);
         var valueDeserializer = new HeaderMutatingStringDeserializer(addMarker: false);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(keyDeserializer.HeaderCount).IsEqualTo(1);
@@ -135,7 +135,7 @@ public sealed partial class ConsumeOneFastPathTests
                 [new Header("record-id", "nested"u8.ToArray())]))
         ]);
         var nestedValueDeserializer = new HeaderValueCapturingStringDeserializer();
-        await using var nestedConsumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> nestedConsumer = CreateInitializedConsumerWithDeserializers(
             nestedFetch,
             valueDeserializer: nestedValueDeserializer);
         MarkManualAssignmentCurrent(nestedConsumer);
@@ -151,7 +151,7 @@ public sealed partial class ConsumeOneFastPathTests
         var outerValueDeserializer = new HeaderValueCapturingStringDeserializer();
         var outerKeyDeserializer = new CallbackStringDeserializer(() =>
         {
-            var nestedConsume = nestedConsumer.ConsumeOneAsync(
+            ValueTask<ConsumeResult<string, string>?> nestedConsume = nestedConsumer.ConsumeOneAsync(
                 TimeSpan.FromSeconds(1),
                 CancellationToken.None);
             if (!nestedConsume.IsCompletedSuccessfully)
@@ -161,13 +161,13 @@ public sealed partial class ConsumeOneFastPathTests
 
             _ = nestedConsume.Result;
         });
-        await using var outerConsumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> outerConsumer = CreateInitializedConsumerWithDeserializers(
             outerFetch,
             outerKeyDeserializer,
             outerValueDeserializer);
         MarkManualAssignmentCurrent(outerConsumer);
 
-        var result = await outerConsumer.ConsumeOneAsync(
+        ConsumeResult<string, string>? result = await outerConsumer.ConsumeOneAsync(
             TimeSpan.FromSeconds(1),
             CancellationToken.None);
 
@@ -188,12 +188,12 @@ public sealed partial class ConsumeOneFastPathTests
                 [new Header("trace-id", "abc"u8.ToArray())]))
         ]);
         var valueDeserializer = new AsyncHeaderCapturingStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             asyncValueDeserializer: valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(valueDeserializer.Headers).IsNotNull();
@@ -223,18 +223,18 @@ public sealed partial class ConsumeOneFastPathTests
         var firstKeyDeserializer = new GatedAsyncStringDeserializer();
         var firstValueDeserializer = new HeaderValueCapturingStringDeserializer();
         var secondValueDeserializer = new HeaderValueCapturingStringDeserializer();
-        await using var firstConsumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> firstConsumer = CreateInitializedConsumerWithDeserializers(
             firstFetch,
             valueDeserializer: firstValueDeserializer,
             asyncKeyDeserializer: firstKeyDeserializer);
-        await using var secondConsumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> secondConsumer = CreateInitializedConsumerWithDeserializers(
             secondFetch,
             valueDeserializer: secondValueDeserializer,
             asyncKeyDeserializer: new CompletedAsyncStringDeserializer());
         MarkManualAssignmentCurrent(firstConsumer);
         MarkManualAssignmentCurrent(secondConsumer);
 
-        var firstConsume = firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> firstConsume = firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         if (firstConsume.IsCompleted)
         {
             throw new InvalidOperationException("The first key deserializer did not suspend.");
@@ -242,7 +242,7 @@ public sealed partial class ConsumeOneFastPathTests
 
         try
         {
-            var secondConsume = secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+            ValueTask<ConsumeResult<string, string>?> secondConsume = secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
             if (!secondConsume.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("The second consume unexpectedly suspended.");
@@ -268,22 +268,22 @@ public sealed partial class ConsumeOneFastPathTests
         const string activityTopic = "cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using var listener = CreateConsumeActivityListener(activityTopic, started, stopped);
+        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
         var fetch = PendingFetchData.Create(activityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
         var deserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         await deserializer.PreparationStarted.Task;
         deserializer.ReleasePreparation();
 
-        var result = await consume;
+        ConsumeResult<string, string>? result = await consume;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(started).Count().IsEqualTo(1);
@@ -298,7 +298,7 @@ public sealed partial class ConsumeOneFastPathTests
         const string activityTopic = "replaced-cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using var listener = CreateConsumeActivityListener(activityTopic, started, stopped);
+        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
         var originalFetch = PendingFetchData.Create(activityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
@@ -308,24 +308,24 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(30, CreateRecord(0, "b", "two"))
         ]);
         var deserializer = new PreparedOnlyStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             originalFetch,
             valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var initialConsumed = TryConsumeOneFromPendingFetchesWithPreparation(
+        bool initialConsumed = TryConsumeOneFromPendingFetchesWithPreparation(
             consumer,
-            out var requiresAsyncPreparation,
-            out var preparedKey);
+            out bool requiresAsyncPreparation,
+            out object? preparedKey);
 
         await Assert.That(initialConsumed).IsFalse();
         await Assert.That(requiresAsyncPreparation).IsTrue();
 
-        var pendingFetches = GetPendingFetches(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
         pendingFetches.Dequeue().Dispose();
         pendingFetches.Enqueue(replacementFetch);
 
-        var result = await ConsumeOneFromPendingFetchesAsync(consumer, preparedKey);
+        ConsumeResult<string, string>? result = await ConsumeOneFromPendingFetchesAsync(consumer, preparedKey);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(30L);
@@ -344,19 +344,19 @@ public sealed partial class ConsumeOneFastPathTests
         const string activityTopic = "canceled-cold-preparation-activity-topic";
         var started = new ConcurrentQueue<Activity>();
         var stopped = new ConcurrentQueue<Activity>();
-        using var listener = CreateConsumeActivityListener(activityTopic, started, stopped);
+        using ActivityListener listener = CreateConsumeActivityListener(activityTopic, started, stopped);
         var fetch = PendingFetchData.Create(activityTopic, Partition,
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
         var deserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: deserializer);
         MarkManualAssignmentCurrent(consumer);
         using var cancellation = new CancellationTokenSource();
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token);
         await deserializer.PreparationStarted.Task;
         cancellation.Cancel();
 
@@ -373,13 +373,13 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
         var deserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: deserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
-        var moveNext = records.MoveNextAsync();
+        ValueTask<bool> moveNext = records.MoveNextAsync();
         await deserializer.PreparationStarted.Task;
 
         await Assert.That(moveNext.IsCompleted).IsFalse();
@@ -400,17 +400,17 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new GatedPreparedStringDeserializer(initiallyPrepared: true);
         var valueDeserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         await valueDeserializer.PreparationStarted.Task;
         valueDeserializer.ReleasePreparation();
 
-        var result = await consume;
+        ConsumeResult<string, string>? result = await consume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("a");
         await Assert.That(keyDeserializer.PrepareCallCount).IsEqualTo(0);
@@ -427,14 +427,14 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new GatedPreparedStringDeserializer(initiallyPrepared: true);
         var valueDeserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
-        var moveNext = records.MoveNextAsync();
+        ValueTask<bool> moveNext = records.MoveNextAsync();
         await valueDeserializer.PreparationStarted.Task;
         valueDeserializer.ReleasePreparation();
 
@@ -454,14 +454,14 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new GatedPreparedStringDeserializer();
         var valueDeserializer = new GatedPreparedStringDeserializer(initiallyPrepared: true);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
-        var moveNext = records.MoveNextAsync();
+        ValueTask<bool> moveNext = records.MoveNextAsync();
         await keyDeserializer.PreparationStarted.Task;
         keyDeserializer.ReleasePreparation();
 
@@ -481,19 +481,19 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new GatedPreparedStringDeserializer();
         var valueDeserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         await keyDeserializer.PreparationStarted.Task;
         keyDeserializer.ReleasePreparation();
         await valueDeserializer.PreparationStarted.Task;
         valueDeserializer.ReleasePreparation();
 
-        var result = await consume;
+        ConsumeResult<string, string>? result = await consume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("a");
         await Assert.That(result.Value.Value).IsEqualTo("one");
@@ -512,14 +512,14 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new GatedPreparedStringDeserializer();
         var valueDeserializer = new GatedPreparedStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
-        var moveNext = records.MoveNextAsync();
+        ValueTask<bool> moveNext = records.MoveNextAsync();
         await keyDeserializer.PreparationStarted.Task;
         keyDeserializer.ReleasePreparation();
         await valueDeserializer.PreparationStarted.Task;
@@ -546,14 +546,14 @@ public sealed partial class ConsumeOneFastPathTests
         var keyDeserializer = new PreparedOnlyStringDeserializer();
         var valueDeserializer = new CallbackAsyncStringDeserializer(
             static (data, _, _) => new ValueTask<string>(Encoding.UTF8.GetString(data.Span)));
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             asyncValueDeserializer: valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(second).IsNotNull();
@@ -577,12 +577,12 @@ public sealed partial class ConsumeOneFastPathTests
         var keyDeserializer = new PreparedOnlyStringDeserializer();
         var valueDeserializer = new CallbackAsyncStringDeserializer(
             static (data, _, _) => new ValueTask<string>(Encoding.UTF8.GetString(data.Span)));
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             asyncValueDeserializer: valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Key).IsEqualTo("a");
@@ -604,13 +604,13 @@ public sealed partial class ConsumeOneFastPathTests
         var keyDeserializer = new InvalidatedPreparedStringDeserializer();
         var valueDeserializer = new CallbackAsyncStringDeserializer(
             static (data, _, _) => new ValueTask<string>(Encoding.UTF8.GetString(data.Span)));
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             asyncValueDeserializer: valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("a");
@@ -628,13 +628,13 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new InvalidatedPreparedStringDeserializer();
         var valueDeserializer = new PreparedOnlyStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("a");
@@ -652,12 +652,12 @@ public sealed partial class ConsumeOneFastPathTests
         ]);
         var keyDeserializer = new InvalidatedPreparedStringDeserializer();
         var valueDeserializer = new PreparedOnlyStringDeserializer();
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer,
             valueDeserializer);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(timeout.Token).GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.Key).IsEqualTo("a");
@@ -674,13 +674,13 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
 
-        var resultTask = consumer.ConsumeOneAsync(TimeSpan.FromMinutes(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(TimeSpan.FromMinutes(1), CancellationToken.None);
 
         await Assert.That(resultTask.IsCompletedSuccessfully).IsTrue();
-        var result = await resultTask;
+        ConsumeResult<string, string>? result = await resultTask;
         await Assert.That(result).IsNotNull();
     }
 
@@ -691,12 +691,12 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedGroupedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedGroupedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
-        var coordinator = GetCoordinator(consumer);
-        var initialPollVersion = GetCoordinatorPollVersion(coordinator);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        long initialPollVersion = GetCoordinatorPollVersion(coordinator);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(GetCoordinatorPollVersion(coordinator)).IsEqualTo(initialPollVersion + 1);
@@ -709,10 +709,10 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetch);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(GetPrivateField<Task?>(consumer, "_prefetchTask") is not null).IsTrue();
@@ -725,10 +725,10 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedGroupedConsumer(fetch, OffsetCommitMode.Auto);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedGroupedConsumer(fetch, OffsetCommitMode.Auto);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(GetPrivateField<Task?>(consumer, "_autoCommitTask") is not null).IsTrue();
@@ -741,7 +741,7 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         SetPrivateField<Func<string, bool>>(consumer, "_topicFilter", static _ => true);
 
         await Assert.That(IsTopicFilterRefreshDue(consumer)).IsTrue();
@@ -758,7 +758,7 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
 
         await Assert.That(async () =>
@@ -788,10 +788,10 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
 
-        var result = await consumer.ConsumeOneAsync(
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(
             TimeSpan.FromTicks(-TimeSpan.TicksPerMillisecond - 1),
             CancellationToken.None);
 
@@ -801,9 +801,9 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task CalculateRemainingConsumeOneTimeout_IncludesBufferedDrainTime()
     {
-        var drainStarted = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+        long drainStarted = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
 
-        var remaining = KafkaConsumer<string, string>.CalculateRemainingConsumeOneTimeout(
+        TimeSpan remaining = KafkaConsumer<string, string>.CalculateRemainingConsumeOneTimeout(
             TimeSpan.FromMilliseconds(100),
             drainStarted);
 
@@ -814,9 +814,9 @@ public sealed partial class ConsumeOneFastPathTests
     public async Task CalculateRemainingConsumeOneTimeout_PreservesInfiniteSentinel()
     {
         var timeout = TimeSpan.FromTicks(-TimeSpan.TicksPerMillisecond - 1);
-        var drainStarted = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+        long drainStarted = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
 
-        var remaining = KafkaConsumer<string, string>.CalculateRemainingConsumeOneTimeout(
+        TimeSpan remaining = KafkaConsumer<string, string>.CalculateRemainingConsumeOneTimeout(
             timeout,
             drainStarted);
 
@@ -830,10 +830,10 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(20, CreateRecord(0, "a", "one"))
         ]);
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
 
-        var resultTask = consumer.ConsumeOneAsync(
+        ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(
             TimeSpan.FromMilliseconds((long)int.MaxValue + 1),
             CancellationToken.None);
 
@@ -851,9 +851,9 @@ public sealed partial class ConsumeOneFastPathTests
                 CreateRecord(1, "b", "two"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         var tp = new TopicPartition(Topic, Partition);
-        var positions = GetPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> positions = GetPositions(consumer);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
         await Assert.That(positions.ContainsKey(tp)).IsFalse();
@@ -875,13 +875,13 @@ public sealed partial class ConsumeOneFastPathTests
                 CreateRecord(1, "b", "two"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
-        var positions = GetPositions(consumer);
-        var pendingFetches = GetPendingFetches(consumer);
+        ConcurrentDictionary<TopicPartition, long> positions = GetPositions(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
-        var activeFetch = pendingFetches.Peek();
+        PendingFetchData activeFetch = pendingFetches.Peek();
         pendingFetches.Clear();
         activeFetch.Dispose();
 
@@ -900,12 +900,12 @@ public sealed partial class ConsumeOneFastPathTests
                 CreateRecord(1, "b", "two"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(OffsetCommitMode.Auto, fetch);
         var tp = new TopicPartition(Topic, Partition);
-        var pendingFetches = GetPendingFetches(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
-        var activeFetch = pendingFetches.Peek();
+        PendingFetchData activeFetch = pendingFetches.Peek();
         pendingFetches.Clear();
         activeFetch.Dispose();
 
@@ -920,15 +920,15 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(30, CreateRecord(0, "a", "one"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(queuedMinMessages: 2);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2);
         SetPrefetchStarted(consumer);
         AssignTestPartition(consumer);
         SetPrefetchedBytes(consumer, KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch));
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(fetch)).IsTrue();
 
-        var resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
         await Assert.That(resultTask.IsCompletedSuccessfully).IsTrue();
-        var result = await resultTask;
+        ConsumeResult<string, string>? result = await resultTask;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(30L);
@@ -950,16 +950,16 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(30, CreateRecord(0, "b", "retained"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer();
         consumer.Assign(seekedPartition, retainedPartition);
-        var fetchPositions = GetFetchPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetFetchPositions(consumer);
         fetchPositions[seekedPartition] = 0;
         fetchPositions[retainedPartition] = 0;
 
-        var pendingFetches = GetPendingFetches(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
         pendingFetches.Enqueue(seekedFetch);
         pendingFetches.Enqueue(retainedFetch);
-        var pendingEofEvents = GetPendingEofEvents(consumer);
+        ConcurrentQueue<(TopicPartition Partition, long Offset)> pendingEofEvents = GetPendingEofEvents(consumer);
         pendingEofEvents.Enqueue((seekedPartition, 20L));
         pendingEofEvents.Enqueue((retainedPartition, 30L));
 
@@ -970,7 +970,7 @@ public sealed partial class ConsumeOneFastPathTests
         await Assert.That(pendingEofEvents.ToArray())
             .IsEquivalentTo([(retainedPartition, 30L)]);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Partition).IsEqualTo(retainedPartition.Partition);
@@ -981,7 +981,7 @@ public sealed partial class ConsumeOneFastPathTests
     [NotInParallel("MeterListener")]
     public async Task ConsumeOneAsync_EmitsFetchMetricsAsDeltas()
     {
-        var topic = $"metrics-test-{Guid.NewGuid():N}";
+        string topic = $"metrics-test-{Guid.NewGuid():N}";
         var messagesReceived = new List<long>();
         var bytesReceived = new List<long>();
         using var listener = new MeterListener();
@@ -1019,7 +1019,7 @@ public sealed partial class ConsumeOneFastPathTests
                 CreateRecord(1, "b", "two"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
 
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None)).IsNotNull();
@@ -1034,9 +1034,9 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_WhenTimeoutExpires_ReturnsNull()
     {
-        await using var consumer = CreateInitializedConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(10), CancellationToken.None);
 
         await Assert.That(result).IsNull();
     }
@@ -1044,19 +1044,19 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_TimeoutDoesNotCancelPrefetchLoop()
     {
-        await using var consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);
 
         // Establish the real prefetch lifetime before arming the short poll timeout.
         // A poll canceled before ConsumeOneCoreAsync starts need not create a loop.
-        var startPrefetch = typeof(KafkaConsumer<string, string>)
+        MethodInfo startPrefetch = typeof(KafkaConsumer<string, string>)
             .GetMethod("StartPrefetch", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("StartPrefetch method not found.");
         startPrefetch.Invoke(consumer, null);
-        var prefetchCts = GetPrefetchCts(consumer);
+        CancellationTokenSource? prefetchCts = GetPrefetchCts(consumer);
         await Assert.That(prefetchCts).IsNotNull();
         await Assert.That(prefetchCts!.IsCancellationRequested).IsFalse();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(10), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(10), CancellationToken.None);
 
         await Assert.That(result).IsNull();
         await Assert.That(GetPrefetchCts(consumer)).IsSameReferenceAs(prefetchCts);
@@ -1066,13 +1066,13 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_WithEmptyPrefetchBuffer_DoesNotBlockCaller()
     {
-        await using var consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1_000);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1_000);
         AssignTestPartition(consumer);
         SetPrefetchStarted(consumer);
 
         using var cts = new CancellationTokenSource();
 
-        var consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
+        ValueTask<ConsumeResult<string, string>?> consumeTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(consumeTask.IsCompleted).IsFalse();
 
@@ -1083,12 +1083,12 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_WithPendingEof_ReturnsPartitionEof()
     {
-        await using var consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);
         AssignTestPartition(consumer);
         SetPrefetchStarted(consumer);
         GetPendingEofEvents(consumer).Enqueue((new TopicPartition(Topic, Partition), 55L));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.IsPartitionEof).IsTrue();
@@ -1116,15 +1116,15 @@ public sealed partial class ConsumeOneFastPathTests
             CreateBatch(100, CreateRecord(0, "k", "v"))
         ]);
 
-        await using var consumer = CreateInitializedConsumer(loggerFactory, faultingFetch, goodFetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(loggerFactory, faultingFetch, goodFetch);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(100L);
         await Assert.That(result.Value.Value).IsEqualTo("v");
 
-        var parsingErrorLog = loggerFactory.GetLogger()
+        LogEntry parsingErrorLog = loggerFactory.GetLogger()
             .Entries
             .First(entry => entry.LogLevel == LogLevel.Error && entry.Message.Contains("Record parsing error"));
         await Assert.That(parsingErrorLog.Message).Contains(Topic);
@@ -1135,7 +1135,7 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_DeserializerInvalidDataException_ProvidesRecordContext()
     {
-        var record = CreateRecord(
+        Record record = CreateRecord(
             0,
             "key",
             "value",
@@ -1147,11 +1147,11 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(0, record)
         ]);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             valueDeserializer: new InvalidDataThrowingDeserializer());
 
-        var exception = (await Assert.That(async () =>
+        RecordDeserializationException exception = (await Assert.That(async () =>
                 await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None))
             .Throws<RecordDeserializationException>())!;
 
@@ -1175,11 +1175,11 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(7, CreateRecord(1, "bad-key", "value"))
         ]);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             keyDeserializer: new InvalidDataThrowingDeserializer());
 
-        var exception = (await Assert.That(async () =>
+        RecordDeserializationException exception = (await Assert.That(async () =>
                 await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None))
             .Throws<RecordDeserializationException>())!;
 
@@ -1197,11 +1197,11 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(10, CreateRecord(2, "key", "value"))
         ]);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             asyncValueDeserializer: new InvalidDataThrowingAsyncDeserializer());
 
-        var exception = (await Assert.That(async () =>
+        RecordDeserializationException exception = (await Assert.That(async () =>
                 await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None))
             .Throws<RecordDeserializationException>())!;
 
@@ -1218,7 +1218,7 @@ public sealed partial class ConsumeOneFastPathTests
         [
             CreateBatch(0, CreateRecord(0, "key", "value"))
         ]);
-        await using var consumer = CreateInitializedConsumerWithDeserializers(
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumerWithDeserializers(
             fetch,
             asyncValueDeserializer: new CancellationThrowingAsyncDeserializer());
 
@@ -1230,8 +1230,8 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_KeyDeserializerSeeks_DefersDisposalThroughValueDeserializer()
     {
-        var keyBytes = Encoding.UTF8.GetBytes("original-key");
-        var valueBytes = Encoding.UTF8.GetBytes("original-value");
+        byte[] keyBytes = Encoding.UTF8.GetBytes("original-key");
+        byte[] valueBytes = Encoding.UTF8.GetBytes("original-value");
         var memoryOwner = new TrackingPooledMemory(() => valueBytes.AsSpan().Clear());
         var fetch = PendingFetchData.Create(
             Topic,
@@ -1241,7 +1241,7 @@ public sealed partial class ConsumeOneFastPathTests
         KafkaConsumer<string, string>? consumer = null;
         var keyDeserializer = new CallbackStringDeserializer(
             () => consumer!.Seek(new TopicPartitionOffset(Topic, Partition, 7)));
-        var disposeCountDuringValueDeserialization = -1;
+        int disposeCountDuringValueDeserialization = -1;
         string? observedValue = null;
         var valueDeserializer = new CallbackStringDeserializer(() =>
         {
@@ -1255,7 +1255,7 @@ public sealed partial class ConsumeOneFastPathTests
 
         await using (consumer)
         {
-            var consumed = TryConsumeOneFromPendingFetches(consumer, out _);
+            bool consumed = TryConsumeOneFromPendingFetches(consumer, out _);
 
             await Assert.That(consumed).IsFalse();
             await Assert.That(observedValue).IsEqualTo("original-value");
@@ -1268,7 +1268,7 @@ public sealed partial class ConsumeOneFastPathTests
     [Test]
     public async Task ConsumeOneAsync_AsyncDeserializerSeeksThenThrows_PreservesRequestedOffset()
     {
-        var valueBytes = Encoding.UTF8.GetBytes("original-value");
+        byte[] valueBytes = Encoding.UTF8.GetBytes("original-value");
         var memoryOwner = new TrackingPooledMemory(() => valueBytes.AsSpan().Clear());
         var fetch = PendingFetchData.Create(
             Topic,
@@ -1276,7 +1276,7 @@ public sealed partial class ConsumeOneFastPathTests
             [CreateBatch(0, CreateRecord(0, Encoding.UTF8.GetBytes("key"), valueBytes))],
             memoryOwner: memoryOwner);
         KafkaConsumer<string, string>? consumer = null;
-        var disposeCountAfterYield = -1;
+        int disposeCountAfterYield = -1;
         string? observedValue = null;
         var valueDeserializer = new CallbackAsyncStringDeserializer(async (data, _, _) =>
         {
@@ -1372,19 +1372,19 @@ public sealed partial class ConsumeOneFastPathTests
             return consumer;
         }
 
-        var partitions = fetches
+        TopicPartition[] partitions = fetches
             .Select(static fetch => fetch.TopicPartition)
             .Distinct()
             .ToArray();
         consumer.Assign(partitions);
-        var fetchPositions = GetFetchPositions(consumer);
-        foreach (var partition in partitions)
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetFetchPositions(consumer);
+        foreach (TopicPartition partition in partitions)
         {
             fetchPositions[partition] = 0;
         }
 
-        var pendingFetches = GetPendingFetches(consumer);
-        foreach (var fetch in fetches)
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
+        foreach (PendingFetchData fetch in fetches)
         {
             pendingFetches.Enqueue(fetch);
         }
@@ -1423,16 +1423,16 @@ public sealed partial class ConsumeOneFastPathTests
     public async Task ConsumeOneAsync_EmptyPendingFetchWithQueuedEof_ReturnsEofSynchronously()
     {
         var fetch = PendingFetchData.Create(Topic, Partition, [CreateBatch(20)]);
-        await using var consumer = CreateInitializedConsumer(fetch);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(fetch);
         MarkManualAssignmentCurrent(consumer);
         // The empty batch at 20 covers offset 20, so the partition end it reveals is 21. An EOF
         // below the consumed position would be superseded and skipped.
         GetPendingEofEvents(consumer).Enqueue((new TopicPartition(Topic, Partition), 21L));
 
-        var resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(resultTask.IsCompletedSuccessfully).IsTrue();
-        var result = await resultTask;
+        ConsumeResult<string, string>? result = await resultTask;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.IsPartitionEof).IsTrue();
         await Assert.That(result.Value.Offset).IsEqualTo(21L);
@@ -1717,7 +1717,7 @@ public sealed partial class ConsumeOneFastPathTests
         ConcurrentQueue<Activity> started,
         ConcurrentQueue<Activity> stopped)
     {
-        var operationName = DekafDiagnostics.PollSpanName(topic);
+        string operationName = DekafDiagnostics.PollSpanName(topic);
         var listener = new ActivityListener
         {
             ShouldListenTo = static source => source.Name == DekafDiagnostics.ActivitySourceName,
@@ -1871,7 +1871,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var initializedField = typeof(KafkaConsumer<string, string>)
+        FieldInfo initializedField = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found.");
 
@@ -1880,12 +1880,12 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static void MarkManualAssignmentCurrent(KafkaConsumer<string, string> consumer)
     {
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var assignmentVersion = consumerType.GetField(
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        FieldInfo assignmentVersion = consumerType.GetField(
             "_assignmentEnsureVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_assignmentEnsureVersion field not found.");
-        var acknowledgedVersion = consumerType.GetField(
+        FieldInfo acknowledgedVersion = consumerType.GetField(
             "_lastManualAssignmentEnsureVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_lastManualAssignmentEnsureVersion field not found.");
@@ -1894,7 +1894,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static bool IsTopicFilterRefreshDue(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "IsTopicFilterRefreshDue",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("IsTopicFilterRefreshDue method not found.");
@@ -1906,7 +1906,7 @@ public sealed partial class ConsumeOneFastPathTests
         string fieldName,
         T value)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -1915,7 +1915,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static T GetPrivateField<T>(KafkaConsumer<string, string> consumer, string fieldName)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             fieldName,
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{fieldName} field not found.");
@@ -1924,7 +1924,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinator",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinator field not found.");
@@ -1933,7 +1933,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static long GetCoordinatorPollVersion(ConsumerCoordinator coordinator)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             "_pollVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pollVersion field not found.");
@@ -1943,7 +1943,7 @@ public sealed partial class ConsumeOneFastPathTests
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found.");
 
@@ -1952,7 +1952,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found.");
 
@@ -1962,7 +1962,7 @@ public sealed partial class ConsumeOneFastPathTests
     private static ConcurrentDictionary<TopicPartition, long> GetPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_positions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_positions field not found.");
 
@@ -1973,12 +1973,12 @@ public sealed partial class ConsumeOneFastPathTests
         KafkaConsumer<string, string> consumer,
         out ConsumeResult<string, string> result)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("TryConsumeOneFromPendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("TryConsumeOneFromPendingFetches method not found.");
 
         object?[] args = [null];
-        var consumed = (bool)method.Invoke(consumer, args)!;
+        bool consumed = (bool)method.Invoke(consumer, args)!;
         result = args[0] is ConsumeResult<string, string> consumeResult
             ? consumeResult
             : default;
@@ -1989,7 +1989,7 @@ public sealed partial class ConsumeOneFastPathTests
         KafkaConsumer<string, string> consumer,
         object? preparedKey = null)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("ConsumeOneFromPendingFetchesAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ConsumeOneFromPendingFetchesAsync method not found.");
 
@@ -2003,7 +2003,7 @@ public sealed partial class ConsumeOneFastPathTests
         out bool requiresAsyncPreparation,
         out object? preparedKey)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod(
                 "TryConsumeOneFromPendingFetchesWithPreparation",
                 BindingFlags.NonPublic | BindingFlags.Instance)
@@ -2011,7 +2011,7 @@ public sealed partial class ConsumeOneFastPathTests
                 "TryConsumeOneFromPendingFetchesWithPreparation method not found.");
 
         object?[] args = [null, false, null];
-        var consumed = (bool)method.Invoke(consumer, args)!;
+        bool consumed = (bool)method.Invoke(consumer, args)!;
         requiresAsyncPreparation = (bool)args[1]!;
         preparedKey = args[2];
         return consumed;
@@ -2019,7 +2019,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static MpscFetchBuffer GetPrefetchBuffer(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchBuffer", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchBuffer field not found.");
 
@@ -2029,7 +2029,7 @@ public sealed partial class ConsumeOneFastPathTests
     private static ConcurrentQueue<(TopicPartition Partition, long Offset)> GetPendingEofEvents(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingEofEvents", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingEofEvents field not found.");
 
@@ -2038,7 +2038,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static CancellationTokenSource? GetPrefetchCts(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchCts", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchCts field not found.");
 
@@ -2047,7 +2047,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static void SetPrefetchStarted(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchTask", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchTask field not found.");
 
@@ -2056,7 +2056,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static long GetPrefetchedBytes(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchedBytes", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchedBytes field not found.");
 
@@ -2065,7 +2065,7 @@ public sealed partial class ConsumeOneFastPathTests
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_prefetchedBytes", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchedBytes field not found.");
 
@@ -2139,7 +2139,7 @@ public sealed partial class ConsumeOneFastPathTests
 
         public IEnumerator<Record> GetEnumerator()
         {
-            for (var i = 0; i < Count; i++)
+            for (int i = 0; i < Count; i++)
             {
                 yield return this[i];
             }

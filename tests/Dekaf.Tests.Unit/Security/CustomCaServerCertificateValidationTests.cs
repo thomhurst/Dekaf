@@ -32,16 +32,16 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task IntermediateInHandshakeExtraStore_ValidatesAgainstRootOnlyTrust()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
 
         // On Linux and macOS SslStream passes the peer's intermediates in the chain's ExtraStore.
-        using var peerIntermediate = PublicOnly(intermediate);
+        using X509Certificate2 peerIntermediate = PublicOnly(intermediate);
         using var handshakeChain = new X509Chain();
         handshakeChain.ChainPolicy.ExtraStore.Add(peerIntermediate);
 
-        var isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out var detail);
+        bool isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out string? detail);
 
         await Assert.That(isValid).IsTrue();
         await Assert.That(detail).IsNull();
@@ -50,13 +50,13 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task IntermediateInHandshakeChainElements_ValidatesAgainstRootOnlyTrust()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
 
         // A built handshake chain carries the intermediate in its elements, not in ExtraStore.
-        using var peerIntermediate = PublicOnly(intermediate);
-        using var peerLeaf = PublicOnly(leaf);
+        using X509Certificate2 peerIntermediate = PublicOnly(intermediate);
+        using X509Certificate2 peerLeaf = PublicOnly(leaf);
         using var handshakeChain = new X509Chain();
         handshakeChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         handshakeChain.ChainPolicy.ExtraStore.Add(peerIntermediate);
@@ -64,7 +64,7 @@ public class CustomCaServerCertificateValidationTests
         handshakeChain.ChainPolicy.ExtraStore.Clear();
         await Assert.That(handshakeChain.ChainElements.Count).IsGreaterThanOrEqualTo(2);
 
-        var isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
+        bool isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
 
         await Assert.That(isValid).IsTrue();
     }
@@ -72,12 +72,12 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task IntermediateMissingFromHandshake_FailsAgainstRootOnlyTrust()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", intermediate, isCa: false, ServerAuthOid);
         using var handshakeChain = new X509Chain();
 
-        var isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out var detail);
+        bool isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out string? detail);
 
         await Assert.That(isValid).IsFalse();
         await Assert.That(detail).IsNotNull();
@@ -86,11 +86,11 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task ClientAuthOnlyLeaf_IsRejected()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", root, isCa: false, ClientAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", root, isCa: false, ClientAuthOid);
         using var handshakeChain = new X509Chain();
 
-        var isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out var detail);
+        bool isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out string? detail);
 
         await Assert.That(isValid).IsFalse();
         await Assert.That(detail).Contains(nameof(X509ChainStatusFlags.NotValidForUsage));
@@ -99,11 +99,11 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task ServerAuthLeaf_FromSameRoot_IsAccepted()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
         using var handshakeChain = new X509Chain();
 
-        var isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
+        bool isValid = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
 
         await Assert.That(isValid).IsTrue();
     }
@@ -111,12 +111,12 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task OnlineRevocation_WithoutRevocationInformation_FailsValidation()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
         using var handshakeChain = new X509Chain();
 
-        var withoutRevocation = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
-        var withRevocation = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.Online, out var detail);
+        bool withoutRevocation = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.NoCheck, out _);
+        bool withRevocation = Validate(leaf, handshakeChain, [PublicOnly(root)], X509RevocationMode.Online, out string? detail);
 
         await Assert.That(withoutRevocation).IsTrue();
         await Assert.That(withRevocation).IsFalse();
@@ -130,25 +130,25 @@ public class CustomCaServerCertificateValidationTests
     public async Task OnlineRevocation_RejectsRevokedLeafAndAcceptsGoodLeaf()
     {
         await using var crlServer = CrlServer.Start();
-        var rootCrlUrl = crlServer.UrlFor("root.crl");
-        var intermediateCrlUrl = crlServer.UrlFor("intermediate.crl");
+        string rootCrlUrl = crlServer.UrlFor("root.crl");
+        string intermediateCrlUrl = crlServer.UrlFor("intermediate.crl");
 
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true, crlUrl: rootCrlUrl);
-        using var goodLeaf = CreateCertificate("CN=broker-good", intermediate, isCa: false, ServerAuthOid, intermediateCrlUrl);
-        using var revokedLeaf = CreateCertificate("CN=broker-revoked", intermediate, isCa: false, ServerAuthOid, intermediateCrlUrl);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 intermediate = CreateCertificate("CN=Dekaf Test Intermediate", root, isCa: true, crlUrl: rootCrlUrl);
+        using X509Certificate2 goodLeaf = CreateCertificate("CN=broker-good", intermediate, isCa: false, ServerAuthOid, intermediateCrlUrl);
+        using X509Certificate2 revokedLeaf = CreateCertificate("CN=broker-revoked", intermediate, isCa: false, ServerAuthOid, intermediateCrlUrl);
 
         crlServer.Publish("root.crl", BuildCrl(root));
         crlServer.Publish("intermediate.crl", BuildCrl(intermediate, revokedLeaf));
 
-        using var peerIntermediate = PublicOnly(intermediate);
+        using X509Certificate2 peerIntermediate = PublicOnly(intermediate);
         using var goodHandshake = new X509Chain();
         goodHandshake.ChainPolicy.ExtraStore.Add(peerIntermediate);
         using var revokedHandshake = new X509Chain();
         revokedHandshake.ChainPolicy.ExtraStore.Add(peerIntermediate);
 
-        var goodIsValid = Validate(goodLeaf, goodHandshake, [PublicOnly(root)], X509RevocationMode.Online, out var goodDetail);
-        var revokedIsValid = Validate(revokedLeaf, revokedHandshake, [PublicOnly(root)], X509RevocationMode.Online, out var revokedDetail);
+        bool goodIsValid = Validate(goodLeaf, goodHandshake, [PublicOnly(root)], X509RevocationMode.Online, out string? goodDetail);
+        bool revokedIsValid = Validate(revokedLeaf, revokedHandshake, [PublicOnly(root)], X509RevocationMode.Online, out string? revokedDetail);
 
         await Assert.That(goodIsValid).IsTrue().Because(goodDetail ?? string.Empty);
         await Assert.That(revokedIsValid).IsFalse();
@@ -158,13 +158,13 @@ public class CustomCaServerCertificateValidationTests
     [Test]
     public async Task CustomCaCallback_AppliesCheckCertificateRevocation()
     {
-        using var root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
-        using var leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
-        using var trustedRoot = PublicOnly(root);
+        using X509Certificate2 root = CreateCertificate("CN=Dekaf Test Root", issuer: null, isCa: true);
+        using X509Certificate2 leaf = CreateCertificate("CN=broker", root, isCa: false, ServerAuthOid);
+        using X509Certificate2 trustedRoot = PublicOnly(root);
         using var handshakeChain = new X509Chain();
 
-        var withoutRevocation = await InvokeCustomCaCallbackAsync(trustedRoot, checkRevocation: false, leaf, handshakeChain);
-        var withRevocation = await InvokeCustomCaCallbackAsync(trustedRoot, checkRevocation: true, leaf, handshakeChain);
+        bool withoutRevocation = await InvokeCustomCaCallbackAsync(trustedRoot, checkRevocation: false, leaf, handshakeChain);
+        bool withRevocation = await InvokeCustomCaCallbackAsync(trustedRoot, checkRevocation: true, leaf, handshakeChain);
 
         // The leaf has no revocation information, so only an online check can fail it.
         await Assert.That(withoutRevocation).IsTrue();
@@ -191,7 +191,7 @@ public class CustomCaServerCertificateValidationTests
         }
         finally
         {
-            foreach (var certificate in trusted)
+            foreach (X509Certificate2 certificate in trusted)
             {
                 certificate.Dispose();
             }
@@ -216,7 +216,7 @@ public class CustomCaServerCertificateValidationTests
                 }
             });
 
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "BuildRemoteCertificateValidationCallback",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("BuildRemoteCertificateValidationCallback was not found.");
@@ -241,7 +241,7 @@ public class CustomCaServerCertificateValidationTests
         string? enhancedKeyUsageOid = null,
         string? crlUrl = null)
     {
-        using var rsa = TestCertificateHelper.CreateRsaKey();
+        using RSA rsa = TestCertificateHelper.CreateRsaKey();
         var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(isCa, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
@@ -267,25 +267,25 @@ public class CustomCaServerCertificateValidationTests
                 CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([crlUrl]));
         }
 
-        var serialNumber = new byte[9];
+        byte[] serialNumber = new byte[9];
         RandomNumberGenerator.Fill(serialNumber);
         serialNumber[0] = 0x01; // Positive, with no leading-zero ASN.1 encoding issue.
 
         if (issuer is null)
         {
             var generator = X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1);
-            using var selfSigned = request.Create(request.SubjectName, generator, NotBefore, NotAfter, serialNumber);
+            using X509Certificate2 selfSigned = request.Create(request.SubjectName, generator, NotBefore, NotAfter, serialNumber);
             return selfSigned.CopyWithPrivateKey(rsa);
         }
 
-        using var issued = request.Create(issuer, NotBefore, NotAfter, serialNumber);
+        using X509Certificate2 issued = request.Create(issuer, NotBefore, NotAfter, serialNumber);
         return issued.CopyWithPrivateKey(rsa);
     }
 
     private static byte[] BuildCrl(X509Certificate2 issuer, params X509Certificate2[] revoked)
     {
         var builder = new CertificateRevocationListBuilder();
-        foreach (var certificate in revoked)
+        foreach (X509Certificate2 certificate in revoked)
         {
             builder.AddEntry(certificate, DateTimeOffset.UtcNow.AddMinutes(-5), X509RevocationReason.KeyCompromise);
         }
@@ -355,15 +355,15 @@ public class CustomCaServerCertificateValidationTests
             {
                 try
                 {
-                    var stream = client.GetStream();
-                    var path = await ReadRequestPathAsync(stream);
+                    NetworkStream stream = client.GetStream();
+                    string? path = await ReadRequestPathAsync(stream);
                     byte[]? body;
                     lock (_documents)
                     {
                         _documents.TryGetValue(path ?? string.Empty, out body);
                     }
 
-                    var header = body is null
+                    string header = body is null
                         ? "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         : $"HTTP/1.0 200 OK\r\nContent-Type: application/pkix-crl\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(header), _cts.Token);
@@ -384,11 +384,11 @@ public class CustomCaServerCertificateValidationTests
 
         private async Task<string?> ReadRequestPathAsync(NetworkStream stream)
         {
-            var buffer = new byte[4096];
-            var length = 0;
+            byte[] buffer = new byte[4096];
+            int length = 0;
             while (length < buffer.Length)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(length), _cts.Token);
+                int read = await stream.ReadAsync(buffer.AsMemory(length), _cts.Token);
                 if (read == 0)
                 {
                     break;
@@ -402,8 +402,8 @@ public class CustomCaServerCertificateValidationTests
             }
 
             // Request line: "GET /path HTTP/1.1"
-            var requestLine = Encoding.ASCII.GetString(buffer, 0, length).Split("\r\n", 2)[0];
-            var parts = requestLine.Split(' ');
+            string requestLine = Encoding.ASCII.GetString(buffer, 0, length).Split("\r\n", 2)[0];
+            string[] parts = requestLine.Split(' ');
             return parts.Length >= 2 ? parts[1] : null;
         }
 

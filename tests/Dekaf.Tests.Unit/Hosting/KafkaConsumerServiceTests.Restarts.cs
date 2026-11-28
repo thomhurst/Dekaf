@@ -18,7 +18,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_InitializationFails_RestartsUntilInitialized()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.InitializeAsync(Arg.Any<CancellationToken>()).Returns(
             ValueTask.FromException(new KafkaTimeoutException("Broker unreachable")),
             ValueTask.FromException(new TimeoutException("Metadata timed out")),
@@ -39,7 +39,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_PollFails_RestartsConsumeLoopWithoutResubscribing()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>()).Returns(
             ThrowAfterResults(new AuthorizationException("Group authorization failed"), ("orders", 0, 0)),
             CreateResults(("orders", 0, 1)));
@@ -57,7 +57,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_ProcessingFailureWithRetryDisposition_FaultsWithoutRestart()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(_ => CreateResults(("orders", 0, 0)));
 
@@ -83,7 +83,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task ExecuteAsync_SubscribeArgumentError_FaultsWithoutRestart()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         var failure = new ArgumentException("Invalid topic name");
         consumer.When(c => c.Subscribe(Arg.Any<string[]>())).Do(_ => throw failure);
 
@@ -122,7 +122,7 @@ public sealed partial class KafkaConsumerServiceTests
             3 => new AuthenticationException("bad credentials"),
             _ => new SerializationException("poison record"),
         };
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(_ => ThrowAfterResults(failure));
 
@@ -166,7 +166,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task StopAsync_DuringRestartDelay_CompletesWithoutFault()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
         var initializeAttempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         consumer.InitializeAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
@@ -203,7 +203,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Arguments(int.MaxValue, 1000)]
     public async Task GetRestartDelay_DoublesUpToMaximum(int restartAttempt, int expectedMilliseconds)
     {
-        var delay = ServiceRestartPolicy.GetDelay(
+        TimeSpan delay = ServiceRestartPolicy.GetDelay(
             TimeSpan.FromMilliseconds(100),
             TimeSpan.FromSeconds(1),
             restartAttempt);
@@ -214,7 +214,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task Constructor_PollRetryBackoffBelowOneMillisecond_Throws()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
 
         await Assert.That(() => new TestConsumerService(
                 consumer,
@@ -226,7 +226,7 @@ public sealed partial class KafkaConsumerServiceTests
     [Test]
     public async Task Constructor_MaxPollRetryBackoffBelowPollRetryBackoff_Throws()
     {
-        var consumer = CreateConsumerSubstitute();
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
 
         await Assert.That(() => new TestConsumerService(
                 consumer,
@@ -243,7 +243,7 @@ public sealed partial class KafkaConsumerServiceTests
         Exception exception,
         params (string Topic, int Partition, long Offset)[] items)
     {
-        foreach (var (topic, partition, offset) in items)
+        foreach ((string topic, int partition, long offset) in items)
         {
             yield return CreateResult(topic, partition, offset);
         }

@@ -16,7 +16,7 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task ScenarioRegistry_RegistersSteadyStateRoundTripPerClient()
     {
-        var scenarios = Dekaf.StressTests.Program.CreateAllScenarios()
+        (string Name, string Client)[] scenarios = Dekaf.StressTests.Program.CreateAllScenarios()
             .Where(scenario => scenario.Name.StartsWith("producer-roundtrip", StringComparison.Ordinal))
             .Select(scenario => (scenario.Name, scenario.Client))
             .ToArray();
@@ -48,7 +48,7 @@ public class RoundTripMessageCodecTests
             ProgressWatchdog = null!
         };
 
-        var reached = RoundTripScenarioHelpers.HasReachedProduceLimit(
+        bool reached = RoundTripScenarioHelpers.HasReachedProduceLimit(
             options,
             estimatedLogBytes,
             TimeSpan.FromMilliseconds(elapsedMilliseconds));
@@ -60,9 +60,9 @@ public class RoundTripMessageCodecTests
     public async Task EstimateLogBytes_ExceedsKeyAndValueSize()
     {
         var factory = new RoundTripMessageFactory("test-run", partitionCount: 6, payloadSize: 128);
-        var message = factory.Create(partition: 0);
+        RoundTripMessage message = factory.Create(partition: 0);
 
-        var estimate = RoundTripScenarioHelpers.EstimateLogBytes(message);
+        long estimate = RoundTripScenarioHelpers.EstimateLogBytes(message);
 
         // The estimate must upper-bound the broker's real per-record log cost (key +
         // value + ~12 bytes of framing measured on the CI broker) or the log budget
@@ -84,8 +84,8 @@ public class RoundTripMessageCodecTests
         const int payloadSize = 256;
         var factory = new RoundTripMessageFactory("test-run", partitionCount, payloadSize);
 
-        var message = factory.Create(partition: 4);
-        var decoded = RoundTripMessageCodec.TryDecode(message.Key, message.Value, out var metadata);
+        RoundTripMessage message = factory.Create(partition: 4);
+        bool decoded = RoundTripMessageCodec.TryDecode(message.Key, message.Value, out RoundTripMessageMetadata metadata);
 
         await Assert.That(decoded).IsTrue();
         await Assert.That(message.Value).Count().IsEqualTo(payloadSize);
@@ -103,18 +103,18 @@ public class RoundTripMessageCodecTests
     {
         var factory = new RoundTripMessageFactory("reuse-run", partitionCount: 2, payloadSize: 128);
 
-        var first = factory.Create(partition: 0);
-        var firstCopy = first.Retain();
-        var otherPartition = factory.Create(partition: 1);
-        var second = factory.Create(partition: 0);
+        RoundTripMessage first = factory.Create(partition: 0);
+        RoundTripMessage firstCopy = first.Retain();
+        RoundTripMessage otherPartition = factory.Create(partition: 1);
+        RoundTripMessage second = factory.Create(partition: 0);
 
         // Same partition reuses the same buffer; other partitions never alias it.
         await Assert.That(ReferenceEquals(first.Value, second.Value)).IsTrue();
         await Assert.That(ReferenceEquals(first.Value, otherPartition.Value)).IsFalse();
 
-        await Assert.That(RoundTripMessageCodec.TryDecode(second.Key, second.Value, out var secondMetadata)).IsTrue();
+        await Assert.That(RoundTripMessageCodec.TryDecode(second.Key, second.Value, out RoundTripMessageMetadata secondMetadata)).IsTrue();
         await Assert.That(secondMetadata.Sequence).IsEqualTo(1);
-        await Assert.That(RoundTripMessageCodec.TryDecode(firstCopy.Key, firstCopy.Value, out var firstMetadata)).IsTrue();
+        await Assert.That(RoundTripMessageCodec.TryDecode(firstCopy.Key, firstCopy.Value, out RoundTripMessageMetadata firstMetadata)).IsTrue();
         await Assert.That(firstMetadata.Sequence).IsEqualTo(0);
     }
 
@@ -127,19 +127,19 @@ public class RoundTripMessageCodecTests
         // GC.GetAllocatedBytesForCurrentThread is exact, so one warmup pass retires
         // JIT/static-init allocations and any per-message allocation is decisive.
         var factory = new RoundTripMessageFactory("alloc-run", partitionCount: 2, payloadSize: 128);
-        for (var i = 0; i < 16; i++)
+        for (int i = 0; i < 16; i++)
         {
             _ = factory.Create(i % 2);
         }
 
         const int iterations = 5_000;
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < iterations; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
         {
             _ = factory.Create(i % 2);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -153,26 +153,26 @@ public class RoundTripMessageCodecTests
         const int messagesPerPartition = 500;
         var factory = new RoundTripMessageFactory("validator-alloc", partitionCount, payloadSize: 128);
         var messages = new RoundTripMessage[partitionCount * messagesPerPartition];
-        for (var i = 0; i < messages.Length; i++)
+        for (int i = 0; i < messages.Length; i++)
         {
             messages[i] = factory.Create(i % partitionCount).Retain();
         }
 
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
-        var offsets = new long[partitionCount];
+        long[] offsets = new long[partitionCount];
         // Warm every Record path (decode, key partition hash, bitmap) before measuring.
         validator.Record(messages[0].Key, messages[0].Value, messages[0].ExpectedPartition, offsets[messages[0].ExpectedPartition]++);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 1; i < messages.Length; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 1; i < messages.Length; i++)
         {
-            var message = messages[i];
+            RoundTripMessage message = messages[i];
             validator.Record(message.Key, message.Value, message.ExpectedPartition, offsets[message.ExpectedPartition]++);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(messages.Length);
         await Assert.That(snapshot.IsSuccess).IsTrue();
@@ -186,20 +186,20 @@ public class RoundTripMessageCodecTests
         const int total = 100;
         var factory = new RoundTripMessageFactory("bitmap-run", partitionCount: 1, payloadSize: 128);
         var messages = new RoundTripMessage[total];
-        for (var i = 0; i < total; i++)
+        for (int i = 0; i < total; i++)
         {
             messages[i] = factory.Create(partition: 0).Retain();
         }
 
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
-        for (var i = 0; i < total; i++)
+        for (int i = 0; i < total; i++)
         {
             validator.Record(messages[i].Key, messages[i].Value, actualPartition: 0, actualOffset: i);
         }
 
         validator.Record(messages[70].Key, messages[70].Value, actualPartition: 0, actualOffset: total);
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
         await Assert.That(snapshot.DuplicateMessages).IsEqualTo(1);
         await Assert.That(snapshot.MissingMessages).IsEqualTo(0);
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(total + 1);
@@ -209,12 +209,12 @@ public class RoundTripMessageCodecTests
     public async Task TryDecode_WhenPayloadOrKeyChanges_RejectsMessage()
     {
         var factory = new RoundTripMessageFactory("test-run", partitionCount: 3, payloadSize: 128);
-        var message = factory.Create(partition: 2);
-        var corruptedValue = message.Value.ToArray();
+        RoundTripMessage message = factory.Create(partition: 2);
+        byte[] corruptedValue = message.Value.ToArray();
         corruptedValue[RoundTripMessageCodec.HeaderSize] ^= 0x5a;
 
-        var valueDecoded = RoundTripMessageCodec.TryDecode(message.Key, corruptedValue, out _);
-        var keyDecoded = RoundTripMessageCodec.TryDecode($"{message.Key}-changed", message.Value, out _);
+        bool valueDecoded = RoundTripMessageCodec.TryDecode(message.Key, corruptedValue, out _);
+        bool keyDecoded = RoundTripMessageCodec.TryDecode($"{message.Key}-changed", message.Value, out _);
 
         await Assert.That(valueDecoded).IsFalse();
         await Assert.That(keyDecoded).IsFalse();
@@ -224,10 +224,10 @@ public class RoundTripMessageCodecTests
     public async Task Validator_ReportsGapsDuplicatesReorderingAndMispartitioning()
     {
         var factory = new RoundTripMessageFactory("validator-run", partitionCount: 2, payloadSize: 128);
-        var sequenceZero = factory.Create(partition: 0).Retain();
-        var sequenceOne = factory.Create(partition: 0).Retain();
+        RoundTripMessage sequenceZero = factory.Create(partition: 0).Retain();
+        RoundTripMessage sequenceOne = factory.Create(partition: 0).Retain();
         _ = factory.Create(partition: 0);
-        var sequenceThree = factory.Create(partition: 0).Retain();
+        RoundTripMessage sequenceThree = factory.Create(partition: 0).Retain();
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
 
         validator.Record(sequenceOne.Key, sequenceOne.Value, actualPartition: 0, actualOffset: 0);
@@ -235,7 +235,7 @@ public class RoundTripMessageCodecTests
         validator.Record(sequenceOne.Key, sequenceOne.Value, actualPartition: 0, actualOffset: 2);
         validator.Record(sequenceThree.Key, sequenceThree.Value, actualPartition: 1, actualOffset: 0);
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
 
         await Assert.That(snapshot.ExpectedMessages).IsEqualTo(4);
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(4);
@@ -250,13 +250,13 @@ public class RoundTripMessageCodecTests
     public async Task Validator_AcceptsEverySequenceExactlyOnceInOffsetOrder()
     {
         var factory = new RoundTripMessageFactory("complete-run", partitionCount: 3, payloadSize: 128);
-        var messages = Enumerable.Range(0, 3)
+        RoundTripMessage[] messages = Enumerable.Range(0, 3)
             .SelectMany(_ => Enumerable.Range(0, 3).Select(partition => factory.Create(partition).Retain()))
             .ToArray();
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
-        var offsets = new long[3];
+        long[] offsets = new long[3];
 
-        foreach (var message in messages)
+        foreach (RoundTripMessage message in messages)
         {
             validator.Record(
                 message.Key,
@@ -265,7 +265,7 @@ public class RoundTripMessageCodecTests
                 offsets[message.ExpectedPartition]++);
         }
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
 
         await Assert.That(snapshot.ExpectedMessages).IsEqualTo(9);
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(9);
@@ -277,14 +277,14 @@ public class RoundTripMessageCodecTests
     public async Task Validator_WhenOrdinalDoesNotMatchPartitionSequence_ReportsCorruption()
     {
         var factory = new RoundTripMessageFactory("ordinal-run", partitionCount: 2, payloadSize: 128);
-        var message = factory.Create(partition: 0);
-        var payload = new byte[128];
+        RoundTripMessage message = factory.Create(partition: 0);
+        byte[] payload = new byte[128];
         RoundTripMessageCodec.EncodeInto(payload, message.Key, partition: 0, sequence: 0, ordinal: 9);
         var validator = new RoundTripValidator(factory.ExpectedPerPartition);
 
         validator.Record(message.Key, payload, actualPartition: 0, actualOffset: 0);
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
         await Assert.That(snapshot.CorruptMessages).IsEqualTo(1);
         await Assert.That(snapshot.MissingMessages).IsEqualTo(1);
         await Assert.That(snapshot.IsSuccess).IsFalse();
@@ -299,7 +299,7 @@ public class RoundTripMessageCodecTests
 
         validator.RecordUnexpected();
 
-        var snapshot = validator.CreateSnapshot(timedOut: false);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut: false);
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(1);
         await Assert.That(snapshot.UnexpectedMessages).IsEqualTo(1);
         await Assert.That(snapshot.MissingMessages).IsEqualTo(1);
@@ -327,7 +327,7 @@ public class RoundTripMessageCodecTests
     {
         var throughput = new ThroughputTracker();
 
-        var timedOut = RoundTripScenarioHelpers.TryRecordProduceTimeout(
+        bool timedOut = RoundTripScenarioHelpers.TryRecordProduceTimeout(
             true,
             throughput,
             client: "Dekaf",
@@ -345,7 +345,7 @@ public class RoundTripMessageCodecTests
     {
         var throughput = new ThroughputTracker();
 
-        var timedOut = RoundTripScenarioHelpers.TryRecordProduceTimeout(
+        bool timedOut = RoundTripScenarioHelpers.TryRecordProduceTimeout(
             false,
             throughput,
             client: "Dekaf",
@@ -378,13 +378,13 @@ public class RoundTripMessageCodecTests
     {
         var throughput = new ThroughputTracker();
 
-        var offsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
+        long[]? offsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
             _ => Task.FromException<long[]>(new InvalidOperationException("query failed")),
             throughput,
             TimeSpan.FromSeconds(1),
             CancellationToken.None);
 
-        var error = throughput.GetSnapshot().ErrorSamples.Single();
+        ThroughputErrorSample error = throughput.GetSnapshot().ErrorSamples.Single();
         await Assert.That(offsets).IsNull();
         await Assert.That(throughput.ErrorCount).IsEqualTo(1);
         await Assert.That(error.Operation).IsEqualTo("Round-trip end offset query");
@@ -397,14 +397,14 @@ public class RoundTripMessageCodecTests
         var throughput = new ThroughputTracker();
         var neverCompletes = new TaskCompletionSource<long[]>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var offsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
+        long[]? offsets = await RoundTripScenarioHelpers.TryQueryEndOffsetsAsync(
                 _ => neverCompletes.Task,
                 throughput,
                 TimeSpan.Zero,
                 CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(2));
 
-        var error = throughput.GetSnapshot().ErrorSamples.Single();
+        ThroughputErrorSample error = throughput.GetSnapshot().ErrorSamples.Single();
         await Assert.That(offsets).IsNull();
         await Assert.That(throughput.ErrorCount).IsEqualTo(1);
         await Assert.That(error.ExceptionType).IsEqualTo(typeof(TimeoutException).FullName);
@@ -439,7 +439,7 @@ public class RoundTripMessageCodecTests
         var throughput = new ThroughputTracker();
         throughput.Start();
 
-        var runTask = RunFailingOperationAsync(throughput);
+        Task runTask = RunFailingOperationAsync(throughput);
 
         await Assert.That(async () => await runTask.WaitAsync(TimeSpan.FromSeconds(2)))
             .Throws<InvalidOperationException>()
@@ -447,7 +447,7 @@ public class RoundTripMessageCodecTests
 
         static async Task RunFailingOperationAsync(ThroughputTracker throughput)
         {
-            await using var sampler = StressTestHelpers.StartSampler(throughput, CancellationToken.None);
+            await using StressTestHelpers.ThroughputSampler sampler = StressTestHelpers.StartSampler(throughput, CancellationToken.None);
             await Task.Yield();
             throw new InvalidOperationException("operation failed");
         }
@@ -463,8 +463,8 @@ public class RoundTripMessageCodecTests
     public async Task DekafDeliveryMetricFailure_CountsAsRoundTripDeliveryError()
     {
         var throughput = new ThroughputTracker();
-        var topic = $"delivery-errors-{Guid.NewGuid():N}";
-        using var listener = ProducerRoundTripStressTest.CreateDeliveryErrorListener(throughput, topic);
+        string topic = $"delivery-errors-{Guid.NewGuid():N}";
+        using DekafDeliveryErrorListener listener = ProducerRoundTripStressTest.CreateDeliveryErrorListener(throughput, topic);
 
         DekafMetrics.ProduceErrors.Add(1, new TagList
         {
@@ -482,7 +482,7 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task DekafConsumeFailure_IsRecordedWithoutAbortingTheResult()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, byte[]>>();
+        IKafkaConsumer<string, byte[]> consumer = Substitute.For<IKafkaConsumer<string, byte[]>>();
         consumer.Partitions.Returns(Substitute.For<IConsumerPartitions>());
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(ThrowConsumeFailure());
@@ -498,7 +498,7 @@ public class RoundTripMessageCodecTests
             ProgressWatchdog = null!
         };
 
-        var timedOut = await ProducerRoundTripStressTest.ConsumeAndValidateAsync(
+        bool timedOut = await ProducerRoundTripStressTest.ConsumeAndValidateAsync(
             consumer,
             options,
             startOffsets: [0],
@@ -507,7 +507,7 @@ public class RoundTripMessageCodecTests
             throughput,
             CancellationToken.None);
 
-        var error = throughput.GetSnapshot().ErrorSamples.Single();
+        ThroughputErrorSample error = throughput.GetSnapshot().ErrorSamples.Single();
         await Assert.That(timedOut).IsFalse();
         await Assert.That(throughput.ErrorCount).IsEqualTo(1);
         await Assert.That(error.Operation).IsEqualTo("Round-trip consume");
@@ -518,8 +518,8 @@ public class RoundTripMessageCodecTests
     public async Task DekafConsume_UntrackedPartition_RecordsUnexpectedWithoutDecoding()
     {
         var factory = new RoundTripMessageFactory("untracked-partition", partitionCount: 1, payloadSize: 128);
-        var message = factory.Create(partition: 0);
-        var consumer = Substitute.For<IKafkaConsumer<string, byte[]>>();
+        RoundTripMessage message = factory.Create(partition: 0);
+        IKafkaConsumer<string, byte[]> consumer = Substitute.For<IKafkaConsumer<string, byte[]>>();
         consumer.Partitions.Returns(Substitute.For<IConsumerPartitions>());
         consumer.ConsumeAsync(Arg.Any<CancellationToken>())
             .Returns(CreateConsumeResults(
@@ -536,7 +536,7 @@ public class RoundTripMessageCodecTests
             ProgressWatchdog = null!
         };
 
-        var timedOut = await ProducerRoundTripStressTest.ConsumeAndValidateAsync(
+        bool timedOut = await ProducerRoundTripStressTest.ConsumeAndValidateAsync(
             consumer,
             options,
             startOffsets: [0],
@@ -545,7 +545,7 @@ public class RoundTripMessageCodecTests
             new ThroughputTracker(),
             CancellationToken.None);
 
-        var snapshot = validator.CreateSnapshot(timedOut);
+        RoundTripValidationSnapshot snapshot = validator.CreateSnapshot(timedOut);
         await Assert.That(timedOut).IsFalse();
         await Assert.That(snapshot.ConsumedMessages).IsEqualTo(2);
         await Assert.That(snapshot.UnexpectedMessages).IsEqualTo(1);
@@ -563,7 +563,7 @@ public class RoundTripMessageCodecTests
     private static async IAsyncEnumerable<ConsumeResult<string, byte[]>> CreateConsumeResults(
         params ConsumeResult<string, byte[]>[] records)
     {
-        foreach (var record in records)
+        foreach (ConsumeResult<string, byte[]> record in records)
         {
             yield return record;
             await Task.Yield();
@@ -603,18 +603,18 @@ public class RoundTripMessageCodecTests
             EnableProducerDeliveryDiagnostics = true,
             ProgressWatchdog = null!
         };
-        var builder = Kafka.CreateProducer<string, byte[]>()
+        ProducerBuilder<string, byte[]> builder = Kafka.CreateProducer<string, byte[]>()
             .WithBootstrapServers(options.BootstrapServers);
         StressTestHelpers.ConfigureProducerDeliveryDiagnostics(builder, options);
 
-        await using var producer = builder.Build();
-        var snapshot = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+        await using Dekaf.Producer.IKafkaProducer<string, byte[]> producer = builder.Build();
+        Dekaf.Producer.ProducerDeliveryDiagnosticsSnapshot? snapshot = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
 
         await Assert.That(snapshot).IsNotNull();
         await Assert.That(snapshot!.DiagnosticsEnabled).IsTrue();
 
         using var gcStats = new GcStats();
-        var result = RoundTripScenarioHelpers.CreateResult(
+        StressTestResult result = RoundTripScenarioHelpers.CreateResult(
             "producer-roundtrip-steady",
             "Dekaf",
             options,
@@ -650,14 +650,14 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task RoundTripPhaseSnapshot_SerializesPhaseCountsDurationsAndRates()
     {
-        var phases = RoundTripScenarioHelpers.CreatePhaseSnapshot(
+        RoundTripPhaseSnapshot phases = RoundTripScenarioHelpers.CreatePhaseSnapshot(
             producedMessages: 250_000,
             produceElapsed: TimeSpan.FromSeconds(2),
             consumedMessages: 250_000,
             consumeElapsed: TimeSpan.FromSeconds(0.25));
 
-        var result = CreateRoundTripResult(phases);
-        var json = result.ToJson();
+        StressTestResult result = CreateRoundTripResult(phases);
+        string json = result.ToJson();
         var restored = StressTestResult.FromJson(json);
 
         await Assert.That(json).Contains("\"roundTripPhases\"");
@@ -672,7 +672,7 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task RoundTripPhaseSnapshot_ZeroDurationReportsZeroRate()
     {
-        var phases = RoundTripScenarioHelpers.CreatePhaseSnapshot(
+        RoundTripPhaseSnapshot phases = RoundTripScenarioHelpers.CreatePhaseSnapshot(
             producedMessages: 1,
             produceElapsed: TimeSpan.Zero,
             consumedMessages: 1,
@@ -685,15 +685,15 @@ public class RoundTripMessageCodecTests
     [Test]
     public async Task RoundTripReport_ShowsProduceAndConsumePhaseRates()
     {
-        var resultWithoutValidation = CreateRoundTripResult(RoundTripScenarioHelpers.CreatePhaseSnapshot(
+        StressTestResult resultWithoutValidation = CreateRoundTripResult(RoundTripScenarioHelpers.CreatePhaseSnapshot(
             producedMessages: 250_000,
             produceElapsed: TimeSpan.FromSeconds(2),
             consumedMessages: 250_000,
             consumeElapsed: TimeSpan.FromSeconds(0.25)));
-        var result = WithValidation(resultWithoutValidation);
-        var now = DateTime.UtcNow;
+        StressTestResult result = WithValidation(resultWithoutValidation);
+        DateTime now = DateTime.UtcNow;
 
-        var markdown = MarkdownReporter.Generate(new StressTestResults
+        string markdown = MarkdownReporter.Generate(new StressTestResults
         {
             RunStartedAtUtc = now,
             RunCompletedAtUtc = now.AddSeconds(2.25),
@@ -740,7 +740,7 @@ public class RoundTripMessageCodecTests
     {
         // Round-trip results sample only their producer phase while the headline rate
         // includes validation, so the partial-window median must not be exposed.
-        var result = CreateRoundTripResult(RoundTripScenarioHelpers.CreatePhaseSnapshot(
+        StressTestResult result = CreateRoundTripResult(RoundTripScenarioHelpers.CreatePhaseSnapshot(
             producedMessages: 1_000,
             produceElapsed: TimeSpan.FromSeconds(10),
             consumedMessages: 1_000,
@@ -751,7 +751,7 @@ public class RoundTripMessageCodecTests
 
     private static StressTestResult CreateRoundTripResult(RoundTripPhaseSnapshot phases)
     {
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         return new StressTestResult
         {
             Scenario = "producer-roundtrip-steady",

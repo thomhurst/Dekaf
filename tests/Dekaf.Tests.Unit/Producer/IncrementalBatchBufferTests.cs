@@ -14,8 +14,8 @@ public class IncrementalBatchBufferTests
         const int liveBatchCount = 256;
         const int batchSize = 1024 * 1024;
 
-        var poolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(liveBatchCount, batchSize);
-        var partialChunkPoolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(
+        int poolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(liveBatchCount, batchSize);
+        int partialChunkPoolSize = IncrementalBatchBuffer.ComputeChunkPoolSize(
             liveBatchCount,
             IncrementalBatchBuffer.MaximumChunkSize + 1);
 
@@ -36,7 +36,7 @@ public class IncrementalBatchBufferTests
         await Assert.That(incremental.RetainedBatchBufferCapacity).IsEqualTo(0);
         await Assert.That(full.RetainedBatchBufferCapacity).IsGreaterThanOrEqualTo(1024 * 1024);
 
-        var result = Append(incremental, timestamp: 1, new byte[32]);
+        RecordAppendResult result = Append(incremental, timestamp: 1, new byte[32]);
 
         await Assert.That(result.Success).IsTrue();
         await Assert.That(incremental.RetainedBatchBufferCapacity)
@@ -51,16 +51,16 @@ public class IncrementalBatchBufferTests
     [Arguments(CompressionType.Gzip)]
     public async Task IncrementalStrategy_ProducesByteEquivalentBatch(CompressionType compression)
     {
-        var full = CreateCompletedBatch(BufferMemoryAllocationStrategy.Full);
-        var incremental = CreateCompletedBatch(BufferMemoryAllocationStrategy.Incremental);
+        ReadyBatch full = CreateCompletedBatch(BufferMemoryAllocationStrategy.Full);
+        ReadyBatch incremental = CreateCompletedBatch(BufferMemoryAllocationStrategy.Incremental);
 
         try
         {
             full.RecordBatch.PreCompress(compression, null);
             incremental.RecordBatch.PreCompress(compression, null);
 
-            var fullBytes = Write(full.RecordBatch, compression);
-            var incrementalBytes = Write(incremental.RecordBatch, compression);
+            byte[] fullBytes = Write(full.RecordBatch, compression);
+            byte[] incrementalBytes = Write(incremental.RecordBatch, compression);
 
             if (compression == CompressionType.None)
             {
@@ -68,10 +68,10 @@ public class IncrementalBatchBufferTests
             }
             else
             {
-                using var parsedFull = Read(fullBytes);
-                using var parsedIncremental = Read(incrementalBytes);
+                using RecordBatch parsedFull = Read(fullBytes);
+                using RecordBatch parsedIncremental = Read(incrementalBytes);
                 await Assert.That(parsedIncremental.Records.Count).IsEqualTo(parsedFull.Records.Count);
-                for (var i = 0; i < parsedFull.Records.Count; i++)
+                for (int i = 0; i < parsedFull.Records.Count; i++)
                 {
                     await Assert.That(parsedIncremental.Records[i].Value.ToArray())
                         .IsEquivalentTo(parsedFull.Records[i].Value.ToArray());
@@ -91,7 +91,7 @@ public class IncrementalBatchBufferTests
         var buffer = IncrementalBatchBuffer.Rent(1024 * 1024);
         try
         {
-            buffer.Allocate(200, out var first, out var firstOffset, out var logicalOffset);
+            buffer.Allocate(200, out byte[] first, out int firstOffset, out int logicalOffset);
             first.AsSpan(firstOffset, 200).Fill(0x2a);
 
             await Assert.That(buffer.Length).IsEqualTo(200);
@@ -108,14 +108,14 @@ public class IncrementalBatchBufferTests
     [Test]
     public async Task IncrementalStrategy_FirstOversizedRecordUsesDedicatedChunk()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             BufferMemoryAllocationStrategy.Incremental,
             batchSize: 1024,
             maxRequestSize: 64 * 1024);
         var batch = new PartitionBatch(new TopicPartition("topic", 0), options);
-        var value = new byte[8 * 1024];
+        byte[] value = new byte[8 * 1024];
 
-        var result = Append(batch, timestamp: 1, value);
+        RecordAppendResult result = Append(batch, timestamp: 1, value);
 
         await Assert.That(result.Success).IsTrue();
         await Assert.That(batch.RetainedBatchBufferCapacity).IsGreaterThanOrEqualTo(value.Length);
@@ -141,11 +141,11 @@ public class IncrementalBatchBufferTests
     private static ReadyBatch CreateCompletedBatch(BufferMemoryAllocationStrategy strategy)
     {
         var batch = new PartitionBatch(new TopicPartition("topic", 3), CreateOptions(strategy));
-        for (var i = 0; i < 40; i++)
+        for (int i = 0; i < 40; i++)
         {
-            var value = new byte[997 + i];
+            byte[] value = new byte[997 + i];
             value.AsSpan().Fill((byte)i);
-            var result = Append(batch, 1_700_000_000_000 + i, value);
+            RecordAppendResult result = Append(batch, 1_700_000_000_000 + i, value);
             if (!result.Success)
             {
                 throw new InvalidOperationException($"Record {i} did not fit.");

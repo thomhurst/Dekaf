@@ -37,7 +37,7 @@ public sealed class KafkaShareConsumerServiceTests
     [Arguments(PollFailureKind.UnclassifiedTimeout, true)]
     public async Task PollFailure_RestartsDisposedIteratorAndProcessesRecords(PollFailureKind kind, bool afterRecord)
     {
-        var error = kind switch
+        KafkaException error = kind switch
         {
             PollFailureKind.JoinTimeout => new KafkaTimeoutException("join timed out") { TimeoutKind = TimeoutKind.Rebalance },
             PollFailureKind.Retriable => new KafkaException(ErrorCode.CoordinatorLoadInProgress, "coordinator loading"),
@@ -198,7 +198,7 @@ public sealed class KafkaShareConsumerServiceTests
             ReportCommitFailure = true,
             ThrowCommitFailure = true
         };
-        var processed = 0;
+        int processed = 0;
         await using var service = new TestService(consumer, (_, _) =>
         {
             processed++;
@@ -282,7 +282,7 @@ public sealed class KafkaShareConsumerServiceTests
     public async Task Success_AcceptsCommitsClosesAndDisposes()
     {
         var consumer = new TestConsumer(Record(0), Record(1));
-        var calls = 0;
+        int calls = 0;
         await using (var service = new TestService(consumer, (_, _) =>
         {
             calls++;
@@ -349,9 +349,9 @@ public sealed class KafkaShareConsumerServiceTests
     public async Task RetryPolicy_RetriesSameRecordBeforeAcceptance()
     {
         var consumer = new TestConsumer(Record(0));
-        var retry = Substitute.For<IRetryPolicy>();
+        IRetryPolicy retry = Substitute.For<IRetryPolicy>();
         retry.GetNextDelay(1, Arg.Any<Exception>()).Returns(TimeSpan.Zero);
-        var calls = 0;
+        int calls = 0;
         await using var service = new TestService(consumer, (_, _) => ++calls == 1
             ? ValueTask.FromException(new InvalidOperationException()) : ValueTask.CompletedTask, retryPolicy: retry);
         await RunAsync(service);
@@ -371,7 +371,7 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task UnknownAcknowledgementConfiguration_IsRejected()
     {
-        var consumer = Substitute.For<IKafkaShareConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> consumer = Substitute.For<IKafkaShareConsumer<string, string>>();
         await using var service = new TestService(consumer);
         await Assert.That(async () => await RunAsync(service)).Throws<InvalidOperationException>();
         await consumer.DidNotReceive().InitializeAsync(Arg.Any<CancellationToken>());
@@ -391,8 +391,8 @@ public sealed class KafkaShareConsumerServiceTests
     {
         var consumer = new TestConsumer(Record(0)) { RawValue = null };
         var delivered = new TaskCompletionSource<RecordMetadata>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var routing = Signal();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        TaskCompletionSource routing = Signal();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         ProducerMessage<byte[]?, byte[]?>? sent = null;
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -420,7 +420,7 @@ public sealed class KafkaShareConsumerServiceTests
     {
         var consumer = new TestConsumer(Record(0));
         var routingError = new InvalidOperationException("broker failure");
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<RecordMetadata>(routingError));
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException("process failure"),
@@ -438,10 +438,10 @@ public sealed class KafkaShareConsumerServiceTests
     [Arguments("spoofed")]
     public async Task RetryTopic_RoutesThenExhaustionFallsBackToDeadLetter(string claimedSource)
     {
-        var headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.FailureCountKey, "1")
+        Dekaf.Serialization.Headers headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.FailureCountKey, "1")
             .Add(RetryTopicHeaders.SourceTopicKey, claimedSource);
         var consumer = new TestConsumer(Record(0), Record(1, "orders-retry-1s", headers));
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         var topics = new List<string>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -464,8 +464,8 @@ public sealed class KafkaShareConsumerServiceTests
     [Arguments("4102444800000", true)]
     public async Task SourceRetryHeaders_DoNotDelayProcessing(string dueTimestamp, bool explicitRetryNamedSource)
     {
-        var headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.DueTimestampMsKey, dueTimestamp);
-        var processed = Signal();
+        Dekaf.Serialization.Headers headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.DueTimestampMsKey, dueTimestamp);
+        TaskCompletionSource processed = Signal();
         var consumer = new TestConsumer(Record(0, explicitRetryNamedSource ? "orders-retry-1s" : "orders", headers));
         await using var service = new TestService(consumer, (_, _) =>
         {
@@ -491,7 +491,7 @@ public sealed class KafkaShareConsumerServiceTests
     [Arguments(true)]
     public async Task SourceRetryHeaders_CannotRedirectRoutingOrSkipRetries(bool retryTopicsEnabled)
     {
-        var headers = new Dekaf.Serialization.Headers()
+        Dekaf.Serialization.Headers headers = new Dekaf.Serialization.Headers()
             .Add(RetryTopicHeaders.SourceTopicKey, "spoofed")
             .Add(RetryTopicHeaders.SourcePartitionKey, "99")
             .Add(RetryTopicHeaders.SourceOffsetKey, "999")
@@ -499,7 +499,7 @@ public sealed class KafkaShareConsumerServiceTests
             .Add(RetryTopicHeaders.DelayMsKey, "999999")
             .Add("application", "preserved");
         var consumer = new TestConsumer(Record(7, headers: headers));
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         ProducerMessage<byte[]?, byte[]?>? sent = null;
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -517,11 +517,11 @@ public sealed class KafkaShareConsumerServiceTests
         await RunAsync(service);
 
         await Assert.That(sent!.Topic).IsEqualTo(retryTopicsEnabled ? "orders-retry-1s" : "orders.DLQ");
-        var sourceKey = retryTopicsEnabled ? RetryTopicHeaders.SourceTopicKey : DeadLetterHeaders.SourceTopicKey;
-        var partitionKey = retryTopicsEnabled ? RetryTopicHeaders.SourcePartitionKey : DeadLetterHeaders.SourcePartitionKey;
-        var offsetKey = retryTopicsEnabled ? RetryTopicHeaders.SourceOffsetKey : DeadLetterHeaders.SourceOffsetKey;
-        var countKey = retryTopicsEnabled ? RetryTopicHeaders.FailureCountKey : DeadLetterHeaders.FailureCountKey;
-        var sentHeaders = sent.Headers!;
+        string sourceKey = retryTopicsEnabled ? RetryTopicHeaders.SourceTopicKey : DeadLetterHeaders.SourceTopicKey;
+        string partitionKey = retryTopicsEnabled ? RetryTopicHeaders.SourcePartitionKey : DeadLetterHeaders.SourcePartitionKey;
+        string offsetKey = retryTopicsEnabled ? RetryTopicHeaders.SourceOffsetKey : DeadLetterHeaders.SourceOffsetKey;
+        string countKey = retryTopicsEnabled ? RetryTopicHeaders.FailureCountKey : DeadLetterHeaders.FailureCountKey;
+        Dekaf.Serialization.Headers sentHeaders = sent.Headers!;
         await Assert.That(sentHeaders.First(h => h.Key == sourceKey).GetValueAsString()).IsEqualTo("orders");
         await Assert.That(sentHeaders.First(h => h.Key == partitionKey).GetValueAsString()).IsEqualTo("0");
         await Assert.That(sentHeaders.First(h => h.Key == offsetKey).GetValueAsString()).IsEqualTo("7");
@@ -533,7 +533,7 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task CancellationDuringProcessing_ReleasesWithoutAccepting()
     {
-        var entered = Signal();
+        TaskCompletionSource entered = Signal();
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, async (_, token) =>
         {
@@ -550,9 +550,9 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task CancellationDuringRouting_ReleasesWithoutAccepting()
     {
-        var entered = Signal();
+        TaskCompletionSource entered = Signal();
         var consumer = new TestConsumer(Record(0));
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<RecordMetadata>(WaitForRoutingCancellationAsync(call.ArgAt<CancellationToken>(1))));
 
@@ -575,8 +575,8 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task Drain_FinishesCurrentRecordWithoutPollingAnother()
     {
-        var entered = Signal();
-        var finish = Signal();
+        TaskCompletionSource entered = Signal();
+        TaskCompletionSource finish = Signal();
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, async (_, token) =>
         {
@@ -585,7 +585,7 @@ public sealed class KafkaShareConsumerServiceTests
         });
         await service.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var stop = service.StopAsync(default);
+        Task stop = service.StopAsync(default);
         await Assert.That(stop.IsCompleted).IsFalse();
         finish.SetResult();
         await stop.WaitAsync(TimeSpan.FromSeconds(10));
@@ -615,7 +615,7 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task Shutdown_RequestBudgetRemainsActiveUntilCallerDeadline()
     {
-        var entered = Signal();
+        TaskCompletionSource entered = Signal();
         var consumer = new TestConsumer(Record(0));
         await using var service = new TestService(consumer, async (_, token) =>
         {
@@ -625,7 +625,7 @@ public sealed class KafkaShareConsumerServiceTests
         using var shutdown = new CancellationTokenSource();
         await service.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var stop = service.StopAsync(shutdown.Token);
+        Task stop = service.StopAsync(shutdown.Token);
         try
         {
             await Assert.That(consumer.RequestCancellationToken.CanBeCanceled).IsTrue();
@@ -645,8 +645,8 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task Shutdown_UnconfirmedAcknowledgementCancellationRemainsFailure()
     {
-        var entered = Signal();
-        var finish = Signal();
+        TaskCompletionSource entered = Signal();
+        TaskCompletionSource finish = Signal();
         var consumer = new TestConsumer(Record(0));
         await using var service = new TestService(consumer, async (_, token) =>
         {
@@ -655,7 +655,7 @@ public sealed class KafkaShareConsumerServiceTests
         });
         await service.StartAsync(default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var stop = service.StopAsync(default);
+        Task stop = service.StopAsync(default);
         consumer.ReportAcknowledgementFailure(new OperationCanceledException("Acknowledgement response unavailable."));
         finish.TrySetResult();
         await stop.WaitAsync(TimeSpan.FromSeconds(10));
@@ -666,14 +666,14 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task ShutdownBudget_CancelsCurrentWorkAndDoesNotRaceDisposal()
     {
-        var entered = Signal();
-        var cancelled = Signal();
-        var finish = Signal();
+        TaskCompletionSource entered = Signal();
+        TaskCompletionSource cancelled = Signal();
+        TaskCompletionSource finish = Signal();
         var consumer = new TestConsumer(Record(0), Record(1));
         await using var service = new TestService(consumer, async (_, token) =>
         {
             entered.SetResult();
-            using var registration = token.Register(() => cancelled.TrySetResult());
+            using CancellationTokenRegistration registration = token.Register(() => cancelled.TrySetResult());
             await finish.Task;
             token.ThrowIfCancellationRequested();
         }, options: new KafkaShareConsumerServiceOptions { ShutdownTimeout = TimeSpan.FromMilliseconds(50) });
@@ -681,7 +681,7 @@ public sealed class KafkaShareConsumerServiceTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var disposal = service.DisposeAsync().AsTask();
+        Task disposal = service.DisposeAsync().AsTask();
         await Assert.That(disposal.IsCompleted).IsFalse();
         await Assert.That(consumer.Events.Contains("dispose")).IsFalse();
         finish.SetResult();
@@ -739,8 +739,8 @@ public sealed class KafkaShareConsumerServiceTests
         var consumer = new TestConsumer { DisposalGate = Signal() };
         var service = new TestService(consumer);
         await RunAsync(service);
-        var first = service.DisposeAsync().AsTask();
-        var second = service.DisposeAsync().AsTask();
+        Task first = service.DisposeAsync().AsTask();
+        Task second = service.DisposeAsync().AsTask();
         await Assert.That(first.IsCompleted).IsFalse();
         await Assert.That(second.IsCompleted).IsFalse();
         consumer.DisposalGate.SetResult();
@@ -756,7 +756,7 @@ public sealed class KafkaShareConsumerServiceTests
             AcquisitionTimestamp = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency * 2,
             AcquisitionLockTimeoutMs = 100
         };
-        var processed = false;
+        bool processed = false;
         await using var service = new TestService(consumer, (_, _) =>
         {
             processed = true;
@@ -802,10 +802,10 @@ public sealed class KafkaShareConsumerServiceTests
             AcquisitionLockTimeoutMs = 100,
             CommitFailure = stale
         };
-        var retry = Substitute.For<IRetryPolicy>();
+        IRetryPolicy retry = Substitute.For<IRetryPolicy>();
         retry.GetNextDelay(Arg.Any<int>(), Arg.Any<Exception>()).Returns(TimeSpan.Zero);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
-        var calls = 0;
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        int calls = 0;
         await using var service = new TestService(consumer, async (record, token) =>
         {
             if (record.Offset != 0)
@@ -834,10 +834,10 @@ public sealed class KafkaShareConsumerServiceTests
     {
         var stale = new KafkaException(ErrorCode.InvalidRecordState, "acquisition expired");
         var consumer = new TestConsumer(Record(0), Record(1)) { CommitFailure = stale, CommitFailurePartitions = [0] };
-        var retry = Substitute.For<IRetryPolicy>();
+        IRetryPolicy retry = Substitute.For<IRetryPolicy>();
         retry.GetNextDelay(Arg.Any<int>(), Arg.Any<Exception>()).Returns(TimeSpan.Zero);
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
-        var calls = 0;
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        int calls = 0;
         await using var service = new TestService(consumer, async (record, token) =>
         {
             if (record.Offset != 0)
@@ -867,7 +867,7 @@ public sealed class KafkaShareConsumerServiceTests
     {
         var stale = new KafkaException(ErrorCode.InvalidRecordState, "acquisition expired");
         var consumer = new TestConsumer(Record(0)) { CommitFailure = stale, CommitFailurePartitions = [0] };
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         var topics = new List<string>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -953,7 +953,7 @@ public sealed class KafkaShareConsumerServiceTests
             ReportCommitFailure = true,
             ThrowCommitFailure = true
         };
-        var processed = false;
+        bool processed = false;
         await using var service = new TestService(consumer, (_, _) =>
         {
             processed = true;
@@ -970,7 +970,7 @@ public sealed class KafkaShareConsumerServiceTests
     public async Task InlineAcknowledgementFailure_StopsBeforeProcessingNewRecords()
     {
         var consumer = new TestConsumer(Record(0)) { InlineFailure = new InvalidOperationException("inline acknowledgement failed") };
-        var processed = false;
+        bool processed = false;
         await using var service = new TestService(consumer, (_, _) =>
         {
             processed = true;
@@ -984,10 +984,10 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task RetryTopicDelay_RenewsAndReleasesOnCancellationWithoutProcessingEarly()
     {
-        var headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.DueTimestampMsKey,
+        Dekaf.Serialization.Headers headers = new Dekaf.Serialization.Headers().Add(RetryTopicHeaders.DueTimestampMsKey,
             DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
         var consumer = new TestConsumer(Record(0, "orders-retry-1s", headers));
-        var processed = false;
+        bool processed = false;
         await using var service = new TestService(consumer, (_, _) =>
         {
             processed = true;
@@ -1007,7 +1007,7 @@ public sealed class KafkaShareConsumerServiceTests
     public async Task RetryDelay_RenewsAndCancelsWithoutAcceptance()
     {
         var consumer = new TestConsumer(Record(0));
-        var policy = Substitute.For<IRetryPolicy>();
+        IRetryPolicy policy = Substitute.For<IRetryPolicy>();
         policy.GetNextDelay(Arg.Any<int>(), Arg.Any<Exception>()).Returns(TimeSpan.FromHours(1));
         await using var service = new TestService(consumer, (_, _) => throw new InvalidOperationException(), retryPolicy: policy,
             options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false, RenewalInterval = TimeSpan.FromMilliseconds(5) });
@@ -1022,7 +1022,7 @@ public sealed class KafkaShareConsumerServiceTests
     public async Task ProducerDisposalFailure_DoesNotSkipConsumerDisposal()
     {
         var consumer = new TestConsumer();
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.DisposeAsync().Returns(ValueTask.FromException(new InvalidOperationException("dispose failed")));
         var service = new TestService(consumer, deadLetterOptions: new DeadLetterOptions()) { Producer = producer };
         await RunAsync(service);
@@ -1066,11 +1066,11 @@ public sealed class KafkaShareConsumerServiceTests
     [Test]
     public async Task ThrowingApplicationCancellationCallback_DoesNotPreventCleanup()
     {
-        var entered = Signal();
+        TaskCompletionSource entered = Signal();
         var consumer = new TestConsumer(Record(0));
         await using var service = new TestService(consumer, async (_, token) =>
         {
-            using var registration = token.Register(static () => throw new InvalidOperationException("callback failed"));
+            using CancellationTokenRegistration registration = token.Register(static () => throw new InvalidOperationException("callback failed"));
             entered.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
         }, options: new KafkaShareConsumerServiceOptions { DrainOnShutdown = false });
@@ -1252,7 +1252,7 @@ public sealed class KafkaShareConsumerServiceTests
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
         {
             Events.Add("initialize");
-            return InitializeFailures.TryDequeue(out var failure) ? ValueTask.FromException(failure) : ValueTask.CompletedTask;
+            return InitializeFailures.TryDequeue(out Exception? failure) ? ValueTask.FromException(failure) : ValueTask.CompletedTask;
         }
         public IKafkaShareConsumer<string, string> Subscribe(params string[] topics)
         {
@@ -1330,12 +1330,12 @@ public sealed class KafkaShareConsumerServiceTests
                 if (CommitFailurePartitions is { } failed)
                 {
                     var results = new List<ShareAcknowledgementCommitResult>();
-                    foreach (var partition in failed)
+                    foreach (int partition in failed)
                     {
                         results.Add(new ShareAcknowledgementCommitResult(new TopicPartition("orders", partition), default, CommitFailure));
                     }
 
-                    foreach (var partition in CommitSuccessPartitions)
+                    foreach (int partition in CommitSuccessPartitions)
                     {
                         results.Add(new ShareAcknowledgementCommitResult(new TopicPartition("orders", partition), default, null));
                     }

@@ -23,14 +23,14 @@ public class ProducerConcurrencyTests
 
         try
         {
-            for (var iter = 0; iter < iterations; iter++)
+            for (int iter = 0; iter < iterations; iter++)
             {
                 var sources = new PooledValueTaskSource<int>[batchSize];
 
                 // All threads rent concurrently — no Barrier needed since [Repeat(25)]
                 // runs 25 instances in parallel, providing sufficient contention without
                 // risking thread pool starvation from 25 × 16 = 400 blocking threads.
-                var rentTasks = Enumerable.Range(0, batchSize).Select(i => Task.Run(() =>
+                Task[] rentTasks = Enumerable.Range(0, batchSize).Select(i => Task.Run(() =>
                 {
                     sources[i] = pool.Rent();
                 })).ToArray();
@@ -38,12 +38,12 @@ public class ProducerConcurrencyTests
                 await Task.WhenAll(rentTasks);
 
                 // Verify all are distinct instances
-                var distinct = sources.Distinct().Count();
+                int distinct = sources.Distinct().Count();
                 await Assert.That(distinct).IsEqualTo(batchSize);
 
                 // Return all to pool (proper lifecycle: we haven't completed them,
                 // so just set and return properly)
-                foreach (var source in sources)
+                foreach (PooledValueTaskSource<int> source in sources)
                 {
                     source.SetResult(0);
                 }
@@ -68,7 +68,7 @@ public class ProducerConcurrencyTests
         {
             var sources = new PooledValueTaskSource<int>[threadCount];
 
-            var tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
+            Task[] tasks = Enumerable.Range(0, threadCount).Select(i => Task.Run(() =>
             {
                 sources[i] = pool.Rent();
             })).ToArray();
@@ -76,11 +76,11 @@ public class ProducerConcurrencyTests
             await Task.WhenAll(tasks);
 
             // All sources should be distinct objects
-            var distinct = sources.Distinct().Count();
+            int distinct = sources.Distinct().Count();
             await Assert.That(distinct).IsEqualTo(threadCount);
 
             // Clean up - complete each source (no pool return needed, they'll be GC'd)
-            foreach (var source in sources)
+            foreach (PooledValueTaskSource<int> source in sources)
             {
                 source.SetResult(0);
             }
@@ -101,11 +101,11 @@ public class ProducerConcurrencyTests
         var tracker = new PartitionInflightTracker();
         var tp = new TopicPartition("test-topic", 0);
 
-        for (var i = 0; i < iterations; i++)
+        for (int i = 0; i < iterations; i++)
         {
             // Simulate send loop: register batches
-            var entry1 = tracker.Register(tp, baseSequence: i * 2, recordCount: 1);
-            var entry2 = tracker.Register(tp, baseSequence: i * 2 + 1, recordCount: 1);
+            InflightEntry entry1 = tracker.Register(tp, baseSequence: i * 2, recordCount: 1);
+            InflightEntry entry2 = tracker.Register(tp, baseSequence: i * 2 + 1, recordCount: 1);
 
             // Simulate response handler completing concurrently
             var t1 = Task.Run(() => tracker.Complete(entry1));
@@ -127,13 +127,13 @@ public class ProducerConcurrencyTests
         const int batchesPerPartition = 50;
         var tracker = new PartitionInflightTracker();
 
-        var tasks = Enumerable.Range(0, partitionCount).Select(p => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, partitionCount).Select(p => Task.Run(() =>
         {
             var tp = new TopicPartition("test-topic", p);
 
-            for (var i = 0; i < batchesPerPartition; i++)
+            for (int i = 0; i < batchesPerPartition; i++)
             {
-                var entry = tracker.Register(tp, baseSequence: i, recordCount: 1);
+                InflightEntry entry = tracker.Register(tp, baseSequence: i, recordCount: 1);
                 tracker.Complete(entry);
             }
         })).ToArray();
@@ -141,7 +141,7 @@ public class ProducerConcurrencyTests
         await Task.WhenAll(tasks);
 
         // All partitions should have empty in-flight lists
-        for (var p = 0; p < partitionCount; p++)
+        for (int p = 0; p < partitionCount; p++)
         {
             var tp = new TopicPartition("test-topic", p);
             await Assert.That(tracker.GetInflightCount(tp)).IsEqualTo(0);
@@ -166,8 +166,8 @@ public class ProducerConcurrencyTests
         };
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var successCount = 0;
-        var failedCount = 0;
+        int successCount = 0;
+        int failedCount = 0;
 
         // Start append workers before enqueuing
         using var workerCts = new CancellationTokenSource();
@@ -178,14 +178,14 @@ public class ProducerConcurrencyTests
 
         try
         {
-            var enqueueTask = Task.Factory.StartNew(
+            Task enqueueTask = Task.Factory.StartNew(
                 () =>
                 {
-                    for (var i = 0; i < messageCount; i++)
+                    for (int i = 0; i < messageCount; i++)
                     {
                         try
                         {
-                            var completion = pool.Rent();
+                            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                             accumulator.EnqueueAppend(
                                 "test-topic",
                                 i % 8,
@@ -216,7 +216,7 @@ public class ProducerConcurrencyTests
                 TaskScheduler.Default);
 
             await firstAppendEnqueued.Task.WaitAsync(cancellationToken);
-            var disposeTask = Task.Factory.StartNew(
+            Task disposeTask = Task.Factory.StartNew(
                 async () =>
                 {
                     disposalRaceGate.Set();
@@ -248,12 +248,12 @@ public class ProducerConcurrencyTests
 
         const int iterations = 200;
 
-        for (var i = 0; i < iterations; i++)
+        for (int i = 0; i < iterations; i++)
         {
             // Use a raw PooledValueTaskSource (not pooled) to avoid pool recycling
             var source = new PooledValueTaskSource<int>();
-            var result0 = 0;
-            var result1 = 0;
+            int result0 = 0;
+            int result1 = 0;
 
             var t1 = Task.Run(() => Volatile.Write(ref result0, source.TrySetResult(1) ? 1 : 0));
             var t2 = Task.Run(() => Volatile.Write(ref result1, source.TrySetResult(2) ? 1 : 0));
@@ -261,7 +261,7 @@ public class ProducerConcurrencyTests
             await Task.WhenAll(t1, t2);
 
             // Exactly one should have succeeded
-            var total = Volatile.Read(ref result0) + Volatile.Read(ref result1);
+            int total = Volatile.Read(ref result0) + Volatile.Read(ref result1);
             await Assert.That(total).IsEqualTo(1);
         }
     }

@@ -21,7 +21,7 @@ internal static class GcSafeSpin
     /// <summary>Spins for <paramref name="iterations"/> processor pause hints.</summary>
     public static void Pause(int iterations = 1)
     {
-        for (var i = 0; i < iterations; i++)
+        for (int i = 0; i < iterations; i++)
         {
             if (X86Base.IsSupported)
             {

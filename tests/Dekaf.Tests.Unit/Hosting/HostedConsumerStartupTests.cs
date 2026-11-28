@@ -23,19 +23,19 @@ public class HostedConsumerStartupTests
     public async Task AddConsumerService_TransientInitializationFailure_HostStartsAndServiceRetries()
     {
         var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var consumer = CreateConsumer();
+        IKafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.InitializeAsync(Arg.Any<CancellationToken>()).Returns(
             ValueTask.FromException(new KafkaTimeoutException("Broker unreachable")),
             ValueTask.CompletedTask);
         consumer.When(c => c.Subscribe(Arg.Any<string[]>())).Do(_ => subscribed.TrySetResult());
 
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddDekaf(dekaf => dekaf.AddConsumerService<FastRestartConsumerService, string, string>(c => c
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders")));
         builder.Services.RemoveAll<IKafkaConsumer<string, string>>();
         builder.Services.AddSingleton(consumer);
-        using var host = builder.Build();
+        using IHost host = builder.Build();
 
         await host.StartAsync();
         await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -53,11 +53,11 @@ public class HostedConsumerStartupTests
             InitializeFailures = new Queue<Exception>([new KafkaTimeoutException("Broker unreachable")])
         };
 
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddDekaf(dekaf => dekaf.AddShareConsumerService<FastRestartShareWorker, string, string>(c => c
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders")));
-        foreach (var descriptor in builder.Services.Where(d => d.IsKeyedService &&
+        foreach (ServiceDescriptor descriptor in builder.Services.Where(d => d.IsKeyedService &&
                      d.ServiceType == typeof(IKafkaShareConsumer<string, string>) &&
                      d.ServiceKey is KafkaShareConsumerServiceKey).ToArray())
         {
@@ -65,10 +65,10 @@ public class HostedConsumerStartupTests
             builder.Services.AddKeyedSingleton<IKafkaShareConsumer<string, string>>(descriptor.ServiceKey, consumer);
         }
 
-        using var host = builder.Build();
+        using IHost host = builder.Build();
 
         await host.StartAsync();
-        var worker = host.Services.GetServices<IHostedService>().OfType<FastRestartShareWorker>().Single();
+        FastRestartShareWorker worker = host.Services.GetServices<IHostedService>().OfType<FastRestartShareWorker>().Single();
         await worker.Processed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await host.StopAsync();
 
@@ -79,17 +79,17 @@ public class HostedConsumerStartupTests
     [Test]
     public async Task AddConsumer_WithoutHostedService_StillInitializesEagerlyAtStartup()
     {
-        var consumer = CreateConsumer();
+        IKafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.InitializeAsync(Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException(new KafkaTimeoutException("Broker unreachable")));
 
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddDekaf(dekaf => dekaf.AddConsumer<string, string>(c => c
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders")));
         builder.Services.RemoveAll<IKafkaConsumer<string, string>>();
         builder.Services.AddSingleton(consumer);
-        using var host = builder.Build();
+        using IHost host = builder.Build();
 
         await Assert.That(async () => await host.StartAsync()).Throws<KafkaTimeoutException>();
         await consumer.Received(1).InitializeAsync(Arg.Any<CancellationToken>());
@@ -97,7 +97,7 @@ public class HostedConsumerStartupTests
 
     private static IKafkaConsumer<string, string> CreateConsumer()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerOffsetStoreTimingConfiguration>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>, IConsumerOffsetStoreTimingConfiguration>();
         var configuration = (IConsumerOffsetStoreTimingConfiguration)consumer;
         configuration.OffsetCommitMode.Returns(OffsetCommitMode.Auto);
         configuration.EnableAutoOffsetStore.Returns(true);

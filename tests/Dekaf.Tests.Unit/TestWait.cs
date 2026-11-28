@@ -7,8 +7,8 @@ internal static class TestWait
         TimeSpan timeout,
         TimeSpan? pollInterval = null)
     {
-        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
-        var delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
+        long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        TimeSpan delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
 
         while (!condition())
         {
@@ -28,8 +28,8 @@ internal static class TestWait
         CancellationToken cancellationToken,
         TimeSpan? pollInterval = null)
     {
-        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
-        var delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
+        long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        TimeSpan delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
 
         while (!condition())
         {
@@ -47,7 +47,7 @@ internal static class TestWait
         CancellationToken cancellationToken,
         TimeSpan? pollInterval = null)
     {
-        var delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
+        TimeSpan delay = pollInterval ?? TimeSpan.FromMilliseconds(10);
 
         while (!condition())
         {

@@ -19,7 +19,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             OnSend = cancellation.Cancel
         };
-        await using var fixture = CreateFixture(connection, acknowledgementCommitCallback: static _ =>
+        await using Fixture fixture = CreateFixture(connection, acknowledgementCommitCallback: static _ =>
         {
         });
         // Assign the leaderless partition too: an acknowledgement outside the assignment is
@@ -32,15 +32,15 @@ public sealed partial class ShareConsumerRenewalTests
         // No leader, so this partition's acknowledgement is unsent and requeued.
         fixture.Consumer.Acknowledge(CreateRecord(topic: "missing-topic", offset: 7), AcknowledgeType.Accept);
 
-        await using var poll = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
         await poll.MoveNextAsync();
 
         await Assert.That(AcknowledgedPartitions(connection.ShareFetchRequest!)).IsEmpty();
         // The excluded partition is not requeued as unsent, so its Renew is dropped.
-        var pending = FlushPendingAcknowledgements(fixture.Consumer);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> pending = FlushPendingAcknowledgements(fixture.Consumer);
         await Assert.That(pending.Keys).IsEquivalentTo(
             [new TopicPartition("topic", 0), new TopicPartition("missing-topic", 0)]);
-        var batch = pending[new TopicPartition("topic", 0)].Single();
+        AcknowledgementBatchData batch = pending[new TopicPartition("topic", 0)].Single();
         await Assert.That(batch.FirstOffset).IsEqualTo(39);
         await Assert.That(batch.LastOffset).IsEqualTo(39);
         await Assert.That(batch.AcknowledgeTypes).IsEquivalentTo(new[] { (byte)AcknowledgeType.Accept });
@@ -50,18 +50,18 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Close_RenewalOnV1Broker_SendsOtherDispositionBeforeClosingSessions()
     {
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 1);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Acknowledge(CreateRecord(partition: 0, offset: 39), AcknowledgeType.Accept);
         fixture.Consumer.Acknowledge(CreateRecord(partition: 0, offset: 40), AcknowledgeType.Renew);
 
         await fixture.Consumer.CloseAsync();
 
-        var request = connection.ShareAcknowledgeRequests.Single();
+        ShareAcknowledgeRequest request = connection.ShareAcknowledgeRequests.Single();
         await Assert.That(request.IsRenewAck).IsFalse();
-        var partition = request.Topics.Single().Partitions.Single();
+        ShareAcknowledgePartition partition = request.Topics.Single().Partitions.Single();
         await Assert.That(partition.PartitionIndex).IsEqualTo(0);
-        var batch = partition.AcknowledgementBatches.Single();
+        ShareAcknowledgeBatch batch = partition.AcknowledgementBatches.Single();
         await Assert.That(batch.FirstOffset).IsEqualTo(39);
         await Assert.That(batch.LastOffset).IsEqualTo(39);
         await Assert.That(batch.AcknowledgeTypes).IsEquivalentTo(new[] { (byte)AcknowledgeType.Accept });
@@ -72,7 +72,7 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task Unsubscribe_RenewalOnV1Broker_ReleasesItInTheClosingRequest()
     {
         var connection = new CapturingConnection(ApiKey.ShareAcknowledge, 1);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Acknowledge(CreateRecord(partition: 0, offset: 39), AcknowledgeType.Accept);
         fixture.Consumer.Acknowledge(CreateRecord(partition: 0, offset: 40), AcknowledgeType.Renew);
@@ -83,11 +83,11 @@ public sealed partial class ShareConsumerRenewalTests
 
         // Closing the session releases the record anyway, so the Renew goes out as Release and
         // the partition's other outcome is not left out of the request that closes the session.
-        var request = connection.ShareAcknowledgeRequests.Single();
+        ShareAcknowledgeRequest request = connection.ShareAcknowledgeRequests.Single();
         await Assert.That(request.IsRenewAck).IsFalse();
-        var partition = request.Topics.Single().Partitions.Single();
+        ShareAcknowledgePartition partition = request.Topics.Single().Partitions.Single();
         await Assert.That(partition.PartitionIndex).IsEqualTo(0);
-        var batch = partition.AcknowledgementBatches.Single();
+        ShareAcknowledgeBatch batch = partition.AcknowledgementBatches.Single();
         await Assert.That(batch.FirstOffset).IsEqualTo(39);
         await Assert.That(batch.LastOffset).IsEqualTo(40);
         await Assert.That(batch.AcknowledgeTypes).IsEquivalentTo(
@@ -101,8 +101,8 @@ public sealed partial class ShareConsumerRenewalTests
         var leaseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var connection = new CapturingConnection(ApiKey.ShareFetch, 1, includeShareAcknowledge: true);
-        var leases = 0;
-        await using var fixture = CreateFixture(connection, leaseHandler: async _ =>
+        int leases = 0;
+        await using Fixture fixture = CreateFixture(connection, leaseHandler: async _ =>
         {
             // Only the poll's request waits; it ignores the poll's cancellation like a pending
             // connect, so it excludes the Renew after the abandon.
@@ -122,8 +122,8 @@ public sealed partial class ShareConsumerRenewalTests
 
         using (var cancellation = new CancellationTokenSource())
         {
-            await using var cancelled = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-            var pending = cancelled.MoveNextAsync().AsTask();
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> cancelled = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+            Task<bool> pending = cancelled.MoveNextAsync().AsTask();
             await leaseEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await cancellation.CancelAsync();
             await Assert.That(async () => await pending.WaitAsync(TimeSpan.FromSeconds(10)))
@@ -133,9 +133,9 @@ public sealed partial class ShareConsumerRenewalTests
         // The abandon requeues and releases every acknowledgement of the detached fetch.
         fixture.Consumer.Unsubscribe();
         releaseLease.TrySetResult();
-        var queue = typeof(KafkaShareConsumer<string, string>)
+        FieldInfo queue = typeof(KafkaShareConsumer<string, string>)
             .GetField("_unsupportedRenewals", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
         while (queue.GetValue(fixture.Consumer) is not System.Collections.ICollection { Count: > 0 })
         {
             if (DateTime.UtcNow > deadline)
@@ -147,7 +147,7 @@ public sealed partial class ShareConsumerRenewalTests
         }
 
         // A later poll or commit drops what the abandoned request excluded instead of requeueing it.
-        var taken = typeof(KafkaShareConsumer<string, string>)
+        object? taken = typeof(KafkaShareConsumer<string, string>)
             .GetMethod("TakeUnsupportedRenewals", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(fixture.Consumer, null);
         await Assert.That(taken).IsNull();

@@ -42,15 +42,15 @@ public sealed class ShareFetchResponseMemoryTests
     [Arguments(true, true)]
     public async Task ManagedFrame_RetainsOnlyPooledMemoryOrActiveReservation(bool pooled, bool reserved)
     {
-        var encoded = Encode([17, 23, 41, 59]);
+        ArrayBufferWriter<byte> encoded = Encode([17, 23, 41, 59]);
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var bytes = pooled ? pool.Pool.Rent(encoded.WrittenCount) : new byte[encoded.WrittenCount];
+        byte[] bytes = pooled ? pool.Pool.Rent(encoded.WrittenCount) : new byte[encoded.WrittenCount];
         encoded.WrittenSpan.CopyTo(bytes);
-        var reservation = reserved ? new Reservation() : null;
-        var parse = typeof(KafkaConnection).GetMethod("ParsePipelinedResponse", BindingFlags.NonPublic | BindingFlags.Static)!
+        Reservation? reservation = reserved ? new Reservation() : null;
+        Func<PooledResponseBuffer, short, bool, IResponseMemoryReservation?, ShareFetchResponse> parse = typeof(KafkaConnection).GetMethod("ParsePipelinedResponse", BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(typeof(ShareFetchRequest), typeof(ShareFetchResponse))
             .CreateDelegate<Func<PooledResponseBuffer, short, bool, IResponseMemoryReservation?, ShareFetchResponse>>();
-        using var response = parse(new PooledResponseBuffer(bytes, encoded.WrittenCount, pooled, pool: pool), 1, false, reservation);
+        using ShareFetchResponse response = parse(new PooledResponseBuffer(bytes, encoded.WrittenCount, pooled, pool: pool), 1, false, reservation);
         await Assert.That(response.PooledMemoryOwner is not null).IsEqualTo(pooled || reserved);
         await Assert.That(response.Responses[0].Partitions[0].RecordBytes.ToArray()).IsEquivalentTo(new byte[] { 17, 23, 41, 59 });
         if (reservation is not null)
@@ -82,13 +82,13 @@ public sealed class ShareFetchResponseMemoryTests
     public async Task NativeRecords_RemainReadableUntilPublicResponseDisposal()
     {
         byte[] records = [17, 23, 41, 59];
-        var encoded = Encode(records);
+        ArrayBufferWriter<byte> encoded = Encode(records);
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         encoded.WrittenSpan.CopyTo(native.GetSpan());
         try
         {
-            using var response = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(
+            using ShareFetchResponse response = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(
                 new PooledResponseBuffer(native, encoded.WrittenCount), 1);
             await Assert.That(response.Responses[0].Partitions[0].RecordBytes.ToArray()).IsEquivalentTo(records);
             await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(0);
@@ -107,14 +107,14 @@ public sealed class ShareFetchResponseMemoryTests
     [Arguments(true)]
     public async Task EmptyNativeResponse_ReleasesFrameImmediately(bool reserved)
     {
-        var encoded = Encode([]);
-        var reservation = reserved ? new Reservation() : null;
+        ArrayBufferWriter<byte> encoded = Encode([]);
+        Reservation? reservation = reserved ? new Reservation() : null;
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         encoded.WrittenSpan.CopyTo(native.GetSpan());
         try
         {
-            using var response = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(
+            using ShareFetchResponse response = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(
                 new PooledResponseBuffer(native, encoded.WrittenCount), 1, reservation: reservation);
 
             await Assert.That(response.Responses[0].Partitions[0].RecordBytes.IsEmpty).IsTrue();
@@ -143,10 +143,10 @@ public sealed class ShareFetchResponseMemoryTests
     [Arguments(true)]
     public async Task MalformedNativeResponse_ReturnsFrameWhenParsingFails(bool reserved)
     {
-        var encoded = Encode([1, 2, 3]);
-        var reservation = reserved ? new Reservation() : null;
+        ArrayBufferWriter<byte> encoded = Encode([1, 2, 3]);
+        Reservation? reservation = reserved ? new Reservation() : null;
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer native = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         encoded.WrittenSpan.CopyTo(native.GetSpan());
         var truncated = new PooledResponseBuffer(native, encoded.WrittenCount - 1);
 
@@ -154,7 +154,7 @@ public sealed class ShareFetchResponseMemoryTests
         {
             await Assert.That(() =>
             {
-                using var unexpected = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(truncated, 1, reservation: reservation);
+                using ShareFetchResponse unexpected = KafkaConnection.ParseFetchResponse<ShareFetchRequest, ShareFetchResponse>(truncated, 1, reservation: reservation);
             }).ThrowsException();
             await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(1);
             if (reservation is not null)

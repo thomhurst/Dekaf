@@ -21,8 +21,8 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task Generate_TransactionalResult_IncludesVerificationCounts()
     {
-        var verification = CreateVerification();
-        var result = CreateResult(verification);
+        TransactionVerificationSnapshot verification = CreateVerification();
+        StressTestResult result = CreateResult(verification);
         var results = new StressTestResults
         {
             RunStartedAtUtc = result.StartedAtUtc,
@@ -32,7 +32,7 @@ public sealed class TransactionalReportingTests
             Results = [result]
         };
 
-        var markdown = MarkdownReporter.Generate(results);
+        string markdown = MarkdownReporter.Generate(results);
 
         await Assert.That(markdown).Contains("Transactional EOS");
         await Assert.That(markdown).Contains("Transaction Verification");
@@ -44,9 +44,9 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task Generate_PairedTransactionalResults_UsesConfluentBaseline()
     {
-        var verification = CreateVerification();
-        var dekaf = CreateResult(verification, client: "Dekaf", elapsedSeconds: 100);
-        var confluent = CreateResult(verification, client: "Confluent", elapsedSeconds: 200);
+        TransactionVerificationSnapshot verification = CreateVerification();
+        StressTestResult dekaf = CreateResult(verification, client: "Dekaf", elapsedSeconds: 100);
+        StressTestResult confluent = CreateResult(verification, client: "Confluent", elapsedSeconds: 200);
         var results = new StressTestResults
         {
             RunStartedAtUtc = dekaf.StartedAtUtc,
@@ -56,7 +56,7 @@ public sealed class TransactionalReportingTests
             Results = [dekaf, confluent]
         };
 
-        var markdown = MarkdownReporter.Generate(results);
+        string markdown = MarkdownReporter.Generate(results);
 
         await Assert.That(markdown).Contains("| Confluent");
         await Assert.That(markdown).Contains("1.00x");
@@ -66,7 +66,7 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task Generate_TransactionalResult_ReportsCpuPerRequestAndStandingCores()
     {
-        var result = CreateResult(
+        StressTestResult result = CreateResult(
             CreateVerification(),
             elapsedSeconds: 100,
             cpuTimeSeconds: 20,
@@ -80,7 +80,7 @@ public sealed class TransactionalReportingTests
             Results = [result]
         };
 
-        var markdown = MarkdownReporter.Generate(results);
+        string markdown = MarkdownReporter.Generate(results);
 
         await Assert.That(result.CpuMicrosPerRequest).IsEqualTo(400_000);
         await Assert.That(result.StandingCores).IsEqualTo(0.2);
@@ -91,9 +91,9 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task CheckForFailures_DuplicateTransactionalRecord_FailsRun()
     {
-        var verification = CreateVerification(duplicateMessages: 1);
+        TransactionVerificationSnapshot verification = CreateVerification(duplicateMessages: 1);
 
-        var failed = Dekaf.StressTests.Program.CheckForFailures([CreateResult(verification)]);
+        bool failed = Dekaf.StressTests.Program.CheckForFailures([CreateResult(verification)]);
 
         await Assert.That(failed).IsTrue();
     }
@@ -101,9 +101,9 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task CheckForFailures_SuccessfulTransaction_DoesNotTreatAbortAsLoss()
     {
-        var verification = CreateVerification();
+        TransactionVerificationSnapshot verification = CreateVerification();
 
-        var failed = Dekaf.StressTests.Program.CheckForFailures([CreateResult(verification)]);
+        bool failed = Dekaf.StressTests.Program.CheckForFailures([CreateResult(verification)]);
 
         await Assert.That(failed).IsFalse();
     }
@@ -111,7 +111,7 @@ public sealed class TransactionalReportingTests
     [Test]
     public async Task CheckForFailures_MissingAllocationMeasurement_FailsRun()
     {
-        var failed = Dekaf.StressTests.Program.CheckForFailures([
+        bool failed = Dekaf.StressTests.Program.CheckForFailures([
             CreateResult(CreateVerification(), allocatedBytes: null)
         ]);
 
@@ -126,7 +126,7 @@ public sealed class TransactionalReportingTests
         double? cpuTimeSeconds = null,
         long? produceRequestCount = null)
     {
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         return new StressTestResult
         {
             Scenario = "producer-transactional",

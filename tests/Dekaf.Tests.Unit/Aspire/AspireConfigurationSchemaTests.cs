@@ -15,7 +15,7 @@ public class AspireConfigurationSchemaTests
     [Arguments("Client", typeof(DekafClientSettings))]
     public async Task ClientSchema_DescribesEveryBindableSetting(string role, Type settingsType)
     {
-        var properties = SchemaProperties("Dekaf.Aspire", role);
+        string[] properties = SchemaProperties("Dekaf.Aspire", role);
 
         await Assert.That(properties).IsEquivalentTo(BindableProperties(settingsType, role != "Client"));
     }
@@ -23,7 +23,7 @@ public class AspireConfigurationSchemaTests
     [Test]
     public async Task SchemaRegistrySchema_DescribesEveryBindableSetting()
     {
-        var properties = SchemaProperties("Dekaf.Aspire.SchemaRegistry", "SchemaRegistry");
+        string[] properties = SchemaProperties("Dekaf.Aspire.SchemaRegistry", "SchemaRegistry");
 
         await Assert.That(properties).IsEquivalentTo(BindableProperties(typeof(DekafSchemaRegistrySettings), includeConfig: false));
     }
@@ -31,8 +31,8 @@ public class AspireConfigurationSchemaTests
     [Test]
     public async Task ConsumerSchema_DescribesHealthCheckThresholds()
     {
-        using var document = Load("Dekaf.Aspire");
-        var healthCheck = Section(document, "Consumer").GetProperty("properties").GetProperty("HealthCheck").GetProperty("properties");
+        using JsonDocument document = Load("Dekaf.Aspire");
+        JsonElement healthCheck = Section(document, "Consumer").GetProperty("properties").GetProperty("HealthCheck").GetProperty("properties");
 
         await Assert.That(healthCheck.EnumerateObject().Select(p => p.Name))
             .IsEquivalentTo(["Timeout", "DegradedThreshold", "UnhealthyThreshold", "NoAssignmentStatus"]);
@@ -41,7 +41,7 @@ public class AspireConfigurationSchemaTests
     private static string[] BindableProperties(Type settingsType, bool includeConfig)
     {
         // Delegates cannot come from configuration; native options live under the open-ended Config object.
-        var names = settingsType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        IEnumerable<string> names = settingsType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => !typeof(Delegate).IsAssignableFrom(p.PropertyType))
             .Select(p => p.Name);
         return (includeConfig ? names.Append("Config") : names).ToArray();
@@ -49,7 +49,7 @@ public class AspireConfigurationSchemaTests
 
     private static string[] SchemaProperties(string package, string role)
     {
-        using var document = Load(package);
+        using JsonDocument document = Load(package);
         return Section(document, role).GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray();
     }
 
@@ -67,7 +67,7 @@ public class AspireConfigurationSchemaTests
             directory = directory.Parent;
         }
 
-        var path = Path.Combine(directory!.FullName, "src", package, "ConfigurationSchema.json");
+        string path = Path.Combine(directory!.FullName, "src", package, "ConfigurationSchema.json");
         return JsonDocument.Parse(File.ReadAllText(path));
     }
 }

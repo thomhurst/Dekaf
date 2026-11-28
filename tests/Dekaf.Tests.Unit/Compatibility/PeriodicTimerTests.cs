@@ -10,18 +10,18 @@ public sealed class NetStandardPeriodicTimerTests
         var loadContext = new AssemblyLoadContext("netstandard-periodic-timer", isCollectible: true);
         try
         {
-            var assembly = loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
+            System.Reflection.Assembly assembly = loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
                 "compatibility", "netstandard2.0", "Dekaf.dll"));
-            var timerType = assembly.GetType(
+            Type timerType = assembly.GetType(
                 "System.Threading.PeriodicTimer",
                 throwOnError: true)!;
             using var timer = (IDisposable)Activator.CreateInstance(
                 timerType,
                 TimeSpan.FromMinutes(1))!;
-            var waitForNextTick = timerType.GetMethod(
+            System.Reflection.MethodInfo waitForNextTick = timerType.GetMethod(
                 "WaitForNextTickAsync",
                 [typeof(CancellationToken)])!;
-            var pendingTick = ((ValueTask<bool>)waitForNextTick.Invoke(
+            Task<bool> pendingTick = ((ValueTask<bool>)waitForNextTick.Invoke(
                 timer,
                 [CancellationToken.None])!).AsTask();
 

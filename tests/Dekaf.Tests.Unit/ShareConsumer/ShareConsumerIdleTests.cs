@@ -16,15 +16,15 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponse = CreateFetchResponse(partition: 0, offset: 42)
         };
-        await using var fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
         PrepareForPoll(fixture.Consumer);
-        var coordinator = IdleCoordinator(fixture.Consumer);
+        ShareConsumerCoordinator coordinator = IdleCoordinator(fixture.Consumer);
         PublishAssignment(coordinator, assigned: false);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource();
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         try
         {
             await Assert.That(pending.IsCompleted).IsFalse();
@@ -57,14 +57,14 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task NoAssignment_UnsubscribeWakesPendingPoll(bool batch)
     {
         var connection = new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2);
-        await using var fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
         PrepareForPoll(fixture.Consumer);
         PublishAssignment(IdleCoordinator(fixture.Consumer), assigned: false);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource();
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         try
         {
             await Assert.That(pending.IsCompleted).IsFalse();
@@ -92,25 +92,25 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponse = CreateFetchResponse(partition: 0, offset: 42)
         };
-        await using var fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
         PrepareForPoll(fixture.Consumer);
-        var coordinator = IdleCoordinator(fixture.Consumer);
+        ShareConsumerCoordinator coordinator = IdleCoordinator(fixture.Consumer);
         PublishAssignment(coordinator, assigned: false);
         fixture.Consumer.Subscribe("topic");
         using (var cancelled = new CancellationTokenSource())
         {
-            await using var records = fixture.Consumer.PollAsync(cancelled.Token).GetAsyncEnumerator();
-            await using var batches = fixture.Consumer.PollBatchesAsync(cancelled.Token).GetAsyncEnumerator();
-            var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+            await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancelled.Token).GetAsyncEnumerator();
+            await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancelled.Token).GetAsyncEnumerator();
+            Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
             await Assert.That(pending.IsCompleted).IsFalse();
             await cancelled.CancelAsync();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
         }
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var nextRecords = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var nextBatches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var next = (batch ? nextBatches.MoveNextAsync() : nextRecords.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> nextRecords = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> nextBatches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> next = (batch ? nextBatches.MoveNextAsync() : nextRecords.MoveNextAsync()).AsTask();
         try
         {
             await Assert.That(next.IsCompleted).IsFalse();
@@ -136,14 +136,14 @@ public sealed partial class ShareConsumerRenewalTests
     public async Task NoAssignment_CloseOrDisposeWakesPendingPoll(bool batch, bool dispose)
     {
         var connection = new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2);
-        await using var fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, fetchMaxWaitMs: 60_000);
         PrepareForPoll(fixture.Consumer);
         PublishAssignment(IdleCoordinator(fixture.Consumer), assigned: false);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource();
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         try
         {
             await Assert.That(pending.IsCompleted).IsFalse();
@@ -173,12 +173,12 @@ public sealed partial class ShareConsumerRenewalTests
     [Test]
     public async Task NoAssignment_UnchangedHeartbeatDoesNotWakeWaiter()
     {
-        await using var fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2));
+        await using Fixture fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2));
         PrepareForPoll(fixture.Consumer);
-        var coordinator = IdleCoordinator(fixture.Consumer);
+        ShareConsumerCoordinator coordinator = IdleCoordinator(fixture.Consumer);
         PublishAssignment(coordinator, assigned: false);
-        var assignment = coordinator.Assignment;
-        var pending = coordinator.GetAssignmentChangeTask();
+        IReadOnlySet<TopicPartition> assignment = coordinator.Assignment;
+        Task pending = coordinator.GetAssignmentChangeTask();
         PublishAssignment(coordinator, assigned: false);
         await Assert.That(pending.IsCompleted).IsFalse();
         await Assert.That(coordinator.Assignment).IsSameReferenceAs(assignment);
@@ -191,12 +191,12 @@ public sealed partial class ShareConsumerRenewalTests
     [Test]
     public async Task NoAssignment_UpdateBeforeWaitRegistrationDoesNotLoseWakeup()
     {
-        await using var fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2));
+        await using Fixture fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, maximumVersion: 2));
         PrepareForPoll(fixture.Consumer);
-        var coordinator = IdleCoordinator(fixture.Consumer);
+        ShareConsumerCoordinator coordinator = IdleCoordinator(fixture.Consumer);
         PublishAssignment(coordinator, assigned: false);
         fixture.Consumer.Subscribe("topic");
-        var observed = coordinator.Assignment;
+        IReadOnlySet<TopicPartition> observed = coordinator.Assignment;
         PublishAssignment(coordinator, assigned: true);
         var wait = (ValueTask)InvokePrivate(fixture.Consumer,
             "WaitForAssignmentChangeAsync", observed, CancellationToken.None)!;
@@ -212,7 +212,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponse = CreateFetchResponse(partition: 0, offset: 42)
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 60_000);
         fixture.MetadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
@@ -234,11 +234,11 @@ public sealed partial class ShareConsumerRenewalTests
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
         // The old no-leader path never suspends. A separate worker lets the timeout
         // bound that regression without blocking the test runner's calling thread.
-        var pending = Task.Run(async () => batch
+        Task<bool> pending = Task.Run(async () => batch
             ? await batches.MoveNextAsync()
             : await records.MoveNextAsync());
         try
@@ -285,14 +285,14 @@ public sealed partial class ShareConsumerRenewalTests
             MetadataResponse = missing,
             OnSend = () => requested.TrySetResult()
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 60_000);
         fixture.MetadataManager.Metadata.Update(missing);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = Task.Run(async () => batch
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = Task.Run(async () => batch
             ? await batches.MoveNextAsync()
             : await records.MoveNextAsync());
         try

@@ -17,7 +17,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     {
         const string groupId = "test-group";
         const string topic = "test-topic";
-        var connection = CreateConnection(groupId);
+        IKafkaConnection connection = CreateConnection(groupId);
 
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
                 Arg.Any<OffsetCommitRequest>(),
@@ -42,8 +42,8 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
                 ]
             }));
 
-        var pool = CreatePool(connection);
-        var metadataManager = CreateMetadataManager(pool, topic, TopicId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadataManager = CreateMetadataManager(pool, topic, TopicId);
         metadataManager.SetApiVersion(ApiKey.OffsetCommit, 2, 9);
 
         await using var admin = new AdminClient(
@@ -64,7 +64,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     {
         const string groupId = "test-group";
         const string topic = "test-topic";
-        var connection = CreateConnection(groupId);
+        IKafkaConnection connection = CreateConnection(groupId);
         OffsetCommitRequest? capturedRequest = null;
 
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
@@ -94,8 +94,8 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
                 });
             });
 
-        var pool = CreatePool(connection);
-        var metadataManager = CreateMetadataManager(pool, topic, TopicId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadataManager = CreateMetadataManager(pool, topic, TopicId);
         metadataManager.SetApiVersion(ApiKey.OffsetCommit, 10, 10);
 
         await using var admin = new AdminClient(
@@ -121,9 +121,9 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
         const string groupId = "test-group";
         const string topic = "test-topic";
         var recreatedTopicId = Guid.NewGuid();
-        var connection = CreateConnection(groupId);
-        var pool = CreatePool(connection);
-        var metadataManager = CreateMetadataManager(pool, topic, TopicId);
+        IKafkaConnection connection = CreateConnection(groupId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadataManager = CreateMetadataManager(pool, topic, TopicId);
         metadataManager.SetApiVersion(ApiKey.OffsetCommit, 10, 10);
 
         connection.SendAsync<OffsetCommitRequest, OffsetCommitResponse>(
@@ -158,7 +158,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
             pool,
             metadataManager);
 
-        var exception = await Assert.That(async () =>
+        KafkaException? exception = await Assert.That(async () =>
                 await admin.AlterConsumerGroupOffsetsAsync(
                     groupId,
                     [new TopicPartitionOffset(topic, 0, 42)]))
@@ -177,7 +177,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     {
         const string groupId = "test-group";
         const string topic = "test-topic";
-        var connection = CreateConnection(groupId);
+        IKafkaConnection connection = CreateConnection(groupId);
         OffsetFetchRequest? capturedRequest = null;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -215,8 +215,8 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
                 });
             });
 
-        var pool = CreatePool(connection);
-        var metadataManager = CreateMetadataManager(pool, topic, TopicId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadataManager = CreateMetadataManager(pool, topic, TopicId);
         metadataManager.SetApiVersion(ApiKey.OffsetFetch, 6, 10);
 
         await using var admin = new AdminClient(
@@ -224,7 +224,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
             pool,
             metadataManager);
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync(groupId);
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync(groupId);
 
         await Assert.That(offsets[new TopicPartition(topic, 0)]).IsEqualTo(42);
         await Assert.That(capturedRequest).IsNotNull();
@@ -241,7 +241,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     public async Task ListConsumerGroupOffsetsAsync_RejectsErrorsInsteadOfOmittingOffsets(bool topLevel)
     {
         const string groupId = "test-group";
-        var connection = CreateConnection(groupId);
+        IKafkaConnection connection = CreateConnection(groupId);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new OffsetFetchResponse
@@ -264,8 +264,8 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
                     }
                 ]
             }));
-        var pool = CreatePool(connection);
-        var metadata = CreateMetadataManager(pool, "test-topic", TopicId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadata = CreateMetadataManager(pool, "test-topic", TopicId);
         metadata.SetApiVersion(ApiKey.OffsetFetch, 6, 7);
         await using var admin = new AdminClient(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, metadata);
@@ -282,7 +282,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
     public async Task ListConsumerGroupOffsetsAsync_MultiGroupResponseRejectsErrorOrMissingGroup(short version, bool missing)
     {
         const string groupId = "test-group";
-        var connection = CreateConnection(groupId);
+        IKafkaConnection connection = CreateConnection(groupId);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new OffsetFetchResponse
@@ -294,8 +294,8 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
                     Topics = []
                 }]
             }));
-        var pool = CreatePool(connection);
-        var metadata = CreateMetadataManager(pool, "test-topic", TopicId);
+        IConnectionPool pool = CreatePool(connection);
+        MetadataManager metadata = CreateMetadataManager(pool, "test-topic", TopicId);
         metadata.SetApiVersion(ApiKey.OffsetFetch, 6, version);
         await using var admin = new AdminClient(
             new AdminClientOptions { BootstrapServers = ["localhost:9092"] }, pool, metadata);
@@ -306,7 +306,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
 
     private static IKafkaConnection CreateConnection(string groupId)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
@@ -334,7 +334,7 @@ public sealed class AdminClientAlterConsumerGroupOffsetsTests
 
     private static IConnectionPool CreatePool(IKafkaConnection connection)
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         return pool;

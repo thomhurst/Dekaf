@@ -17,12 +17,12 @@ public class ProducerDisposalTests
             CloseTimeoutMs = closeTimeoutMs
         }, Serializers.String, Serializers.String);
         var cleanupGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var method = producer.GetType().GetMethod(
+        MethodInfo method = producer.GetType().GetMethod(
             "DisposeWithBudgetAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         // An exhausted step budget expires synchronously. No sleeps or timer races are needed
         // to prove that CloseTimeoutMs = 0 bypasses it.
-        var cleanup = ((ValueTask)method.Invoke(producer,
+        Task cleanup = ((ValueTask)method.Invoke(producer,
             [new ValueTask(cleanupGate.Task), 0, "test cleanup"])!).AsTask();
         try
         {
@@ -47,7 +47,7 @@ public class ProducerDisposalTests
         var lingerGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         AccumulatorTestHelpers.SetPrivateField(producer, "_lingerTask", lingerGate.Task);
 
-        var disposal = producer.DisposeAsync().AsTask();
+        Task disposal = producer.DisposeAsync().AsTask();
         try
         {
             // The previous linger deadline was capped at one second. Keep the gate

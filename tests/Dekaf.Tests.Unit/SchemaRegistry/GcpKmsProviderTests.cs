@@ -17,11 +17,11 @@ public class GcpKmsProviderTests
     [Test]
     public async Task WrapAndUnwrap_UseConfiguredCryptoKey()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         EncryptRequest? encryptRequest = null;
         DecryptRequest? decryptRequest = null;
-        var ciphertextResponseBuffer = new byte[] { 4, 5, 6 };
-        var plaintextResponseBuffer = new byte[] { 1, 2, 3 };
+        byte[] ciphertextResponseBuffer = new byte[] { 4, 5, 6 };
+        byte[] plaintextResponseBuffer = new byte[] { 1, 2, 3 };
         client.EncryptAsync(
                 Arg.Do<EncryptRequest>(value => encryptRequest = value),
                 Arg.Any<CancellationToken>())
@@ -42,8 +42,8 @@ public class GcpKmsProviderTests
             });
         var provider = new GcpKmsProvider(client);
 
-        var encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference());
-        var decrypted = await provider.UnwrapKeyAsync(encrypted, CreateKeyReference());
+        byte[] encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference());
+        byte[] decrypted = await provider.UnwrapKeyAsync(encrypted, CreateKeyReference());
 
         await Assert.That(encrypted).IsEquivalentTo(new byte[] { 4, 5, 6 });
         await Assert.That(decrypted).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -68,7 +68,7 @@ public class GcpKmsProviderTests
     [Arguments(GcpKmsProvider.KeyUriPrefix + KeyResourceName)]
     public async Task KeyReference_AcceptsRawResourceOrProviderUri(string keyId)
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse
             {
@@ -89,8 +89,8 @@ public class GcpKmsProviderTests
     [Test]
     public async Task Wrap_UnverifiedRequestIntegrity_IsRejectedAndResponseIsCleared()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
-        var responseBuffer = new byte[] { 4, 5, 6 };
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        byte[] responseBuffer = new byte[] { 4, 5, 6 };
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse
             {
@@ -101,7 +101,7 @@ public class GcpKmsProviderTests
             });
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).Contains("request integrity");
@@ -113,8 +113,8 @@ public class GcpKmsProviderTests
     [Arguments(0L)]
     public async Task Wrap_InvalidResponseChecksum_IsRejectedAndResponseIsCleared(long? responseCrc32C)
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
-        var responseBuffer = new byte[] { 4, 5, 6 };
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        byte[] responseBuffer = new byte[] { 4, 5, 6 };
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse
             {
@@ -125,7 +125,7 @@ public class GcpKmsProviderTests
             });
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).Contains("Response integrity");
@@ -135,8 +135,8 @@ public class GcpKmsProviderTests
     [Test]
     public async Task Wrap_UnexpectedKeyVersion_IsRejectedAndResponseIsCleared()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
-        var responseBuffer = new byte[] { 4, 5, 6 };
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        byte[] responseBuffer = new byte[] { 4, 5, 6 };
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse
             {
@@ -147,7 +147,7 @@ public class GcpKmsProviderTests
             });
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).Contains("unexpected key version");
@@ -157,8 +157,8 @@ public class GcpKmsProviderTests
     [Test]
     public async Task Unwrap_CorruptResponse_IsRejectedAndResponseIsCleared()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
-        var responseBuffer = new byte[] { 1, 2, 3 };
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        byte[] responseBuffer = new byte[] { 1, 2, 3 };
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new DecryptResponse
             {
@@ -167,7 +167,7 @@ public class GcpKmsProviderTests
             });
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).Contains("Response integrity");
@@ -177,12 +177,12 @@ public class GcpKmsProviderTests
     [Test]
     public async Task WrongKey_IsReportedWithoutProviderResponse()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<DecryptResponse>(CreateRpcException(StatusCode.NotFound, "wrong key")));
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Google Cloud KMS unwrap failed.");
@@ -192,13 +192,13 @@ public class GcpKmsProviderTests
     [Test]
     public async Task AuthorizationFailure_IsReportedWithoutProviderResponse()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
-        var denied = CreateRpcException(StatusCode.PermissionDenied, "authorization: sensitive");
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
+        RpcException denied = CreateRpcException(StatusCode.PermissionDenied, "authorization: sensitive");
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<EncryptResponse>(denied));
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Google Cloud KMS wrap failed.");
@@ -210,13 +210,13 @@ public class GcpKmsProviderTests
     [Test]
     public async Task MalformedCiphertext_IsReportedWithoutProviderResponse()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<DecryptResponse>(
                 CreateRpcException(StatusCode.InvalidArgument, "ciphertext: sensitive")));
         var provider = new GcpKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Google Cloud KMS unwrap failed.");
@@ -226,12 +226,12 @@ public class GcpKmsProviderTests
     [Test]
     public async Task Cancellation_IsPropagatedToInFlightGcpCall()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.Arg<CancellationToken>()));
         var provider = new GcpKmsProvider(client);
         using var cancellation = new CancellationTokenSource();
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
@@ -245,34 +245,34 @@ public class GcpKmsProviderTests
     public async Task RpcCancellation_IsTranslatedWhenCallerTokenIsCanceled()
     {
         var completion = new TaskCompletionSource<EncryptResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(completion.Task);
         var provider = new GcpKmsProvider(client);
         using var cancellation = new CancellationTokenSource();
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
 
         cancellation.Cancel();
         completion.SetException(CreateRpcException(StatusCode.Cancelled, "canceled"));
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
         await Assert.That(exception!.CancellationToken).IsEqualTo(cancellation.Token);
     }
 
     [Test]
     public async Task SharedProvider_UsesClientConcurrently()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => EchoAfterYieldAsync(call.Arg<EncryptRequest>()));
         var provider = new GcpKmsProvider(client);
 
-        var operations = Enumerable.Range(1, 32)
+        Task<byte[]>[] operations = Enumerable.Range(1, 32)
             .Select(value => provider.WrapKeyAsync(new byte[] { (byte)value }, CreateKeyReference()).AsTask())
             .ToArray();
-        var results = await Task.WhenAll(operations);
+        byte[][] results = await Task.WhenAll(operations);
 
-        for (var index = 0; index < results.Length; index++)
+        for (int index = 0; index < results.Length; index++)
         {
             await Assert.That(results[index]).IsEquivalentTo(new byte[] { (byte)(index + 1) });
         }
@@ -285,9 +285,9 @@ public class GcpKmsProviderTests
     [Test]
     public async Task InvalidResourceName_IsRejectedBeforeGcpCall()
     {
-        var client = Substitute.For<KeyManagementServiceClient>();
+        KeyManagementServiceClient client = Substitute.For<KeyManagementServiceClient>();
         var provider = new GcpKmsProvider(client);
-        var reference = CreateKeyReference("projects/payments/locations/europe-west2/keyRings/orders");
+        SchemaRegistryKmsKeyReference reference = CreateKeyReference("projects/payments/locations/europe-west2/keyRings/orders");
 
         await Assert.That(async () => await provider.WrapKeyAsync(new byte[] { 1 }, reference))
             .Throws<SchemaRegistryKmsException>();

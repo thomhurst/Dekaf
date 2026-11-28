@@ -29,15 +29,15 @@ public class RecordAccumulatorBudgetTests
     {
         const int BufferMemory = 1024;
         await using var accumulator = new RecordAccumulator(CreateOptions(BufferMemory));
-        var value = new byte[BufferMemory];
-        var append = fromSpans
+        byte[] value = new byte[BufferMemory];
+        ValueTask<bool> append = fromSpans
             ? accumulator.AppendFromSpansAsync(
                 "oversized", 0, 0, default, true, value, false,
                 null, 0, null, CancellationToken.None)
             : AppendValue(accumulator, value.Length);
 
         await Assert.That(append.IsCompleted).IsTrue();
-        var exception = await Assert.That(async () => await append).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await append).Throws<ProduceException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.IsRetriable).IsFalse();
         await Assert.That(exception.Topic).IsEqualTo("oversized");
@@ -52,7 +52,7 @@ public class RecordAccumulatorBudgetTests
     public async Task Append_RecordEqualToBufferMemory_Succeeds()
     {
         const int ValueLength = 512;
-        var recordSize = PartitionBatch.EstimateRecordSize(0, ValueLength, null, 0);
+        int recordSize = PartitionBatch.EstimateRecordSize(0, ValueLength, null, 0);
         await using var accumulator = new RecordAccumulator(CreateOptions((ulong)recordSize));
 
         await Assert.That(await AppendValue(accumulator, ValueLength)).IsTrue();
@@ -75,7 +75,7 @@ public class RecordAccumulatorBudgetTests
             smallAppend = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, "small", partition: 1);
         }
 
-        var oversizedAppend = AppendValue(accumulator, 2048);
+        ValueTask<bool> oversizedAppend = AppendValue(accumulator, 2048);
         if (!queueSmallRecordFirst)
         {
             smallAppend = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, "small", partition: 1);
@@ -88,7 +88,7 @@ public class RecordAccumulatorBudgetTests
 
         // Reject even behind an ordinary waiter that still cannot reserve memory.
         await Assert.That(oversizedAppend.IsCompleted).IsTrue();
-        var exception = await Assert.That(async () => await oversizedAppend).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(async () => await oversizedAppend).Throws<ProduceException>();
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Message).Contains("1024");
         await Assert.That(smallAppend.IsCompleted).IsFalse();
@@ -105,7 +105,7 @@ public class RecordAccumulatorBudgetTests
 
     private static ValueTask<bool> AppendValue(RecordAccumulator accumulator, int valueLength)
     {
-        var value = ProducerDataPool.BytePool.Rent(valueLength);
+        byte[] value = ProducerDataPool.BytePool.Rent(valueLength);
         return accumulator.AppendAsync(
             "oversized", 0, 0, PooledMemory.Null, new PooledMemory(value, valueLength),
             null, 0, null, null, CancellationToken.None);
@@ -153,17 +153,17 @@ public class RecordAccumulatorBudgetTests
     [Test]
     public async Task TryReserveMemory_ConcurrentReservationsBelowLimit_AllSucceed()
     {
-        var taskCount = Math.Clamp(Environment.ProcessorCount * 2, 4, 32);
+        int taskCount = Math.Clamp(Environment.ProcessorCount * 2, 4, 32);
         const int OpsPerTask = 1_000;
         await using var accumulator = new RecordAccumulator(CreateOptions((ulong)(taskCount * OpsPerTask)));
         using var start = new ManualResetEventSlim();
-        var failures = 0;
+        int failures = 0;
 
-        var tasks = Enumerable.Range(0, taskCount).Select(_ => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, taskCount).Select(_ => Task.Run(() =>
         {
             start.Wait();
 
-            for (var i = 0; i < OpsPerTask; i++)
+            for (int i = 0; i < OpsPerTask; i++)
             {
                 if (!accumulator.TryReserveMemoryForTest(1))
                 {

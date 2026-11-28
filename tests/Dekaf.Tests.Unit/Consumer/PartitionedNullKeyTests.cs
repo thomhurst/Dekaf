@@ -44,10 +44,10 @@ public sealed class PartitionedNullKeyTests
             {
             }, static (_, error) => throw error);
         var context = new PartitionProcessorContext<TKey, string>(lane);
-        var firstStarted = NewSignal();
-        var releaseFirst = NewSignal();
-        var secondNullStarted = NewSignal();
-        var nonNullWireStarted = NewSignal();
+        TaskCompletionSource firstStarted = NewSignal();
+        TaskCompletionSource releaseFirst = NewSignal();
+        TaskCompletionSource secondNullStarted = NewSignal();
+        TaskCompletionSource nonNullWireStarted = NewSignal();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var dispatcher = new KeyOrderedPartitionDispatcher<TKey, string>(context, 1, 2, 8,
             async (records, token) =>
@@ -68,7 +68,7 @@ public sealed class PartitionedNullKeyTests
 
                 context.MarkProcessed(records[0]);
             });
-        var running = dispatcher.RunAsync(timeout.Token).AsTask();
+        Task running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
             lane.TryEnqueueForTest(Message(0, true, deserializer));

@@ -26,10 +26,10 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ActivityListener_IgnoresOtherDekafOperations()
     {
-        var (started, stopped, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
-            using (var unrelated = DekafDiagnostics.Source.StartActivity(
+            using (Activity? unrelated = DekafDiagnostics.Source.StartActivity(
                        "send other-topic", ActivityKind.Producer))
             {
                 await Assert.That(unrelated).IsNotNull();
@@ -44,12 +44,12 @@ public class ProducerAsyncPreparerTests
     public async Task ActivityListener_CapturesConcurrentPublishOperations()
     {
         const int operationCount = 10_000;
-        var (started, stopped, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
             Parallel.For(0, operationCount, _ =>
             {
-                using var activity = DekafDiagnostics.Source.StartActivity(
+                using Activity? activity = DekafDiagnostics.Source.StartActivity(
                     PublishActivityName, ActivityKind.Producer);
                 if (activity is null)
                 {
@@ -68,13 +68,13 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ProduceAsync_PreparerFaultsAsynchronously_StopsAndErrorTagsActivity()
     {
-        var (started, stopped, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
             var valueSerializer = new PreparingSerializer(_ => new ValueTask(Task.FromException(
                 new InvalidOperationException("schema registry unreachable"))));
 
-            await using var producer = CreateProducer(Serializers.String, valueSerializer);
+            await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
             await ReadyProducerAsync(producer);
 
             await Assert.That(async () => await producer.ProduceAsync(NewMessage()))
@@ -90,13 +90,13 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ProduceAsync_PreparerThrowsSynchronously_StopsAndErrorTagsActivity()
     {
-        var (started, stopped, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
             var valueSerializer = new PreparingSerializer(
                 _ => throw new InvalidOperationException("schema resolution failed"));
 
-            await using var producer = CreateProducer(Serializers.String, valueSerializer);
+            await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
             await ReadyProducerAsync(producer);
 
             await Assert.That(async () => await producer.ProduceAsync(NewMessage()))
@@ -111,7 +111,7 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ProduceAsync_NullValue_TagsTombstoneOnPublishSpan()
     {
-        var (started, stopped, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
             // Key preparer faults so the produce short-circuits after the span starts —
@@ -119,7 +119,7 @@ public class ProducerAsyncPreparerTests
             var keySerializer = new PreparingSerializer(
                 _ => throw new InvalidOperationException("stop before append"));
 
-            await using var producer = CreateProducer(keySerializer, Serializers.String);
+            await using KafkaProducer<string, string> producer = CreateProducer(keySerializer, Serializers.String);
             await ReadyProducerAsync(producer);
 
             var message = new ProducerMessage<string, string> { Topic = Topic, Key = "k", Value = null! };
@@ -136,13 +136,13 @@ public class ProducerAsyncPreparerTests
     [Test]
     public async Task ProduceAsync_NonNullValue_DoesNotTagTombstone()
     {
-        var (started, _, listener) = ListenForActivities();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> _, ActivityListener listener) = ListenForActivities();
         using (listener)
         {
             var keySerializer = new PreparingSerializer(
                 _ => throw new InvalidOperationException("stop before append"));
 
-            await using var producer = CreateProducer(keySerializer, Serializers.String);
+            await using KafkaProducer<string, string> producer = CreateProducer(keySerializer, Serializers.String);
             await ReadyProducerAsync(producer);
 
             await Assert.That(async () => await producer.ProduceAsync(NewMessage()))
@@ -164,10 +164,10 @@ public class ProducerAsyncPreparerTests
         var keySerializer = new PreparingSerializer(_ => new ValueTask(keyGate.Task));
         var valueSerializer = new PreparingSerializer(_ => new ValueTask(valueGate.Task));
 
-        await using var producer = CreateProducer(keySerializer, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(keySerializer, valueSerializer);
         await ReadyProducerAsync(producer);
 
-        var produce = producer.ProduceAsync(NewMessage()).AsTask();
+        Task<RecordMetadata> produce = producer.ProduceAsync(NewMessage()).AsTask();
 
         // Key preparation fails first while value preparation is still in flight.
         keyGate.SetException(new InvalidOperationException("key schema failed"));
@@ -175,7 +175,7 @@ public class ProducerAsyncPreparerTests
         // A sequential "await key; await value" would surface the key fault and complete the produce
         // right here, leaving the value preparer unobserved. Give that path ample time to appear;
         // awaiting both keeps the produce pending until the value preparer also completes.
-        for (var i = 0; i < 100 && !produce.IsCompleted; i++)
+        for (int i = 0; i < 100 && !produce.IsCompleted; i++)
         {
             await Task.Delay(10);
         }
@@ -207,13 +207,13 @@ public class ProducerAsyncPreparerTests
         }
 
         var serializer = new ConsumptionObservingSerializer(source);
-        await using var producer = keyPreparer
+        await using KafkaProducer<string, string> producer = keyPreparer
             ? CreateProducer(serializer, Serializers.String)
             : CreateProducer(Serializers.String, serializer);
         await ReadyProducerAsync(producer);
         SeedProducerMetadata(producer);
 
-        var produce = producer.ProduceAsync(NewMessage()).AsTask();
+        Task<RecordMetadata> produce = producer.ProduceAsync(NewMessage()).AsTask();
         if (completesAfterStatusCheck)
         {
             await Assert.That(produce.IsCompleted).IsFalse();
@@ -244,12 +244,12 @@ public class ProducerAsyncPreparerTests
             ? new GatedAdmissionSerializer(() => throw new InvalidOperationException("value schema failed"))
             : new PreparingSerializer(_ => throw new InvalidOperationException("value schema failed"));
 
-        await using var producer = CreateProducer(keySerializer, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(keySerializer, valueSerializer);
         await ReadyProducerAsync(producer);
 
-        var (started, stopped, listener) = ListenForActivities();
-        using var _ = listener;
-        var produce = producer.ProduceAsync(NewMessage()).AsTask();
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
+        using ActivityListener _ = listener;
+        Task<RecordMetadata> produce = producer.ProduceAsync(NewMessage()).AsTask();
 
         // The value fault must wait for the in-flight key preparation instead of surfacing at once.
         await Assert.That(produce.IsCompleted).IsFalse();
@@ -269,7 +269,7 @@ public class ProducerAsyncPreparerTests
     [Arguments(true)]
     public async Task ProduceAsync_ValuePreparerThrowsSynchronouslyAfterKeyFaulted_ObservesBothFaults(bool admission)
     {
-        var keyFault = Task.FromException<SerializerPreparationAdmission>(
+        Task<SerializerPreparationAdmission> keyFault = Task.FromException<SerializerPreparationAdmission>(
             new InvalidOperationException("key schema failed"));
         ISerializer<string> keySerializer = admission
             ? new GatedAdmissionSerializer(() => new ValueTask<SerializerPreparationAdmission>(keyFault))
@@ -278,11 +278,11 @@ public class ProducerAsyncPreparerTests
             ? new GatedAdmissionSerializer(() => throw new InvalidOperationException("value schema failed"))
             : new PreparingSerializer(_ => throw new InvalidOperationException("value schema failed"));
 
-        await using var producer = CreateProducer(keySerializer, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(keySerializer, valueSerializer);
         await ReadyProducerAsync(producer);
 
-        var (started, stopped, listener) = ListenForActivities();
-        using var _ = listener;
+        (ConcurrentQueue<Activity> started, ConcurrentQueue<Activity> stopped, ActivityListener listener) = ListenForActivities();
+        using ActivityListener _ = listener;
 
         // AwaitBothAsync surfaces the key fault first; the value fault escaping synchronously would not.
         await Assert.That(async () => await producer.ProduceAsync(NewMessage()))
@@ -303,10 +303,10 @@ public class ProducerAsyncPreparerTests
         using var cts = new CancellationTokenSource();
         var valueSerializer = new PreparingSerializer(ct => new ValueTask(Task.Delay(Timeout.Infinite, ct)));
 
-        await using var producer = CreateProducer(Serializers.String, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
         await ReadyProducerAsync(producer);
 
-        var produce = producer.ProduceAsync(NewMessage(), cts.Token).AsTask();
+        Task<RecordMetadata> produce = producer.ProduceAsync(NewMessage(), cts.Token).AsTask();
         await Task.Yield();
         await Assert.That(produce.IsCompleted).IsFalse();
 
@@ -323,7 +323,7 @@ public class ProducerAsyncPreparerTests
     public async Task ProduceAsync_UsesExactPreparationAdmission(bool componentwise)
     {
         var valueSerializer = new AdmittedPreparingSerializer();
-        await using var producer = CreateProducer(Serializers.String, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
         await ReadyProducerAsync(producer);
         SeedProducerMetadata(producer);
 
@@ -345,7 +345,7 @@ public class ProducerAsyncPreparerTests
     public async Task ProduceAsync_MixedAsyncSerializerUsesPreparationAdmission(bool componentwise)
     {
         var valueSerializer = new AdmittedPreparingSerializer();
-        await using var producer = CreateProducer(new CompletedAsyncSerializer(), valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(new CompletedAsyncSerializer(), valueSerializer);
         await ReadyProducerAsync(producer);
         SeedProducerMetadata(producer);
 
@@ -368,7 +368,7 @@ public class ProducerAsyncPreparerTests
     public async Task FireAsync_UsesExactPreparationAdmission(int overload)
     {
         var valueSerializer = new AdmittedPreparingSerializer();
-        await using var producer = CreateProducer(Serializers.String, valueSerializer);
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
         await ReadyProducerAsync(producer);
         SeedProducerMetadata(producer);
 
@@ -402,7 +402,7 @@ public class ProducerAsyncPreparerTests
         ISerializer<string> router = routeByType
             ? new TypeRoutingSerializer<string>().Register(valueSerializer).Freeze()
             : new TopicRoutingSerializer<string>().Register(Topic, valueSerializer).Freeze();
-        await using var producer = CreateProducer(Serializers.String, router);
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, router);
         await ReadyProducerAsync(producer);
         SeedProducerMetadata(producer);
 
@@ -420,14 +420,14 @@ public class ProducerAsyncPreparerTests
     {
         using var cts = new CancellationTokenSource();
         var valueSerializer = new PreparingSerializer(ct => new ValueTask(Task.Delay(Timeout.Infinite, ct)));
-        var router = new TopicRoutingSerializer<string>()
+        TopicRoutingSerializer<string> router = new TopicRoutingSerializer<string>()
             .Register(Topic, valueSerializer)
             .Freeze();
 
-        await using var producer = CreateProducer(Serializers.String, router);
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, router);
         await ReadyProducerAsync(producer);
 
-        var produce = producer.ProduceAsync(NewMessage(), cts.Token).AsTask();
+        Task<RecordMetadata> produce = producer.ProduceAsync(NewMessage(), cts.Token).AsTask();
         await Task.Yield();
         await Assert.That(produce.IsCompleted).IsFalse();
 
@@ -514,7 +514,7 @@ public class ProducerAsyncPreparerTests
 
     private static void SeedProducerMetadata(KafkaProducer<string, string> producer)
     {
-        var metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =

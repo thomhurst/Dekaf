@@ -25,7 +25,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry
         public async Task GeneratedCodec_EmptyNamespaceRoundTripsAndMatchesParsedNames()
         {
             var schema = (RecordSchema)Schema.Parse(PocoEmptyNamespaceRoot.AvroCodec.SchemaJson);
-            var fields = PocoEmptyNamespaceRoot.AvroCodec.Fields;
+            ReadOnlyMemory<AvroPocoField> fields = PocoEmptyNamespaceRoot.AvroCodec.Fields;
 
             await Assert.That(schema.Fullname).IsEqualTo(PocoEmptyNamespaceRoot.AvroCodec.FullName);
             await Assert.That(schema.Fields[0].Schema.Fullname).IsEqualTo(PocoGlobalNamespaceItem.AvroCodec.FullName);
@@ -40,8 +40,8 @@ namespace Dekaf.Tests.Unit.SchemaRegistry
                 .IsEqualTo(SchemaNormalization.ParsingFingerprint64(schema));
 
             using var registry = new MockSchemaRegistryClient();
-            await using var serializer = PocoEmptyNamespaceRoot.CreateAvroSerializer(registry);
-            await using var deserializer = PocoEmptyNamespaceRoot.CreateAvroDeserializer(registry);
+            await using AvroPocoSchemaRegistrySerializer<PocoEmptyNamespaceRoot, PocoEmptyNamespaceRoot.AvroCodec> serializer = PocoEmptyNamespaceRoot.CreateAvroSerializer(registry);
+            await using AvroPocoSchemaRegistryDeserializer<PocoEmptyNamespaceRoot, PocoEmptyNamespaceRoot.AvroCodec> deserializer = PocoEmptyNamespaceRoot.CreateAvroDeserializer(registry);
             var context = new SerializationContext
             {
                 Topic = "poco-empty-namespace",
@@ -58,7 +58,7 @@ namespace Dekaf.Tests.Unit.SchemaRegistry
             await serializer.WarmupAsync(context.Topic);
             var destination = new ArrayBufferWriter<byte>();
             serializer.Serialize(expected, ref destination, context);
-            var actual = deserializer.Deserialize(destination.WrittenMemory, context);
+            PocoEmptyNamespaceRoot actual = deserializer.Deserialize(destination.WrittenMemory, context);
 
             await Assert.That(actual.Item.Id).IsEqualTo(expected.Item.Id);
             await Assert.That(actual.Namespaced.Id).IsEqualTo(expected.Namespaced.Id);

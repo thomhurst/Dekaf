@@ -10,7 +10,7 @@ public class DefaultDeadLetterPolicyTests
     {
         var options = new DeadLetterOptions { MaxFailures = 3 };
         var policy = new DefaultDeadLetterPolicy<string, string>(options);
-        var result = CreateTestConsumeResult();
+        ConsumeResult<string, string> result = CreateTestConsumeResult();
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException(), 3)).IsTrue();
     }
@@ -20,7 +20,7 @@ public class DefaultDeadLetterPolicyTests
     {
         var options = new DeadLetterOptions { MaxFailures = 1 };
         var policy = new DefaultDeadLetterPolicy<string, string>(options);
-        var result = CreateTestConsumeResult();
+        ConsumeResult<string, string> result = CreateTestConsumeResult();
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException(), 5)).IsTrue();
     }
@@ -30,7 +30,7 @@ public class DefaultDeadLetterPolicyTests
     {
         var options = new DeadLetterOptions { MaxFailures = 3 };
         var policy = new DefaultDeadLetterPolicy<string, string>(options);
-        var result = CreateTestConsumeResult();
+        ConsumeResult<string, string> result = CreateTestConsumeResult();
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException(), 2)).IsFalse();
     }

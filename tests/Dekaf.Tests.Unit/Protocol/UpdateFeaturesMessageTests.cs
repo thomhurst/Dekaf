@@ -15,14 +15,14 @@ public sealed class UpdateFeaturesMessageTests
         bool expectedAllowDowngrade)
     {
         var reader = new KafkaProtocolReader(EncodeRequest(version, upgradeType, validateOnly: true));
-        var timeoutMs = reader.ReadInt32();
-        var arrayLength = reader.ReadUnsignedVarInt();
-        var feature = reader.ReadCompactString();
-        var maxVersionLevel = reader.ReadInt16();
-        var allowDowngrade = reader.ReadBoolean();
+        int timeoutMs = reader.ReadInt32();
+        int arrayLength = reader.ReadUnsignedVarInt();
+        string? feature = reader.ReadCompactString();
+        short maxVersionLevel = reader.ReadInt16();
+        bool allowDowngrade = reader.ReadBoolean();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(timeoutMs).IsEqualTo(1234);
         await Assert.That(arrayLength).IsEqualTo(2);
@@ -44,11 +44,11 @@ public sealed class UpdateFeaturesMessageTests
         _ = reader.ReadUnsignedVarInt();
         _ = reader.ReadCompactString();
         _ = reader.ReadInt16();
-        var upgradeType = reader.ReadInt8();
+        sbyte upgradeType = reader.ReadInt8();
         reader.SkipTaggedFields();
-        var validateOnly = reader.ReadBoolean();
+        bool validateOnly = reader.ReadBoolean();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(upgradeType).IsEqualTo((sbyte)FeatureUpdateType.UnsafeDowngrade);
         await Assert.That(validateOnly).IsTrue();
@@ -60,7 +60,7 @@ public sealed class UpdateFeaturesMessageTests
     {
         var reader = new KafkaProtocolReader(EncodeResponse(version: 1));
         var response = (UpdateFeaturesResponse)UpdateFeaturesResponse.Read(ref reader, version: 1);
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(response.Results).HasSingleItem();
@@ -75,7 +75,7 @@ public sealed class UpdateFeaturesMessageTests
     {
         var reader = new KafkaProtocolReader(EncodeResponse(version: 2));
         var response = (UpdateFeaturesResponse)UpdateFeaturesResponse.Read(ref reader, version: 2);
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(response.Results).IsEmpty();
         await Assert.That(end).IsTrue();

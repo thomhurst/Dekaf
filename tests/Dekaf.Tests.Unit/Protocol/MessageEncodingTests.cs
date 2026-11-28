@@ -22,7 +22,7 @@ public class MessageEncodingTests
             ClientSoftwareName = "dekaf",
             ClientSoftwareVersion = "1.0"
         };
-        var actual = SerializeApiVersionsRequest(request, version);
+        byte[] actual = SerializeApiVersionsRequest(request, version);
 
         var expected = new List<byte>();
         // ClientSoftwareName: COMPACT_STRING "dekaf" (length+1=6)
@@ -40,7 +40,7 @@ public class MessageEncodingTests
     [Test]
     public async Task ApiVersionsRequest_V5_BootstrapWritesUnspecifiedIdentity()
     {
-        var actual = SerializeApiVersionsRequest(new ApiVersionsRequest
+        byte[] actual = SerializeApiVersionsRequest(new ApiVersionsRequest
         {
             ClientSoftwareName = "dekaf",
             ClientSoftwareVersion = "1.0"
@@ -60,7 +60,7 @@ public class MessageEncodingTests
     [Test]
     public async Task ApiVersionsRequest_V5_WritesExpectedClusterAndNodeIdentity()
     {
-        var actual = SerializeApiVersionsRequest(new ApiVersionsRequest
+        byte[] actual = SerializeApiVersionsRequest(new ApiVersionsRequest
         {
             ClientSoftwareName = "dekaf",
             ClientSoftwareVersion = "1.0",
@@ -69,12 +69,12 @@ public class MessageEncodingTests
         }, version: 5);
 
         var reader = new KafkaProtocolReader(actual);
-        var clientSoftwareName = reader.ReadCompactNonNullableString();
-        var clientSoftwareVersion = reader.ReadCompactNonNullableString();
-        var clusterId = reader.ReadCompactString();
-        var nodeId = reader.ReadInt32();
+        string clientSoftwareName = reader.ReadCompactNonNullableString();
+        string clientSoftwareVersion = reader.ReadCompactNonNullableString();
+        string? clusterId = reader.ReadCompactString();
+        int nodeId = reader.ReadInt32();
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(clientSoftwareName).IsEqualTo("dekaf");
         await Assert.That(clientSoftwareVersion).IsEqualTo("1.0");
@@ -107,7 +107,7 @@ public class MessageEncodingTests
     [Arguments((short)2)]
     public async Task ApiVersionsRequest_LegacyVersions_HaveEmptyBody(short version)
     {
-        var actual = SerializeApiVersionsRequest(new ApiVersionsRequest(), version);
+        byte[] actual = SerializeApiVersionsRequest(new ApiVersionsRequest(), version);
 
         await Assert.That(actual).IsEmpty();
     }
@@ -271,7 +271,7 @@ public class MessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ApiVersionsResponse)ApiVersionsResponse.Read(ref reader, version: 4);
 
-        var supportedFeature = response.SupportedFeatures!.Single();
+        SupportedFeature supportedFeature = response.SupportedFeatures!.Single();
         await Assert.That(supportedFeature.Name).IsEqualTo("kraft.version");
         await Assert.That(supportedFeature.MinVersion).IsEqualTo((short)0);
         await Assert.That(supportedFeature.MaxVersion).IsEqualTo((short)1);
@@ -320,10 +320,10 @@ public class MessageEncodingTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // KeyType comes first (v1+)
-        var keyType = reader.ReadInt8();
+        sbyte keyType = reader.ReadInt8();
         // Key written as COMPACT_ARRAY with one element
-        var keysLength = reader.ReadUnsignedVarInt() - 1;
-        var firstKey = reader.ReadCompactString();
+        int keysLength = reader.ReadUnsignedVarInt() - 1;
+        string? firstKey = reader.ReadCompactString();
 
         await Assert.That(keyType).IsEqualTo((sbyte)0); // Group
         await Assert.That(keysLength).IsEqualTo(1);
@@ -335,7 +335,7 @@ public class MessageEncodingTests
     {
         var topicId = new Guid("00112233-4455-6677-8899-aabbccddeeff");
         var request = FindCoordinatorRequest.ForSharePartition("group:with:colons", topicId, 7);
-        var key = request.Key;
+        string key = request.Key;
         await Assert.That(key).IsEqualTo("group:with:colons:ABEiM0RVZneImaq7zN3u_w:7");
         await Assert.That(request.KeyType).IsEqualTo(CoordinatorType.Share);
 
@@ -345,11 +345,11 @@ public class MessageEncodingTests
         request.Write(ref writer, version: 6);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var keyType = reader.ReadInt8();
-        var keyCount = reader.ReadUnsignedVarInt();
-        var decodedKey = reader.ReadCompactString();
+        sbyte keyType = reader.ReadInt8();
+        int keyCount = reader.ReadUnsignedVarInt();
+        string? decodedKey = reader.ReadCompactString();
         reader.SkipTaggedFields();
-        var readerEnd = reader.End;
+        bool readerEnd = reader.End;
 
         await Assert.That(keyType).IsEqualTo((sbyte)CoordinatorType.Share);
         await Assert.That(keyCount).IsEqualTo(2);
@@ -423,7 +423,7 @@ public class MessageEncodingTests
     [Arguments((short)5, (short)0)]
     public async Task ApiVersionsRequest_ResponseHeaderVersion(short apiVersion, short expectedResponseHeader)
     {
-        var responseHeaderVersion = ApiVersionsRequest.GetResponseHeaderVersion(apiVersion);
+        short responseHeaderVersion = ApiVersionsRequest.GetResponseHeaderVersion(apiVersion);
 
         await Assert.That(responseHeaderVersion).IsEqualTo(expectedResponseHeader);
     }

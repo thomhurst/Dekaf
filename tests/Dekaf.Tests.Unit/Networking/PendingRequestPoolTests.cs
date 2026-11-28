@@ -11,7 +11,7 @@ public class PendingRequestPoolTests
     {
         var pool = new PendingRequestPool();
 
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
 
         await Assert.That(request).IsNotNull();
     }
@@ -20,18 +20,18 @@ public class PendingRequestPoolTests
     public async Task Return_AddsToPool_ForReuse()
     {
         var pool = new PendingRequestPool();
-        var request1 = pool.Rent();
+        PooledPendingRequest request1 = pool.Rent();
         request1.Initialize(0, CancellationToken.None);
 
         // Complete and return
-        var testData = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request1.TryComplete(buffer);
         await request1.AsValueTask().ConfigureAwait(false);
         pool.Return(request1);
 
         // Rent again should return same instance
-        var request2 = pool.Rent();
+        PooledPendingRequest request2 = pool.Rent();
 
         await Assert.That(request2).IsSameReferenceAs(request1);
     }
@@ -42,21 +42,21 @@ public class PendingRequestPoolTests
         var pool = new PendingRequestPool();
 
         // First use
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         request.Initialize(0, CancellationToken.None);
-        var testData1 = new byte[] { 0, 0, 0, 1, 42 };
+        byte[] testData1 = new byte[] { 0, 0, 0, 1, 42 };
         var buffer1 = new PooledResponseBuffer(testData1, testData1.Length, isPooled: false);
         request.TryComplete(buffer1);
-        var result1 = await request.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result1 = await request.AsValueTask().ConfigureAwait(false);
         pool.Return(request);
 
         // Second use
-        var sameRequest = pool.Rent();
+        PooledPendingRequest sameRequest = pool.Rent();
         sameRequest.Initialize(0, CancellationToken.None);
-        var testData2 = new byte[] { 0, 0, 0, 2, 99 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 99 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         sameRequest.TryComplete(buffer2);
-        var result2 = await sameRequest.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result2 = await sameRequest.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(result1.Data.Span[0]).IsEqualTo((byte)42);
         await Assert.That(result2.Data.Span[0]).IsEqualTo((byte)99);
@@ -77,10 +77,10 @@ public class PendingRequestPoolTests
         }
 
         // Return all
-        foreach (var request in instances)
+        foreach (PooledPendingRequest request in instances)
         {
             request.Initialize(0, CancellationToken.None);
-            var testData = new byte[] { 0, 0, 0, 1, 10 };
+            byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
             var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
             request.TryComplete(buffer);
             await request.AsValueTask().ConfigureAwait(false);
@@ -91,14 +91,14 @@ public class PendingRequestPoolTests
         var reused = new HashSet<PooledPendingRequest>();
         for (int i = 0; i < 300; i++)
         {
-            var request = pool.Rent();
+            PooledPendingRequest request = pool.Rent();
             if (instances.Contains(request))
             {
                 reused.Add(request);
             }
 
             request.Initialize(0, CancellationToken.None);
-            var testData = new byte[] { 0, 0, 0, 1, 10 };
+            byte[] testData = new byte[] { 0, 0, 0, 1, 10 };
             var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
             request.TryComplete(buffer);
             await request.AsValueTask().ConfigureAwait(false);
@@ -124,9 +124,9 @@ public class PendingRequestPoolTests
                 {
                     for (int j = 0; j < 20; j++)
                     {
-                        var request = pool.Rent();
+                        PooledPendingRequest request = pool.Rent();
                         request.Initialize(0, CancellationToken.None);
-                        var testData = new byte[] { 0, 0, 0, 1, (byte)(j % 256) };
+                        byte[] testData = new byte[] { 0, 0, 0, 1, (byte)(j % 256) };
                         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
                         request.TryComplete(buffer);
                         await request.AsValueTask().ConfigureAwait(false);
@@ -153,23 +153,23 @@ public class PendingRequestPoolTests
     {
         var pool = new PendingRequestPool(maxPoolSize: 2);
 
-        var r1 = pool.Rent();
-        var r2 = pool.Rent();
-        var r3 = pool.Rent();
+        PooledPendingRequest r1 = pool.Rent();
+        PooledPendingRequest r2 = pool.Rent();
+        PooledPendingRequest r3 = pool.Rent();
 
         // Complete all requests before returning
         r1.Initialize(0, CancellationToken.None);
-        var d1 = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] d1 = new byte[] { 0, 0, 0, 1, 10 };
         r1.TryComplete(new PooledResponseBuffer(d1, d1.Length, isPooled: false));
         await r1.AsValueTask().ConfigureAwait(false);
 
         r2.Initialize(0, CancellationToken.None);
-        var d2 = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] d2 = new byte[] { 0, 0, 0, 1, 10 };
         r2.TryComplete(new PooledResponseBuffer(d2, d2.Length, isPooled: false));
         await r2.AsValueTask().ConfigureAwait(false);
 
         r3.Initialize(0, CancellationToken.None);
-        var d3 = new byte[] { 0, 0, 0, 1, 10 };
+        byte[] d3 = new byte[] { 0, 0, 0, 1, 10 };
         r3.TryComplete(new PooledResponseBuffer(d3, d3.Length, isPooled: false));
         await r3.AsValueTask().ConfigureAwait(false);
 
@@ -184,13 +184,13 @@ public class PendingRequestPoolTests
     public async Task Return_ResetsRequestState()
     {
         var pool = new PendingRequestPool();
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
 
         // Set up cancellation and complete
         var cts = new CancellationTokenSource();
         request.Initialize(1, cts.Token);
 
-        var testData = new byte[] { 0, 0, 0, 1, 0, 42 }; // Header version 1 with tag count = 0
+        byte[] testData = new byte[] { 0, 0, 0, 1, 0, 42 }; // Header version 1 with tag count = 0
         var buffer = new PooledResponseBuffer(testData, testData.Length, isPooled: false);
         request.TryComplete(buffer);
         await request.AsValueTask().ConfigureAwait(false);
@@ -199,15 +199,15 @@ public class PendingRequestPoolTests
         pool.Return(request);
 
         // Get back and verify it's clean
-        var sameRequest = pool.Rent();
+        PooledPendingRequest sameRequest = pool.Rent();
         await Assert.That(sameRequest).IsSameReferenceAs(request);
 
         // Should be able to reinitialize with different settings
         sameRequest.Initialize(0, CancellationToken.None);
-        var testData2 = new byte[] { 0, 0, 0, 2, 99 };
+        byte[] testData2 = new byte[] { 0, 0, 0, 2, 99 };
         var buffer2 = new PooledResponseBuffer(testData2, testData2.Length, isPooled: false);
         sameRequest.TryComplete(buffer2);
-        var result = await sameRequest.AsValueTask().ConfigureAwait(false);
+        PooledResponseBuffer result = await sameRequest.AsValueTask().ConfigureAwait(false);
 
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)99);
 
@@ -220,7 +220,7 @@ public class PendingRequestPoolTests
     public async Task Return_WithReservation_BalancesCountAndPreservesResetContract(bool failReset)
     {
         var pool = new PendingRequestPool(maxPoolSize: 1);
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         var reservation = new TestReservation(failReset);
         await CompleteWithReservationAsync(request, reservation);
 
@@ -237,7 +237,7 @@ public class PendingRequestPoolTests
         await Assert.That(reservation.DisposeCalls).IsEqualTo(1);
         await Assert.That(observed).IsSameReferenceAs(failReset ? reservation.Failure : null);
         await Assert.That(pool.ApproximateCount).IsEqualTo(failReset ? 0 : 1);
-        var replacement = pool.Rent();
+        PooledPendingRequest replacement = pool.Rent();
         await Assert.That(ReferenceEquals(replacement, request)).IsEqualTo(!failReset);
         await Assert.That(pool.ApproximateCount).IsEqualTo(0);
         pool.Return(replacement);
@@ -248,7 +248,7 @@ public class PendingRequestPoolTests
     public async Task Return_Null_DoesNotChangeCount()
     {
         var pool = new PendingRequestPool(maxPoolSize: 1);
-        var request = pool.Rent();
+        PooledPendingRequest request = pool.Rent();
         pool.Return(request);
 
         await Assert.That(() => pool.Return(null!)).Throws<ArgumentNullException>();
@@ -266,7 +266,7 @@ public class PendingRequestPoolTests
         var pool = new PendingRequestPool(capacity);
         var requests = new PooledPendingRequest[requestCount];
         var reservations = new TestReservation[requestCount];
-        for (var i = 0; i < requestCount; i++)
+        for (int i = 0; i < requestCount; i++)
         {
             requests[i] = pool.Rent();
             reservations[i] = new TestReservation(failReset: i % 2 == 0);
@@ -286,7 +286,7 @@ public class PendingRequestPoolTests
             }
         });
 
-        for (var i = 0; i < requestCount; i++)
+        for (int i = 0; i < requestCount; i++)
         {
             await Assert.That(reservations[i].DisposeCalls).IsEqualTo(1);
             await Assert.That(errors[i]).IsSameReferenceAs(i % 2 == 0 ? reservations[i].Failure : null);
@@ -295,17 +295,17 @@ public class PendingRequestPoolTests
         await Assert.That(pool.ApproximateCount).IsEqualTo(capacity);
 
         var retained = new PooledPendingRequest[capacity];
-        for (var i = 0; i < capacity; i++)
+        for (int i = 0; i < capacity; i++)
         {
             retained[i] = pool.Rent();
-            var originalIndex = Array.IndexOf(requests, retained[i]);
+            int originalIndex = Array.IndexOf(requests, retained[i]);
             await Assert.That(originalIndex).IsGreaterThanOrEqualTo(0);
             await Assert.That(originalIndex % 2).IsEqualTo(1);
         }
 
         await Assert.That(new HashSet<PooledPendingRequest>(retained).Count).IsEqualTo(capacity);
         await Assert.That(pool.ApproximateCount).IsEqualTo(0);
-        foreach (var request in retained)
+        foreach (PooledPendingRequest request in retained)
         {
             pool.Return(request);
         }
@@ -323,7 +323,7 @@ public class PendingRequestPoolTests
         writer.WriteInt8(1);
         var response = new PooledResponseBuffer(bytes.WrittenSpan.ToArray(), bytes.WrittenCount, isPooled: false);
         await Assert.That(request.TryComplete(request.Version, response, reservation)).IsTrue();
-        using var result = await request.AsValueTask();
+        using PooledResponseBuffer result = await request.AsValueTask();
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)1);
     }
 

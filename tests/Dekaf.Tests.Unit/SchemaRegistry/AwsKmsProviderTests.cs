@@ -16,7 +16,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task WrapAndUnwrap_UseAwsKmsEnvelopeOperations()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         EncryptRequest? encryptRequest = null;
         DecryptRequest? decryptRequest = null;
         client.EncryptAsync(Arg.Do<EncryptRequest>(request => encryptRequest = request), Arg.Any<CancellationToken>())
@@ -24,10 +24,10 @@ public partial class AwsKmsProviderTests
         client.DecryptAsync(Arg.Do<DecryptRequest>(request => decryptRequest = request), Arg.Any<CancellationToken>())
             .Returns(new DecryptResponse { Plaintext = new MemoryStream([1, 2, 3]) });
         using var provider = new AwsKmsProvider(client);
-        var keyReference = CreateKeyReference();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference();
 
-        var encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, keyReference);
-        var decrypted = await provider.UnwrapKeyAsync(encrypted, keyReference);
+        byte[] encrypted = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, keyReference);
+        byte[] decrypted = await provider.UnwrapKeyAsync(encrypted, keyReference);
 
         await Assert.That(encrypted).IsEquivalentTo(new byte[] { 4, 5, 6 });
         await Assert.That(decrypted).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -40,7 +40,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task ConfluentKeyUri_StripsProviderPrefix()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         EncryptRequest? captured = null;
         client.EncryptAsync(Arg.Do<EncryptRequest>(request => captured = request), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse { CiphertextBlob = new MemoryStream([9]) });
@@ -56,13 +56,13 @@ public partial class AwsKmsProviderTests
     [Arguments(false)]
     public async Task AwsFailure_IsSanitizedWithoutSensitiveCause(bool wrap)
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         var failure = new AmazonKeyManagementServiceException("secret provider response");
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromException<EncryptResponse>(failure));
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromException<DecryptResponse>(failure));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = wrap
+        SchemaRegistryKmsException? exception = wrap
             ? await Assert.ThrowsAsync<SchemaRegistryKmsException>(() => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask())
             : await Assert.ThrowsAsync<SchemaRegistryKmsException>(() => provider.UnwrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
@@ -76,7 +76,7 @@ public partial class AwsKmsProviderTests
     [Arguments(false)]
     public async Task AwsClientFailure_IsSanitizedWithoutSensitiveCause(bool wrap)
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         var failure = new AmazonClientException("credential provider response: sensitive");
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<EncryptResponse>(failure));
@@ -84,7 +84,7 @@ public partial class AwsKmsProviderTests
             .Returns(_ => Task.FromException<DecryptResponse>(failure));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = wrap
+        SchemaRegistryKmsException? exception = wrap
             ? await Assert.ThrowsAsync<SchemaRegistryKmsException>(
                 () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask())
             : await Assert.ThrowsAsync<SchemaRegistryKmsException>(
@@ -102,7 +102,7 @@ public partial class AwsKmsProviderTests
     [Arguments(false)]
     public async Task TransportFailure_IsSanitizedWithoutSensitiveCause(bool wrap)
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         Exception failure = wrap
             ? new HttpRequestException("transport response: sensitive")
             : new TimeoutException("timeout response: sensitive");
@@ -112,7 +112,7 @@ public partial class AwsKmsProviderTests
             .Returns(_ => Task.FromException<DecryptResponse>(failure));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = wrap
+        SchemaRegistryKmsException? exception = wrap
             ? await Assert.ThrowsAsync<SchemaRegistryKmsException>(
                 () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask())
             : await Assert.ThrowsAsync<SchemaRegistryKmsException>(
@@ -129,7 +129,7 @@ public partial class AwsKmsProviderTests
     [Arguments(false)]
     public async Task DisposedTransportFailure_IsSanitizedWithoutSensitiveCause(bool wrap)
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         var failure = new ObjectDisposedException("HttpClient", "disposed transport: sensitive");
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<EncryptResponse>(failure));
@@ -137,7 +137,7 @@ public partial class AwsKmsProviderTests
             .Returns(_ => Task.FromException<DecryptResponse>(failure));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = wrap
+        SchemaRegistryKmsException? exception = wrap
             ? await Assert.ThrowsAsync<SchemaRegistryKmsException>(
                 () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask())
             : await Assert.ThrowsAsync<SchemaRegistryKmsException>(
@@ -152,12 +152,12 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task MalformedCiphertext_IsReportedWithoutMaterial()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<DecryptResponse>(new InvalidCiphertextException("ciphertext: sensitive")));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("AWS KMS unwrap failed.");
@@ -167,14 +167,14 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task Unwrap_ZeroesNonExposablePlaintextStream()
     {
-        var plaintext = new byte[] { 1, 2, 3 };
+        byte[] plaintext = new byte[] { 1, 2, 3 };
         var stream = new MemoryStream(plaintext);
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new DecryptResponse { Plaintext = stream });
         using var provider = new AwsKmsProvider(client);
 
-        var unwrapped = await provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference());
+        byte[] unwrapped = await provider.UnwrapKeyAsync(new byte[] { 4, 5, 6 }, CreateKeyReference());
 
         await Assert.That(stream.TryGetBuffer(out _)).IsFalse();
         await Assert.That(unwrapped).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -184,12 +184,12 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task WrongKey_IsReportedWithoutKeyMaterial()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.DecryptAsync(Arg.Any<DecryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<DecryptResponse>(new IncorrectKeyException("wrong key: sensitive")));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.UnwrapKeyAsync(new byte[] { 1, 2, 3 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("AWS KMS unwrap failed.");
@@ -199,7 +199,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task AuthorizationFailure_IsReportedWithoutProviderResponse()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         var denied = new AmazonKeyManagementServiceException(
             "access response: sensitive",
             ErrorType.Sender,
@@ -210,7 +210,7 @@ public partial class AwsKmsProviderTests
             .Returns(_ => Task.FromException<EncryptResponse>(denied));
         using var provider = new AwsKmsProvider(client);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("AWS KMS wrap failed.");
@@ -222,7 +222,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task Cancellation_IsPropagatedToInFlightAwsCall()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         using var cancellation = new CancellationTokenSource();
         CancellationToken operationToken = default;
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
@@ -232,7 +232,7 @@ public partial class AwsKmsProviderTests
                 return WaitForCancellationAsync(operationToken);
             });
         using var provider = new AwsKmsProvider(client);
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference(), cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
@@ -245,17 +245,17 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task SharedProvider_IsThreadSafe()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => EchoAfterYieldAsync(call.Arg<EncryptRequest>()));
         using var provider = new AwsKmsProvider(client);
 
-        var operations = Enumerable.Range(1, 32)
+        Task<byte[]>[] operations = Enumerable.Range(1, 32)
             .Select(value => provider.WrapKeyAsync(new byte[] { (byte)value }, CreateKeyReference()).AsTask())
             .ToArray();
-        var results = await Task.WhenAll(operations);
+        byte[][] results = await Task.WhenAll(operations);
 
-        for (var index = 0; index < results.Length; index++)
+        for (int index = 0; index < results.Length; index++)
         {
             await Assert.That(results[index]).IsEquivalentTo(new byte[] { (byte)(index + 1) });
         }
@@ -264,7 +264,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task OwnedClient_IsDisposedWithProvider()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         using var provider = new AwsKmsProvider(client, ownsClient: true);
 
         provider.Dispose();
@@ -279,7 +279,7 @@ public partial class AwsKmsProviderTests
     public async Task Dispose_CancelsActiveOperationBeforeDisposingOwnedClient()
     {
         var operationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -288,7 +288,7 @@ public partial class AwsKmsProviderTests
             });
         using var provider = new AwsKmsProvider(client, ownsClient: true);
 
-        var wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
+        Task<byte[]> wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
         await operationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var elapsed = Stopwatch.StartNew();
 
@@ -305,7 +305,7 @@ public partial class AwsKmsProviderTests
     {
         var operationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var operationCompletion = new TaskCompletionSource<EncryptResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -313,7 +313,7 @@ public partial class AwsKmsProviderTests
                 return operationCompletion.Task;
             });
         using var provider = new AwsKmsProvider(client, ownsClient: true);
-        var wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
+        Task<byte[]> wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
         await operationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         try
@@ -342,7 +342,7 @@ public partial class AwsKmsProviderTests
         var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var callbackRelease = new ManualResetEventSlim();
         var operationCompletion = new TaskCompletionSource<EncryptResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -355,7 +355,7 @@ public partial class AwsKmsProviderTests
                 return operationCompletion.Task;
             });
         using var provider = new AwsKmsProvider(client, ownsClient: true);
-        var wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
+        Task<byte[]> wrapTask = provider.WrapKeyAsync(new byte[] { 1 }, CreateKeyReference()).AsTask();
         await operationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var disposeTask = Task.Run(provider.Dispose);
 
@@ -377,7 +377,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task InvalidReference_IsRejectedBeforeAwsCall()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         using var provider = new AwsKmsProvider(client);
         var reference = new SchemaRegistryKmsKeyReference
         {
@@ -394,12 +394,12 @@ public partial class AwsKmsProviderTests
     public async Task CustomType_ResolvesMatchingRegionalProvider()
     {
         const string regionalType = "aws-kms-eu-west-2";
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         client.EncryptAsync(Arg.Any<EncryptRequest>(), Arg.Any<CancellationToken>())
             .Returns(new EncryptResponse { CiphertextBlob = new MemoryStream([9]) });
         using var provider = new AwsKmsProvider(client, type: regionalType);
 
-        var encrypted = await provider.WrapKeyAsync(
+        byte[] encrypted = await provider.WrapKeyAsync(
             new byte[] { 1 },
             CreateKeyReference(KeyArn, regionalType));
 
@@ -413,7 +413,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task EmptyCustomType_IsRejected()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
 
         await Assert.That(() => new AwsKmsProvider(client, type: " "))
             .Throws<ArgumentException>();
@@ -422,7 +422,7 @@ public partial class AwsKmsProviderTests
     [Test]
     public async Task EmptyKeyIdentifier_IsRejectedBeforeAwsCall()
     {
-        var client = Substitute.For<IAmazonKeyManagementService>();
+        IAmazonKeyManagementService client = Substitute.For<IAmazonKeyManagementService>();
         using var provider = new AwsKmsProvider(client);
         var reference = new SchemaRegistryKmsKeyReference
         {

@@ -9,7 +9,7 @@ public sealed class ConsumerInitializationTests
     [Test]
     public async Task ConsumeAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -18,7 +18,7 @@ public sealed class ConsumerInitializationTests
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeAsync())
+            await foreach (Dekaf.Consumer.ConsumeResult<string, string> _ in consumer.ConsumeAsync())
             {
                 break;
             }
@@ -28,7 +28,7 @@ public sealed class ConsumerInitializationTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -43,7 +43,7 @@ public sealed class ConsumerInitializationTests
     [Test]
     public async Task GetOffsetsForTimesAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();
@@ -59,7 +59,7 @@ public sealed class ConsumerInitializationTests
     [Test]
     public async Task InitializeAsync_AfterDispose_ThrowsObjectDisposedException()
     {
-        var consumer = Kafka.CreateConsumer<string, string>()
+        Dekaf.Consumer.IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .Build();

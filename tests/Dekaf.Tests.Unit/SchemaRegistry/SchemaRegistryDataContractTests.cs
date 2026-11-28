@@ -15,15 +15,15 @@ public sealed class SchemaRegistryDataContractTests
             Url = "http://schema-registry.local"
         }, handler);
 
-        var schema = CreateDataContractSchema();
+        Schema schema = CreateDataContractSchema();
 
-        var id = await client.RegisterSchemaAsync("orders-value", schema);
+        int id = await client.RegisterSchemaAsync("orders-value", schema);
 
         await Assert.That(id).IsEqualTo(7);
         using var document = JsonDocument.Parse(handler.LastRequestBody!);
-        var root = document.RootElement;
-        var metadata = root.GetProperty("metadata");
-        var rule = root.GetProperty("ruleSet").GetProperty("encodingRules")[0];
+        JsonElement root = document.RootElement;
+        JsonElement metadata = root.GetProperty("metadata");
+        JsonElement rule = root.GetProperty("ruleSet").GetProperty("encodingRules")[0];
 
         await Assert.That(metadata.GetProperty("tags").GetProperty("$.name")[0].GetString()).IsEqualTo("PII");
         await Assert.That(metadata.GetProperty("properties").GetProperty("owner").GetString()).IsEqualTo("payments");
@@ -72,10 +72,10 @@ public sealed class SchemaRegistryDataContractTests
             Url = "http://schema-registry.local"
         }, handler);
 
-        var registered = await client.GetSchemaBySubjectAsync("orders-value");
-        var metadata = registered.Schema.Metadata!;
-        var ruleSet = registered.Schema.RuleSet!;
-        var rule = ruleSet.EncodingRules![0];
+        RegisteredSchema registered = await client.GetSchemaBySubjectAsync("orders-value");
+        SchemaMetadata metadata = registered.Schema.Metadata!;
+        SchemaRuleSet ruleSet = registered.Schema.RuleSet!;
+        SchemaRule rule = ruleSet.EncodingRules![0];
 
         await Assert.That(registered.Id).IsEqualTo(42);
         await Assert.That(metadata.Tags!["$.name"]).Contains("PII");
@@ -141,7 +141,7 @@ public sealed class SchemaRegistryDataContractTests
         };
         client.CacheSchema(42, subject: null, schema);
 
-        var registered = await client.LookupSchemaAsync(
+        RegisteredSchema registered = await client.LookupSchemaAsync(
             "shared/common.proto",
             schema,
             ignoreDeletedSchemas: true,
@@ -150,7 +150,7 @@ public sealed class SchemaRegistryDataContractTests
         await Assert.That(registered.Id).IsEqualTo(42);
         await Assert.That(registered.Version).IsEqualTo(4);
         await Assert.That(registered.Schema.SchemaString).IsEqualTo("canonical-descriptor-base64");
-        await Assert.That(client.TryGetCachedSchema(42, out var cachedSchema)).IsTrue();
+        await Assert.That(client.TryGetCachedSchema(42, out Schema cachedSchema)).IsTrue();
         await Assert.That(cachedSchema.SchemaString).IsEqualTo("canonical-descriptor-base64");
         await Assert.That(handler.LastRequestUri!.AbsolutePath)
             .IsEqualTo("/subjects/shared%2Fcommon.proto");

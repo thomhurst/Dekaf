@@ -275,7 +275,7 @@ internal sealed class TestKafkaConnection :
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
     {
-        var sendIndex = Interlocked.Increment(ref SendPipelinedAfterWriteCalls);
+        int sendIndex = Interlocked.Increment(ref SendPipelinedAfterWriteCalls);
 
         CapturedProduceRequest? captured = null;
         if ((CaptureProduceRequests || SendProducePipelinedAfterWriteForRequest is not null)
@@ -304,7 +304,7 @@ internal sealed class TestKafkaConnection :
 
         if (SendProducePipelinedAfterWriteForRequest is not null && captured is not null)
         {
-            var requestAwareResponseTask = await SendProducePipelinedAfterWriteForRequest(captured).ConfigureAwait(false);
+            Task<ProduceResponse> requestAwareResponseTask = await SendProducePipelinedAfterWriteForRequest(captured).ConfigureAwait(false);
             return new PipelinedResponse<TResponse>(CastResponseTask<TResponse>(requestAwareResponseTask));
         }
 
@@ -313,7 +313,7 @@ internal sealed class TestKafkaConnection :
             throw new NotSupportedException();
         }
 
-        var responseTask = await SendProducePipelinedAfterWrite().ConfigureAwait(false);
+        Task<ProduceResponse> responseTask = await SendProducePipelinedAfterWrite().ConfigureAwait(false);
         return new PipelinedResponse<TResponse>(CastResponseTask<TResponse>(responseTask));
     }
 
@@ -335,14 +335,14 @@ internal sealed class TestKafkaConnection :
         var batches = new List<CapturedProduceBatch>();
         var topics = new List<(string Name, Guid TopicId, int Partition)>();
         var info = new System.Text.StringBuilder();
-        for (var t = 0; t < produceRequest.TopicEntryCount; t++)
+        for (int t = 0; t < produceRequest.TopicEntryCount; t++)
         {
-            var topic = produceRequest.GetTopicEntry(t);
-            for (var p = 0; p < topic.PartitionEntryCount; p++)
+            ProduceRequestTopicData topic = produceRequest.GetTopicEntry(t);
+            for (int p = 0; p < topic.PartitionEntryCount; p++)
             {
-                var partition = topic.GetPartitionEntry(p);
+                ProduceRequestPartitionData partition = topic.GetPartitionEntry(p);
                 topics.Add((topic.Name, topic.TopicId, partition.Index));
-                foreach (var recordBatch in partition.Records)
+                foreach (Dekaf.Protocol.Records.RecordBatch recordBatch in partition.Records)
                 {
                     recordBatches.Add(recordBatch);
                     producerStamps.Add((recordBatch.ProducerId, recordBatch.ProducerEpoch, recordBatch.BaseSequence));

@@ -28,11 +28,11 @@ public sealed partial class ShareConsumerCoordinatorTests
             RetryBackoffMs = 1,
             RetryBackoffMaxMs = 1
         };
-        var pool = Substitute.For<IConnectionPool>();
-        var metadataConnection = Substitute.For<IKafkaConnection>();
-        var coordinatorConnection = Substitute.For<IKafkaConnection>();
-        var findCoordinatorCount = 0;
-        var coordinatorLeaseAttempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection metadataConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection coordinatorConnection = Substitute.For<IKafkaConnection>();
+        int findCoordinatorCount = 0;
+        int coordinatorLeaseAttempts = 0;
         metadataConnection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -123,11 +123,11 @@ public sealed partial class ShareConsumerCoordinatorTests
             RetryBackoffMs = 1,
             RetryBackoffMaxMs = 1
         };
-        var pool = Substitute.For<IConnectionPool>();
-        var metadataConnection = Substitute.For<IKafkaConnection>();
-        var coordinatorConnection = Substitute.For<IKafkaConnection>();
-        var findCoordinatorCount = 0;
-        var heartbeatCount = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection metadataConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection coordinatorConnection = Substitute.For<IKafkaConnection>();
+        int findCoordinatorCount = 0;
+        int heartbeatCount = 0;
         var recovered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         metadataConnection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -150,7 +150,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                 Arg.Any<ShareGroupHeartbeatRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var call = Interlocked.Increment(ref heartbeatCount);
+                int call = Interlocked.Increment(ref heartbeatCount);
                 if (call == 2)
                 {
                     return ValueTask.FromException<ShareGroupHeartbeatResponse>(
@@ -235,10 +235,10 @@ public sealed partial class ShareConsumerCoordinatorTests
         var handshakeFailure = AuthenticationException.FromTlsHandshake(
             "TLS handshake failed: The remote certificate is invalid according to the validation procedure.",
             new System.Security.Authentication.AuthenticationException("The remote certificate is invalid."));
-        var pool = Substitute.For<IConnectionPool>();
-        var metadataConnection = Substitute.For<IKafkaConnection>();
-        var findCoordinatorCount = 0;
-        var coordinatorLeaseAttempts = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection metadataConnection = Substitute.For<IKafkaConnection>();
+        int findCoordinatorCount = 0;
+        int coordinatorLeaseAttempts = 0;
         metadataConnection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -293,7 +293,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         await using var coordinator = new ShareConsumerCoordinator(options, pool, metadata);
         coordinator.UpdateSubscription(["first"]);
 
-        var exception = await Assert.That(async () =>
+        AuthenticationException? exception = await Assert.That(async () =>
                 await coordinator.EnsureActiveGroupAsync(CancellationToken.None))
             .Throws<AuthenticationException>();
 
@@ -313,7 +313,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         bool joinCarriesEmptyAssignment, CancellationToken cancellationToken)
     {
         var topicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         await using var harness = CoordinatorHarness.Create(
             // The join deadline (30 s) passes before the broker cadence (60 s) would deliver the
             // assignment, so a join that waited for partitions would time out. A tighter deadline
@@ -326,7 +326,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                 {
                     TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = topicId, Partitions = [0] }]
                 }));
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
 
@@ -334,12 +334,12 @@ public sealed partial class ShareConsumerCoordinatorTests
         await Assert.That(coordinator.MemberEpoch).IsEqualTo(1);
         await Assert.That(coordinator.Assignment.Count).IsEqualTo(0);
         await Assert.That(heartbeatCount).IsEqualTo(1);
-        var status = coordinator.CaptureGroupStatus();
+        Dekaf.Diagnostics.ConsumerGroupStatus status = coordinator.CaptureGroupStatus();
         await Assert.That(status.State).IsEqualTo(CoordinatorState.Stable);
         await Assert.That(status.Assignment.Count).IsEqualTo(0);
 
         // A later heartbeat publishes the assignment and wakes an idle poll.
-        var changed = coordinator.GetAssignmentChangeTask();
+        Task changed = coordinator.GetAssignmentChangeTask();
         await SendHeartbeatAsync(coordinator, cancellationToken);
 
         await Assert.That(changed.IsCompleted).IsTrue();
@@ -362,7 +362,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         {
             TopicPartitions = [new ShareGroupHeartbeatTopicPartitions { TopicId = topicId, Partitions = [0] }]
         };
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         var metrics = new ShareConsumerTelemetryMetrics();
         metrics.Subscribe([RebalanceTotal]);
         await using var harness = CoordinatorHarness.Create(
@@ -377,7 +377,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                 })
                 : Success(epoch: 1, partitions),
             metrics);
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
 
@@ -395,7 +395,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task EnsureActiveGroupAsync_UnsubscribedDuringJoin_CountsOneRebalance(CancellationToken cancellationToken)
     {
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         ShareConsumerCoordinator? joining = null;
         var metrics = new ShareConsumerTelemetryMetrics();
         metrics.Subscribe([RebalanceTotal]);
@@ -430,7 +430,7 @@ public sealed partial class ShareConsumerCoordinatorTests
         CancellationToken cancellationToken)
     {
         var topicId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         await using var harness = CoordinatorHarness.Create(
             new ShareConsumerOptions { BootstrapServers = ["broker-0:9092"], GroupId = "share-fenced-owned" },
             topicId,
@@ -444,10 +444,10 @@ public sealed partial class ShareConsumerCoordinatorTests
                 2 => new ShareGroupHeartbeatResponse { ErrorCode = ErrorCode.FencedMemberEpoch },
                 _ => Success(epoch: 2, assignment: null)
             });
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
-        var changed = coordinator.GetAssignmentChangeTask();
+        Task changed = coordinator.GetAssignmentChangeTask();
         if (coordinator.State == CoordinatorState.Stable)
         {
             await changed.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -500,7 +500,7 @@ public sealed partial class ShareConsumerCoordinatorTests
             Guid.Parse("00000000-0000-0000-0000-000000000001"),
             _ => new ShareGroupHeartbeatResponse { ErrorCode = ErrorCode.GroupAuthorizationFailed });
 
-        var exception = await Assert.That(async () => await harness.Coordinator.EnsureActiveGroupAsync(cancellationToken))
+        GroupException? exception = await Assert.That(async () => await harness.Coordinator.EnsureActiveGroupAsync(cancellationToken))
             .Throws<GroupException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
@@ -512,7 +512,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task HeartbeatLoop_IdleMemberFenced_RejoinsFromEpochZero(CancellationToken cancellationToken)
     {
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         var sentEpochs = new System.Collections.Concurrent.ConcurrentQueue<int>();
         await using var harness = CoordinatorHarness.Create(
             new ShareConsumerOptions { BootstrapServers = ["broker-0:9092"], GroupId = "share-idle-fenced" },
@@ -528,10 +528,10 @@ public sealed partial class ShareConsumerCoordinatorTests
                     _ => Success(epoch: 2, new ShareGroupHeartbeatAssignment { TopicPartitions = [] })
                 };
             });
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
-        var changed = coordinator.GetAssignmentChangeTask();
+        Task changed = coordinator.GetAssignmentChangeTask();
         if (coordinator.State == CoordinatorState.Stable)
         {
             await changed.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -552,7 +552,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task HeartbeatLoop_UnknownMemberId_RejoinsFromEpochZeroUnderTheSameMemberId(CancellationToken cancellationToken)
     {
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         var sent = new System.Collections.Concurrent.ConcurrentQueue<(string? MemberId, int Epoch)>();
         await using var harness = CoordinatorHarness.Create(
             new ShareConsumerOptions { BootstrapServers = ["broker-0:9092"], GroupId = "share-member-expired" },
@@ -567,10 +567,10 @@ public sealed partial class ShareConsumerCoordinatorTests
                     _ => Success(epoch: 2, new ShareGroupHeartbeatAssignment { TopicPartitions = [] })
                 };
             });
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
-        var changed = coordinator.GetAssignmentChangeTask();
+        Task changed = coordinator.GetAssignmentChangeTask();
         if (coordinator.State == CoordinatorState.Stable)
         {
             await changed.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -581,7 +581,7 @@ public sealed partial class ShareConsumerCoordinatorTests
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
 
-        var requests = sent.ToArray();
+        (string? MemberId, int Epoch)[] requests = sent.ToArray();
         await Assert.That(requests.Select(static r => r.Epoch).ToArray()).IsEquivalentTo([0, 1, 0]);
         await Assert.That(requests[2].MemberId).IsEqualTo("member-1");
         await Assert.That(coordinator.MemberEpoch).IsEqualTo(2);
@@ -592,7 +592,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task HeartbeatLoop_GroupIdNotFound_RejoinsFromEpochZeroUnderTheSameMemberId(CancellationToken cancellationToken)
     {
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         var sent = new System.Collections.Concurrent.ConcurrentQueue<(string? MemberId, int Epoch)>();
         await using var harness = CoordinatorHarness.Create(
             new ShareConsumerOptions { BootstrapServers = ["broker-0:9092"], GroupId = "share-group-deleted" },
@@ -607,10 +607,10 @@ public sealed partial class ShareConsumerCoordinatorTests
                     _ => Success(epoch: 2, new ShareGroupHeartbeatAssignment { TopicPartitions = [] })
                 };
             });
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
-        var changed = coordinator.GetAssignmentChangeTask();
+        Task changed = coordinator.GetAssignmentChangeTask();
         if (coordinator.State == CoordinatorState.Stable)
         {
             await changed.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
@@ -621,7 +621,7 @@ public sealed partial class ShareConsumerCoordinatorTests
 
         await coordinator.EnsureActiveGroupAsync(cancellationToken);
 
-        var requests = sent.ToArray();
+        (string? MemberId, int Epoch)[] requests = sent.ToArray();
         await Assert.That(requests.Select(static r => r.Epoch).ToArray()).IsEquivalentTo([0, 1, 0]);
         await Assert.That(requests[2].MemberId).IsEqualTo("member-1");
         await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
@@ -644,7 +644,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                     ? Success(epoch: 1, new ShareGroupHeartbeatAssignment { TopicPartitions = [] })
                     : new ShareGroupHeartbeatResponse { ErrorCode = ErrorCode.GroupIdNotFound };
             });
-        var coordinator = harness.Coordinator;
+        ShareConsumerCoordinator coordinator = harness.Coordinator;
         typeof(ShareConsumerCoordinator)
             .GetField("_memberEpoch", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(coordinator, 7);
@@ -661,7 +661,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task EnsureActiveGroupAsync_GroupIdNotFoundAtEpochZero_Propagates(CancellationToken cancellationToken)
     {
-        var heartbeatCount = 0;
+        int heartbeatCount = 0;
         await using var harness = CoordinatorHarness.Create(
             new ShareConsumerOptions { BootstrapServers = ["broker-0:9092"], GroupId = "share-group-missing" },
             Guid.Parse("00000000-0000-0000-0000-000000000001"),
@@ -671,7 +671,7 @@ public sealed partial class ShareConsumerCoordinatorTests
                 return new ShareGroupHeartbeatResponse { ErrorCode = ErrorCode.GroupIdNotFound };
             });
 
-        var exception = await Assert.That(async () => await harness.Coordinator.EnsureActiveGroupAsync(cancellationToken))
+        GroupException? exception = await Assert.That(async () => await harness.Coordinator.EnsureActiveGroupAsync(cancellationToken))
             .Throws<GroupException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -681,12 +681,12 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task TelemetryMemberId_OmitsUnjoinedFencedAndDisposedIdentities()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         await using var metadata = new MetadataManager(pool, ["localhost:9092"]);
         await using var coordinator = new ShareConsumerCoordinator(
             new ShareConsumerOptions { BootstrapServers = ["localhost:9092"], GroupId = "group" }, pool, metadata);
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var type = typeof(ShareConsumerCoordinator);
+        BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = typeof(ShareConsumerCoordinator);
         type.GetField("_memberId", flags)!.SetValue(coordinator, "member-a");
         type.GetField("_memberEpoch", flags)!.SetValue(coordinator, 1);
         await Assert.That(coordinator.CaptureTelemetryMemberId()).IsNull();
@@ -704,7 +704,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task WaitForAssignmentDelay_UsesHeartbeatInterval()
     {
-        var delayMs = ShareConsumerCoordinator.GetWaitForAssignmentDelayMs(heartbeatIntervalMs: 3000);
+        int delayMs = ShareConsumerCoordinator.GetWaitForAssignmentDelayMs(heartbeatIntervalMs: 3000);
 
         await Assert.That(delayMs).IsEqualTo(3000);
     }
@@ -712,7 +712,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task WaitForAssignmentDelay_NormalizesNonPositiveInterval()
     {
-        var delayMs = ShareConsumerCoordinator.GetWaitForAssignmentDelayMs(heartbeatIntervalMs: 0);
+        int delayMs = ShareConsumerCoordinator.GetWaitForAssignmentDelayMs(heartbeatIntervalMs: 0);
 
         await Assert.That(delayMs).IsEqualTo(1);
     }
@@ -720,7 +720,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task JoinRetryDelay_UsesCalculatedDelayWhenDeadlineIsFartherAway()
     {
-        var delay = ShareConsumerCoordinator.GetJoinRetryDelay(
+        TimeSpan delay = ShareConsumerCoordinator.GetJoinRetryDelay(
             retryDelayMs: 500,
             elapsed: TimeSpan.FromSeconds(1),
             joinTimeout: TimeSpan.FromSeconds(5));
@@ -731,7 +731,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task JoinRetryDelay_IsCappedToRemainingDeadline()
     {
-        var delay = ShareConsumerCoordinator.GetJoinRetryDelay(
+        TimeSpan delay = ShareConsumerCoordinator.GetJoinRetryDelay(
             retryDelayMs: 5_000,
             elapsed: TimeSpan.FromMilliseconds(4_750),
             joinTimeout: TimeSpan.FromSeconds(5));
@@ -742,7 +742,7 @@ public sealed partial class ShareConsumerCoordinatorTests
     [Test]
     public async Task JoinRetryDelay_IsZeroAfterDeadline()
     {
-        var delay = ShareConsumerCoordinator.GetJoinRetryDelay(
+        TimeSpan delay = ShareConsumerCoordinator.GetJoinRetryDelay(
             retryDelayMs: 500,
             elapsed: TimeSpan.FromSeconds(6),
             joinTimeout: TimeSpan.FromSeconds(5));
@@ -797,8 +797,8 @@ public sealed partial class ShareConsumerCoordinatorTests
             Func<ShareGroupHeartbeatRequest, ShareGroupHeartbeatResponse> respond,
             ShareConsumerTelemetryMetrics? telemetryMetrics = null)
         {
-            var pool = Substitute.For<IConnectionPool>();
-            var connection = Substitute.For<IKafkaConnection>();
+            IConnectionPool pool = Substitute.For<IConnectionPool>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                     Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(ValueTask.FromResult(new FindCoordinatorResponse

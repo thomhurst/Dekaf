@@ -25,7 +25,7 @@ public sealed class ConnectionPoolConcurrencyTests
             connectionFactory: (brokerId, host, port, index, _) =>
             {
                 createdIndices.Enqueue(index);
-                var connection = Substitute.For<IKafkaConnection>();
+                IKafkaConnection connection = Substitute.For<IKafkaConnection>();
                 connection.IsConnected.Returns(true);
                 connection.BrokerId.Returns(brokerId);
                 connection.Host.Returns(host);
@@ -57,8 +57,8 @@ public sealed class ConnectionPoolConcurrencyTests
     public async Task CreateConnectionGroup_ConcurrentCallers_CreatesExactlyConnectionsPerBrokerConnections()
     {
         const int connectionsPerBroker = 3;
-        var concurrentCallers = Math.Max(2, Environment.ProcessorCount);
-        var connectionCount = 0;
+        int concurrentCallers = Math.Max(2, Environment.ProcessorCount);
+        int connectionCount = 0;
 
         // Factory that counts how many connections are created
         var pool = new ConnectionPool(
@@ -68,7 +68,7 @@ public sealed class ConnectionPoolConcurrencyTests
             connectionFactory: (brokerId, host, port, index, ct) =>
             {
                 Interlocked.Increment(ref connectionCount);
-                var conn = Substitute.For<IKafkaConnection>();
+                IKafkaConnection conn = Substitute.For<IKafkaConnection>();
                 conn.IsConnected.Returns(true);
                 conn.BrokerId.Returns(brokerId);
                 conn.Host.Returns(host);
@@ -83,16 +83,16 @@ public sealed class ConnectionPoolConcurrencyTests
             // Fire N concurrent GetConnectionAsync calls, all of which
             // should trigger CreateConnectionGroupAsync for broker 1
             using var barrier = new Barrier(concurrentCallers);
-            var tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
+            Task<IKafkaConnection>[] tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
             {
                 barrier.SignalAndWait();
                 return await pool.GetConnectionAsync(1);
             })).ToArray();
 
-            var connections = await Task.WhenAll(tasks);
+            IKafkaConnection[] connections = await Task.WhenAll(tasks);
 
             // All callers should get a valid connection
-            foreach (var conn in connections)
+            foreach (IKafkaConnection conn in connections)
             {
                 await Assert.That(conn).IsNotNull();
                 await Assert.That(conn.IsConnected).IsTrue();
@@ -112,10 +112,10 @@ public sealed class ConnectionPoolConcurrencyTests
     public async Task ReplaceConnectionInGroup_ConcurrentCallers_CreatesExactlyOneReplacement()
     {
         const int connectionsPerBroker = 3;
-        var concurrentCallers = Math.Max(2, Environment.ProcessorCount);
+        int concurrentCallers = Math.Max(2, Environment.ProcessorCount);
         const int deadIndex = 1;
-        var replacementCount = 0;
-        var initialCreationDone = 0;
+        int replacementCount = 0;
+        int initialCreationDone = 0;
 
         var pool = new ConnectionPool(
             clientId: "test",
@@ -129,7 +129,7 @@ public sealed class ConnectionPoolConcurrencyTests
                     Interlocked.Increment(ref replacementCount);
                 }
 
-                var conn = Substitute.For<IKafkaConnection>();
+                IKafkaConnection conn = Substitute.For<IKafkaConnection>();
                 conn.IsConnected.Returns(true);
                 conn.BrokerId.Returns(brokerId);
                 conn.Host.Returns(host);
@@ -148,21 +148,21 @@ public sealed class ConnectionPoolConcurrencyTests
             // Now mark connection at deadIndex as disconnected.
             // GetConnectionByIndexAsync will try to replace it.
             // We need to get the actual connection from the group and mark it dead.
-            var existingConn = await pool.GetConnectionByIndexAsync(1, deadIndex);
+            IKafkaConnection existingConn = await pool.GetConnectionByIndexAsync(1, deadIndex);
             existingConn.IsConnected.Returns(false);
 
             // Fire N concurrent calls all requesting the same dead index
             using var barrier = new Barrier(concurrentCallers);
-            var tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
+            Task<IKafkaConnection>[] tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
             {
                 barrier.SignalAndWait();
                 return await pool.GetConnectionByIndexAsync(1, deadIndex);
             })).ToArray();
 
-            var connections = await Task.WhenAll(tasks);
+            IKafkaConnection[] connections = await Task.WhenAll(tasks);
 
             // All callers should get a valid connection
-            foreach (var conn in connections)
+            foreach (IKafkaConnection conn in connections)
             {
                 await Assert.That(conn).IsNotNull();
                 await Assert.That(conn.IsConnected).IsTrue();
@@ -186,7 +186,7 @@ public sealed class ConnectionPoolConcurrencyTests
         var replacementCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var proceedWithReplacement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IKafkaConnection? orphanedConnection = null;
-        var initialCreationDone = 0;
+        int initialCreationDone = 0;
 
         var pool = new ConnectionPool(
             clientId: "test",
@@ -194,7 +194,7 @@ public sealed class ConnectionPoolConcurrencyTests
             connectionsPerBroker: connectionsPerBroker,
             connectionFactory: (brokerId, host, port, index, ct) =>
             {
-                var conn = Substitute.For<IKafkaConnection>();
+                IKafkaConnection conn = Substitute.For<IKafkaConnection>();
                 conn.IsConnected.Returns(true);
                 conn.BrokerId.Returns(brokerId);
                 conn.Host.Returns(host);
@@ -229,7 +229,7 @@ public sealed class ConnectionPoolConcurrencyTests
             Volatile.Write(ref initialCreationDone, 1);
 
             // Mark the last connection (index 1) as dead to trigger replacement
-            var lastConn = await pool.GetConnectionByIndexAsync(1, connectionsPerBroker - 1);
+            IKafkaConnection lastConn = await pool.GetConnectionByIndexAsync(1, connectionsPerBroker - 1);
             lastConn.IsConnected.Returns(false);
 
             // Start replacement for index 1 (will be delayed by our factory)
@@ -270,7 +270,7 @@ public sealed class ConnectionPoolConcurrencyTests
     public async Task CreateConnectionGroup_ConcurrentCallers_AllReceiveConnectionsFromSameGroup()
     {
         const int connectionsPerBroker = 2;
-        var concurrentCallers = Math.Max(2, Environment.ProcessorCount);
+        int concurrentCallers = Math.Max(2, Environment.ProcessorCount);
         var createdConnections = new ConcurrentBag<IKafkaConnection>();
 
         var pool = new ConnectionPool(
@@ -279,7 +279,7 @@ public sealed class ConnectionPoolConcurrencyTests
             connectionsPerBroker: connectionsPerBroker,
             connectionFactory: (brokerId, host, port, index, ct) =>
             {
-                var conn = Substitute.For<IKafkaConnection>();
+                IKafkaConnection conn = Substitute.For<IKafkaConnection>();
                 conn.IsConnected.Returns(true);
                 conn.BrokerId.Returns(brokerId);
                 conn.Host.Returns(host);
@@ -293,17 +293,17 @@ public sealed class ConnectionPoolConcurrencyTests
             pool.RegisterBroker(1, "localhost", 9092);
 
             using var barrier = new Barrier(concurrentCallers);
-            var tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
+            Task<IKafkaConnection>[] tasks = Enumerable.Range(0, concurrentCallers).Select(_ => Task.Run(async () =>
             {
                 barrier.SignalAndWait();
                 return await pool.GetConnectionAsync(1);
             })).ToArray();
 
-            var results = await Task.WhenAll(tasks);
+            IKafkaConnection[] results = await Task.WhenAll(tasks);
 
             // All returned connections should be from the set of created connections
             var createdSet = createdConnections.ToHashSet();
-            foreach (var conn in results)
+            foreach (IKafkaConnection conn in results)
             {
                 await Assert.That(createdSet.Contains(conn)).IsTrue();
             }
@@ -332,7 +332,7 @@ public sealed class ConnectionPoolConcurrencyTests
             connectionsPerBroker: connectionsPerBroker,
             connectionFactory: (brokerId, host, port, index, ct) =>
             {
-                var conn = Substitute.For<IKafkaConnection>();
+                IKafkaConnection conn = Substitute.For<IKafkaConnection>();
                 conn.IsConnected.Returns(true);
                 conn.BrokerId.Returns(brokerId);
                 conn.Host.Returns(host);
@@ -359,7 +359,7 @@ public sealed class ConnectionPoolConcurrencyTests
             });
 
             // Request the same index — this triggers ReplaceConnectionInGroupAsync
-            var newConnection = await pool.GetConnectionByIndexAsync(1, deadIndex);
+            IKafkaConnection newConnection = await pool.GetConnectionByIndexAsync(1, deadIndex);
 
             // The replacement should be a different (new) connection
             await Assert.That(newConnection).IsNotEqualTo(oldConnection);

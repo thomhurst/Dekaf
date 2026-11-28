@@ -32,7 +32,7 @@ public sealed class KafkaConnectionPipelinedTests
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        var pendingTask = request.AsValueTask();
+        ValueTask<PooledResponseBuffer> pendingTask = request.AsValueTask();
         AddPendingRequest(connection, correlationId, request);
 
         try
@@ -40,7 +40,7 @@ public sealed class KafkaConnectionPipelinedTests
             var disposeTask = Task.Run(async () => await connection.DisposeAsync(), CancellationToken.None);
             await drainStarted.Task.WaitAsync(cancellationToken);
 
-            var removed = false;
+            bool removed = false;
             await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
             {
                 try
@@ -71,7 +71,7 @@ public sealed class KafkaConnectionPipelinedTests
         var connection = new KafkaConnection("localhost", 9092);
         await connection.DisposeAsync();
 
-        var act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
+        Func<Task<MetadataResponse?>> act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12);
 
@@ -83,7 +83,7 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
 
-        var act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
+        Func<Task<MetadataResponse?>> act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12);
 
@@ -96,7 +96,7 @@ public sealed class KafkaConnectionPipelinedTests
         // Verify existing SendAsync still works after the refactor to use AwaitAndParseResponseAsync
         var connection = new KafkaConnection("localhost", 9092);
 
-        var act = async () => await connection.SendAsync<MetadataRequest, MetadataResponse>(
+        Func<Task<MetadataResponse?>> act = async () => await connection.SendAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12);
 
@@ -109,7 +109,7 @@ public sealed class KafkaConnectionPipelinedTests
         var connection = new KafkaConnection("localhost", 9092);
         await connection.DisposeAsync();
 
-        var act = async () => await connection.SendAsync<MetadataRequest, MetadataResponse>(
+        Func<Task<MetadataResponse?>> act = async () => await connection.SendAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12);
 
@@ -120,9 +120,9 @@ public sealed class KafkaConnectionPipelinedTests
     public async Task PendingRequests_RemoveReleasesReservedSlot()
     {
         var connection = new KafkaConnection("localhost", 9092);
-        var capacity = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5).PendingRequests;
+        int capacity = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5).PendingRequests;
 
-        for (var i = 0; i < capacity; i++)
+        for (int i = 0; i < capacity; i++)
         {
             await ReservePendingRequestSlotAsync(connection);
             var request = new PooledPendingRequest();
@@ -130,7 +130,7 @@ public sealed class KafkaConnectionPipelinedTests
             AddPendingRequest(connection, i + 1, request);
         }
 
-        var waitingForSlot = ReservePendingRequestSlotAsync(connection).AsTask();
+        Task waitingForSlot = ReservePendingRequestSlotAsync(connection).AsTask();
         await Task.Delay(50);
         await Assert.That(waitingForSlot.IsCompleted).IsFalse();
 
@@ -138,7 +138,7 @@ public sealed class KafkaConnectionPipelinedTests
         await waitingForSlot.WaitAsync(TimeSpan.FromSeconds(1));
         ReleasePendingRequestSlot(connection);
 
-        for (var correlationId = 2; correlationId <= capacity; correlationId++)
+        for (int correlationId = 2; correlationId <= capacity; correlationId++)
         {
             await Assert.That(TryRemovePendingRequest(connection, correlationId)).IsTrue();
         }
@@ -150,10 +150,10 @@ public sealed class KafkaConnectionPipelinedTests
     public async Task PendingRequests_DisposeCancelsBlockedSlotWaiters()
     {
         var connection = new KafkaConnection("localhost", 9092);
-        var capacity = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5).PendingRequests;
+        int capacity = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5).PendingRequests;
         var pendingTasks = new Task<PooledResponseBuffer>[capacity];
 
-        for (var i = 0; i < capacity; i++)
+        for (int i = 0; i < capacity; i++)
         {
             await ReservePendingRequestSlotAsync(connection);
             var request = new PooledPendingRequest();
@@ -163,7 +163,7 @@ public sealed class KafkaConnectionPipelinedTests
         }
 
         var waiters = new Task[capacity + 2];
-        for (var i = 0; i < waiters.Length; i++)
+        for (int i = 0; i < waiters.Length; i++)
         {
             waiters[i] = ReservePendingRequestSlotAsync(connection).AsTask();
         }
@@ -172,13 +172,13 @@ public sealed class KafkaConnectionPipelinedTests
 
         var disposeTask = Task.Run(async () => await connection.DisposeAsync(), CancellationToken.None);
 
-        foreach (var waiter in waiters)
+        foreach (Task waiter in waiters)
         {
             await Assert.That(async () => await waiter.WaitAsync(TimeSpan.FromSeconds(1)))
                 .Throws<ObjectDisposedException>();
         }
 
-        for (var i = 0; i < pendingTasks.Length; i++)
+        for (int i = 0; i < pendingTasks.Length; i++)
         {
             await Assert.That(async () => await pendingTasks[i].WaitAsync(TimeSpan.FromSeconds(1)))
                 .Throws<ObjectDisposedException>();
@@ -193,7 +193,7 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
         using var stream = new ScriptedReadStream([], blockAfterChunks: true);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
@@ -217,7 +217,7 @@ public sealed class KafkaConnectionPipelinedTests
             9092,
             options: new ConnectionOptions { RequestTimeout = TimeSpan.FromHours(1) });
         using var stream = new ScriptedReadStream([], blockAfterChunks: true);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
@@ -278,22 +278,22 @@ public sealed class KafkaConnectionPipelinedTests
             [],
             blockAfterChunks: true,
             runContinuationsAsynchronously: false);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         using var receiveCts = new CancellationTokenSource();
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        var requestTask = request.AsValueTask().AsTask();
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
         AddPendingRequest(connection, correlationId: 1, request);
 
-        var receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
         await stream.ReadStarted.WaitAsync(TimeSpan.FromSeconds(1));
         SetPrivateField(connection, "_receiveTimeoutDeadlineTimestamp", 1L);
         InvokeReceiveTimeout(connection);
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await requestTask.WaitAsync(TimeSpan.FromSeconds(1)));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
         await Assert.That(exception.Message).Contains("Receive timeout");
@@ -305,18 +305,18 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
         using var stream = new ScriptedReadStream([], blockAfterChunks: true);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         using var receiveCts = new CancellationTokenSource();
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        var requestTask = request.AsValueTask().AsTask();
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
         AddPendingRequest(connection, correlationId: 1, request);
         SetPrivateField(connection, "_receiveTimeoutExpired", 1);
 
-        var receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
         await stream.ReadStarted.WaitAsync(TimeSpan.FromSeconds(1));
         await receiveCts.CancelAsync();
         frameReader.Abort();
@@ -332,19 +332,19 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
         using var stream = new ScriptedReadStream([]);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         using var receiveCts = new CancellationTokenSource();
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        var requestTask = request.AsValueTask().AsTask();
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
         AddPendingRequest(connection, correlationId: 1, request);
 
-        var receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
 
-        var exception = await Assert.That(async () => await requestTask.WaitAsync(TimeSpan.FromSeconds(1)))
+        KafkaException? exception = await Assert.That(async () => await requestTask.WaitAsync(TimeSpan.FromSeconds(1)))
             .Throws<KafkaException>()
             .WithMessageContaining("Connection closed by remote peer (EOF)");
         // A closed connection is a transport failure: every retry loop keys on IsRetriable.
@@ -363,9 +363,9 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
         using var stream = new ScriptedReadStream([]);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         SetPrivateField(connection, "_frameReader", frameReader);
-        var shards = GetPrivateField<Array>(connection, "_pendingRequestShards");
+        Array shards = GetPrivateField<Array>(connection, "_pendingRequestShards");
         var inlineCompletions = new Task<(Exception Error, bool LockHeld, bool Removed)>[32];
         var ordinaryRequests = new Task<PooledResponseBuffer>[16];
 
@@ -373,9 +373,9 @@ public sealed class KafkaConnectionPipelinedTests
         {
             // Two inline completions and one ordinary waiter per shard. Inline owners
             // remove their entries, as PooledPipelinedResponse does on connection failure.
-            for (var i = 0; i < inlineCompletions.Length + ordinaryRequests.Length; i++)
+            for (int i = 0; i < inlineCompletions.Length + ordinaryRequests.Length; i++)
             {
-                var correlationId = i;
+                int correlationId = i;
                 await ReservePendingRequestSlotAsync(connection);
                 var request = new PooledPendingRequest();
                 request.Initialize(responseHeaderVersion: 0, CancellationToken.None,
@@ -388,12 +388,12 @@ public sealed class KafkaConnectionPipelinedTests
                     continue;
                 }
 
-                var shard = shards.GetValue(correlationId % shards.Length)!;
-                var gate = shard.GetType().GetProperty("Gate")!.GetValue(shard)!;
+                object shard = shards.GetValue(correlationId % shards.Length)!;
+                object gate = shard.GetType().GetProperty("Gate")!.GetValue(shard)!;
                 var completion = new TaskCompletionSource<(Exception, bool, bool)>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
                 inlineCompletions[i] = completion.Task;
-                var awaiter = request.AsValueTask().GetAwaiter();
+                System.Runtime.CompilerServices.ValueTaskAwaiter<PooledResponseBuffer> awaiter = request.AsValueTask().GetAwaiter();
                 awaiter.UnsafeOnCompleted(() =>
                 {
                     try
@@ -403,20 +403,20 @@ public sealed class KafkaConnectionPipelinedTests
                     }
                     catch (Exception error)
                     {
-                        var lockHeld = Monitor.IsEntered(gate);
-                        var removed = TryRemovePendingRequest(connection, correlationId);
+                        bool lockHeld = Monitor.IsEntered(gate);
+                        bool removed = TryRemovePendingRequest(connection, correlationId);
                         completion.TrySetResult((error, lockHeld, removed));
                     }
                 });
             }
 
-            var teardown = dispose
+            Task teardown = dispose
                 ? connection.DisposeAsync().AsTask()
                 : StartReceiveLoop(connection, cancellationToken);
 
-            foreach (var completion in inlineCompletions)
+            foreach (Task<(Exception Error, bool LockHeld, bool Removed)> completion in inlineCompletions)
             {
-                var result = await completion.WaitAsync(cancellationToken);
+                (Exception Error, bool LockHeld, bool Removed) result = await completion.WaitAsync(cancellationToken);
                 await Assert.That(result.LockHeld).IsFalse();
                 await Assert.That(result.Removed).IsTrue();
                 if (dispose)
@@ -429,7 +429,7 @@ public sealed class KafkaConnectionPipelinedTests
                 }
             }
 
-            for (var i = 0; i < ordinaryRequests.Length; i++)
+            for (int i = 0; i < ordinaryRequests.Length; i++)
             {
                 if (dispose)
                 {
@@ -450,7 +450,7 @@ public sealed class KafkaConnectionPipelinedTests
         }
         finally
         {
-            for (var i = 0; i < inlineCompletions.Length + ordinaryRequests.Length; i++)
+            for (int i = 0; i < inlineCompletions.Length + ordinaryRequests.Length; i++)
             {
                 TryRemovePendingRequest(connection, i);
             }
@@ -463,24 +463,24 @@ public sealed class KafkaConnectionPipelinedTests
     public async Task ReceiveLoop_DispatchesFrameToPendingRequest()
     {
         var connection = new KafkaConnection("localhost", 9092);
-        var correlationId = 123;
+        int correlationId = 123;
         const int payloadSize = 8; // correlation id + a v0 header-only body
-        var frame = ResponseFrameTestHelpers.BuildFrame(correlationId, payloadSize);
+        byte[] frame = ResponseFrameTestHelpers.BuildFrame(correlationId, payloadSize);
 
         using var stream = new ScriptedReadStream([frame], blockAfterChunks: true);
-        using var frameReader = CreateFrameReader(stream);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
         using var receiveCts = new CancellationTokenSource();
         SetPrivateField(connection, "_frameReader", frameReader);
 
         await ReservePendingRequestSlotAsync(connection);
         var request = new PooledPendingRequest();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        var requestTask = request.AsValueTask().AsTask();
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
         AddPendingRequest(connection, correlationId, request);
 
-        var receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
 
-        var response = await requestTask.WaitAsync(TimeSpan.FromSeconds(2));
+        PooledResponseBuffer response = await requestTask.WaitAsync(TimeSpan.FromSeconds(2));
         await Assert.That(response.Length).IsEqualTo(payloadSize - 4); // header (correlation id) sliced off
         response.Dispose();
 
@@ -499,7 +499,7 @@ public sealed class KafkaConnectionPipelinedTests
 
         // Should throw either OperationCanceledException or InvalidOperationException
         // depending on which check runs first.
-        var act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
+        Func<Task<MetadataResponse?>> act = async () => await connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12,
             cts.Token);
@@ -512,7 +512,7 @@ public sealed class KafkaConnectionPipelinedTests
     {
         var connection = new KafkaConnection("localhost", 9092);
 
-        var act = async () => await connection.SendFireAndForgetAsync<MetadataRequest, MetadataResponse>(
+        Func<Task> act = async () => await connection.SendFireAndForgetAsync<MetadataRequest, MetadataResponse>(
             new MetadataRequest { Topics = null },
             12);
 
@@ -521,7 +521,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static async ValueTask ReservePendingRequestSlotAsync(KafkaConnection connection)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "ReservePendingRequestSlotAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         var valueTask = (ValueTask)method.Invoke(connection, [CancellationToken.None])!;
@@ -530,7 +530,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static void ReleasePendingRequestSlot(KafkaConnection connection)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "ReleasePendingRequestSlot",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         method.Invoke(connection, []);
@@ -538,7 +538,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static void AddPendingRequest(KafkaConnection connection, int correlationId, PooledPendingRequest request)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "AddPendingRequest",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         method.Invoke(connection, [correlationId, request]);
@@ -546,7 +546,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static bool TryRemovePendingRequest(KafkaConnection connection, int correlationId)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "TryRemovePendingRequest",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         object?[] args = [correlationId, null];
@@ -555,7 +555,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static Task StartReceiveLoop(KafkaConnection connection, CancellationToken cancellationToken)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "ReceiveLoopAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (Task)method.Invoke(connection, [cancellationToken])!;
@@ -563,7 +563,7 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static void InvokeReceiveTimeout(KafkaConnection connection)
     {
-        var method = typeof(KafkaConnection).GetMethod(
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "OnReceiveTimeout",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         method.Invoke(connection, []);
@@ -576,13 +576,13 @@ public sealed class KafkaConnectionPipelinedTests
 
     private static void SetPrivateField<T>(KafkaConnection connection, string name, T value)
     {
-        var field = typeof(KafkaConnection).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        FieldInfo field = typeof(KafkaConnection).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
         field.SetValue(connection, value);
     }
 
     private static T GetPrivateField<T>(KafkaConnection connection, string name)
     {
-        var field = typeof(KafkaConnection).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        FieldInfo field = typeof(KafkaConnection).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (T)field.GetValue(connection)!;
     }
 }

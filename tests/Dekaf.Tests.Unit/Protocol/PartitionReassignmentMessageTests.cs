@@ -19,17 +19,17 @@ public sealed class PartitionReassignmentMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateAlterRequest(null, allowReplicationFactorChange: false);
+        AlterPartitionReassignmentsRequest request = CreateAlterRequest(null, allowReplicationFactorChange: false);
 
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var timeoutMs = reader.ReadInt32();
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
-        var topicName = reader.ReadCompactString();
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
-        var partitionIndex = reader.ReadInt32();
-        var replicasLength = reader.ReadUnsignedVarInt();
+        int timeoutMs = reader.ReadInt32();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
+        string? topicName = reader.ReadCompactString();
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int partitionIndex = reader.ReadInt32();
+        int replicasLength = reader.ReadUnsignedVarInt();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
@@ -47,21 +47,21 @@ public sealed class PartitionReassignmentMessageTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var request = CreateAlterRequest([1, 2, 3], allowReplicationFactorChange: false);
+        AlterPartitionReassignmentsRequest request = CreateAlterRequest([1, 2, 3], allowReplicationFactorChange: false);
 
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var timeoutMs = reader.ReadInt32();
-        var allowReplicationFactorChange = reader.ReadBoolean();
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
+        int timeoutMs = reader.ReadInt32();
+        bool allowReplicationFactorChange = reader.ReadBoolean();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
         _ = reader.ReadCompactString();
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
         _ = reader.ReadInt32();
-        var replicasCount = reader.ReadUnsignedVarInt() - 1;
-        var replica1 = reader.ReadInt32();
-        var replica2 = reader.ReadInt32();
-        var replica3 = reader.ReadInt32();
+        int replicasCount = reader.ReadUnsignedVarInt() - 1;
+        int replica1 = reader.ReadInt32();
+        int replica2 = reader.ReadInt32();
+        int replica3 = reader.ReadInt32();
 
         await Assert.That(timeoutMs).IsEqualTo(60000);
         await Assert.That(allowReplicationFactorChange).IsFalse();
@@ -76,7 +76,7 @@ public sealed class PartitionReassignmentMessageTests
     [Test]
     public async Task AlterPartitionReassignmentsResponse_V1_CanBeParsed()
     {
-        var data = BuildAlterResponse(version: 1, errorCode: ErrorCode.None);
+        byte[] data = BuildAlterResponse(version: 1, errorCode: ErrorCode.None);
         var reader = new KafkaProtocolReader(data);
 
         var response = (AlterPartitionReassignmentsResponse)AlterPartitionReassignmentsResponse.Read(ref reader, version: 1);
@@ -103,8 +103,8 @@ public sealed class PartitionReassignmentMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var timeoutMs = reader.ReadInt32();
-        var topicsLength = reader.ReadUnsignedVarInt();
+        int timeoutMs = reader.ReadInt32();
+        int topicsLength = reader.ReadUnsignedVarInt();
         reader.SkipTaggedFields();
 
         await Assert.That(timeoutMs).IsEqualTo(60000);
@@ -132,12 +132,12 @@ public sealed class PartitionReassignmentMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var timeoutMs = reader.ReadInt32();
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
-        var topicName = reader.ReadCompactString();
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
-        var partition0 = reader.ReadInt32();
-        var partition1 = reader.ReadInt32();
+        int timeoutMs = reader.ReadInt32();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
+        string? topicName = reader.ReadCompactString();
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int partition0 = reader.ReadInt32();
+        int partition1 = reader.ReadInt32();
 
         await Assert.That(timeoutMs).IsEqualTo(123);
         await Assert.That(topicCount).IsEqualTo(1);
@@ -150,7 +150,7 @@ public sealed class PartitionReassignmentMessageTests
     [Test]
     public async Task ListPartitionReassignmentsResponse_CanBeParsed()
     {
-        var data = BuildListResponse();
+        byte[] data = BuildListResponse();
         var reader = new KafkaProtocolReader(data);
 
         var response = (ListPartitionReassignmentsResponse)ListPartitionReassignmentsResponse.Read(ref reader, version: 0);

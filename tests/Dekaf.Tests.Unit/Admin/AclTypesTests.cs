@@ -175,14 +175,14 @@ public class AclTypesTests
     [Test]
     public async Task ResourceType_EnumValues_AreCorrect()
     {
-        var unknown = ResourceType.Unknown;
-        var any = ResourceType.Any;
-        var topic = ResourceType.Topic;
-        var group = ResourceType.Group;
-        var cluster = ResourceType.Cluster;
-        var transactionalId = ResourceType.TransactionalId;
-        var delegationToken = ResourceType.DelegationToken;
-        var user = ResourceType.User;
+        ResourceType unknown = ResourceType.Unknown;
+        ResourceType any = ResourceType.Any;
+        ResourceType topic = ResourceType.Topic;
+        ResourceType group = ResourceType.Group;
+        ResourceType cluster = ResourceType.Cluster;
+        ResourceType transactionalId = ResourceType.TransactionalId;
+        ResourceType delegationToken = ResourceType.DelegationToken;
+        ResourceType user = ResourceType.User;
 
         await Assert.That((sbyte)unknown).IsEqualTo((sbyte)0);
         await Assert.That((sbyte)any).IsEqualTo((sbyte)1);
@@ -197,11 +197,11 @@ public class AclTypesTests
     [Test]
     public async Task PatternType_EnumValues_AreCorrect()
     {
-        var unknown = PatternType.Unknown;
-        var any = PatternType.Any;
-        var match = PatternType.Match;
-        var literal = PatternType.Literal;
-        var prefixed = PatternType.Prefixed;
+        PatternType unknown = PatternType.Unknown;
+        PatternType any = PatternType.Any;
+        PatternType match = PatternType.Match;
+        PatternType literal = PatternType.Literal;
+        PatternType prefixed = PatternType.Prefixed;
 
         await Assert.That((sbyte)unknown).IsEqualTo((sbyte)0);
         await Assert.That((sbyte)any).IsEqualTo((sbyte)1);
@@ -213,22 +213,22 @@ public class AclTypesTests
     [Test]
     public async Task AclOperation_EnumValues_AreCorrect()
     {
-        var unknown = AclOperation.Unknown;
-        var any = AclOperation.Any;
-        var all = AclOperation.All;
-        var read = AclOperation.Read;
-        var write = AclOperation.Write;
-        var create = AclOperation.Create;
-        var delete = AclOperation.Delete;
-        var alter = AclOperation.Alter;
-        var describe = AclOperation.Describe;
-        var clusterAction = AclOperation.ClusterAction;
-        var describeConfigs = AclOperation.DescribeConfigs;
-        var alterConfigs = AclOperation.AlterConfigs;
-        var idempotentWrite = AclOperation.IdempotentWrite;
-        var createTokens = AclOperation.CreateTokens;
-        var describeTokens = AclOperation.DescribeTokens;
-        var twoPhaseCommit = AclOperation.TwoPhaseCommit;
+        AclOperation unknown = AclOperation.Unknown;
+        AclOperation any = AclOperation.Any;
+        AclOperation all = AclOperation.All;
+        AclOperation read = AclOperation.Read;
+        AclOperation write = AclOperation.Write;
+        AclOperation create = AclOperation.Create;
+        AclOperation delete = AclOperation.Delete;
+        AclOperation alter = AclOperation.Alter;
+        AclOperation describe = AclOperation.Describe;
+        AclOperation clusterAction = AclOperation.ClusterAction;
+        AclOperation describeConfigs = AclOperation.DescribeConfigs;
+        AclOperation alterConfigs = AclOperation.AlterConfigs;
+        AclOperation idempotentWrite = AclOperation.IdempotentWrite;
+        AclOperation createTokens = AclOperation.CreateTokens;
+        AclOperation describeTokens = AclOperation.DescribeTokens;
+        AclOperation twoPhaseCommit = AclOperation.TwoPhaseCommit;
 
         await Assert.That((sbyte)unknown).IsEqualTo((sbyte)0);
         await Assert.That((sbyte)any).IsEqualTo((sbyte)1);
@@ -251,10 +251,10 @@ public class AclTypesTests
     [Test]
     public async Task AclPermissionType_EnumValues_AreCorrect()
     {
-        var unknown = AclPermissionType.Unknown;
-        var any = AclPermissionType.Any;
-        var deny = AclPermissionType.Deny;
-        var allow = AclPermissionType.Allow;
+        AclPermissionType unknown = AclPermissionType.Unknown;
+        AclPermissionType any = AclPermissionType.Any;
+        AclPermissionType deny = AclPermissionType.Deny;
+        AclPermissionType allow = AclPermissionType.Allow;
 
         await Assert.That((sbyte)unknown).IsEqualTo((sbyte)0);
         await Assert.That((sbyte)any).IsEqualTo((sbyte)1);

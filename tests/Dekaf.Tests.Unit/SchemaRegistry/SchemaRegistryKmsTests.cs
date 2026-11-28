@@ -20,13 +20,13 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_WrapIsDeterministicAndUnwrapRestoresPlaintext()
     {
-        var provider = CreateLocalProvider();
-        var keyReference = CreateKeyReference();
-        var plaintext = Encoding.UTF8.GetBytes("data-encryption-key-material");
+        LocalKmsProvider provider = CreateLocalProvider();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference();
+        byte[] plaintext = Encoding.UTF8.GetBytes("data-encryption-key-material");
 
-        var wrapped1 = await provider.WrapKeyAsync(plaintext, keyReference);
-        var wrapped2 = await provider.WrapKeyAsync(plaintext, keyReference);
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped1, keyReference);
+        byte[] wrapped1 = await provider.WrapKeyAsync(plaintext, keyReference);
+        byte[] wrapped2 = await provider.WrapKeyAsync(plaintext, keyReference);
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped1, keyReference);
 
         await Assert.That(wrapped1).IsEquivalentTo(wrapped2);
         await Assert.That(wrapped1).IsNotEquivalentTo(plaintext);
@@ -36,12 +36,12 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_WrapUnwrap_ShortPlaintextRestoresPlaintext()
     {
-        var provider = CreateLocalProvider();
-        var keyReference = CreateKeyReference();
-        var plaintext = "short"u8.ToArray();
+        LocalKmsProvider provider = CreateLocalProvider();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference();
+        byte[] plaintext = "short"u8.ToArray();
 
-        var wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped, keyReference);
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, keyReference);
 
         await Assert.That(wrapped.Length).IsEqualTo(16);
         await Assert.That(unwrapped).IsEquivalentTo(plaintext);
@@ -50,13 +50,13 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_UnwrapRejectsTamperedCiphertext()
     {
-        var provider = CreateLocalProvider();
-        var keyReference = CreateKeyReference();
-        var plaintext = "schema-registry-dek"u8.ToArray();
-        var wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
+        LocalKmsProvider provider = CreateLocalProvider();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference();
+        byte[] plaintext = "schema-registry-dek"u8.ToArray();
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
         wrapped[0] ^= 0x80;
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             async () => await provider.UnwrapKeyAsync(wrapped, keyReference));
 
         await Assert.That(exception!.InnerException).IsTypeOf<CryptographicException>();
@@ -65,13 +65,13 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_UnwrapRejectsTruncatedCiphertext()
     {
-        var provider = CreateLocalProvider();
-        var keyReference = CreateKeyReference();
-        var plaintext = "schema-registry-dek"u8.ToArray();
-        var wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
-        var truncated = wrapped[..^1];
+        LocalKmsProvider provider = CreateLocalProvider();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference();
+        byte[] plaintext = "schema-registry-dek"u8.ToArray();
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, keyReference);
+        byte[] truncated = wrapped[..^1];
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             async () => await provider.UnwrapKeyAsync(truncated, keyReference));
 
         await Assert.That(exception!.Message).Contains("invalid");
@@ -80,15 +80,15 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task ProviderRegistry_WrapUnwrap_RoutesByKmsType()
     {
-        var provider = CreateLocalProvider(type: "test-local");
+        LocalKmsProvider provider = CreateLocalProvider(type: "test-local");
         var registry = new SchemaRegistryKmsProviderRegistry([provider]);
-        var keyReference = CreateKeyReference(kmsType: "test-local");
-        var plaintext = "schema-registry-dek"u8.ToArray();
+        SchemaRegistryKmsKeyReference keyReference = CreateKeyReference(kmsType: "test-local");
+        byte[] plaintext = "schema-registry-dek"u8.ToArray();
 
-        var wrapped = await registry.WrapKeyAsync(plaintext, keyReference);
-        var unwrapped = await registry.UnwrapKeyAsync(wrapped, keyReference);
+        byte[] wrapped = await registry.WrapKeyAsync(plaintext, keyReference);
+        byte[] unwrapped = await registry.UnwrapKeyAsync(wrapped, keyReference);
 
-        await Assert.That(registry.TryGetProvider("TEST-LOCAL", out var resolved)).IsTrue();
+        await Assert.That(registry.TryGetProvider("TEST-LOCAL", out ISchemaRegistryKmsProvider? resolved)).IsTrue();
         await Assert.That(resolved).IsSameReferenceAs(provider);
         await Assert.That(unwrapped).IsEquivalentTo(plaintext);
     }
@@ -96,8 +96,8 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task ProviderRegistry_DuplicateProviderType_Throws()
     {
-        var provider1 = CreateLocalProvider(type: "local-kms");
-        var provider2 = CreateLocalProvider(type: "LOCAL-KMS");
+        LocalKmsProvider provider1 = CreateLocalProvider(type: "local-kms");
+        LocalKmsProvider provider2 = CreateLocalProvider(type: "LOCAL-KMS");
 
         await Assert.That(() => new SchemaRegistryKmsProviderRegistry([provider1, provider2]))
             .Throws<ArgumentException>()
@@ -108,11 +108,11 @@ public sealed class SchemaRegistryKmsTests
     public async Task Options_CreateProviderRegistry_UsesConfiguredProviders()
     {
         var options = new SchemaRegistryKmsOptions();
-        var provider = CreateLocalProvider();
+        LocalKmsProvider provider = CreateLocalProvider();
         options.Providers.Add(provider);
-        var registry = options.CreateProviderRegistry();
+        SchemaRegistryKmsProviderRegistry registry = options.CreateProviderRegistry();
 
-        var wrapped = await registry.WrapKeyAsync(
+        byte[] wrapped = await registry.WrapKeyAsync(
             "offline-dek"u8.ToArray(),
             CreateKeyReference());
 
@@ -122,16 +122,16 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_CopiesConfiguredKeyMaterial()
     {
-        var originalKek = KekMaterial.ToArray();
+        byte[] originalKek = KekMaterial.ToArray();
         var provider = new LocalKmsProvider(new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["local://payments"] = originalKek
         });
         originalKek.AsSpan().Clear();
 
-        var plaintext = "copied-key-material"u8.ToArray();
-        var wrapped = await provider.WrapKeyAsync(plaintext, CreateKeyReference());
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped, CreateKeyReference());
+        byte[] plaintext = "copied-key-material"u8.ToArray();
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, CreateKeyReference());
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, CreateKeyReference());
 
         await Assert.That(unwrapped).IsEquivalentTo(plaintext);
     }
@@ -152,9 +152,9 @@ public sealed class SchemaRegistryKmsTests
     public async Task Registry_UnknownProvider_DoesNotLeakKeyMaterial()
     {
         var registry = new SchemaRegistryKmsProviderRegistry([]);
-        var secret = Encoding.UTF8.GetBytes("super-secret-dek-material");
+        byte[] secret = Encoding.UTF8.GetBytes("super-secret-dek-material");
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             async () => await registry.WrapKeyAsync(
                 secret,
                 CreateKeyReference(kmsType: "missing-kms")));
@@ -166,10 +166,10 @@ public sealed class SchemaRegistryKmsTests
     [Test]
     public async Task LocalKmsProvider_UnwrapFailure_DoesNotLeakEncryptedMaterial()
     {
-        var provider = CreateLocalProvider();
-        var encrypted = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
+        LocalKmsProvider provider = CreateLocalProvider();
+        byte[] encrypted = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             async () => await provider.UnwrapKeyAsync(encrypted, CreateKeyReference()));
 
         await Assert.That(exception!.Message).DoesNotContain(Convert.ToHexString(encrypted));

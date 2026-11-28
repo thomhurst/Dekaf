@@ -13,7 +13,7 @@ public sealed class ThroughputTrackerTests
 
         tracker.TakeSample();
         tracker.Stop();
-        var snapshot = tracker.GetSnapshot();
+        ThroughputSnapshot snapshot = tracker.GetSnapshot();
 
         await Assert.That(snapshot.MessagesPerSecondSamples.Count).IsEqualTo(1);
         await Assert.That(snapshot.IntervalSamples.Count).IsEqualTo(1);

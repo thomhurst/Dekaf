@@ -78,7 +78,7 @@ public class PendingFetchDataTests
     {
         // Arrange - pre-compute the activity name (simulating the cache)
         const string topic = "shared-topic";
-        var activityName = $"process {topic}";
+        string activityName = $"process {topic}";
 
         using var pending1 = PendingFetchData.Create(
             topic,
@@ -124,8 +124,8 @@ public class PendingFetchDataTests
     [NotInParallel]
     public async Task RatchetPoolSize_IncreasesMaxPoolSize()
     {
-        var before = PendingFetchData.MaxPoolSizeValue;
-        var target = before + 100;
+        int before = PendingFetchData.MaxPoolSizeValue;
+        int target = before + 100;
 
         PendingFetchData.RatchetPoolSize(target);
 
@@ -161,7 +161,7 @@ public class PendingFetchDataTests
     {
         // Ratchet to a known high value first to avoid ordering dependency with other tests
         PendingFetchData.RatchetPoolSize(PendingFetchData.MaxPoolSizeValue + 100);
-        var current = PendingFetchData.MaxPoolSizeValue;
+        int current = PendingFetchData.MaxPoolSizeValue;
 
         // Try to ratchet down — should be no-op
         PendingFetchData.RatchetPoolSize(1);
@@ -172,7 +172,7 @@ public class PendingFetchDataTests
     public async Task Create_WithAbortedTransactions_ReusesClearedDictionary()
     {
         // Arrange: first instance has aborted transactions, dispose returns to pool
-        var abortedTxns = new[] { new Dekaf.Protocol.Messages.AbortedTransaction { ProducerId = 1, FirstOffset = 10 } };
+        Dekaf.Protocol.Messages.AbortedTransaction[] abortedTxns = new[] { new Dekaf.Protocol.Messages.AbortedTransaction { ProducerId = 1, FirstOffset = 10 } };
         var first = PendingFetchData.Create(
             "topic",
             partitionIndex: 0,

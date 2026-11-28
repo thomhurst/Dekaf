@@ -83,7 +83,7 @@ public sealed class TestMessage : IMessage<TestMessage>, IBufferMessage
 
     public int CalculateSize()
     {
-        var size = 0;
+        int size = 0;
 
         if (Id != 0)
         {

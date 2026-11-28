@@ -18,7 +18,7 @@ public sealed class InMemoryMemberRemovalTests
         await using var admin = new InMemoryAdminClient(cluster);
         ConsumerGroupMemberIdentity byInstance = new() { GroupInstanceId = "instance" };
         ConsumerGroupMemberIdentity byMember = new() { MemberId = "member" };
-        var result = await admin.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions
+        RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions
         {
             Members = [staticFirst ? byInstance : byMember, staticFirst ? byMember : byInstance,
                 new() { MemberId = "missing" }]
@@ -28,7 +28,7 @@ public sealed class InMemoryMemberRemovalTests
         await Assert.That(result.Members[1].Succeeded).IsTrue();
         await Assert.That(result.Members[2].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group").Single().MemberId).IsEqualTo("keep");
-        var removedAlias = cluster.RemoveConsumerGroupMembers("group", [byInstance]);
+        RemoveMembersFromConsumerGroupResult removedAlias = cluster.RemoveConsumerGroupMembers("group", [byInstance]);
         await Assert.That(removedAlias.Members[0].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
     }
 
@@ -47,22 +47,22 @@ public sealed class InMemoryMemberRemovalTests
     public async Task StaticReplacementAndRemoval_DoNotRetainStaleIdentityMappings()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.RegisterConsumerGroupMember("group", "old", [], out var oldRegistration, "instance");
-        cluster.RegisterConsumerGroupMember("group", "new", [], out var newRegistration, "instance");
+        cluster.RegisterConsumerGroupMember("group", "old", [], out long oldRegistration, "instance");
+        cluster.RegisterConsumerGroupMember("group", "new", [], out long newRegistration, "instance");
         cluster.UnregisterConsumerGroupMember("group", "old", oldRegistration);
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group")).Count().IsEqualTo(1);
 
         // Reusing a member ID with a different identity must remove its old alias.
         cluster.RegisterConsumerGroupMember("group", "new", [], out _, "replacement");
-        var stale = cluster.RemoveConsumerGroupMembers("group", [new() { GroupInstanceId = "instance" }]);
+        RemoveMembersFromConsumerGroupResult stale = cluster.RemoveConsumerGroupMembers("group", [new() { GroupInstanceId = "instance" }]);
         await Assert.That(stale.Members[0].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
         cluster.UnregisterConsumerGroupMember("group", "new", newRegistration);
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group")).Count().IsEqualTo(1);
 
-        var removed = cluster.RemoveConsumerGroupMembers("group", [new() { MemberId = "new" }]);
+        RemoveMembersFromConsumerGroupResult removed = cluster.RemoveConsumerGroupMembers("group", [new() { MemberId = "new" }]);
         await Assert.That(removed.Succeeded).IsTrue();
         cluster.RegisterConsumerGroupMember("group", "new", [], out _);
-        var oldAlias = cluster.RemoveConsumerGroupMembers("group", [new() { GroupInstanceId = "replacement" }]);
+        RemoveMembersFromConsumerGroupResult oldAlias = cluster.RemoveConsumerGroupMembers("group", [new() { GroupInstanceId = "replacement" }]);
         await Assert.That(oldAlias.Members[0].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group").Single().MemberId).IsEqualTo("new");
     }
@@ -71,7 +71,7 @@ public sealed class InMemoryMemberRemovalTests
     public async Task StaticIdentity_IsScopedToGroupAndReusableAfterUnregister()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.RegisterConsumerGroupMember("first", "member", [], out var registration, "same-instance");
+        cluster.RegisterConsumerGroupMember("first", "member", [], out long registration, "same-instance");
         cluster.RegisterConsumerGroupMember("second", "member", [], out _, "same-instance");
         cluster.UnregisterConsumerGroupMember("first", "member", registration);
         cluster.RegisterConsumerGroupMember("first", "replacement", [], out _, "same-instance");
@@ -89,7 +89,7 @@ public sealed class InMemoryMemberRemovalTests
         await using var concrete = new InMemoryAdminClient(cluster);
         // Defeat the asynchronous timer deterministically: zero must expire before this hook.
         concrete.ConfigureTimeoutSourceTestHook = static source => source.CancelAfter(Timeout.Infinite);
-        var exception = await Assert.That(async () => await concrete.RemoveMembersFromConsumerGroupAsync("group",
+        KafkaTimeoutException? exception = await Assert.That(async () => await concrete.RemoveMembersFromConsumerGroupAsync("group",
             new ConsumerGroupMemberRemovalOptions
             {
                 RemoveAll = removeAll,
@@ -104,11 +104,11 @@ public sealed class InMemoryMemberRemovalTests
     public async Task RemoveAll_EvictsStaticAndDynamicMembersButDoesNotBanRejoins()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.RegisterConsumerGroupMember("group", "static-member", [], out var original, "instance");
+        cluster.RegisterConsumerGroupMember("group", "static-member", [], out long original, "instance");
         cluster.RegisterConsumerGroupMember("group", "dynamic", [], out _);
         await using var concrete = new InMemoryAdminClient(cluster);
         IAdminClient admin = concrete;
-        var result = await admin.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions { RemoveAll = true });
+        RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions { RemoveAll = true });
         await Assert.That(result.Members).Count().IsEqualTo(2);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group")).IsEmpty();
@@ -124,7 +124,7 @@ public sealed class InMemoryMemberRemovalTests
         cluster.RegisterConsumerGroupMember("group", "keep", [], out _);
         cluster.RegisterConsumerGroupMember("group", "remove", [], out _);
         await using var concrete = new InMemoryAdminClient(cluster);
-        var result = await concrete.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions
+        RemoveMembersFromConsumerGroupResult result = await concrete.RemoveMembersFromConsumerGroupAsync("group", new ConsumerGroupMemberRemovalOptions
         {
             Members = [new ConsumerGroupMemberIdentity { MemberId = "remove" }, new ConsumerGroupMemberIdentity { MemberId = "missing" }]
         });
@@ -139,7 +139,7 @@ public sealed class InMemoryMemberRemovalTests
         var cluster = new InMemoryKafkaCluster();
         cluster.RegisterConsumerGroupMember("group", "member", [], out _, "instance");
         await using var admin = new InMemoryAdminClient(cluster);
-        var result = await admin.RemoveMembersFromConsumerGroupAsync("group", [new ConsumerGroupMemberToRemove { GroupInstanceId = "instance" }]);
+        RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync("group", [new ConsumerGroupMemberToRemove { GroupInstanceId = "instance" }]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group")).IsEmpty();
         await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("group", []))
@@ -161,7 +161,7 @@ public sealed class InMemoryMemberRemovalTests
             new() { GroupInstanceId = "instance" }
         ];
         members[nullIndex] = null!;
-        var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("group", members))
+        ArgumentNullException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("group", members))
             .Throws<ArgumentNullException>();
         await Assert.That(exception!.ParamName).IsEqualTo("member");
         await Assert.That(cluster.SnapshotConsumerGroupMembers("group")).Count().IsEqualTo(1);
@@ -204,7 +204,7 @@ public sealed class InMemoryMemberRemovalTests
         }
         else
         {
-            var registration = cluster.RegisterShareGroupMember("group", "member");
+            ShareGroupMemberRegistration registration = cluster.RegisterShareGroupMember("group", "member");
             if (groupType == "empty-share")
             {
                 cluster.UnregisterShareGroupMember("group", "member", registration);
@@ -212,7 +212,7 @@ public sealed class InMemoryMemberRemovalTests
         }
 
         await using var admin = new InMemoryAdminClient(cluster);
-        var exception = await Assert.That(async () =>
+        GroupException? exception = await Assert.That(async () =>
         {
             if (mode == "legacy")
             {
@@ -239,10 +239,10 @@ public sealed class InMemoryMemberRemovalTests
         cluster.RegisterShareGroupMember("share", "member");
         await using var concrete = new InMemoryAdminClient(cluster);
         IAdminClient admin = concrete;
-        var unsupported = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("share",
+        GroupException? unsupported = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("share",
             new ConsumerGroupMemberRemovalOptions { RemoveAll = true })).Throws<GroupException>();
         await Assert.That(unsupported!.ErrorCode).IsEqualTo(ErrorCode.UnsupportedVersion);
-        var missing = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("missing",
+        GroupException? missing = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync("missing",
             new ConsumerGroupMemberRemovalOptions { RemoveAll = true })).Throws<GroupException>();
         await Assert.That(missing!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }

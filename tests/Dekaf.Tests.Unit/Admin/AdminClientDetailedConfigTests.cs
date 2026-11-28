@@ -17,14 +17,14 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true, ErrorCode.ClusterAuthorizationFailed)]
     public async Task AlterConfigs_AuthorizationFailureThrowsTypedException(bool incremental, ErrorCode error)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var resource = ConfigResource.Topic("denied");
         Setup(connections[1], incremental, _ => [(resource, error, "denied")]);
 
-        var exception = await Assert.That(async () =>
+        AuthorizationException? exception = await Assert.That(async () =>
         {
-            var input = Input(resource);
+            Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input = Input(resource);
             if (incremental)
             {
                 await admin.IncrementalAlterConfigsAsync(input);
@@ -53,12 +53,12 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task MixedResults_PreserveResourceTypeAndOriginalBrokerError(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var topic = ConfigResource.Topic("same");
         var group = new ConfigResource { Type = ConfigResourceType.Group, Name = "same" };
         Setup(connections[1], incremental, _ => [(group, ErrorCode.GroupAuthorizationFailed, "original denial"), (topic, ErrorCode.None, null)]);
-        var result = await Invoke(admin, incremental, topic, group);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Invoke(admin, incremental, topic, group);
         await Assert.That(result.Count).IsEqualTo(2);
         await Assert.That(result[topic].IsSuccess).IsTrue();
         await Assert.That(result[group].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
@@ -71,10 +71,10 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task EndpointGroups_BatchOnlyResourcesForTheSameBroker(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var observed = new Dictionary<int, ConfigResource[]>();
-        foreach (var pair in connections)
+        foreach (KeyValuePair<int, IKafkaConnection> pair in connections)
         {
             Setup(pair.Value, incremental, resources =>
             {
@@ -88,7 +88,7 @@ public sealed class AdminClientDetailedConfigTests
         var broker = ConfigResource.Broker(2);
         var logger = ConfigResource.BrokerLogger(2);
         var other = ConfigResource.BrokerLogger(3);
-        var result = await Invoke(admin, incremental, topic, cluster, broker, logger, other);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Invoke(admin, incremental, topic, cluster, broker, logger, other);
         await Assert.That(result.Values.All(static value => value.IsSuccess)).IsTrue();
         await Assert.That(observed[1]).IsEquivalentTo([topic, cluster]);
         await Assert.That(observed[2]).IsEquivalentTo([broker, logger]);
@@ -100,10 +100,10 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task PlainAlterConfigs_SendBrokerAndLoggerResourcesToTheirNode(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var observed = new Dictionary<int, ConfigResource[]>();
-        foreach (var pair in connections)
+        foreach (KeyValuePair<int, IKafkaConnection> pair in connections)
         {
             Setup(pair.Value, incremental, resources =>
             {
@@ -117,7 +117,7 @@ public sealed class AdminClientDetailedConfigTests
         var broker = ConfigResource.Broker(2);
         var logger = ConfigResource.BrokerLogger(2);
         var other = ConfigResource.BrokerLogger(3);
-        var input = Input(topic, cluster, broker, logger, other);
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input = Input(topic, cluster, broker, logger, other);
         if (incremental)
         {
             await admin.IncrementalAlterConfigsAsync(input);
@@ -135,15 +135,15 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task DescribeConfigs_SendsBrokerAndLoggerResourcesToTheirNodeAndMergesResults()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var observed = new Dictionary<int, ConfigResource[]>();
-        foreach (var pair in connections)
+        foreach (KeyValuePair<int, IKafkaConnection> pair in connections)
         {
             pair.Value.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(Arg.Any<DescribeConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
-                    var resources = call.Arg<DescribeConfigsRequest>().Resources.Select(static item => new ConfigResource
+                    ConfigResource[] resources = call.Arg<DescribeConfigsRequest>().Resources.Select(static item => new ConfigResource
                     { Type = (ConfigResourceType)item.ResourceType, Name = item.ResourceName }).ToArray();
                     observed.Add(pair.Key, resources);
                     return ValueTask.FromResult(new DescribeConfigsResponse
@@ -162,7 +162,7 @@ public sealed class AdminClientDetailedConfigTests
         var cluster = ConfigResource.ClusterBroker();
         var broker = ConfigResource.Broker(2);
         var logger = ConfigResource.BrokerLogger(3);
-        var result = await admin.DescribeConfigsAsync([topic, cluster, broker, logger]);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await admin.DescribeConfigsAsync([topic, cluster, broker, logger]);
         await Assert.That(observed[1]).IsEquivalentTo([topic, cluster]);
         await Assert.That(observed[2]).IsEquivalentTo([broker]);
         await Assert.That(observed[3]).IsEquivalentTo([logger]);
@@ -175,16 +175,16 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task DescribeConfigs_RetryReplaysEveryNodeWithinOneBudgetAndReturnsAllResults()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var calls = new List<(int Node, CancellationToken Token)>();
-        foreach (var pair in connections)
+        foreach (KeyValuePair<int, IKafkaConnection> pair in connections)
         {
             pair.Value.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(Arg.Any<DescribeConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
                     calls.Add((pair.Key, call.Arg<CancellationToken>()));
-                    var failOnce = pair.Key == 2 && calls.Count(static item => item.Node == 2) == 1;
+                    bool failOnce = pair.Key == 2 && calls.Count(static item => item.Node == 2) == 1;
                     return ValueTask.FromResult(new DescribeConfigsResponse
                     {
                         Results = call.Arg<DescribeConfigsRequest>().Resources.Select(item => new DescribeConfigsResult
@@ -201,7 +201,7 @@ public sealed class AdminClientDetailedConfigTests
         var topic = ConfigResource.Topic("orders");
         var broker = ConfigResource.Broker(2);
         var logger = ConfigResource.BrokerLogger(3);
-        var result = await admin.DescribeConfigsAsync([topic, broker, logger], new DescribeConfigsOptions { TimeoutMs = 30_000 });
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await admin.DescribeConfigsAsync([topic, broker, logger], new DescribeConfigsOptions { TimeoutMs = 30_000 });
         await Assert.That(calls.Select(static item => item.Node).Order().ToArray()).IsEquivalentTo([1, 1, 2, 2, 3]);
         await Assert.That(calls.Select(static item => item.Token).Distinct().Count()).IsEqualTo(1);
         await Assert.That(calls[0].Token.CanBeCanceled).IsTrue();
@@ -214,12 +214,12 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task PlainConfigApis_RejectNonNumericBrokerNamesBeforeDispatch()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var invalid = new ConfigResource { Type = ConfigResourceType.BrokerLogger, Name = "not-a-node" };
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DescribeConfigsAsync([invalid]).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => admin.IncrementalAlterConfigsAsync(Input(invalid)).AsTask());
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             await Assert.That(connection.ReceivedCalls()).IsEmpty();
         }
@@ -232,11 +232,11 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true, ErrorCode.ThrottlingQuotaExceeded)]
     public async Task ExplicitRejection_RetriesOnlyRejectedResources(bool incremental, ErrorCode error)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var good = ConfigResource.Topic("done");
         var retry = ConfigResource.Topic("retry");
-        var calls = 0;
+        int calls = 0;
         Setup(connections[1], incremental, resources =>
         {
             if (++calls == 1)
@@ -251,7 +251,7 @@ public sealed class AdminClientDetailedConfigTests
 
             return Success(resources);
         });
-        var result = await Invoke(admin, incremental, good, retry);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Invoke(admin, incremental, good, retry);
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(result.Values.All(static value => value.IsSuccess)).IsTrue();
     }
@@ -261,9 +261,9 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task AmbiguousEndpointFailure_PreservesEarlierSuccessAndStillAttemptsOtherEndpoints(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connections[1], incremental, Success);
         Setup(connections[2], incremental, _ =>
         {
@@ -274,7 +274,7 @@ public sealed class AdminClientDetailedConfigTests
         var first = ConfigResource.Topic("done");
         var uncertain = ConfigResource.BrokerLogger(2);
         var last = ConfigResource.BrokerLogger(3);
-        var result = await Invoke(admin, incremental, first, uncertain, last);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Invoke(admin, incremental, first, uncertain, last);
         await Assert.That(result[first].IsSuccess).IsTrue();
         await Assert.That(result[last].IsSuccess).IsTrue();
         await Assert.That(result[uncertain].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
@@ -287,14 +287,14 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task MissingDuplicateAndTimedOutResponses_AreNotSuccess(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var duplicate = ConfigResource.Topic("duplicate");
         var missing = ConfigResource.Topic("missing");
         var timeout = ConfigResource.Topic("timeout");
         Setup(connections[1], incremental, _ => [(duplicate, ErrorCode.None, null), (duplicate, ErrorCode.None, null),
             (timeout, ErrorCode.RequestTimedOut, "ambiguous"), (ConfigResource.Topic("extra"), ErrorCode.None, null)]);
-        var result = await Invoke(admin, incremental, duplicate, missing, timeout);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await Invoke(admin, incremental, duplicate, missing, timeout);
         await Assert.That(result.Count).IsEqualTo(3);
         await Assert.That(result.Values.All(static value => value.Outcome == AdminMutationOutcome.Unknown)).IsTrue();
         await Assert.That(result[timeout].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
@@ -305,8 +305,8 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task CancellationBetweenEndpoints_PreservesConfirmedAndMarksRemainingNotAttempted(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
         Setup(connections[1], incremental, resources =>
         {
@@ -315,8 +315,8 @@ public sealed class AdminClientDetailedConfigTests
         });
         var done = ConfigResource.Topic("done");
         var later = ConfigResource.BrokerLogger(2);
-        var input = Input(done, later);
-        var result = incremental
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input = Input(done, later);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = incremental
             ? await admin.IncrementalAlterConfigsDetailedAsync(input, cancellationToken: cancellation.Token)
             : await admin.AlterConfigsDetailedAsync(Replacement(input), cancellationToken: cancellation.Token);
         await Assert.That(result[done].IsSuccess).IsTrue();
@@ -329,8 +329,8 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task EmptyInvalidAndPreCancelledInput_DoNotSend(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         await Assert.That((await Invoke(admin, incremental)).Count).IsEqualTo(0);
         await Assert.ThrowsAsync<ArgumentException>(() => Invoke(admin, incremental, ConfigResource.Broker(-1)).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => Invoke(admin, incremental, ConfigResource.Topic(" ")).AsTask());
@@ -338,7 +338,7 @@ public sealed class AdminClientDetailedConfigTests
         await Assert.ThrowsAsync<NotSupportedException>(() => unsupported.AlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>()).AsTask());
         await Assert.ThrowsAsync<OperationCanceledException>(() => admin.IncrementalAlterConfigsDetailedAsync(Input(ConfigResource.Topic("t")), cancellationToken: new(true)).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => admin.AlterConfigsDetailedAsync(Replacement(Input()), new() { TimeoutMs = -1 }).AsTask());
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             await Assert.That(connection.ReceivedCalls()).IsEmpty();
         }
@@ -347,15 +347,15 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task IncrementalOperationsAndValidateOnly_AreSnapshottedBeforeRetry()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var resource = ConfigResource.Topic("orders");
         ConfigAlter[] changes = [ConfigAlter.Set("a", "1"), ConfigAlter.Delete("b"), ConfigAlter.Append("c", "x"), ConfigAlter.Subtract("d", "y")];
         var requests = new List<IncrementalAlterConfigsRequest>();
         connections[1].SendAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(Arg.Any<IncrementalAlterConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<IncrementalAlterConfigsRequest>();
+                IncrementalAlterConfigsRequest request = call.Arg<IncrementalAlterConfigsRequest>();
                 requests.Add(request);
                 changes[0] = ConfigAlter.Set("changed", "2");
                 return ValueTask.FromResult(new IncrementalAlterConfigsResponse
@@ -368,10 +368,10 @@ public sealed class AdminClientDetailedConfigTests
                 }]
                 });
             });
-        var result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = changes }, new() { ValidateOnly = true });
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.IncrementalAlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = changes }, new() { ValidateOnly = true });
         await Assert.That(result[resource].IsSuccess).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(2);
-        foreach (var request in requests)
+        foreach (IncrementalAlterConfigsRequest request in requests)
         {
             await Assert.That(request.ValidateOnly).IsTrue();
             await Assert.That(request.Resources[0].Configs.Select(static change => change.Name)).IsEquivalentTo(["a", "b", "c", "d"]);
@@ -384,8 +384,8 @@ public sealed class AdminClientDetailedConfigTests
     [Arguments(true)]
     public async Task Deadline_IsSharedAcrossAllEndpoints(bool incremental)
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var first = ConfigResource.Topic("blocked");
         var later = ConfigResource.BrokerLogger(2);
         if (incremental)
@@ -399,11 +399,11 @@ public sealed class AdminClientDetailedConfigTests
                 .Returns(call => new ValueTask<AlterConfigsResponse>(WaitForCancellation<AlterConfigsResponse>(call.Arg<CancellationToken>())));
         }
 
-        var input = Input(first, later);
-        var pending = incremental
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> input = Input(first, later);
+        ValueTask<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> pending = incremental
             ? admin.IncrementalAlterConfigsDetailedAsync(input, new() { TimeoutMs = 1000 })
             : admin.AlterConfigsDetailedAsync(Replacement(input), new() { TimeoutMs = 1000 });
-        var result = await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(result[first].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That(result[later].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(result[first].Exception).IsTypeOf<KafkaTimeoutException>();
@@ -414,8 +414,8 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task ReplacementValidateOnly_SnapshotsValuesAndAllowsEmptyReplacement()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var first = ConfigResource.Topic("orders");
         var reset = ConfigResource.Topic("reset");
         ConfigEntry[] entries = [new() { Name = "retention.ms", Value = "1000" }];
@@ -423,7 +423,7 @@ public sealed class AdminClientDetailedConfigTests
         connections[1].SendAsync<AlterConfigsRequest, AlterConfigsResponse>(Arg.Any<AlterConfigsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<AlterConfigsRequest>();
+                AlterConfigsRequest request = call.Arg<AlterConfigsRequest>();
                 requests.Add(request);
                 entries[0] = new() { Name = "changed", Value = "bad" };
                 return ValueTask.FromResult(new AlterConfigsResponse
@@ -436,11 +436,11 @@ public sealed class AdminClientDetailedConfigTests
                     }).ToArray()
                 });
             });
-        var result = await admin.AlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> result = await admin.AlterConfigsDetailedAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
         { [first] = entries, [reset] = [] }, new() { ValidateOnly = true });
         await Assert.That(result.Values.All(static outcome => outcome.IsSuccess)).IsTrue();
         await Assert.That(requests.Count).IsEqualTo(2);
-        foreach (var request in requests)
+        foreach (AlterConfigsRequest request in requests)
         {
             await Assert.That(request.ValidateOnly).IsTrue();
             await Assert.That(request.Resources[0].Configs[0].Name).IsEqualTo("retention.ms");
@@ -452,8 +452,8 @@ public sealed class AdminClientDetailedConfigTests
     [Test]
     public async Task DuplicateKeysAndUnknownOperations_FailBeforeDispatch()
     {
-        var (admin, connections) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, Dictionary<int, IKafkaConnection> connections) = CreateAdmin();
+        await using AdminClient client = admin;
         var resource = ConfigResource.Topic("orders");
         await Assert.ThrowsAsync<ArgumentException>(() => admin.IncrementalAlterConfigsDetailedAsync(
             new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = [ConfigAlter.Set("same", "1"), ConfigAlter.Delete("same")] }).AsTask());
@@ -461,7 +461,7 @@ public sealed class AdminClientDetailedConfigTests
             new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> { [resource] = [new() { Name = "key", Operation = (ConfigAlterOperation)(-1) }] }).AsTask());
         await Assert.ThrowsAsync<ArgumentNullException>(() => admin.AlterConfigsDetailedAsync(
             new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> { [resource] = null! }).AsTask());
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             await Assert.That(connection.ReceivedCalls()).IsEmpty();
         }
@@ -521,9 +521,9 @@ public sealed class AdminClientDetailedConfigTests
     private static (AdminClient, Dictionary<int, IKafkaConnection>) CreateAdmin()
     {
         var connections = new Dictionary<int, IKafkaConnection>();
-        foreach (var id in new[] { 1, 2, 3 })
+        foreach (int id in new[] { 1, 2, 3 })
         {
-            var connection = Substitute.For<IKafkaConnection>();
+            IKafkaConnection connection = Substitute.For<IKafkaConnection>();
             connection.BrokerId.Returns(id);
             connection.Host.Returns($"broker-{id}");
             connection.Port.Returns(9092);
@@ -531,7 +531,7 @@ public sealed class AdminClientDetailedConfigTests
             connections.Add(id, connection);
         }
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => ValueTask.FromResult(connections[call.Arg<int>()]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connections[1]));
         var metadata = new MetadataResponse
@@ -547,7 +547,7 @@ public sealed class AdminClientDetailedConfigTests
         manager.SetApiVersion(ApiKey.AlterConfigs, 0, 2);
         manager.SetApiVersion(ApiKey.DescribeConfigs, 0, 4);
         manager.SetApiVersion(ApiKey.IncrementalAlterConfigs, 0, 1);
-        foreach (var connection in connections.Values)
+        foreach (IKafkaConnection connection in connections.Values)
         {
             connection.SendAsync<MetadataRequest, MetadataResponse>(Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(metadata));
         }

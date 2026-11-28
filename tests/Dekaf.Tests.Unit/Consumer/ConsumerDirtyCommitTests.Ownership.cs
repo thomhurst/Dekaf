@@ -36,7 +36,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // A caller checks ownership, the assignment sync then revokes P1 and clears its state,
         // and only then does the caller's seek or store land (the hosted service's check-then-act).
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             commit == "AutoCommit" ? OffsetCommitMode.Auto : OffsetCommitMode.Manual);
@@ -75,7 +75,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // Assignment sync publishes a new partition before it initializes the position, which
         // replaces anything stored before; a commit in between must not send the stale offset.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
@@ -98,13 +98,13 @@ public sealed partial class ConsumerDirtyCommitTests
         // offset: re-evaluating it after a sync initialized P1 sized the request for one offset
         // and then tried to fill two.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         AddUninitializedAssignment(consumer, RevokedP1);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
-        var setFetchPosition = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo setFetchPosition = typeof(KafkaConsumer<string, string>).GetMethod(
             "SetFetchPosition",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         Action<object> initializeP1 = instance =>
@@ -127,9 +127,9 @@ public sealed partial class ConsumerDirtyCommitTests
 
         // Every offset sent is one that was stored: P0's, and P1's only if it was evaluated after
         // the sync initialized it.
-        var committed = GetCommittedOffsets(requests.Single());
+        TopicPartitionOffset[] committed = GetCommittedOffsets(requests.Single());
         await Assert.That(committed).Contains(new TopicPartitionOffset("topic-a", 0, 10));
-        foreach (var offset in committed)
+        foreach (TopicPartitionOffset offset in committed)
         {
             await Assert.That(offset == new TopicPartitionOffset("topic-a", 0, 10)
                 || offset == new TopicPartitionOffset("topic-a", 1, 3)).IsTrue();
@@ -143,11 +143,11 @@ public sealed partial class ConsumerDirtyCommitTests
         // this member, then stores it: that offset belongs to the ended ownership and would
         // rewind the progress made under the new one.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var retained = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> retained = CreateFetchedResult(fetch, offset: 2);
         RevokeLikeAssignmentSync(consumer, OwnedP0);
         PublishInitializedAssignment(consumer, OwnedP0);
 
@@ -161,11 +161,11 @@ public sealed partial class ConsumerDirtyCommitTests
     public async Task GroupConsumer_StoreOffsetOfRecordFetchedUnderCurrentOwnership_IsStoredAfterUnrelatedRebalance()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var current = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> current = CreateFetchedResult(fetch, offset: 2);
         // Another partition joins: the assignment version moves on, P0's ownership does not.
         PublishInitializedAssignment(consumer, RevokedP1);
 
@@ -183,10 +183,10 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         // The application owns partition bookkeeping without a subscription: unchanged.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Assign(OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var retained = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> retained = CreateFetchedResult(fetch, offset: 2);
         consumer.Unassign();
         consumer.Assign(OwnedP0);
 
@@ -206,7 +206,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // until then; assignment sync has not run yet. A later store, or a commit of an offset
         // stored meanwhile, would follow the revocation commit over the next owner's progress.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
@@ -223,7 +223,7 @@ public sealed partial class ConsumerDirtyCommitTests
         [
             new TopicPartitionOffset("topic-a", 0, 10, leaderEpoch: 0)
         ]);
-        await Assert.That(GetDirtyStoredOffsets(consumer).TryGetValue(OwnedP0, out var stored) ? stored : -1)
+        await Assert.That(GetDirtyStoredOffsets(consumer).TryGetValue(OwnedP0, out long stored) ? stored : -1)
             .IsEqualTo(30);
     }
 
@@ -231,12 +231,12 @@ public sealed partial class ConsumerDirtyCommitTests
     public async Task GroupConsumer_RecordOwnership_FollowsTheRecordsFetchAcrossRebalances()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
         using var oldFetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var oldRecord = CreateFetchedResult(oldFetch, offset: 2);
+        ConsumeResult<string, string> oldRecord = CreateFetchedResult(oldFetch, offset: 2);
 
         await Assert.That(ownership.GetRecordOwnership(oldRecord)).IsEqualTo(RecordOwnership.Owned);
 
@@ -264,15 +264,15 @@ public sealed partial class ConsumerDirtyCommitTests
         // An OnConsume interceptor may return a new result. It must keep the delivered record's
         // fetch generation, or StoreOffset could no longer tell its ownership has ended.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         typeof(KafkaConsumer<string, string>)
             .GetField("_interceptors", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(consumer, new IConsumerInterceptor<string, string>[] { new ReplacingInterceptor() });
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var delivered = CreateFetchedResult(fetch, offset: 2);
-        var replaced = batchDelivery
+        ConsumeResult<string, string> delivered = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> replaced = batchDelivery
             ? new ReplacingInterceptor().OnConsume(delivered).WithBrokerIdentityFrom(in delivered)
             : (ConsumeResult<string, string>)typeof(KafkaConsumer<string, string>)
                 .GetMethod("ApplyOnConsumeInterceptorsSlow", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -295,18 +295,18 @@ public sealed partial class ConsumerDirtyCommitTests
         // use. Its headers belong to that fetch and must stay readable; ownership is still the
         // delivered record's.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var deliveredFetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var delivered = CreateFetchedResult(deliveredFetch, offset: 2);
+        ConsumeResult<string, string> delivered = CreateFetchedResult(deliveredFetch, offset: 2);
         Header[] headers = [new("trace-id", "abc"u8.ToArray())];
         using var otherFetch = PendingFetchData.Create("topic-b", 3, Array.Empty<RecordBatch>());
         var borrowed = new ConsumeResult<string, string>(
             "topic-b", 3, 40, default, true, default, true, headers, headers.Length, otherFetch,
             0, TimestampType.CreateTime, null, null, null);
 
-        var replaced = borrowed.WithBrokerIdentityFrom(in delivered);
+        ConsumeResult<string, string> replaced = borrowed.WithBrokerIdentityFrom(in delivered);
 
         await Assert.That(replaced.Headers.Count).IsEqualTo(1);
         await Assert.That(replaced.Headers[0].Key).IsEqualTo("trace-id");
@@ -326,11 +326,11 @@ public sealed partial class ConsumerDirtyCommitTests
     public async Task GroupConsumer_InterceptorReplacementBorrowedFromAnotherLiveFetch_CommitsWhileTheDeliveredOwnershipHolds()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var deliveredFetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var delivered = CreateFetchedResult(deliveredFetch, offset: 2);
+        ConsumeResult<string, string> delivered = CreateFetchedResult(deliveredFetch, offset: 2);
         using var otherFetch = PendingFetchData.Create("topic-b", 3, Array.Empty<RecordBatch>());
         var borrowed = new ConsumeResult<string, string>(
             "topic-b", 3, 40, default, true, default, true, null, 0, otherFetch,
@@ -356,10 +356,10 @@ public sealed partial class ConsumerDirtyCommitTests
         // assigned again between the read and the store: the old position must not become the new
         // ownership's committed offset (a retried commit would rewind the new owner).
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
-        var ownershipStart = ((System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
+        long ownershipStart = ((System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
                 .GetField("_ownershipStartGenerations", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(consumer)!)[OwnedP0];
         var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>(), ownershipStart: ownershipStart);
@@ -369,13 +369,13 @@ public sealed partial class ConsumerDirtyCommitTests
         // A queued fetch belongs to the consumer, which disposes it on close. Disposing it here
         // as well would return the pooled instance first, and the consumer's later Dispose would
         // then recycle whichever concurrent test had rented it in the meantime (#3661).
-        using var testOwnedFetch = fetchStillQueued ? null : fetch;
+        using PendingFetchData? testOwnedFetch = fetchStillQueued ? null : fetch;
         if (fetchStillQueued)
         {
             EnqueuePendingFetch(consumer, fetch);
         }
 
-        var reassigned = 0;
+        int reassigned = 0;
         Action<object> revokeAndReassign = instance =>
         {
             if (!ReferenceEquals(instance, consumer) || Interlocked.Exchange(ref reassigned, 1) != 0)
@@ -403,7 +403,7 @@ public sealed partial class ConsumerDirtyCommitTests
 
     private static void EnqueuePendingFetch(KafkaConsumer<string, string> consumer, PendingFetchData fetch)
     {
-        var queue = typeof(KafkaConsumer<string, string>)
+        object queue = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
         queue.GetType().GetMethod("Enqueue")!.Invoke(queue, [fetch]);
@@ -443,12 +443,12 @@ public sealed partial class ConsumerDirtyCommitTests
         // application stores the same numeric offset under the new ownership. That offset must
         // survive the commit.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0, RevokedP1);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
         SetCoordinatorAssignment(consumer, OwnedP0);
-        var reassigned = 0;
+        int reassigned = 0;
         Action<object> reassignP1 = instance =>
         {
             if (!ReferenceEquals(instance, consumer) || Interlocked.Exchange(ref reassigned, 1) != 0)
@@ -505,12 +505,12 @@ public sealed partial class ConsumerDirtyCommitTests
                 accepted.AddRange(GetCommittedOffsets(request));
                 return ErrorCode.None;
             });
-        await using var lifetime = consumer;
+        await using KafkaConsumer<string, string> lifetime = consumer;
         consumer.Subscribe("topic-a");
         SetMemberEpoch(consumer, 5);
         PublishInitializedAssignment(consumer, OwnedP0, RevokedP1);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
-        var revoked = 0;
+        int revoked = 0;
         Action<object> revokeP1 = instance =>
         {
             if (!ReferenceEquals(instance, consumer) || Interlocked.Exchange(ref revoked, 1) != 0)
@@ -559,12 +559,12 @@ public sealed partial class ConsumerDirtyCommitTests
                 accepted.AddRange(GetCommittedOffsets(request));
                 return ErrorCode.None;
             });
-        await using var lifetime = consumer;
+        await using KafkaConsumer<string, string> lifetime = consumer;
         consumer.Subscribe("topic-a");
         SetMemberEpoch(consumer, 5);
         PublishInitializedAssignment(consumer, OwnedP0);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 3));
-        var bumped = 0;
+        int bumped = 0;
         Action<object> bumpEpoch = instance =>
         {
             if (ReferenceEquals(instance, consumer) && Interlocked.Exchange(ref bumped, 1) == 0)
@@ -602,13 +602,13 @@ public sealed partial class ConsumerDirtyCommitTests
         // holds P0 again and its revocation queue is empty, yet records of the old ownership
         // must not count as owned.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
         using var oldFetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var oldRecord = CreateFetchedResult(oldFetch, offset: 2);
-        var coordinator = GetCoordinator(consumer);
+        ConsumeResult<string, string> oldRecord = CreateFetchedResult(oldFetch, offset: 2);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
 
         SetCoordinatorAssignment(consumer);
         SetCoordinatorAssignment(consumer, OwnedP0);
@@ -636,24 +636,24 @@ public sealed partial class ConsumerDirtyCommitTests
         // sync applies only what it drained: the newer revocation must stay pending until a later
         // sync drains it.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
-        var coordinator = GetCoordinator(consumer);
-        var notifyRevoking = typeof(ConsumerCoordinator)
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        MethodInfo notifyRevoking = typeof(ConsumerCoordinator)
             .GetMethod("NotifyRevoking", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var enqueue = typeof(ConsumerCoordinator)
+        MethodInfo enqueue = typeof(ConsumerCoordinator)
             .GetMethod("EnqueueRevokedPartitions", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var p0 = new List<TopicPartition> { OwnedP0 };
 
-        var (earlierSequence, earlier) = ((long, long))notifyRevoking.Invoke(coordinator, [p0])!;
+        (long earlierSequence, long earlier) = ((long, long))notifyRevoking.Invoke(coordinator, [p0])!;
         enqueue.Invoke(coordinator, [p0, earlier, earlierSequence]);
-        var (newerSequence, newer) = ((long, long))notifyRevoking.Invoke(coordinator, [p0])!;
+        (long newerSequence, long newer) = ((long, long))notifyRevoking.Invoke(coordinator, [p0])!;
         await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
         PublishSynchronized(consumer, new[] { OwnedP0 }, coordinator.DrainedRevocationGenerations);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var record = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
 
         await Assert.That(ownership.GetRecordOwnership(record)).IsEqualTo(RecordOwnership.RevocationPending);
 
@@ -673,7 +673,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // published its new assignment (version) yet. A record fetched after the revocation took
         // its generation must not take the fast path to Owned.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
@@ -681,7 +681,7 @@ public sealed partial class ConsumerDirtyCommitTests
             .GetMethod("NotifyRevoking", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(GetCoordinator(consumer), [new List<TopicPartition> { OwnedP0 }]);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var record = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
 
         await Assert.That(ownership.GetRecordOwnership(record)).IsEqualTo(RecordOwnership.RevocationPending);
         consumer.StoreOffset(record);
@@ -695,13 +695,13 @@ public sealed partial class ConsumerDirtyCommitTests
         // Until the revocation is published no revoked partition reads as pending, and once it is
         // every one does, on the fast and the slow path alike.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0, RevokedP1);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
         using var fetch0 = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
         using var fetch1 = PendingFetchData.Create("topic-a", 1, Array.Empty<RecordBatch>());
-        var record0 = CreateFetchedResult(fetch0, offset: 2);
+        ConsumeResult<string, string> record0 = CreateFetchedResult(fetch0, offset: 2);
         var record1 = new ConsumeResult<string, string>(
             "topic-a", 1, 2, ReadOnlyMemory<byte>.Empty, true, ReadOnlyMemory<byte>.Empty, true,
             pooledHeaders: null, pooledHeaderCount: 0, headerOwner: fetch1, timestampMs: 0,
@@ -739,12 +739,12 @@ public sealed partial class ConsumerDirtyCommitTests
         // fetched 2^31 generations after their partition's ownership began are still owned, and
         // a later reassignment still ends the ownership of records fetched before it.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         AdvanceFetchGeneration((1L << 31) + 10);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var record = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
 
         consumer.StoreOffset(record);
         await consumer.CommitAsync(CancellationToken.None);
@@ -765,19 +765,19 @@ public sealed partial class ConsumerDirtyCommitTests
         // A record whose fetch is 2^32 + 1 generations older than its partition's current
         // ownership start: its low 32 bits alone would read as fetched after that start.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         RevokeLikeAssignmentSync(consumer, OwnedP0);
         PublishInitializedAssignment(consumer, OwnedP0);
-        var ownershipStart = GetOwnershipStart(consumer, OwnedP0);
+        long ownershipStart = GetOwnershipStart(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var fetchedAt = ownershipStart + 1 - (1L << 32);
+        long fetchedAt = ownershipStart + 1 - (1L << 32);
         typeof(PendingFetchData).GetField("_fetchGeneration", BindingFlags.NonPublic | BindingFlags.Instance)
             ?.SetValue(fetch, fetchedAt);
         typeof(PendingFetchData).GetField("_headerGeneration", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(fetch, (int)fetchedAt);
-        var record = CreateFetchedResult(fetch, offset: 2);
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
         var ownership = (IConsumerRecordOwnership<string, string>)(object)consumer;
 
         await Assert.That(ownership.GetRecordOwnership(record)).IsEqualTo(RecordOwnership.Ended);
@@ -787,7 +787,7 @@ public sealed partial class ConsumerDirtyCommitTests
 
     private static long GetOwnershipStart(KafkaConsumer<string, string> consumer, TopicPartition partition)
     {
-        var starts = typeof(KafkaConsumer<string, string>)
+        object starts = typeof(KafkaConsumer<string, string>)
             .GetField("_ownershipStartGenerations", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
         return (long)starts.GetType().GetProperty("Item")!.GetValue(starts, [partition])!;
@@ -801,8 +801,8 @@ public sealed partial class ConsumerDirtyCommitTests
         // while the sync has published the new assignment but not yet cleared the old ownership's
         // stored offset must not send that offset under the new ownership.
         var topicId = Guid.Parse("00000000-0000-0000-0000-00000000000d");
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
@@ -818,14 +818,14 @@ public sealed partial class ConsumerDirtyCommitTests
             }));
 
         // The join assigns p0, the next heartbeat revokes it, the one after assigns it back.
-        var heartbeats = 0;
+        int heartbeats = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var heartbeat = Interlocked.Increment(ref heartbeats);
+                int heartbeat = Interlocked.Increment(ref heartbeats);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -876,7 +876,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetCommitRequest>()!;
+                OffsetCommitRequest request = callInfo.Arg<OffsetCommitRequest>()!;
                 lock (committed)
                 {
                     committed.AddRange(GetCommittedOffsets(request));
@@ -920,8 +920,8 @@ public sealed partial class ConsumerDirtyCommitTests
             connectionPool,
             metadataManager);
         consumer.Subscribe("topic-a");
-        var coordinator = GetCoordinator(consumer);
-        var ensureAssignment = typeof(KafkaConsumer<string, string>)
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
             .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
@@ -930,14 +930,14 @@ public sealed partial class ConsumerDirtyCommitTests
         // Stored under the first ownership, never committed.
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 3));
 
-        var sendHeartbeat = typeof(ConsumerCoordinator)
+        MethodInfo sendHeartbeat = typeof(ConsumerCoordinator)
             .GetMethod("SendConsumerGroupHeartbeatAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var coordinatorId = (int)typeof(ConsumerCoordinator)
+        int coordinatorId = (int)typeof(ConsumerCoordinator)
             .GetField("_coordinatorId", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
-        for (var revokeThenAssign = 0; revokeThenAssign < 2; revokeThenAssign++)
+        for (int revokeThenAssign = 0; revokeThenAssign < 2; revokeThenAssign++)
         {
-            var pending = sendHeartbeat.Invoke(
+            object pending = sendHeartbeat.Invoke(
                 coordinator,
                 [coordinatorId, false, true, new StrongBox<int>(), CancellationToken.None])!;
             await (Task)pending.GetType().GetMethod("AsTask")!.Invoke(pending, null)!;
@@ -983,8 +983,8 @@ public sealed partial class ConsumerDirtyCommitTests
         // published its new epoch before recording its revocation, such a commit could send a
         // revoked partition's offset with an epoch the broker accepts.
         var topicId = Guid.Parse("00000000-0000-0000-0000-00000000000e");
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
@@ -1000,14 +1000,14 @@ public sealed partial class ConsumerDirtyCommitTests
             }));
 
         // The join assigns p0 under epoch 2; the next heartbeat revokes it under epoch 3.
-        var heartbeats = 0;
+        int heartbeats = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var heartbeat = Interlocked.Increment(ref heartbeats);
+                int heartbeat = Interlocked.Increment(ref heartbeats);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -1080,13 +1080,13 @@ public sealed partial class ConsumerDirtyCommitTests
             connectionPool,
             metadataManager);
         consumer.Subscribe("topic-a");
-        var coordinator = GetCoordinator(consumer);
-        var ensureAssignment = typeof(KafkaConsumer<string, string>)
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
             .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
         await coordinator.StopHeartbeatAsync();
-        var epochBeforeRevocation = coordinator.GenerationId;
+        int epochBeforeRevocation = coordinator.GenerationId;
 
         int? epochWhenRevocationRecorded = null;
         Action<object> observe = instance =>
@@ -1100,12 +1100,12 @@ public sealed partial class ConsumerDirtyCommitTests
         KafkaConsumer<string, string>.BeforePendingRevocationsPublishedForTest += observe;
         try
         {
-            var sendHeartbeat = typeof(ConsumerCoordinator)
+            MethodInfo sendHeartbeat = typeof(ConsumerCoordinator)
                 .GetMethod("SendConsumerGroupHeartbeatAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var coordinatorId = (int)typeof(ConsumerCoordinator)
+            int coordinatorId = (int)typeof(ConsumerCoordinator)
                 .GetField("_coordinatorId", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(coordinator)!;
-            var pending = sendHeartbeat.Invoke(
+            object pending = sendHeartbeat.Invoke(
                 coordinator,
                 [coordinatorId, false, true, new StrongBox<int>(), CancellationToken.None])!;
             await (Task)pending.GetType().GetMethod("AsTask")!.Invoke(pending, null)!;
@@ -1128,12 +1128,12 @@ public sealed partial class ConsumerDirtyCommitTests
         // StoreOffset finds the record owned; before its write lands, the partition is revoked,
         // assigned back and synchronized. The write must not become the new ownership's offset.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var record = CreateFetchedResult(fetch, offset: 2);
-        var reassigned = 0;
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
+        int reassigned = 0;
         Action<object> reassignBeforeWrite = instance =>
         {
             if (!ReferenceEquals(instance, consumer) || Interlocked.Exchange(ref reassigned, 1) != 0)
@@ -1169,12 +1169,12 @@ public sealed partial class ConsumerDirtyCommitTests
         // partition and removes its slot. The late write must not leave a slot behind for a
         // partition no later sync removes again.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
         using var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var record = CreateFetchedResult(fetch, offset: 2);
-        var revoked = 0;
+        ConsumeResult<string, string> record = CreateFetchedResult(fetch, offset: 2);
+        int revoked = 0;
         Action<object> revokeBeforeWrite = instance =>
         {
             if (!ReferenceEquals(instance, consumer) || Interlocked.Exchange(ref revoked, 1) != 0)
@@ -1213,9 +1213,9 @@ public sealed partial class ConsumerDirtyCommitTests
         // An application that commits only explicit offsets never runs the stored-offset commit
         // that drops entries of ended ownerships; the ownership changes themselves must.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
-        for (var cycle = 0; cycle < 10_000; cycle++)
+        for (int cycle = 0; cycle < 10_000; cycle++)
         {
             PublishInitializedAssignment(consumer, OwnedP0);
             consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, cycle + 1, leaderEpoch: 1));
@@ -1237,9 +1237,9 @@ public sealed partial class ConsumerDirtyCommitTests
         // A pattern subscription over transient topics sees a stream of partitions it stores once
         // and then loses. Slots must follow the assignment, not every partition ever stored.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             var partition = new TopicPartition("topic-a", i);
             PublishInitializedAssignment(consumer, partition);
@@ -1268,7 +1268,7 @@ public sealed partial class ConsumerDirtyCommitTests
     /// <summary>Moves the process-wide fetch generation forward by <paramref name="distance"/>.</summary>
     private static void AdvanceFetchGeneration(long distance)
     {
-        var counter = typeof(PendingFetchData).GetField("s_fetchGeneration", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo counter = typeof(PendingFetchData).GetField("s_fetchGeneration", BindingFlags.NonPublic | BindingFlags.Static)!;
         if (counter.FieldType == typeof(long))
         {
             typeof(PendingFetchData)
@@ -1285,7 +1285,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         // Revocation commits run before the sync removes the partition, while it is still owned.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None, OffsetCommitMode.Auto);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0, RevokedP1);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
@@ -1303,7 +1303,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         // Without a subscription the application owns partition bookkeeping: unchanged.
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Assign(OwnedP0);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 3));
 
@@ -1319,7 +1319,7 @@ public sealed partial class ConsumerDirtyCommitTests
     public async Task GroupConsumer_ExplicitOffsetsForUnassignedPartition_AreStillCommitted()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(requests, ErrorCode.None);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(requests, ErrorCode.None);
         consumer.Subscribe("topic-a");
         PublishInitializedAssignment(consumer, OwnedP0);
 
@@ -1337,8 +1337,8 @@ public sealed partial class ConsumerDirtyCommitTests
         // A seek left while P1 was unowned would otherwise ride into the new ownership: the sync
         // publishes P1 (with the fetch position the seek set) before initialization replaces it.
         var topicId = Guid.Parse("00000000-0000-0000-0000-00000000000c");
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
@@ -1354,7 +1354,7 @@ public sealed partial class ConsumerDirtyCommitTests
             }));
 
         // The join assigns p0; the next heartbeat adds p1.
-        var heartbeats = 0;
+        int heartbeats = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -1381,16 +1381,16 @@ public sealed partial class ConsumerDirtyCommitTests
 
         // The committed-offset fetch runs inside the window: P1 is published but not initialized.
         KafkaConsumer<string, string>? consumer = null;
-        var p1DirtyDuringInitialization = (long?)null;
+        long? p1DirtyDuringInitialization = (long?)null;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<OffsetFetchRequest>()!;
+                OffsetFetchRequest request = callInfo.Arg<OffsetFetchRequest>()!;
                 if (consumer!.Assignment.Contains(RevokedP1)
-                    && GetDirtyStoredOffsets(consumer).TryGetValue(RevokedP1, out var dirty))
+                    && GetDirtyStoredOffsets(consumer).TryGetValue(RevokedP1, out long dirty))
                 {
                     p1DirtyDuringInitialization = dirty;
                 }
@@ -1448,10 +1448,10 @@ public sealed partial class ConsumerDirtyCommitTests
             Serializers.String,
             connectionPool,
             metadataManager);
-        await using var consumerLifetime = consumer;
+        await using KafkaConsumer<string, string> consumerLifetime = consumer;
         consumer.Subscribe("topic-a");
-        var coordinator = GetCoordinator(consumer);
-        var ensureAssignment = typeof(KafkaConsumer<string, string>)
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
             .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
@@ -1460,12 +1460,12 @@ public sealed partial class ConsumerDirtyCommitTests
         // A stale seek for P1 while this member does not own it.
         consumer.Seek(new TopicPartitionOffset("topic-a", 1, 3));
 
-        var sendHeartbeat = typeof(ConsumerCoordinator)
+        MethodInfo sendHeartbeat = typeof(ConsumerCoordinator)
             .GetMethod("SendConsumerGroupHeartbeatAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var coordinatorId = (int)typeof(ConsumerCoordinator)
+        int coordinatorId = (int)typeof(ConsumerCoordinator)
             .GetField("_coordinatorId", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
-        var pending = sendHeartbeat.Invoke(
+        object pending = sendHeartbeat.Invoke(
             coordinator,
             [coordinatorId, false, true, new StrongBox<int>(), CancellationToken.None])!;
         await (Task)pending.GetType().GetMethod("AsTask")!.Invoke(pending, null)!;
@@ -1490,7 +1490,7 @@ public sealed partial class ConsumerDirtyCommitTests
                 break;
             case "Close":
                 // The close path's final commit.
-                var method = typeof(KafkaConsumer<string, string>).GetMethod(
+                MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
                     "CommitPendingOffsetsOnCloseAsync",
                     BindingFlags.NonPublic | BindingFlags.Instance)!;
                 await (ValueTask)method.Invoke(consumer, [CancellationToken.None])!;
@@ -1506,10 +1506,10 @@ public sealed partial class ConsumerDirtyCommitTests
         params TopicPartition[] partitions)
     {
         AddUninitializedAssignment(consumer, partitions);
-        var setFetchPosition = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo setFetchPosition = typeof(KafkaConsumer<string, string>).GetMethod(
             "SetFetchPosition",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             SetPosition(consumer, partition, 0, dirty: false);
             setFetchPosition.Invoke(consumer, [partition, 0L]);
@@ -1523,7 +1523,7 @@ public sealed partial class ConsumerDirtyCommitTests
         var assignment = (HashSet<TopicPartition>)typeof(KafkaConsumer<string, string>)
             .GetField("_assignment", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             assignment.Add(partition);
         }
@@ -1587,8 +1587,8 @@ public sealed partial class ConsumerDirtyCommitTests
     /// </summary>
     private static void SetCoordinatorAssignment(KafkaConsumer<string, string> consumer, params TopicPartition[] partitions)
     {
-        var coordinator = GetCoordinator(consumer);
-        var assigned = typeof(ConsumerCoordinator)
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        FieldInfo assigned = typeof(ConsumerCoordinator)
             .GetField("_assignedPartitions", BindingFlags.NonPublic | BindingFlags.Instance)!;
         // A heartbeat publishes the revocation of dropped partitions before the new assignment.
         var revoked = ((HashSet<TopicPartition>)assigned.GetValue(coordinator)!)
@@ -1600,7 +1600,7 @@ public sealed partial class ConsumerDirtyCommitTests
         }
 
         assigned.SetValue(coordinator, new HashSet<TopicPartition>(partitions));
-        var version = typeof(ConsumerCoordinator)
+        FieldInfo version = typeof(ConsumerCoordinator)
             .GetField("_assignmentVersion", BindingFlags.NonPublic | BindingFlags.Instance)!;
         version.SetValue(coordinator, (int)version.GetValue(coordinator)! + 1);
     }
@@ -1611,7 +1611,7 @@ public sealed partial class ConsumerDirtyCommitTests
     /// </summary>
     private static long RevokeInCoordinator(ConsumerCoordinator coordinator, List<TopicPartition> revoked)
     {
-        var (sequence, generation) = ((long, long))typeof(ConsumerCoordinator)
+        (long sequence, long generation) = ((long, long))typeof(ConsumerCoordinator)
             .GetMethod("NotifyRevoking", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(coordinator, [revoked])!;
         EnqueueRevocation(coordinator, revoked, generation, sequence);

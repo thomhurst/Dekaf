@@ -20,13 +20,13 @@ public sealed class KafkaClientStatusTests
     [Test]
     public async Task BuiltInClients_ExposeOptionalStatusCapabilityBeforeInitialization()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var shareConsumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> shareConsumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("status-share-group")
             .Build();
@@ -35,10 +35,10 @@ public sealed class KafkaClientStatusTests
             BootstrapServers = ["localhost:9092"]
         });
 
-        var producerStatus = ((IKafkaClientStatusProvider)producer).GetStatus();
-        var consumerStatus = ((IKafkaClientStatusProvider)consumer).GetStatus();
-        var shareStatus = ((IKafkaClientStatusProvider)shareConsumer).GetStatus();
-        var adminStatus = ((IKafkaClientStatusProvider)admin).GetStatus();
+        KafkaClientStatus producerStatus = ((IKafkaClientStatusProvider)producer).GetStatus();
+        KafkaClientStatus consumerStatus = ((IKafkaClientStatusProvider)consumer).GetStatus();
+        KafkaClientStatus shareStatus = ((IKafkaClientStatusProvider)shareConsumer).GetStatus();
+        KafkaClientStatus adminStatus = ((IKafkaClientStatusProvider)admin).GetStatus();
 
         await Assert.That(producerStatus.Role).IsEqualTo(KafkaClientRole.Producer);
         await Assert.That(producerStatus.ClusterId).IsNull();
@@ -62,7 +62,7 @@ public sealed class KafkaClientStatusTests
             (IKafkaClientInstanceIdentity)shareConsumer,
             admin
         };
-        foreach (var identity in identities)
+        foreach (IKafkaClientInstanceIdentity identity in identities)
         {
             await Assert.That(identity.ClientInstanceId).IsNull();
         }
@@ -71,13 +71,13 @@ public sealed class KafkaClientStatusTests
     [Test]
     public async Task BuiltInClients_ExposeLatestCachedClientInstanceIdentity()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var shareConsumer = Kafka.CreateShareConsumer<string, string>()
+        await using IKafkaShareConsumer<string, string> shareConsumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("identity-share-group")
             .Build();
@@ -94,11 +94,11 @@ public sealed class KafkaClientStatusTests
             Guid.Parse("44444444-4444-4444-4444-444444444444")
         ];
 
-        for (var i = 0; i < clients.Length; i++)
+        for (int i = 0; i < clients.Length; i++)
         {
             SetClientInstanceId(clients[i], expectedIds[i]);
             var identity = (IKafkaClientInstanceIdentity)clients[i];
-            var status = ((IKafkaClientStatusProvider)clients[i]).GetStatus();
+            KafkaClientStatus status = ((IKafkaClientStatusProvider)clients[i]).GetStatus();
 
             await Assert.That(identity.ClientInstanceId).IsEqualTo(expectedIds[i]);
             await Assert.That(status.ClientInstanceId).IsEqualTo(expectedIds[i]);
@@ -108,7 +108,7 @@ public sealed class KafkaClientStatusTests
     [Test]
     public async Task ClientInstanceIdentity_RemainsAvailableAfterDisposal()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
         var clientInstanceId = Guid.Parse("55555555-5555-5555-5555-555555555555");
@@ -118,7 +118,7 @@ public sealed class KafkaClientStatusTests
 
         await Assert.That(((IKafkaClientInstanceIdentity)producer).ClientInstanceId)
             .IsEqualTo(clientInstanceId);
-        var status = ((IKafkaClientStatusProvider)producer).GetStatus();
+        KafkaClientStatus status = ((IKafkaClientStatusProvider)producer).GetStatus();
         await Assert.That(status.ClientInstanceId).IsEqualTo(clientInstanceId);
         await Assert.That(status.IsStopped).IsTrue();
     }
@@ -137,7 +137,7 @@ public sealed class KafkaClientStatusTests
             Serializers.String);
         consumer.Assign(new TopicPartition("orders", 0));
 
-        var group = consumer.GetStatus().ConsumerGroup!;
+        ConsumerGroupStatus group = consumer.GetStatus().ConsumerGroup!;
 
         await Assert.That(group.HasConsumerGroup).IsFalse();
         await Assert.That(group.Assignment).IsEquivalentTo([new TopicPartition("orders", 0)]);
@@ -157,7 +157,7 @@ public sealed class KafkaClientStatusTests
             Serializers.String);
         consumer.Subscribe(static topic => topic.StartsWith("orders-", StringComparison.Ordinal));
 
-        var group = consumer.GetStatus().ConsumerGroup!;
+        ConsumerGroupStatus group = consumer.GetStatus().ConsumerGroup!;
 
         await Assert.That(group.HasConsumerGroup).IsTrue();
     }
@@ -165,13 +165,13 @@ public sealed class KafkaClientStatusTests
     [Test]
     public async Task SharedClients_ReportCachedClusterIdentityDuringConcurrentRefreshes()
     {
-        await using var client = Kafka.Connect("localhost:9092");
-        await using var producer = client.CreateProducer<string, string>().Build();
-        await using var consumer = client.CreateConsumer<string, string>("status-group").Build();
-        await using var shareConsumer = client.CreateShareConsumer<string, string>("status-share-group").Build();
-        await using var admin = client.CreateAdminClient().Build();
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
+        await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>("status-group").Build();
+        await using IKafkaShareConsumer<string, string> shareConsumer = client.CreateShareConsumer<string, string>("status-share-group").Build();
+        await using IAdminClient admin = client.CreateAdminClient().Build();
 
-        var metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(CreateMetadata("cluster-status"));
         SetTrustedClusterId(metadataManager, "cluster-status");
 
@@ -182,17 +182,17 @@ public sealed class KafkaClientStatusTests
             (IKafkaClientIdentity)shareConsumer,
             (IKafkaClientIdentity)admin
         };
-        foreach (var identity in identities)
+        foreach (IKafkaClientIdentity identity in identities)
         {
             await Assert.That(identity.ClusterId).IsEqualTo("cluster-status");
         }
 
-        var readers = Enumerable.Range(0, Environment.ProcessorCount)
+        Task[] readers = Enumerable.Range(0, Environment.ProcessorCount)
             .Select(_ => Task.Run(() =>
             {
-                for (var i = 0; i < 1_000; i++)
+                for (int i = 0; i < 1_000; i++)
                 {
-                    foreach (var identity in identities.Where(static identity => identity.ClusterId != "cluster-status"))
+                    foreach (IKafkaClientIdentity identity in identities.Where(static identity => identity.ClusterId != "cluster-status"))
                     {
                         throw new InvalidOperationException(
                             $"Observed unpublished cluster identity '{identity.ClusterId ?? "<null>"}'.");
@@ -202,7 +202,7 @@ public sealed class KafkaClientStatusTests
             .ToArray();
         var writer = Task.Run(() =>
         {
-            for (var i = 0; i < 1_000; i++)
+            for (int i = 0; i < 1_000; i++)
             {
                 metadataManager.Metadata.Update(CreateMetadata("cluster-status"));
             }
@@ -222,7 +222,7 @@ public sealed class KafkaClientStatusTests
             },
             Serializers.String,
             Serializers.String);
-        var metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(CreateMetadata("cluster-a"));
         SetTrustedClusterId(metadataManager, "cluster-a");
 
@@ -249,16 +249,16 @@ public sealed class KafkaClientStatusTests
         };
         ActivitySource.AddActivityListener(listener);
 
-        await using var client = Kafka.Connect("localhost:9092");
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
         await using var producer = (KafkaProducer<string, string>)client.CreateProducer<string, string>().Build();
         await using var consumer = (KafkaConsumer<string, string>)client.CreateConsumer<string, string>("status-group").Build();
-        var metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = GetField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(CreateMetadata("cluster-status"));
         SetTrustedClusterId(metadataManager, "cluster-status");
 
-        using var producerActivity = StartProducerActivity(producer);
+        using Activity? producerActivity = StartProducerActivity(producer);
         using var pending = PendingFetchData.Create("orders", 0, Array.Empty<RecordBatch>());
-        using var consumerActivity = StartConsumerActivity(consumer, pending);
+        using Activity? consumerActivity = StartConsumerActivity(consumer, pending);
 
         await Assert.That(producerActivity).IsNotNull();
         await Assert.That(producerActivity!.GetTagItem("messaging.kafka.cluster.id"))
@@ -286,7 +286,7 @@ public sealed class KafkaClientStatusTests
             Serializers.String,
             Serializers.String);
 
-        using var activity = StartProducerActivity(producer);
+        using Activity? activity = StartProducerActivity(producer);
 
         await Assert.That(activity).IsNotNull();
         await Assert.That(activity!.GetTagItem("messaging.kafka.cluster.id")).IsNull();
@@ -307,7 +307,7 @@ public sealed class KafkaClientStatusTests
 
     private static Activity? StartProducerActivity(KafkaProducer<string, string> producer)
     {
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaProducer<string, string>).GetMethod(
             "StartPublishActivity",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         object?[] arguments =
@@ -322,7 +322,7 @@ public sealed class KafkaClientStatusTests
         KafkaConsumer<string, string> consumer,
         PendingFetchData pending)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "StartConsumeActivity",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (Activity?)method.Invoke(consumer, [pending, null, 42L, false, false]);
@@ -337,7 +337,7 @@ public sealed class KafkaClientStatusTests
 
     private static void SetClientInstanceId(object client, Guid clientInstanceId)
     {
-        var telemetryManager = GetField<ClientTelemetryManager>(client, "_telemetryManager");
+        ClientTelemetryManager telemetryManager = GetField<ClientTelemetryManager>(client, "_telemetryManager");
         typeof(ClientTelemetryManager)
             .GetField("_subscription", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(telemetryManager, new ClientTelemetrySubscription(

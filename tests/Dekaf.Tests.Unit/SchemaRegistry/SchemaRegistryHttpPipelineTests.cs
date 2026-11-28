@@ -114,7 +114,7 @@ public sealed class SchemaRegistryHttpPipelineTests
             },
             new TrackingHandler());
 
-        var subjects = await client.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await client.GetAllSubjectsAsync();
 
         await Assert.That(subjects).IsEmpty();
     }
@@ -213,13 +213,13 @@ public sealed class SchemaRegistryHttpPipelineTests
     public async Task DefaultPipeline_ConfiguresProxy()
     {
         var proxy = new WebProxy("http://proxy.local:8080");
-        using var handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
+        using HttpMessageHandler handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
         {
             Url = "https://schema-registry.local",
             Proxy = proxy
         });
 
-        var socketsHandler = UnwrapSocketsHandler(handler);
+        SocketsHttpHandler socketsHandler = UnwrapSocketsHandler(handler);
         await Assert.That(socketsHandler.UseProxy).IsTrue();
         await Assert.That(socketsHandler.Proxy).IsSameReferenceAs(proxy);
     }
@@ -228,13 +228,13 @@ public sealed class SchemaRegistryHttpPipelineTests
     public async Task DefaultPipeline_WiresCertificateCallback()
     {
         RemoteCertificateValidationCallback callback = static (_, _, _, errors) => errors == SslPolicyErrors.None;
-        using var handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
+        using HttpMessageHandler handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
         {
             Url = "https://schema-registry.local",
             Tls = new SchemaRegistryTlsConfig { RemoteCertificateValidationCallback = callback }
         });
 
-        var socketsHandler = UnwrapSocketsHandler(handler);
+        SocketsHttpHandler socketsHandler = UnwrapSocketsHandler(handler);
         await Assert.That(socketsHandler.SslOptions.RemoteCertificateValidationCallback)
             .IsSameReferenceAs(callback);
     }
@@ -242,14 +242,14 @@ public sealed class SchemaRegistryHttpPipelineTests
     [Test]
     public async Task DefaultPipeline_WiresClientCertificate()
     {
-        using var certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
-        using var handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
+        using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
+        using HttpMessageHandler handler = SchemaRegistryClient.CreateConfiguredHttpHandler(new SchemaRegistryConfig
         {
             Url = "https://schema-registry.local",
             Tls = new SchemaRegistryTlsConfig { ClientCertificate = certificate }
         });
 
-        var certificates = UnwrapSocketsHandler(handler).SslOptions.ClientCertificates;
+        X509CertificateCollection? certificates = UnwrapSocketsHandler(handler).SslOptions.ClientCertificates;
         await Assert.That(certificates).IsNotNull();
         await Assert.That(certificates!.Count).IsEqualTo(1);
         await Assert.That(certificates[0].GetCertHashString()).IsEqualTo(certificate.Thumbprint);
@@ -316,8 +316,8 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CaPem_LoadsEveryCertificate()
     {
-        using var first = TestCertificateHelper.CreateCaCertificate("CN=First CA");
-        using var second = TestCertificateHelper.CreateCaCertificate("CN=Second CA");
+        using X509Certificate2 first = TestCertificateHelper.CreateCaCertificate("CN=First CA");
+        using X509Certificate2 second = TestCertificateHelper.CreateCaCertificate("CN=Second CA");
         using var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
         {
             CaCertificatePem = first.ExportCertificatePem() + Environment.NewLine + second.ExportCertificatePem()
@@ -330,12 +330,12 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CaCerPemBundle_LoadsEveryCertificate()
     {
-        var directory = Directory.CreateTempSubdirectory("dekaf-schema-registry-ca-cer-");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("dekaf-schema-registry-ca-cer-");
         try
         {
-            using var first = TestCertificateHelper.CreateCaCertificate("CN=First CER CA");
-            using var second = TestCertificateHelper.CreateCaCertificate("CN=Second CER CA");
-            var path = Path.Combine(directory.FullName, "ca.cer");
+            using X509Certificate2 first = TestCertificateHelper.CreateCaCertificate("CN=First CER CA");
+            using X509Certificate2 second = TestCertificateHelper.CreateCaCertificate("CN=Second CER CA");
+            string path = Path.Combine(directory.FullName, "ca.cer");
             await File.WriteAllTextAsync(
                 path,
                 first.ExportCertificatePem() + Environment.NewLine + second.ExportCertificatePem());
@@ -357,11 +357,11 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CaDirectory_UsesDeterministicFileOrder()
     {
-        var directory = CreateTemporaryDirectory();
+        string directory = CreateTemporaryDirectory();
         try
         {
-            using var first = TestCertificateHelper.CreateCaCertificate("CN=First CA");
-            using var second = TestCertificateHelper.CreateCaCertificate("CN=Second CA");
+            using X509Certificate2 first = TestCertificateHelper.CreateCaCertificate("CN=First CA");
+            using X509Certificate2 second = TestCertificateHelper.CreateCaCertificate("CN=Second CA");
             await File.WriteAllTextAsync(Path.Combine(directory, "b.pem"), second.ExportCertificatePem());
             await File.WriteAllTextAsync(Path.Combine(directory, "a.pem"), first.ExportCertificatePem());
 
@@ -382,11 +382,11 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CrtFile_AcceptsDerEncoding()
     {
-        var directory = CreateTemporaryDirectory();
+        string directory = CreateTemporaryDirectory();
         try
         {
-            using var certificate = TestCertificateHelper.CreateCaCertificate("CN=DER CA");
-            var path = Path.Combine(directory, "ca.crt");
+            using X509Certificate2 certificate = TestCertificateHelper.CreateCaCertificate("CN=DER CA");
+            string path = Path.Combine(directory, "ca.crt");
             await File.WriteAllBytesAsync(path, certificate.RawData);
 
             using var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
@@ -405,8 +405,8 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CaDirectory_RejectsEmptyAndMalformedDirectories()
     {
-        var emptyDirectory = CreateTemporaryDirectory();
-        var malformedDirectory = CreateTemporaryDirectory();
+        string emptyDirectory = CreateTemporaryDirectory();
+        string malformedDirectory = CreateTemporaryDirectory();
         try
         {
             await File.WriteAllTextAsync(Path.Combine(malformedDirectory, "bad.pem"), "not a certificate");
@@ -428,10 +428,10 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CaDirectory_DoesNotIgnoreMalformedCandidateBesideValidCertificate()
     {
-        var directory = CreateTemporaryDirectory();
+        string directory = CreateTemporaryDirectory();
         try
         {
-            using var certificate = TestCertificateHelper.CreateCaCertificate("CN=Valid CA");
+            using X509Certificate2 certificate = TestCertificateHelper.CreateCaCertificate("CN=Valid CA");
             await File.WriteAllTextAsync(Path.Combine(directory, "a.pem"), certificate.ExportCertificatePem());
             await File.WriteAllTextAsync(Path.Combine(directory, "b.pem"), "not a certificate");
             var config = new SchemaRegistryTlsConfig { CaCertificatePath = directory };
@@ -449,11 +449,11 @@ public sealed class SchemaRegistryCertificateMaterialTests
     public async Task Load_ClientPem_LoadsUnencryptedAndEncryptedKeys()
     {
         const string password = "correct horse battery staple";
-        using var certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
-        using var rsa = certificate.GetRSAPrivateKey()!;
-        var certificatePem = certificate.ExportCertificatePem();
-        var privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
-        var encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
+        using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
+        using RSA rsa = certificate.GetRSAPrivateKey()!;
+        string certificatePem = certificate.ExportCertificatePem();
+        string privateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
+        string encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
             password,
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
 
@@ -477,15 +477,15 @@ public sealed class SchemaRegistryCertificateMaterialTests
     public async Task Load_ClientPem_EmptyPassword_LoadsEncryptedKeyFromStringAndFiles()
     {
         const string password = "";
-        using var certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Empty Password Client");
-        using var rsa = certificate.GetRSAPrivateKey()!;
-        var certificatePem = certificate.ExportCertificatePem();
-        var encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
+        using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Empty Password Client");
+        using RSA rsa = certificate.GetRSAPrivateKey()!;
+        string certificatePem = certificate.ExportCertificatePem();
+        string encryptedPrivateKeyPem = rsa.ExportEncryptedPkcs8PrivateKeyPem(
             password,
             new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10_000));
-        var directory = CreateTemporaryDirectory();
-        var certificatePath = Path.Combine(directory, "client.pem");
-        var keyPath = Path.Combine(directory, "client.key");
+        string directory = CreateTemporaryDirectory();
+        string certificatePath = Path.Combine(directory, "client.pem");
+        string keyPath = Path.Combine(directory, "client.key");
 
         try
         {
@@ -518,10 +518,10 @@ public sealed class SchemaRegistryCertificateMaterialTests
     public async Task Load_ClientPfx_ValidatesPassword()
     {
         const string password = "pfx-password";
-        var path = Path.Combine(CreateTemporaryDirectory(), "client.pfx");
+        string path = Path.Combine(CreateTemporaryDirectory(), "client.pfx");
         try
         {
-            using var certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=PFX Client");
+            using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=PFX Client");
             await File.WriteAllBytesAsync(path, certificate.Export(X509ContentType.Pfx, password));
 
             using var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
@@ -546,14 +546,14 @@ public sealed class SchemaRegistryCertificateMaterialTests
     public async Task Load_ClientPfx_PreservesIntermediateCertificates()
     {
         const string password = "pfx-password";
-        var directory = CreateTemporaryDirectory();
-        var path = Path.Combine(directory, "client.pfx");
+        string directory = CreateTemporaryDirectory();
+        string path = Path.Combine(directory, "client.pfx");
         try
         {
-            using var root = TestCertificateHelper.CreateCaCertificate("CN=PFX Root");
-            using var intermediate = TestCertificateHelper.CreateCaCertificate("CN=PFX Intermediate", root);
-            using var publicIntermediate = TestCertificateHelper.LoadCertificate(intermediate.RawData);
-            using var client = TestCertificateHelper.CreateSignedCertificate("CN=PFX Client", intermediate);
+            using X509Certificate2 root = TestCertificateHelper.CreateCaCertificate("CN=PFX Root");
+            using X509Certificate2 intermediate = TestCertificateHelper.CreateCaCertificate("CN=PFX Intermediate", root);
+            using X509Certificate2 publicIntermediate = TestCertificateHelper.LoadCertificate(intermediate.RawData);
+            using X509Certificate2 client = TestCertificateHelper.CreateSignedCertificate("CN=PFX Client", intermediate);
             var collection = new X509Certificate2Collection
             {
                 client,
@@ -582,15 +582,15 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_ClientPemBundle_PreservesIntermediateCertificates()
     {
-        var directory = Directory.CreateTempSubdirectory("dekaf-schema-registry-client-pem-");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("dekaf-schema-registry-client-pem-");
         try
         {
-            using var root = TestCertificateHelper.CreateCaCertificate("CN=PEM Root");
-            using var intermediate = TestCertificateHelper.CreateCaCertificate("CN=PEM Intermediate", root);
-            using var client = TestCertificateHelper.CreateSignedCertificate("CN=PEM Client", intermediate);
-            using var clientKey = client.GetRSAPrivateKey();
-            var certificatePath = Path.Combine(directory.FullName, "client.pem");
-            var keyPath = Path.Combine(directory.FullName, "client-key.pem");
+            using X509Certificate2 root = TestCertificateHelper.CreateCaCertificate("CN=PEM Root");
+            using X509Certificate2 intermediate = TestCertificateHelper.CreateCaCertificate("CN=PEM Intermediate", root);
+            using X509Certificate2 client = TestCertificateHelper.CreateSignedCertificate("CN=PEM Client", intermediate);
+            using RSA? clientKey = client.GetRSAPrivateKey();
+            string certificatePath = Path.Combine(directory.FullName, "client.pem");
+            string keyPath = Path.Combine(directory.FullName, "client-key.pem");
             await File.WriteAllTextAsync(
                 certificatePath,
                 client.ExportCertificatePem() + Environment.NewLine + intermediate.ExportCertificatePem());
@@ -630,8 +630,8 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_CallerOwnedCertificates_AreNotDisposed()
     {
-        using var ca = TestCertificateHelper.CreateCaCertificate("CN=Caller CA");
-        using var client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Caller Client");
+        using X509Certificate2 ca = TestCertificateHelper.CreateCaCertificate("CN=Caller CA");
+        using X509Certificate2 client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Caller Client");
         var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
         {
             CaCertificate = ca,
@@ -647,17 +647,17 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_LoadedCertificates_AreDisposedWithMaterial()
     {
-        using var ca = TestCertificateHelper.CreateCaCertificate("CN=Loaded CA");
-        using var client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Loaded Client");
-        using var clientKey = client.GetRSAPrivateKey()!;
+        using X509Certificate2 ca = TestCertificateHelper.CreateCaCertificate("CN=Loaded CA");
+        using X509Certificate2 client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Loaded Client");
+        using RSA clientKey = client.GetRSAPrivateKey()!;
         var material = SchemaRegistryCertificateMaterial.Load(new SchemaRegistryTlsConfig
         {
             CaCertificatePem = ca.ExportCertificatePem(),
             ClientCertificatePem = client.ExportCertificatePem(),
             ClientPrivateKeyPem = clientKey.ExportPkcs8PrivateKeyPem()
         });
-        var loadedCa = material.CaCertificates![0];
-        var loadedClient = material.ClientCertificate!;
+        X509Certificate2 loadedCa = material.CaCertificates![0];
+        X509Certificate2 loadedClient = material.ClientCertificate!;
 
         material.Dispose();
 
@@ -669,14 +669,14 @@ public sealed class SchemaRegistryCertificateMaterialTests
     public async Task Load_ConflictsFailWithoutLeakingPassword()
     {
         const string secret = "never-print-this-password";
-        using var certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
+        using X509Certificate2 certificate = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
         var config = new SchemaRegistryTlsConfig
         {
             ClientCertificate = certificate,
             ClientCertificatePassword = secret
         };
 
-        var exception = await Assert.That(() => SchemaRegistryCertificateMaterial.Load(config))
+        ArgumentException? exception = await Assert.That(() => SchemaRegistryCertificateMaterial.Load(config))
             .Throws<ArgumentException>();
         await Assert.That(exception!.Message).DoesNotContain(secret);
     }
@@ -684,8 +684,8 @@ public sealed class SchemaRegistryCertificateMaterialTests
     [Test]
     public async Task Load_RejectsConflictingAndIncompleteSources()
     {
-        using var ca = TestCertificateHelper.CreateCaCertificate("CN=Conflict CA");
-        using var client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Conflict Client");
+        using X509Certificate2 ca = TestCertificateHelper.CreateCaCertificate("CN=Conflict CA");
+        using X509Certificate2 client = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Conflict Client");
         SchemaRegistryTlsConfig[] invalidConfigurations =
         [
             new() { CaCertificate = ca, CaCertificatePem = ca.ExportCertificatePem() },
@@ -696,7 +696,7 @@ public sealed class SchemaRegistryCertificateMaterialTests
             new() { ClientCertificatePath = "client.pfx", ClientPrivateKeyPath = "client-key.pem" }
         ];
 
-        foreach (var config in invalidConfigurations)
+        foreach (SchemaRegistryTlsConfig config in invalidConfigurations)
         {
             await Assert.That(() => SchemaRegistryCertificateMaterial.Load(config))
                 .Throws<ArgumentException>();
@@ -705,7 +705,7 @@ public sealed class SchemaRegistryCertificateMaterialTests
 
     private static string CreateTemporaryDirectory()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"dekaf-schema-registry-tls-{Guid.NewGuid():N}");
+        string path = Path.Combine(Path.GetTempPath(), $"dekaf-schema-registry-tls-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }
@@ -716,14 +716,14 @@ public sealed class SchemaRegistryCertificateValidatorTests
     [Test]
     public async Task Validate_RequiresConfiguredRootAndPreservesHostnamePolicy()
     {
-        using var trustedRoot = TestCertificateHelper.CreateCaCertificate("CN=Trusted Root");
-        using var untrustedRoot = TestCertificateHelper.CreateCaCertificate("CN=Untrusted Root");
-        using var server = TestCertificateHelper.CreateSignedCertificate("CN=schema-registry.local", trustedRoot);
+        using X509Certificate2 trustedRoot = TestCertificateHelper.CreateCaCertificate("CN=Trusted Root");
+        using X509Certificate2 untrustedRoot = TestCertificateHelper.CreateCaCertificate("CN=Untrusted Root");
+        using X509Certificate2 server = TestCertificateHelper.CreateSignedCertificate("CN=schema-registry.local", trustedRoot);
 
         var trusted = new X509Certificate2Collection { trustedRoot };
         var untrusted = new X509Certificate2Collection { untrustedRoot };
-        var chainErrors = SslPolicyErrors.RemoteCertificateChainErrors;
-        var chainAndHostErrors = chainErrors | SslPolicyErrors.RemoteCertificateNameMismatch;
+        SslPolicyErrors chainErrors = SslPolicyErrors.RemoteCertificateChainErrors;
+        SslPolicyErrors chainAndHostErrors = chainErrors | SslPolicyErrors.RemoteCertificateNameMismatch;
 
         await Assert.That(SchemaRegistryCertificateValidator.Validate(
             server, null, chainErrors, trusted, validateHostName: true, checkCertificateRevocation: false)).IsTrue();
@@ -738,12 +738,12 @@ public sealed class SchemaRegistryCertificateValidatorTests
     [Test]
     public async Task Validate_AcceptsConfiguredIntermediateAsTrustAnchor()
     {
-        using var root = TestCertificateHelper.CreateCaCertificate("CN=Root");
-        using var intermediate = TestCertificateHelper.CreateCaCertificate("CN=Intermediate", root);
-        using var server = TestCertificateHelper.CreateSignedCertificate("CN=schema-registry.local", intermediate);
+        using X509Certificate2 root = TestCertificateHelper.CreateCaCertificate("CN=Root");
+        using X509Certificate2 intermediate = TestCertificateHelper.CreateCaCertificate("CN=Intermediate", root);
+        using X509Certificate2 server = TestCertificateHelper.CreateSignedCertificate("CN=schema-registry.local", intermediate);
         var trusted = new X509Certificate2Collection { intermediate };
 
-        var result = SchemaRegistryCertificateValidator.Validate(
+        bool result = SchemaRegistryCertificateValidator.Validate(
             server,
             null,
             SslPolicyErrors.RemoteCertificateChainErrors,
@@ -757,14 +757,14 @@ public sealed class SchemaRegistryCertificateValidatorTests
     [Test]
     public async Task Validate_RejectsCertificateWithoutServerAuthenticationUsage()
     {
-        using var root = TestCertificateHelper.CreateCaCertificate("CN=Root");
-        using var clientOnlyCertificate = TestCertificateHelper.CreateSignedCertificate(
+        using X509Certificate2 root = TestCertificateHelper.CreateCaCertificate("CN=Root");
+        using X509Certificate2 clientOnlyCertificate = TestCertificateHelper.CreateSignedCertificate(
             "CN=schema-registry.local",
             root,
             "1.3.6.1.5.5.7.3.2");
         var trusted = new X509Certificate2Collection { root };
 
-        var result = SchemaRegistryCertificateValidator.Validate(
+        bool result = SchemaRegistryCertificateValidator.Validate(
             clientOnlyCertificate,
             null,
             SslPolicyErrors.RemoteCertificateChainErrors,

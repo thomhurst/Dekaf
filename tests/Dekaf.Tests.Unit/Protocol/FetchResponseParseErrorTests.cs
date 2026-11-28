@@ -14,10 +14,10 @@ public sealed class FetchResponseParseErrorTests
     [Test]
     public async Task Read_CrcMismatch_SurfacesPartitionParseError()
     {
-        var buffer = CreateResponseWithCrcMismatch();
+        ReadOnlyMemory<byte> buffer = CreateResponseWithCrcMismatch();
 
-        var response = ReadResponse(buffer, checkCrcs: true);
-        var partition = response.Responses[0].Partitions[0];
+        FetchResponse response = ReadResponse(buffer, checkCrcs: true);
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
 
         await Assert.That(partition.RecordParseError).IsNotNull();
         await Assert.That(partition.RecordParseError!.InnerException).IsTypeOf<InvalidDataException>();
@@ -44,10 +44,10 @@ public sealed class FetchResponseParseErrorTests
         listener.SetMeasurementEventCallback<long>((_, value, _, _) => parseErrors += value);
         listener.Start();
 
-        var buffer = CreateResponseWithMalformedBatch();
+        ReadOnlyMemory<byte> buffer = CreateResponseWithMalformedBatch();
 
-        var response = ReadResponse(buffer);
-        var partition = response.Responses[0].Partitions[0];
+        FetchResponse response = ReadResponse(buffer);
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
 
         await Assert.That(partition.RecordParseError).IsNotNull();
         await Assert.That(partition.RecordParseError!.Message).Contains("partition 7");
@@ -67,7 +67,7 @@ public sealed class FetchResponseParseErrorTests
             buffer.Length,
             isPooled: false,
             offset: 0);
-        using var scope = ResponseParsingContext.SetPooledMemory(memory, checkCrcs);
+        using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(memory, checkCrcs);
         var reader = new KafkaProtocolReader(memory.Memory);
         return (FetchResponse)FetchResponse.Read(ref reader, version: 16);
     }
@@ -87,7 +87,7 @@ public sealed class FetchResponseParseErrorTests
             batch.Write(batchBuffer);
         }
 
-        var batchBytes = batchBuffer.WrittenSpan.ToArray();
+        byte[] batchBytes = batchBuffer.WrittenSpan.ToArray();
         batchBytes[^1] ^= 0x01;
 
         var buffer = new ArrayBufferWriter<byte>();

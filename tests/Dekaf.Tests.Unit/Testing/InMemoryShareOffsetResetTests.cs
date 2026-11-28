@@ -31,12 +31,12 @@ public sealed class InMemoryShareOffsetResetTests
 
         await Assert.That(await first.PollAsync().ToListAsync()).IsEmpty();
         await using var admin = new InMemoryAdminClient(cluster);
-        var offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["dekaf-in-memory-share"] = new() });
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["dekaf-in-memory-share"] = new() });
         await Assert.That(offsets["dekaf-in-memory-share"].Offsets[new TopicPartition("jobs", 0)].StartOffset).IsEqualTo(2);
         await producer.ProduceAsync("jobs", "key", "after-poll");
         await using var second = new InMemoryShareConsumer<string, string>(cluster);
         second.Subscribe("jobs");
-        var record = await second.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await second.PollAsync().FirstAsync();
         await Assert.That(record.Value).IsEqualTo("after-poll");
         second.Acknowledge(record, AcknowledgeType.Release);
         await second.CommitAsync();
@@ -81,8 +81,8 @@ public sealed class InMemoryShareOffsetResetTests
             cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.ShareConsume, "jobs", 0, "dekaf-in-memory-share")).Release();
         }
 
-        var records = await member.PollAsync().ToListAsync();
-        var expected = policy switch
+        List<ShareConsumeResult<string, string>> records = await member.PollAsync().ToListAsync();
+        string[] expected = policy switch
         {
             AutoOffsetReset.Earliest => new[] { "old", "recent" },
             AutoOffsetReset.ByDuration => new[] { "recent" },
@@ -122,12 +122,12 @@ public sealed class InMemoryShareOffsetResetTests
         }
 
         await using var admin = new InMemoryAdminClient(cluster);
-        var deleted = await admin.DeleteShareGroupsAsync(["workers"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deleted = await admin.DeleteShareGroupsAsync(["workers"]);
         await Assert.That(deleted["workers"].ErrorCode).IsEqualTo(ErrorCode.None);
         await using var recreated = new InMemoryShareConsumer<string, string>(cluster, new() { GroupId = "workers" });
         recreated.Subscribe("jobs");
         await Assert.That(await recreated.PollAsync().ToListAsync()).IsEmpty();
-        var offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
         await Assert.That(offsets["workers"].Offsets[new TopicPartition("jobs", 0)].StartOffset).IsEqualTo(1);
         await producer.ProduceAsync("jobs", "key", "after");
         await Assert.That((await recreated.PollAsync().FirstAsync()).Value).IsEqualTo("after");
@@ -146,7 +146,7 @@ public sealed class InMemoryShareOffsetResetTests
         });
         configured.Subscribe("jobs");
         await using var admin = new InMemoryAdminClient(cluster);
-        var deleted = await admin.DeleteShareGroupsAsync(["workers"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deleted = await admin.DeleteShareGroupsAsync(["workers"]);
         await Assert.That(deleted["workers"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         await using var member = new InMemoryShareConsumer<string, string>(cluster, new() { GroupId = "workers" });
         member.Subscribe("jobs");
@@ -196,7 +196,7 @@ public sealed class InMemoryShareOffsetResetTests
             [group] = [ConfigAlter.Set("share.isolation.level", "read_committed")]
         });
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        var oldTimestamp = DateTimeOffset.UtcNow.AddHours(-2);
+        DateTimeOffset oldTimestamp = DateTimeOffset.UtcNow.AddHours(-2);
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "jobs",
@@ -206,7 +206,7 @@ public sealed class InMemoryShareOffsetResetTests
         });
         await using var transactionalProducer = new InMemoryProducer<string, string>(cluster);
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
         await transaction.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "jobs",
@@ -234,10 +234,10 @@ public sealed class InMemoryShareOffsetResetTests
         }
 
         await Assert.That(await consumer.PollAsync().ToListAsync()).IsEmpty();
-        var offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
         await Assert.That(offsets["workers"].Offsets[new TopicPartition("jobs", 0)].StartOffset).IsEqualTo(1);
         await transaction.CommitAsync();
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["transactional", "ordinary"]);
     }
 
@@ -256,7 +256,7 @@ public sealed class InMemoryShareOffsetResetTests
             AutoOffsetReset = AutoOffsetReset.Earliest
         });
         changed.Subscribe("jobs", "other");
-        var records = await changed.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await changed.PollAsync().ToListAsync();
         await Assert.That(records.Count).IsEqualTo(1);
         await Assert.That(records[0].Value).IsEqualTo("other");
         await producer.ProduceAsync("jobs", "key", "new");
@@ -339,8 +339,8 @@ public sealed class InMemoryShareOffsetResetTests
         });
         services.AddSingleton(new InMemoryShareConsumerOptions { MemberId = "configured-member" });
         services.AddDekafInMemory();
-        await using var provider = services.BuildServiceProvider();
-        var cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
@@ -356,12 +356,12 @@ public sealed class InMemoryShareOffsetResetTests
             Value = "recent",
             Timestamp = DateTimeOffset.UtcNow.AddHours(1)
         });
-        var consumer = keyed
+        IKafkaShareConsumer<string, string> consumer = keyed
             ? provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>("worker")
             : provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
         consumer.Subscribe("jobs");
         await Assert.That(consumer.MemberId).IsEqualTo("configured-member");
-        var records = await consumer.PollAsync().ToListAsync();
+        List<ShareConsumeResult<string, string>> records = await consumer.PollAsync().ToListAsync();
         await Assert.That(records.Count).IsEqualTo(policy == AutoOffsetReset.Earliest ? 2 : policy == AutoOffsetReset.ByDuration ? 1 : 0);
         if (policy == AutoOffsetReset.ByDuration)
         {
@@ -379,7 +379,7 @@ public sealed class InMemoryShareOffsetResetTests
         }
 
         await using var admin = new InMemoryAdminClient(cluster);
-        var offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> offsets = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["workers"] = new() });
         await Assert.That(offsets["workers"].Offsets.ContainsKey(new("jobs", 0))).IsTrue();
     }
 
@@ -404,14 +404,14 @@ public sealed class InMemoryShareOffsetResetTests
         });
         services.AddSingleton(new InMemoryShareConsumerOptions { MemberId = "configured-member" });
         services.AddDekafInMemory();
-        await using var provider = services.BuildServiceProvider();
-        var cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync("jobs", "key", "before-poll");
-        var consumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(keyed ? "worker" : null);
+        IKafkaShareConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(keyed ? "worker" : null);
         consumer.Subscribe("jobs");
         await Assert.That(consumer.MemberId).IsEqualTo("configured-member");
-        var record = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await consumer.PollAsync().FirstAsync();
         await Assert.That(record.Value).IsEqualTo("before-poll");
         consumer.Acknowledge(record, AcknowledgeType.Renew);
         await consumer.CommitAsync();

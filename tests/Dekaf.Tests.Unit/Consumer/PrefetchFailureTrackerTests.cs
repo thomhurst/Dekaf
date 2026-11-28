@@ -15,11 +15,11 @@ public sealed class PrefetchFailureTrackerTests
     [Test]
     public async Task Observe_DeterministicFailureTripsAtThreshold()
     {
-        var tracker = CreateTracker();
+        PrefetchFailureTracker tracker = CreateTracker();
 
-        var first = tracker.Observe(Key, Positions, deterministic: true);
-        var second = tracker.Observe(Key, Positions, deterministic: true);
-        var third = tracker.Observe(Key, Positions, deterministic: true);
+        PrefetchFailureDecision first = tracker.Observe(Key, Positions, deterministic: true);
+        PrefetchFailureDecision second = tracker.Observe(Key, Positions, deterministic: true);
+        PrefetchFailureDecision third = tracker.Observe(Key, Positions, deterministic: true);
 
         await Assert.That(first).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
         await Assert.That(second).IsEqualTo(new PrefetchFailureDecision(200, IsTerminal: false, Count: 2));
@@ -29,7 +29,7 @@ public sealed class PrefetchFailureTrackerTests
     [Test]
     public async Task Observe_ChangedPositionRestartsFailureCount()
     {
-        var tracker = CreateTracker();
+        PrefetchFailureTracker tracker = CreateTracker();
         tracker.Observe(Key, Positions, deterministic: true);
         tracker.Observe(Key, Positions, deterministic: true);
         PrefetchPosition[] advanced =
@@ -38,7 +38,7 @@ public sealed class PrefetchFailureTrackerTests
             new(new TopicPartition("topic", 1), Offset: 84)
         ];
 
-        var decision = tracker.Observe(Key, advanced, deterministic: true);
+        PrefetchFailureDecision decision = tracker.Observe(Key, advanced, deterministic: true);
 
         await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
     }
@@ -46,11 +46,11 @@ public sealed class PrefetchFailureTrackerTests
     [Test]
     public async Task Observe_ChangedFailureClassificationRestartsFailureCount()
     {
-        var tracker = CreateTracker();
+        PrefetchFailureTracker tracker = CreateTracker();
         tracker.Observe(Key, Positions, deterministic: false);
         tracker.Observe(Key, Positions, deterministic: false);
 
-        var decision = tracker.Observe(Key, Positions, deterministic: true);
+        PrefetchFailureDecision decision = tracker.Observe(Key, Positions, deterministic: true);
 
         await Assert.That(decision).IsEqualTo(new PrefetchFailureDecision(100, IsTerminal: false, Count: 1));
     }
@@ -61,7 +61,7 @@ public sealed class PrefetchFailureTrackerTests
         var tracker = new PrefetchFailureTracker(3, 100, 500, NoJitter);
         PrefetchFailureDecision decision = default;
 
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             decision = tracker.Observe(Key, Positions, deterministic: false);
         }
@@ -74,12 +74,12 @@ public sealed class PrefetchFailureTrackerTests
     [Test]
     public async Task Reset_RestartsFailureCount()
     {
-        var tracker = CreateTracker();
+        PrefetchFailureTracker tracker = CreateTracker();
         tracker.Observe(Key, Positions, deterministic: true);
         tracker.Observe(Key, Positions, deterministic: true);
 
         tracker.Reset(Key);
-        var decision = tracker.Observe(Key, Positions, deterministic: true);
+        PrefetchFailureDecision decision = tracker.Observe(Key, Positions, deterministic: true);
 
         await Assert.That(decision.Count).IsEqualTo(1);
     }
@@ -89,7 +89,7 @@ public sealed class PrefetchFailureTrackerTests
     [Arguments(100, -1)]
     public async Task Constructor_InvalidBackoff_Throws(int initialDelayMs, int maxDelayMs)
     {
-        var create = () => new PrefetchFailureTracker(3, initialDelayMs, maxDelayMs, NoJitter);
+        Func<PrefetchFailureTracker> create = () => new PrefetchFailureTracker(3, initialDelayMs, maxDelayMs, NoJitter);
 
         await Assert.That(create).Throws<ArgumentOutOfRangeException>();
     }
@@ -101,7 +101,7 @@ public sealed class PrefetchFailureTrackerTests
     {
         var tracker = new PrefetchFailureTracker(3, initialDelayMs, maxDelayMs, NoJitter);
 
-        var decision = tracker.Observe(Key, Positions, deterministic: false);
+        PrefetchFailureDecision decision = tracker.Observe(Key, Positions, deterministic: false);
 
         await Assert.That(decision.DelayMs).IsEqualTo(0);
     }

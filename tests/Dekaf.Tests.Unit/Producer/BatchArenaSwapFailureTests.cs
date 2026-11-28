@@ -29,11 +29,11 @@ public class BatchArenaSwapFailureTests
     [Test]
     public async Task FirstRecordArenaSwap_RentFails_BatchKeepsItsArena()
     {
-        var batch = CreateBatchWithUnpoolableArena(BatchSize, out var original);
+        PartitionBatch batch = CreateBatchWithUnpoolableArena(BatchSize, out BatchArena original);
         // Larger than the current arena, so the first append swaps in an expanded one.
-        var oversizedValue = new byte[BatchSize * 2];
+        byte[] oversizedValue = new byte[BatchSize * 2];
 
-        var exception = await Assert.That(() => Append(batch, oversizedValue)).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(() => Append(batch, oversizedValue)).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.ArenaAllocationFailed);
         await Assert.That(exception.InnerException).IsTypeOf<OutOfMemoryException>();
 
@@ -41,7 +41,7 @@ public class BatchArenaSwapFailureTests
         await Assert.That(original.Buffer).IsNotNull();
 
         // The batch still owns a usable arena and releases it cleanly.
-        var result = Append(batch, new byte[16]);
+        RecordAppendResult result = Append(batch, new byte[16]);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(batch.RecordCount).IsEqualTo(1);
         batch.ReleaseForDiscard();
@@ -52,16 +52,16 @@ public class BatchArenaSwapFailureTests
     public async Task NormalArenaSwap_RentFails_BatchKeepsItsArena()
     {
         // An arena below the normal capacity makes EnsureNormalArenaCapacity swap it.
-        var batch = CreateBatchWithUnpoolableArena(1024, out var undersized);
+        PartitionBatch batch = CreateBatchWithUnpoolableArena(1024, out BatchArena undersized);
 
-        var exception = await Assert.That(() => batch.SetSplitBatchSizeLimit(BatchSize)).Throws<ProduceException>();
+        ProduceException? exception = await Assert.That(() => batch.SetSplitBatchSizeLimit(BatchSize)).Throws<ProduceException>();
         await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.ArenaAllocationFailed);
         await Assert.That(exception.InnerException).IsTypeOf<OutOfMemoryException>();
 
         await Assert.That(ReferenceEquals(s_arenaField.GetValue(batch), undersized)).IsTrue();
         await Assert.That(undersized.Buffer).IsNotNull();
 
-        var result = Append(batch, new byte[16]);
+        RecordAppendResult result = Append(batch, new byte[16]);
         await Assert.That(result.Success).IsTrue();
         await Assert.That(batch.RecordCount).IsEqualTo(1);
         batch.ReleaseForDiscard();

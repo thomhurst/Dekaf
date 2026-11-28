@@ -29,9 +29,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task SnapshotDeliveryDiagnostics_DefaultDisabled_ReturnsDisabledSnapshot()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions());
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.DiagnosticsEnabled).IsFalse();
         await Assert.That(snapshot.InFlightBatchCount).IsEqualTo(0);
@@ -46,11 +46,11 @@ public sealed class ProducerDeliveryDiagnosticsTests
     {
         await using var accumulator = new RecordAccumulator(
             CreateOptions(enableDeliveryDiagnostics: true));
-        var missesBefore = BatchArena.Misses;
-        var dropsBefore = BatchArena.Drops;
-        var capacityBefore = BatchArena.PoolCapacity;
+        long missesBefore = BatchArena.Misses;
+        long dropsBefore = BatchArena.Drops;
+        int capacityBefore = BatchArena.PoolCapacity;
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.BatchArenaPoolMisses).IsGreaterThanOrEqualTo(missesBefore);
         await Assert.That(snapshot.BatchArenaPoolMisses).IsLessThanOrEqualTo(BatchArena.Misses);
@@ -73,7 +73,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
             bufferPressureDelta: 120,
             sendLoopPressureDelta: 150);
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.ConnectionScaleEvents).IsEmpty();
     }
@@ -87,7 +87,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
         accumulator.RecordConnectionScaleEvent(1, 1, 2, 0.75, 120, 150);
         accumulator.RecordConnectionScaleEvent(1, 2, 5, 0.82, 0, 340);
 
-        var events = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
+        List<ProducerConnectionScaleDiagnostic> events = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents;
 
         await Assert.That(events.Count).IsEqualTo(2);
         await Assert.That(events[0].BrokerId).IsEqualTo(1);
@@ -108,7 +108,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
 
         accumulator.RecordConnectionScaleEvent(1, 2, 2, 0.5, 0, 200, partitionLimited: true);
 
-        var diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents.Single();
+        ProducerConnectionScaleDiagnostic diagnostic = accumulator.GetDeliveryDiagnosticsSnapshot().ConnectionScaleEvents.Single();
 
         await Assert.That(diagnostic.Direction).IsEqualTo("capped");
         await Assert.That(diagnostic.PartitionLimited).IsTrue();
@@ -127,13 +127,13 @@ public sealed class ProducerDeliveryDiagnosticsTests
         accumulator.RecordProduceRequest(brokerId: 2, coalesceWidth: 65, requestBytes: 1_000);
         accumulator.RecordProduceRequest(brokerId: 2, coalesceWidth: 100, requestBytes: 1_000);
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.ProduceRequestCount).IsEqualTo(5);
         await Assert.That(snapshot.ProduceRequestElapsedSeconds).IsGreaterThanOrEqualTo(0);
         await Assert.That(snapshot.ProduceRequestsPerSecond).IsGreaterThanOrEqualTo(0);
-        var broker1 = snapshot.BrokerProduceRequests.Single(diagnostic => diagnostic.BrokerId == 1);
-        var broker2 = snapshot.BrokerProduceRequests.Single(diagnostic => diagnostic.BrokerId == 2);
+        ProducerBrokerRequestDiagnostic broker1 = snapshot.BrokerProduceRequests.Single(diagnostic => diagnostic.BrokerId == 1);
+        ProducerBrokerRequestDiagnostic broker2 = snapshot.BrokerProduceRequests.Single(diagnostic => diagnostic.BrokerId == 2);
         await Assert.That(broker1.RequestCount).IsEqualTo(2);
         await Assert.That(broker1.RequestsPerSecond).IsGreaterThanOrEqualTo(0);
         await Assert.That(broker1.AverageRequestBytes).IsEqualTo(200);
@@ -143,7 +143,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
             .IsEqualTo(1);
         await Assert.That(snapshot.CoalesceWidthHistogram.Single(bucket => bucket.MinimumWidth == 2).RequestCount)
             .IsEqualTo(2);
-        var overflow = snapshot.CoalesceWidthHistogram.Single(bucket => bucket.MinimumWidth == 65);
+        ProducerCoalesceWidthDiagnostic overflow = snapshot.CoalesceWidthHistogram.Single(bucket => bucket.MinimumWidth == 65);
         await Assert.That(overflow.MaximumWidth).IsNull();
         await Assert.That(overflow.RequestCount).IsEqualTo(2);
     }
@@ -156,9 +156,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
         accumulator.RecordProduceRequest(brokerId: 1, coalesceWidth: 4, requestBytes: 400);
 
         accumulator.ResetProduceRequestDiagnostics();
-        var reset = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot reset = accumulator.GetDeliveryDiagnosticsSnapshot();
         accumulator.RecordProduceRequest(brokerId: 1, coalesceWidth: 3, requestBytes: 300);
-        var afterRequest = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot afterRequest = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(reset.ProduceRequestCount).IsEqualTo(0);
         await Assert.That(reset.CoalesceWidthHistogram).IsEmpty();
@@ -174,7 +174,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
         await using var accumulator = new RecordAccumulator(CreateOptions());
 
         accumulator.RecordProduceRequest(brokerId: 1, coalesceWidth: 2, requestBytes: 200);
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.DiagnosticsEnabled).IsFalse();
         await Assert.That(snapshot.ProduceRequestCount).IsEqualTo(1);
@@ -185,7 +185,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
     [Test]
     public async Task BrokerBudgetDiagnostics_CapturesCurrentStateAndPeriodicSample()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             enableDeliveryDiagnostics: true,
             deliveryLatencyTargetMs: 10,
             unackedByteBudgetCapOverride: BrokerUnackedByteBudget.ComputeCap(
@@ -194,15 +194,15 @@ public sealed class ProducerDeliveryDiagnosticsTests
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: static (_, _) => 7);
-        var budget = accumulator.GetBrokerUnackedBudget(7)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(7)!;
         budget.Charge(600);
-        var blockStartedAt = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 8 / 1_000;
+        long blockStartedAt = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 8 / 1_000;
         budget.RecordAdmissionBlock(blockStartedAt);
         budget.Release(600);
         budget.Charge(600);
-        var controlAnchor = Stopwatch.GetTimestamp();
+        long controlAnchor = Stopwatch.GetTimestamp();
         budget.CompleteAckedPass(controlAnchor);
-        var ackTimestamp = controlAnchor + Stopwatch.Frequency * 510 / 1_000;
+        long ackTimestamp = controlAnchor + Stopwatch.Frequency * 510 / 1_000;
         budget.OnAcked(
             1_000,
             budget.SnapshotDelivery(
@@ -213,9 +213,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
         budget.CompleteAckedPass(ackTimestamp);
 
         await accumulator.ExpireLingerAsync(CancellationToken.None);
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
-        var current = snapshot.BrokerBudgets.Single();
-        var sample = snapshot.BrokerBudgetSamples.Single();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerBrokerBudgetDiagnostic current = snapshot.BrokerBudgets.Single();
+        ProducerBrokerBudgetDiagnostic sample = snapshot.BrokerBudgetSamples.Single();
 
         await Assert.That(current.BrokerId).IsEqualTo(7);
         await Assert.That(current.BudgetBytes).IsGreaterThan(0);
@@ -250,11 +250,11 @@ public sealed class ProducerDeliveryDiagnosticsTests
         await using var accumulator = new RecordAccumulator(
             CreateOptions(enableDeliveryDiagnostics: true, deliveryLatencyTargetMs: 10),
             resolveLeaderId: static (_, _) => 7);
-        var budget = accumulator.GetBrokerUnackedBudget(7)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(7)!;
         budget.RecordAdmissionBlock(Stopwatch.GetTimestamp() - Stopwatch.Frequency / 1_000);
 
         accumulator.RecordBrokerBudgetDiagnosticSample();
-        var sample = accumulator.GetDeliveryDiagnosticsSnapshot().BrokerBudgetSamples.Single();
+        ProducerBrokerBudgetDiagnostic sample = accumulator.GetDeliveryDiagnosticsSnapshot().BrokerBudgetSamples.Single();
 
         await Assert.That(sample.CurrentAdmissionBlockMicros).IsGreaterThan(0);
         await Assert.That(sample.AdmissionBlockMicrosLog2Histogram).IsNull();
@@ -270,9 +270,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
                     TestBatchSize,
                     connectionCount: 1)),
             resolveLeaderId: static (_, _) => 7);
-        var budget = accumulator.GetBrokerUnackedBudget(7)!;
-        var now = Stopwatch.GetTimestamp();
-        var initialWindow = budget.BudgetBytes;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(7)!;
+        long now = Stopwatch.GetTimestamp();
+        long initialWindow = budget.BudgetBytes;
 
         budget.OnAcked(
             100,
@@ -287,21 +287,21 @@ public sealed class ProducerDeliveryDiagnosticsTests
     [Test]
     public async Task BrokerBudgetDiagnostics_RollingWindowKeepsNewest4096Samples()
     {
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             enableDeliveryDiagnostics: true,
             deliveryLatencyTargetMs: 10);
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: static (_, _) => 7);
-        var budget = accumulator.GetBrokerUnackedBudget(7)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(7)!;
 
-        for (var i = 0; i < 4_097; i++)
+        for (int i = 0; i < 4_097; i++)
         {
             budget.RecordAdmissionBlock();
             accumulator.RecordBrokerBudgetDiagnosticSample();
         }
 
-        var samples = accumulator.GetDeliveryDiagnosticsSnapshot().BrokerBudgetSamples;
+        List<ProducerBrokerBudgetDiagnostic> samples = accumulator.GetDeliveryDiagnosticsSnapshot().BrokerBudgetSamples;
 
         await Assert.That(samples.Count).IsEqualTo(4_096);
         await Assert.That(samples[0].AdmissionBlockCount).IsEqualTo(2);
@@ -312,8 +312,8 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task DeliveryDiagnostics_Disabled_DoesNotTrackTrace()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions());
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
-        var batch = batches[0];
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
+        ReadyBatch batch = batches[0];
 
         await Assert.That(batch.PipelineGeneration).IsEqualTo(0);
         await Assert.That(batch.DiagTrace).IsEqualTo("");
@@ -331,10 +331,10 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task SnapshotDeliveryDiagnostics_CapturesLiveInFlightBatch()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(enableDeliveryDiagnostics: true));
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
-        var diagnostic = snapshot.Batches.First();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerBatchDeliveryDiagnostic diagnostic = snapshot.Batches.First();
 
         await Assert.That(snapshot.DiagnosticsEnabled).IsTrue();
         await Assert.That(snapshot.InFlightBatchCount).IsEqualTo(snapshot.Batches.Count);
@@ -359,11 +359,11 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task SnapshotDeliveryDiagnostics_AfterBatchExitsPipeline_IsEmpty()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(enableDeliveryDiagnostics: true));
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
 
         CompleteAndReturn(accumulator, batches);
 
-        var snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = accumulator.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.DiagnosticsEnabled).IsTrue();
         await Assert.That(snapshot.InFlightBatchCount).IsEqualTo(0);
@@ -373,14 +373,14 @@ public sealed class ProducerDeliveryDiagnosticsTests
     [Test]
     public async Task SnapshotDeliveryDiagnostics_ThroughProducerDiagnosticsInterface_UsesProducerAccumulator()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithDeliveryDiagnostics()
             .Build();
 
         var diagnostics = (IProducerDiagnostics)producer;
 
-        var snapshot = diagnostics.GetDeliveryDiagnosticsSnapshot();
+        ProducerDeliveryDiagnosticsSnapshot snapshot = diagnostics.GetDeliveryDiagnosticsSnapshot();
 
         await Assert.That(snapshot.DiagnosticsEnabled).IsTrue();
         await Assert.That(snapshot.InFlightBatchCount).IsEqualTo(0);
@@ -391,14 +391,14 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task CreateDeliveryDiagnostic_WhenBatchCannotBePinned_ReturnsStaleDiagnostic()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(enableDeliveryDiagnostics: true));
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
-        var batch = batches[0];
-        var generation = batch.Generation;
-        var topicPartition = batch.TopicPartition;
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
+        ReadyBatch batch = batches[0];
+        int generation = batch.Generation;
+        TopicPartition topicPartition = batch.TopicPartition;
 
         batch.CompleteSend(baseOffset: 42, DateTimeOffset.UtcNow);
 
-        var diagnostic = batch.CreateDeliveryDiagnostic(generation, topicPartition);
+        ProducerBatchDeliveryDiagnostic diagnostic = batch.CreateDeliveryDiagnostic(generation, topicPartition);
 
         await Assert.That(diagnostic.IsStale).IsTrue();
         await Assert.That(diagnostic.LifecycleState).IsEqualTo("stale");
@@ -414,11 +414,11 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task CreateDeliveryDiagnostic_LoopExitRedelivery_DescribesRecoverySource()
     {
         await using var accumulator = new RecordAccumulator(CreateOptions(enableDeliveryDiagnostics: true));
-        var batches = await AppendAndDrainBatchesAsync(accumulator);
-        var batch = batches[0];
+        List<ReadyBatch> batches = await AppendAndDrainBatchesAsync(accumulator);
+        ReadyBatch batch = batches[0];
         batch.AppendDiag('Y');
 
-        var diagnostic = batch.CreateDeliveryDiagnostic(batch.Generation, batch.TopicPartition);
+        ProducerBatchDeliveryDiagnostic diagnostic = batch.CreateDeliveryDiagnostic(batch.Generation, batch.TopicPartition);
 
         await Assert.That(diagnostic.LastTouchedBy).IsEqualTo("BrokerSender.LoopExitRedelivery");
 
@@ -429,14 +429,14 @@ public sealed class ProducerDeliveryDiagnosticsTests
     public async Task DiagTrace_KeepsMostRecentTransitionsWhenCapacityIsExceeded()
     {
         var batch = new ReadyBatch();
-        for (var i = 0; i < 39; i++)
+        for (int i = 0; i < 39; i++)
         {
             batch.AppendDiag('D');
         }
 
         batch.AppendDiag('X');
 
-        var trace = batch.DiagTrace;
+        string trace = batch.DiagTrace;
 
         await Assert.That(trace.Length).IsEqualTo(32);
         await Assert.That(trace[^1]).IsEqualTo('X');
@@ -444,13 +444,13 @@ public sealed class ProducerDeliveryDiagnosticsTests
 
     private static async Task<List<ReadyBatch>> AppendAndDrainBatchesAsync(RecordAccumulator accumulator)
     {
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 3; i++)
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 3; i++)
         {
-            var value = new byte[30];
+            byte[] value = new byte[30];
             value[0] = (byte)i;
 
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "diagnostics-topic",
                 partition: 2,
                 timestamp + i,
@@ -468,7 +468,7 @@ public sealed class ProducerDeliveryDiagnosticsTests
         }
 
         var batches = new List<ReadyBatch>();
-        while (accumulator.TryDrainBatch(out var batch))
+        while (accumulator.TryDrainBatch(out ReadyBatch? batch))
         {
             batches.Add(batch);
         }
@@ -479,9 +479,9 @@ public sealed class ProducerDeliveryDiagnosticsTests
 
     private static void CompleteAndReturn(RecordAccumulator accumulator, List<ReadyBatch> batches, int startIndex = 0)
     {
-        for (var i = startIndex; i < batches.Count; i++)
+        for (int i = startIndex; i < batches.Count; i++)
         {
-            var batch = batches[i];
+            ReadyBatch batch = batches[i];
             batch.CompleteSend(baseOffset: 42 + i, DateTimeOffset.UtcNow);
             accumulator.OnBatchExitsPipeline(batch);
             accumulator.ReturnReadyBatch(batch);

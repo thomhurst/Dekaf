@@ -22,22 +22,22 @@ public sealed class AdminClientClassicGroupDescriptionTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt16(0);
         writer.WriteInt32(emptyTopics);
-        for (var i = 0; i < emptyTopics; i++)
+        for (int i = 0; i < emptyTopics; i++)
         {
             writer.WriteString("empty-topic");
             writer.WriteInt32(0);
         }
 
         writer.WriteBytes([]);
-        var bytes = buffer.WrittenSpan.ToArray();
-        var parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        Func<byte[]?, IReadOnlyList<TopicPartition>?> parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .CreateDelegate<Func<byte[]?, IReadOnlyList<TopicPartition>?>>();
         _ = parse(bytes);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var assignments = parse(bytes);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IReadOnlyList<TopicPartition>? assignments = parse(bytes);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(assignments).IsNotNull();
         await Assert.That(assignments!).IsEmpty();
@@ -49,12 +49,12 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task FatalRequestFailure_ObservesOtherStartedRequestsBeforeReturning(bool discovery)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failure = new InvalidOperationException("first request failed");
-        var secondFinished = false;
+        bool secondFinished = false;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => Find(call.Arg<FindCoordinatorRequest>().Key!));
@@ -62,13 +62,13 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => Describe(call.Arg<DescribeGroupsRequest>().Groups.Single()));
 
-        var operation = admin.DescribeClassicGroupsAsync(["first", "second"]).AsTask();
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["first", "second"]).AsTask();
         try
         {
             await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Assert.That(operation.IsCompleted).IsFalse();
             releaseSecond.SetResult();
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => operation);
+            InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(() => operation);
             await Assert.That(error).IsSameReferenceAs(failure);
             await Assert.That(secondFinished).IsTrue();
         }
@@ -121,12 +121,12 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task IndependentGroups_StartRequestsBeforeWaitingForOtherCoordinators(bool discovery)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var started = 0;
+        int started = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => Find(call.Arg<FindCoordinatorRequest>().Key!, call.Arg<CancellationToken>()));
@@ -134,13 +134,13 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => Describe(call.Arg<DescribeGroupsRequest>().Groups.Single(), call.Arg<CancellationToken>()));
 
-        var operation = admin.DescribeClassicGroupsAsync(["first", "second"],
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["first", "second"],
             cancellationToken: cancellation.Token).AsTask();
         try
         {
             await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             release.SetResult();
-            var results = await operation;
+            IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await operation;
             await Assert.That(results["first"].Description).IsNotNull();
             await Assert.That(results["second"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
         }
@@ -193,9 +193,9 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments("")]
     public async Task Descriptions_PreserveProtocolAndDecodeOnlyConsumer(string protocol)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
-        var assignment = AssignmentBytes();
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
+        byte[] assignment = AssignmentBytes();
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -214,16 +214,16 @@ public sealed class AdminClientClassicGroupDescriptionTests
             }]
         });
         IAdminClient capability = admin;
-        var result = (await capability.DescribeClassicGroupsAsync(["group"],
+        ClassicGroupDescriptionResult result = (await capability.DescribeClassicGroupsAsync(["group"],
             new() { IncludeAuthorizedOperations = true }))["group"];
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
-        var description = result.Description!;
+        ClassicGroupDescription description = result.Description!;
         await Assert.That(description.ProtocolType).IsEqualTo(protocol);
         await Assert.That(description.ProtocolData).IsEqualTo("selected");
         await Assert.That(description.State).IsEqualTo("Stable");
         await Assert.That(description.CoordinatorId).IsEqualTo(1);
         await Assert.That(description.AuthorizedOperations).IsEqualTo(123);
-        var member = description.Members.Single();
+        ClassicGroupMemberDescription member = description.Members.Single();
         await Assert.That(member.MemberId).IsEqualTo("member");
         await Assert.That(member.GroupInstanceId).IsEqualTo("instance");
         await Assert.That(member.ClientId).IsEqualTo("client");
@@ -250,21 +250,21 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true, int.MinValue)]
     public async Task AuthorizedOperations_AreNullWhenNotRequestedOrUnavailable(bool requested, int operations)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         Respond(connection, new DescribeGroupsResponseGroup() { GroupId = "group", GroupState = "Empty", Members = [], AuthorizedOperations = operations });
-        var results = await admin.DescribeClassicGroupsAsync(["group"], new() { IncludeAuthorizedOperations = requested });
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["group"], new() { IncludeAuthorizedOperations = requested });
         await Assert.That(results["group"].Description!.AuthorizedOperations).IsNull();
     }
 
     [Test]
     public async Task Batch_PreservesSuccessAndErrorsIncludingMissingResponse()
     {
-        var (admin, connection, _) = CreateAdmin(describeVersion: 6);
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin(describeVersion: 6);
+        await using AdminClient disposal = admin;
         Respond(connection, Group("ok"), Group("denied", ErrorCode.GroupAuthorizationFailed),
             Group("unknown", ErrorCode.GroupIdNotFound), Group("unrequested"));
-        var results = await admin.DescribeClassicGroupsAsync(["ok", "denied", "unknown", "omitted"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["ok", "denied", "unknown", "omitted"]);
         await Assert.That(results.Count).IsEqualTo(4);
         await Assert.That(results["ok"].Description!.State).IsEqualTo("Empty");
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
@@ -279,10 +279,10 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task NonRetriableMetadataError_PreservesOtherGroupOutcomes()
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         Respond(connection, Group("ok"), Group("unavailable", ErrorCode.BrokerNotAvailable));
-        var results = await admin.DescribeClassicGroupsAsync(["ok", "unavailable"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["ok", "unavailable"]);
         await Assert.That(results["ok"].Description).IsNotNull();
         await Assert.That(results["unavailable"].ErrorCode).IsEqualTo(ErrorCode.BrokerNotAvailable);
         await Assert.That(results["unavailable"].Description).IsNull();
@@ -295,9 +295,9 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task CoordinatorRetry_PreservesCompletedGroupsAndReportsExhaustion(bool exhaust)
     {
-        var (admin, connection, pool) = CreateAdmin();
-        await using var disposal = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin();
+        await using AdminClient disposal = admin;
+        int calls = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<FindCoordinatorResponse>(Coordinator(call.Arg<FindCoordinatorRequest>().Key!, calls == 0 ? 1 : 2)));
@@ -306,14 +306,14 @@ public sealed class AdminClientClassicGroupDescriptionTests
             .Returns(call =>
             {
                 calls++;
-                var groups = call.Arg<DescribeGroupsRequest>().Groups;
+                IReadOnlyList<string> groups = call.Arg<DescribeGroupsRequest>().Groups;
                 return new ValueTask<DescribeGroupsResponse>(new DescribeGroupsResponse
                 {
                     Groups = groups.Select(id => Group(id, id == "retry" && (calls == 1 || exhaust)
                         ? ErrorCode.NotCoordinator : ErrorCode.None)).ToArray()
                 });
             });
-        var results = await admin.DescribeClassicGroupsAsync(["ok", "retry"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["ok", "retry"]);
         await Assert.That(results["ok"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results["retry"].ErrorCode).IsEqualTo(exhaust ? ErrorCode.NotCoordinator : ErrorCode.None);
         await Assert.That(calls).IsEqualTo(exhaust ? 4 : 2);
@@ -325,14 +325,14 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task DiscoveryAuthorizationError_DoesNotDiscardAnotherGroup()
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<FindCoordinatorResponse>(Coordinator(call.Arg<FindCoordinatorRequest>().Key!, 1,
                 call.Arg<FindCoordinatorRequest>().Key == "denied" ? ErrorCode.GroupAuthorizationFailed : ErrorCode.None)));
         Respond(connection, Group("ok"));
-        var results = await admin.DescribeClassicGroupsAsync(["denied", "ok"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["denied", "ok"]);
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
         await Assert.That(results["ok"].Description).IsNotNull();
     }
@@ -340,8 +340,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task ValidationAndEmptyInput_DoNotSendRequests()
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         await Assert.That(async () => await admin.DescribeClassicGroupsAsync(null!)).Throws<ArgumentNullException>();
         await Assert.That(async () => await admin.DescribeClassicGroupsAsync([" "])).Throws<ArgumentException>();
         await Assert.That(async () => await admin.DescribeClassicGroupsAsync(["a", "a"])).Throws<ArgumentException>();
@@ -383,8 +383,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
         }
         else
         {
-            var (admin, connection, _) = CreateAdmin();
-            await using var disposal = admin;
+            (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+            await using AdminClient disposal = admin;
             await Assert.That(async () => await admin.DescribeClassicGroupsAsync(Groups(), cancellationToken: cancellation.Token))
                 .Throws<OperationCanceledException>();
             await connection.DidNotReceive().SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
@@ -399,8 +399,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true, true)]
     public async Task CancellationAndDeadline_ReachDiscoveryAndDescribe(bool timeout, bool discovery)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (discovery)
         {
@@ -416,7 +416,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         }
 
         using var cancellation = new CancellationTokenSource();
-        var operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"], new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
         if (timeout)
         {
             // The deadline is wall-clock, so under load it can expire before the stage is entered.
@@ -444,8 +444,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task CancellationRacingRetriableFailure_PreservesCancellation(bool discovery)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         if (discovery)
         {
@@ -475,8 +475,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task MalformedConsumerAssignment_RetainsRawBytesWithoutFailingOtherMembers()
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -485,7 +485,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             Members = [new() { MemberId = "bad", MemberAssignment = [0] },
                 new() { MemberId = "good", MemberAssignment = AssignmentBytes() }]
         });
-        var description = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!;
+        ClassicGroupDescription description = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!;
         await Assert.That(description.Members[0].Assignment).IsNull();
         await Assert.That(description.Members[0].AssignmentData.ToArray()).IsEquivalentTo(new byte[] { 0 });
         await Assert.That(description.Members[1].Assignment!).IsEquivalentTo([new TopicPartition("topic", 2)]);
@@ -498,14 +498,14 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true, true)]
     public async Task InitializationFaultRacingCancellation_PreservesCancellation(bool timeout, bool transport)
     {
-        var (admin, _, pool) = CreateAdmin(initializeMetadata: false);
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection _, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<IKafkaConnection>(FailAfterCancellation(call.Arg<CancellationToken>())));
 
-        var operation = admin.DescribeClassicGroupsAsync(["group"],
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"],
             new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (timeout)
@@ -539,13 +539,13 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task InitializationFailure_PreservesUncanceledFault()
     {
-        var (admin, connection, pool) = CreateAdmin(initializeMetadata: false);
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
+        await using AdminClient disposal = admin;
         Exception failure = new GroupException(ErrorCode.GroupAuthorizationFailed, "denied");
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<IKafkaConnection>(failure));
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => admin.DescribeClassicGroupsAsync(["group"]).AsTask());
         await Assert.That(exception!.InnerException).IsSameReferenceAs(failure);
         await connection.DidNotReceive().SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(
@@ -557,9 +557,9 @@ public sealed class AdminClientClassicGroupDescriptionTests
     {
         // A fresh client whose bootstrap broker refuses the first connections. Initialization is
         // retried within the call's deadline, like a coordinator lookup, instead of failing at once.
-        var (admin, connection, pool) = CreateAdmin(initializeMetadata: false);
-        await using var disposal = admin;
-        var refusals = 0;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
+        await using AdminClient disposal = admin;
+        int refusals = 0;
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => Interlocked.Increment(ref refusals) <= 2
                 ? ValueTask.FromException<IKafkaConnection>(new IOException("connection refused"))
@@ -583,7 +583,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             Members = []
         });
 
-        var results = await admin.DescribeClassicGroupsAsync(["group"]);
+        IReadOnlyDictionary<string, ClassicGroupDescriptionResult> results = await admin.DescribeClassicGroupsAsync(["group"]);
 
         await Assert.That(results["group"].Description).IsNotNull();
         await Assert.That(refusals).IsGreaterThan(2);
@@ -592,20 +592,20 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task InitializationTransportFailure_EndsAtTheDeadline()
     {
-        var (admin, connection, pool) = CreateAdmin(initializeMetadata: false);
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
+        await using AdminClient disposal = admin;
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<IKafkaConnection>(new IOException("connection failed")));
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(
             () => admin.DescribeClassicGroupsAsync(["group"], new DescribeClassicGroupsOptions { TimeoutMs = 300 }).AsTask());
         stopwatch.Stop();
         await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(10));
         // The timeout carries the last initialization failure, not the cancellation around it.
         await Assert.That(exception!.InnerException).IsNotAssignableTo<OperationCanceledException>();
         await Assert.That(exception.InnerException).IsNotNull();
-        var cause = exception.InnerException;
+        Exception? cause = exception.InnerException;
         while (cause is not null and not IOException)
         {
             cause = cause.InnerException;
@@ -621,8 +621,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     {
         // The describe runs under a deadline token linked to the caller's. The caller's
         // cancellation must be reported with the caller's own token.
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         connection.SendAsync<DescribeGroupsRequest, DescribeGroupsResponse>(Arg.Any<DescribeGroupsRequest>(),
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -632,7 +632,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 return ValueTask.FromCanceled<DescribeGroupsResponse>(call.ArgAt<CancellationToken>(2));
             });
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(
             () => admin.DescribeClassicGroupsAsync(["group"], cancellationToken: cancellation.Token).AsTask());
 
         await Assert.That(exception!.CancellationToken == cancellation.Token).IsTrue();
@@ -641,8 +641,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Test]
     public async Task InitializationInvariantFaultAfterCancellation_IsNotReclassified()
     {
-        var (admin, _, pool) = CreateAdmin(initializeMetadata: false);
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection _, IConnectionPool pool) = CreateAdmin(initializeMetadata: false);
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         var failure = new InvalidOperationException("invariant failed");
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -651,7 +651,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 cancellation.Cancel();
                 return ValueTask.FromException<IKafkaConnection>(failure);
             });
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => admin.DescribeClassicGroupsAsync(["group"], cancellationToken: cancellation.Token).AsTask());
         await Assert.That(exception!.InnerException).IsSameReferenceAs(failure);
     }
@@ -662,9 +662,9 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(short.MinValue)]
     public async Task NegativeTopicNameLength_RetainsBytesWithoutDecodedAssignment(short length)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
-        var bytes = NegativeTopicNameAssignmentBytes(length);
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
+        byte[] bytes = NegativeTopicNameAssignmentBytes(length);
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -672,7 +672,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             ProtocolType = "consumer",
             Members = [new() { MemberId = "member", MemberAssignment = bytes }]
         });
-        var member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
+        ClassicGroupMemberDescription member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
         await Assert.That(member.Assignment).IsNull();
         await Assert.That(member.AssignmentData.ToArray()).IsEquivalentTo(bytes);
     }
@@ -695,8 +695,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(false)]
     public async Task NegativeAssignmentCount_RetainsBytesWithoutPublishingPartialAssignment(bool topicCount)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt16(0);
@@ -711,7 +711,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         }
 
         writer.WriteBytes([]);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -719,7 +719,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             ProtocolType = "consumer",
             Members = [new() { MemberId = "member", MemberAssignment = bytes }]
         });
-        var member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
+        ClassicGroupMemberDescription member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
         await Assert.That(member.Assignment).IsNull();
         await Assert.That(member.AssignmentData.ToArray()).IsEquivalentTo(bytes);
     }
@@ -731,7 +731,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(3)]
     public async Task IncompleteUserDataLength_DoesNotPublishPartialAssignment(int lengthBytes)
     {
-        var bytes = AssignmentBytes();
+        byte[] bytes = AssignmentBytes();
         await AssertAssignmentAsync(bytes[..(bytes.Length - 4 + lengthBytes)], valid: false);
     }
 
@@ -761,7 +761,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt16(0);
         writer.WriteInt32(emptyTopics + (includePartition ? 1 : 0));
-        for (var i = 0; i < emptyTopics; i++)
+        for (int i = 0; i < emptyTopics; i++)
         {
             writer.WriteString("t");
             writer.WriteInt32(0);
@@ -775,15 +775,15 @@ public sealed class AdminClientClassicGroupDescriptionTests
         }
 
         writer.WriteBytes([]);
-        var bytes = buffer.WrittenSpan.ToArray();
-        var parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        Func<byte[]?, IReadOnlyList<TopicPartition>?> parse = typeof(AdminClient).GetMethod("ParseMemberAssignment",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .CreateDelegate<Func<byte[]?, IReadOnlyList<TopicPartition>?>>();
         _ = parse(bytes);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var assignments = parse(bytes);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IReadOnlyList<TopicPartition>? assignments = parse(bytes);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         // Allow decoded topic strings and generous fixed overhead, but not a
         // partition array sized from the number of empty topics in the frame.
@@ -794,8 +794,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
             await Assert.That(assignments[0]).IsEqualTo(new TopicPartition("topic", 2));
         }
 
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -803,15 +803,15 @@ public sealed class AdminClientClassicGroupDescriptionTests
             ProtocolType = "consumer",
             Members = [new() { MemberId = "member", MemberAssignment = bytes }]
         });
-        var member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
+        ClassicGroupMemberDescription member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
         await Assert.That(member.Assignment!).IsEquivalentTo(assignments);
         await Assert.That(member.AssignmentData.ToArray()).IsEquivalentTo(bytes);
     }
 
     private static async Task AssertAssignmentAsync(byte[] bytes, bool valid)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         Respond(connection, new DescribeGroupsResponseGroup
         {
             GroupId = "group",
@@ -819,7 +819,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
             ProtocolType = "consumer",
             Members = [new() { MemberId = "member", MemberAssignment = bytes }]
         });
-        var member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
+        ClassicGroupMemberDescription member = (await admin.DescribeClassicGroupsAsync(["group"]))["group"].Description!.Members.Single();
         if (valid)
         {
             await Assert.That(member.Assignment!).IsEquivalentTo([new TopicPartition("topic", 2)]);
@@ -877,8 +877,8 @@ public sealed class AdminClientClassicGroupDescriptionTests
     [Arguments(true)]
     public async Task RetryMetadataFaultRacingCancellation_PreservesCancellationOrTimeout(bool timeout)
     {
-        var (admin, connection, _) = CreateAdmin();
-        await using var disposal = admin;
+        (AdminClient admin, IKafkaConnection connection, IConnectionPool _) = CreateAdmin();
+        await using AdminClient disposal = admin;
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Respond(connection, Group("group", ErrorCode.NotCoordinator));
@@ -893,7 +893,7 @@ public sealed class AdminClientClassicGroupDescriptionTests
                 Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<MetadataResponse>(FailAfterCancellation(call.Arg<CancellationToken>())));
 
-        var operation = admin.DescribeClassicGroupsAsync(["group"],
+        Task<IReadOnlyDictionary<string, ClassicGroupDescriptionResult>> operation = admin.DescribeClassicGroupsAsync(["group"],
             new() { TimeoutMs = timeout ? 1000 : 30000 }, cancellation.Token).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         if (timeout)
@@ -968,12 +968,12 @@ public sealed class AdminClientClassicGroupDescriptionTests
     private static (AdminClient Admin, IKafkaConnection Connection, IConnectionPool Pool) CreateAdmin(
         bool initializeMetadata = true, short describeVersion = 5)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IKafkaConnection>(connection));
         var snapshot = new MetadataResponse

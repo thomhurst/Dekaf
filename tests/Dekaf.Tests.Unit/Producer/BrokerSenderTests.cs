@@ -18,7 +18,7 @@ public sealed class BrokerSenderTests
     [Test]
     public async Task GetProduceRequestVersion_CapsOnlyTv1Transactions()
     {
-        var implicitVersion = ProduceRequest.ImplicitTransactionPartitionEnrollmentVersion;
+        short implicitVersion = ProduceRequest.ImplicitTransactionPartitionEnrollmentVersion;
 
         await Assert.That(BrokerSender.GetProduceRequestVersion(
             implicitVersion,
@@ -62,8 +62,8 @@ public sealed class BrokerSenderTests
     [Test]
     public async Task Disposal_Graceful_CompletesWithoutError()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var options = CreateDefaultOptions();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
 
@@ -102,8 +102,8 @@ public sealed class BrokerSenderTests
     [NotInParallel]
     public async Task Disposal_AfterChannelComplete_NoDeadlock()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var options = CreateDefaultOptions();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
 
@@ -133,7 +133,7 @@ public sealed class BrokerSenderTests
 
         // Dispose should complete within timeout
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var disposeTask = sender.DisposeAsync().AsTask();
+        Task disposeTask = sender.DisposeAsync().AsTask();
         await disposeTask.WaitAsync(cts.Token);
 
         await accumulator.DisposeAsync();
@@ -143,8 +143,8 @@ public sealed class BrokerSenderTests
     [Test]
     public async Task BrokerSender_ConstructsWithIdempotentTracker()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var options = CreateDefaultOptions();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
 
@@ -179,12 +179,12 @@ public sealed class BrokerSenderTests
     [Test]
     public async Task BrokerSender_ConstructsWithTransactionalCallbacks()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var options = CreateDefaultOptions();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateDefaultOptions();
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(connectionPool, options.BootstrapServers);
 
-        var transactionCalled = false;
+        bool transactionCalled = false;
         var sender = new BrokerSender(
             brokerId: 1,
             connectionPool,

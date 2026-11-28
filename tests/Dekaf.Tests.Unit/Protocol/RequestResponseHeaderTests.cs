@@ -16,7 +16,7 @@ public sealed class RequestHeaderTests
             HeaderVersion = 0
         };
 
-        var result = RoundTrip(original);
+        RequestHeader result = RoundTrip(original);
 
         await Assert.That(result.ApiKey).IsEqualTo(ApiKey.Produce);
         await Assert.That(result.ApiVersion).IsEqualTo((short)9);
@@ -35,7 +35,7 @@ public sealed class RequestHeaderTests
             HeaderVersion = 1
         };
 
-        var result = RoundTrip(original);
+        RequestHeader result = RoundTrip(original);
 
         await Assert.That(result.ApiKey).IsEqualTo(ApiKey.Fetch);
         await Assert.That(result.ApiVersion).IsEqualTo((short)12);
@@ -55,7 +55,7 @@ public sealed class RequestHeaderTests
             HeaderVersion = 1
         };
 
-        var result = RoundTrip(original);
+        RequestHeader result = RoundTrip(original);
 
         await Assert.That(result.ClientId).IsNull();
     }
@@ -72,7 +72,7 @@ public sealed class RequestHeaderTests
             HeaderVersion = 2
         };
 
-        var result = RoundTrip(original);
+        RequestHeader result = RoundTrip(original);
 
         await Assert.That(result.ApiKey).IsEqualTo(ApiKey.ApiVersions);
         await Assert.That(result.ApiVersion).IsEqualTo((short)3);
@@ -102,7 +102,7 @@ public sealed class ResponseHeaderTests
             HeaderVersion = 0
         };
 
-        var result = RoundTrip(original);
+        ResponseHeader result = RoundTrip(original);
 
         await Assert.That(result.CorrelationId).IsEqualTo(42);
     }
@@ -116,7 +116,7 @@ public sealed class ResponseHeaderTests
             HeaderVersion = 1
         };
 
-        var result = RoundTrip(original);
+        ResponseHeader result = RoundTrip(original);
 
         await Assert.That(result.CorrelationId).IsEqualTo(999);
     }
@@ -130,7 +130,7 @@ public sealed class ResponseHeaderTests
             HeaderVersion = 0
         };
 
-        var result = RoundTrip(original);
+        ResponseHeader result = RoundTrip(original);
 
         await Assert.That(result.CorrelationId).IsEqualTo(int.MaxValue);
     }

@@ -25,9 +25,9 @@ internal static class TestCertificateHelper
     /// </summary>
     private static byte[] DeriveSerialNumber(string subjectName)
     {
-        var hash = SHA256.HashData(
+        byte[] hash = SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(subjectName));
-        var serial = new byte[9];
+        byte[] serial = new byte[9];
         serial[0] = 0x01; // Ensure no leading-zero ASN.1 issue
         hash.AsSpan(0, 8).CopyTo(serial.AsSpan(1));
         return serial;
@@ -51,7 +51,7 @@ internal static class TestCertificateHelper
     /// </summary>
     internal static X509Certificate2 CreateSelfSignedCertificate(string subjectName)
     {
-        using var withKey = CreateSelfSignedCertificateWithKey(subjectName);
+        using X509Certificate2 withKey = CreateSelfSignedCertificateWithKey(subjectName);
         return LoadCertificate(withKey.RawData);
     }
 
@@ -74,7 +74,7 @@ internal static class TestCertificateHelper
     /// </summary>
     internal static X509Certificate2 CreateSelfSignedCertificateWithKey(string subjectName)
     {
-        using var rsa = CreateRsaKey();
+        using RSA rsa = CreateRsaKey();
         var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
@@ -84,7 +84,7 @@ internal static class TestCertificateHelper
         var notAfter = new DateTimeOffset(2034, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         var generator = X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1);
-        using var cert = request.Create(
+        using X509Certificate2 cert = request.Create(
             new X500DistinguishedName(subjectName),
             generator,
             notBefore,
@@ -106,14 +106,14 @@ internal static class TestCertificateHelper
 
     internal static X509Certificate2 CreateCaCertificate(string subjectName, X509Certificate2 issuer)
     {
-        using var rsa = CreateRsaKey();
+        using RSA rsa = CreateRsaKey();
         var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
             true));
 
-        using var certificate = request.Create(
+        using X509Certificate2 certificate = request.Create(
             issuer,
             new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2034, 1, 1, 0, 0, 0, TimeSpan.Zero),
@@ -131,7 +131,7 @@ internal static class TestCertificateHelper
     internal static X509Certificate2 CreateCaCertificateWithCustomDates(string subjectName,
         DateTimeOffset notBefore, DateTimeOffset notAfter)
     {
-        using var rsa = CreateRsaKey();
+        using RSA rsa = CreateRsaKey();
         var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
         request.CertificateExtensions.Add(
@@ -147,7 +147,7 @@ internal static class TestCertificateHelper
                 critical: true));
 
         var generator = X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1);
-        using var cert = request.Create(
+        using X509Certificate2 cert = request.Create(
             new X500DistinguishedName(subjectName),
             generator,
             notBefore,
@@ -166,7 +166,7 @@ internal static class TestCertificateHelper
         X509Certificate2 issuer,
         string? enhancedKeyUsageOid = null)
     {
-        using var rsa = CreateRsaKey();
+        using RSA rsa = CreateRsaKey();
         var request = new CertificateRequest(subjectName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
         request.CertificateExtensions.Add(
@@ -191,7 +191,7 @@ internal static class TestCertificateHelper
         var notBefore = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var notAfter = new DateTimeOffset(2034, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-        using var certWithoutKey = request.Create(
+        using X509Certificate2 certWithoutKey = request.Create(
             issuer,
             notBefore,
             notAfter,

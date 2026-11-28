@@ -33,7 +33,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ProducerBuilder_SyncAndAsyncKeySerializer_Throws()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithKeySerializer(Serializers.String)
             .WithKeySerializer(new YieldingStringSerde());
@@ -44,7 +44,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ProducerBuilder_SyncAndAsyncValueSerializer_Throws()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithValueSerializer(Serializers.String)
             .WithValueSerializer(new YieldingStringSerde());
@@ -55,7 +55,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ConsumerBuilder_SyncAndAsyncKeyDeserializer_Throws()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithKeyDeserializer(Serializers.String)
             .WithKeyDeserializer(new YieldingStringSerde());
@@ -66,7 +66,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ConsumerBuilder_SyncAndAsyncValueDeserializer_Throws()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithValueDeserializer(Serializers.String)
             .WithValueDeserializer(new YieldingStringSerde());
@@ -77,7 +77,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ProducerBuilder_AsyncSerializers_Builds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithKeySerializer(new YieldingStringSerde())
             .WithValueSerializer(new YieldingStringSerde())
@@ -89,7 +89,7 @@ public class AsyncSerdeTests
     [Test]
     public async Task ConsumeBatchAsync_WithAsyncDeserializer_ThrowsNotSupported()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("async-serde-batch-guard")
             .WithValueDeserializer(new YieldingStringSerde())
@@ -97,7 +97,7 @@ public class AsyncSerdeTests
 
         await Assert.That(async () =>
         {
-            await foreach (var _ in consumer.ConsumeBatchAsync(CancellationToken.None))
+            await foreach (ConsumeBatch<string, string> _ in consumer.ConsumeBatchAsync(CancellationToken.None))
             {
                 break;
             }
@@ -131,10 +131,10 @@ public class AsyncSerdeTests
         var writer = AsyncSerializationBufferWriter.Rent();
         try
         {
-            var payload = Encoding.UTF8.GetBytes("async serde payload");
+            byte[] payload = Encoding.UTF8.GetBytes("async serde payload");
             writer.Write(payload);
 
-            var pooled = writer.DetachWrittenMemory();
+            PooledMemory pooled = writer.DetachWrittenMemory();
             try
             {
                 await Assert.That(pooled.IsNull).IsFalse();
@@ -157,7 +157,7 @@ public class AsyncSerdeTests
         var writer = AsyncSerializationBufferWriter.Rent();
         try
         {
-            var pooled = writer.DetachWrittenMemory();
+            PooledMemory pooled = writer.DetachWrittenMemory();
             await Assert.That(pooled.IsNull).IsFalse();
             await Assert.That(pooled.Length).IsEqualTo(0);
             pooled.Return();
@@ -174,11 +174,11 @@ public class AsyncSerdeTests
         var writer = AsyncSerializationBufferWriter.Rent();
         try
         {
-            var payload = new byte[16 * 1024];
+            byte[] payload = new byte[16 * 1024];
             new Random(42).NextBytes(payload);
             writer.Write(payload);
 
-            var pooled = writer.DetachWrittenMemory();
+            PooledMemory pooled = writer.DetachWrittenMemory();
             try
             {
                 await Assert.That(pooled.Length).IsEqualTo(payload.Length);

@@ -16,7 +16,7 @@ public partial class VaultKmsProviderTests
     [Arguments("{\"auth\":{\"client_token\":\"token\\ninvalid\",\"lease_duration\":3600}}")]
     public async Task AppRole_InvalidLoginIsNotCachedAndNextCallRecovers(string body)
     {
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new RecordingHandler((_, _) => Task.FromResult(
             JsonResponse(++calls == 1 ? body : SuccessfulLogin))));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
@@ -32,7 +32,7 @@ public partial class VaultKmsProviderTests
     [Arguments(true)]
     public async Task AppRole_HttpOrMalformedJsonFailureReleasesGate(bool malformedJson)
     {
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new RecordingHandler((_, _) =>
         {
             if (++calls != 1)
@@ -53,7 +53,7 @@ public partial class VaultKmsProviderTests
             await Assert.That(async () => await provider.GetTokenAsync(VaultAddress, null)).Throws<HttpRequestException>();
         }
 
-        var recovered = await provider.GetTokenAsync(VaultAddress, null).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        string recovered = await provider.GetTokenAsync(VaultAddress, null).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(recovered).IsEqualTo("recovered-token");
         await Assert.That(calls).IsEqualTo(2);
     }
@@ -65,7 +65,7 @@ public partial class VaultKmsProviderTests
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new RecordingHandler(async (_, token) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
@@ -78,9 +78,9 @@ public partial class VaultKmsProviderTests
         }));
         var provider = new VaultAppRoleTokenProvider(http, "role", "secret");
         using var cancellation = new CancellationTokenSource();
-        var owner = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? cancellation.Token : default).AsTask();
+        Task<string> owner = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? cancellation.Token : default).AsTask();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var waiter = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? default : cancellation.Token).AsTask();
+        Task<string> waiter = provider.GetTokenAsync(VaultAddress, null, cancelOwner ? default : cancellation.Token).AsTask();
         try
         {
             cancellation.Cancel();
@@ -91,7 +91,7 @@ public partial class VaultKmsProviderTests
             release.TrySetResult();
         }
 
-        var survivor = await (cancelOwner ? waiter : owner).WaitAsync(TimeSpan.FromSeconds(10));
+        string survivor = await (cancelOwner ? waiter : owner).WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(survivor).IsEqualTo("recovered-token");
         await Assert.That(await provider.GetTokenAsync(VaultAddress, null)).IsEqualTo(survivor);
         await Assert.That(calls).IsEqualTo(cancelOwner ? 2 : 1);
@@ -101,7 +101,7 @@ public partial class VaultKmsProviderTests
     public async Task AppRole_ExpiredTokenFailedRefreshNeverReturnsStaleToken()
     {
         var time = new TestTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var calls = 0;
+        int calls = 0;
         using var http = new HttpClient(new RecordingHandler((_, _) => Task.FromResult(++calls switch
         {
             1 => JsonResponse("{\"auth\":{\"client_token\":\"old-token\",\"lease_duration\":60}}"),

@@ -13,7 +13,7 @@ public sealed class ProducerInterceptorTests
         // Arrange: interceptor adds a header
         var interceptor = new HeaderAddingInterceptor("trace-id", "abc-123");
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .AddInterceptor(interceptor);
 
@@ -26,10 +26,10 @@ public sealed class ProducerInterceptorTests
     {
         var interceptor = new NoOpProducerInterceptor();
 
-        var originalBuilder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> originalBuilder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var returnedBuilder = originalBuilder.AddInterceptor(interceptor);
+        ProducerBuilder<string, string> returnedBuilder = originalBuilder.AddInterceptor(interceptor);
 
         await Assert.That(returnedBuilder).IsSameReferenceAs(originalBuilder);
     }
@@ -37,10 +37,10 @@ public sealed class ProducerInterceptorTests
     [Test]
     public async Task AddInterceptor_ThrowsOnNull()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var action = () => builder.AddInterceptor(null!);
+        Func<ProducerBuilder<string, string>> action = () => builder.AddInterceptor(null!);
 
         await Assert.That(action).Throws<ArgumentNullException>();
     }
@@ -83,12 +83,12 @@ public sealed class ProducerInterceptorTests
             Value = "value"
         };
 
-        var result = interceptor.OnSend(message);
+        ProducerMessage<string, string> result = interceptor.OnSend(message);
 
         await Assert.That(result.Headers).IsNotNull();
         await Assert.That(result.Headers!.Count).IsEqualTo(1);
 
-        var header = result.Headers[0];
+        Header header = result.Headers[0];
         await Assert.That(header.Key).IsEqualTo("correlation-id");
         await Assert.That(header.GetValueAsString()).IsEqualTo("request-42");
     }
@@ -105,7 +105,7 @@ public sealed class ProducerInterceptorTests
             Value = "hello"
         };
 
-        var result = interceptor.OnSend(message);
+        ProducerMessage<string, string> result = interceptor.OnSend(message);
 
         await Assert.That(result.Value).IsEqualTo("HELLO");
     }
@@ -252,7 +252,7 @@ public sealed class ProducerInterceptorTests
         var interceptor2 = new NoOpProducerInterceptor();
         var interceptor3 = new NoOpProducerInterceptor();
 
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .AddInterceptor(interceptor1)
             .AddInterceptor(interceptor2)
@@ -289,7 +289,7 @@ public sealed class ProducerInterceptorTests
 
         public ProducerMessage<string, string> OnSend(ProducerMessage<string, string> message)
         {
-            var headers = message.Headers ?? new Headers();
+            Headers headers = message.Headers ?? new Headers();
             headers.Add(_headerKey, _headerValue);
             return message with { Headers = headers };
         }

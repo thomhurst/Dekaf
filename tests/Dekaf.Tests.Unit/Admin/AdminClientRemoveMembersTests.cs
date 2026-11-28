@@ -15,7 +15,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_RejectsEmptyMemberCollection()
     {
-        var (admin, _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
 
         await using (admin)
         {
@@ -28,7 +28,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_RejectsDuplicateGroupInstanceIds()
     {
-        var (admin, _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
 
         await using (admin)
         {
@@ -46,7 +46,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_ValidatesEveryMemberBeforeCheckingDuplicates()
     {
-        var (admin, _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
         await using (admin)
         {
             await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
@@ -62,7 +62,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_PreservesOrdinalIdentityAndUnexpectedResponseFallback()
     {
-        var (admin, connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 4);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 4);
         SetupCoordinator(connection);
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
                 Arg.Any<LeaveGroupRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -79,7 +79,7 @@ public sealed partial class AdminClientRemoveMembersTests
 
         await using (admin)
         {
-            var result = await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
+            RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync(GroupId,
                 [
                     new ConsumerGroupMemberToRemove { GroupInstanceId = "worker-a" },
                     new ConsumerGroupMemberToRemove { GroupInstanceId = "WORKER-A" }
@@ -103,7 +103,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_SendsMultipleStaticMembersAndReturnsPartialFailure()
     {
-        var (admin, connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
         SetupCoordinator(connection);
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
                 Arg.Any<LeaveGroupRequest>(),
@@ -131,7 +131,7 @@ public sealed partial class AdminClientRemoveMembersTests
 
         await using (admin)
         {
-            var result = await admin.RemoveMembersFromConsumerGroupAsync(
+            RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync(
                 GroupId,
                 [
                     new ConsumerGroupMemberToRemove { GroupInstanceId = "worker-a" },
@@ -158,8 +158,8 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_NotCoordinator_RediscoversAndRetries()
     {
-        var (admin, connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
-        var coordinatorAttempt = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        int coordinatorAttempt = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
                 Arg.Any<short>(),
@@ -191,7 +191,7 @@ public sealed partial class AdminClientRemoveMembersTests
 
         await using (admin)
         {
-            var result = await admin.RemoveMembersFromConsumerGroupAsync(
+            RemoveMembersFromConsumerGroupResult result = await admin.RemoveMembersFromConsumerGroupAsync(
                 GroupId,
                 [new ConsumerGroupMemberToRemove { GroupInstanceId = "worker-a" }]);
             await Assert.That(result.Succeeded).IsTrue();
@@ -210,7 +210,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_GroupAuthorizationFailureIncludesGroupId()
     {
-        var (admin, connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
         SetupCoordinator(connection);
         connection.SendAsync<LeaveGroupRequest, LeaveGroupResponse>(
                 Arg.Any<LeaveGroupRequest>(),
@@ -224,7 +224,7 @@ public sealed partial class AdminClientRemoveMembersTests
 
         await using (admin)
         {
-            var exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(
+            GroupException? exception = await Assert.That(async () => await admin.RemoveMembersFromConsumerGroupAsync(
                     GroupId,
                     [new ConsumerGroupMemberToRemove { GroupInstanceId = "worker-a" }]))
                 .Throws<GroupException>();
@@ -237,7 +237,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_PreV3BrokerThrowsUsefulVersionError()
     {
-        var (admin, connection) = CreateAdmin(leaveGroupMinVersion: 0, leaveGroupMaxVersion: 2);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(leaveGroupMinVersion: 0, leaveGroupMaxVersion: 2);
         SetupCoordinator(connection);
 
         await using (admin)
@@ -257,7 +257,7 @@ public sealed partial class AdminClientRemoveMembersTests
     [Test]
     public async Task RemoveMembers_HonorsCancellation()
     {
-        var (admin, _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin(leaveGroupMinVersion: 3, leaveGroupMaxVersion: 5);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
@@ -302,20 +302,20 @@ public sealed partial class AdminClientRemoveMembersTests
         short leaveGroupMinVersion,
         short leaveGroupMaxVersion, bool modern = false)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
         var metadataManager = new MetadataManager(pool, ["localhost:9092"]);
-        var metadata = CreateMetadata();
+        MetadataResponse metadata = CreateMetadata();
         metadataManager.Metadata.Update(metadata);
         metadataManager.SetApiVersion(ApiKey.Metadata, 9, 13);
         metadataManager.SetApiVersion(ApiKey.FindCoordinator, 4, 5);

@@ -17,7 +17,7 @@ public sealed class AwsMskIamAuthenticatorTests
             "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY");
         var now = new DateTimeOffset(2015, 8, 30, 12, 36, 0, TimeSpan.Zero);
 
-        var payload = AwsMskIamSignedPayload.Create(
+        string payload = AwsMskIamSignedPayload.Create(
             credentials,
             Host,
             "us-east-1",
@@ -26,7 +26,7 @@ public sealed class AwsMskIamAuthenticatorTests
             TimeSpan.FromMinutes(15));
 
         using var document = JsonDocument.Parse(payload);
-        var root = document.RootElement;
+        JsonElement root = document.RootElement;
 
         await Assert.That(root.GetProperty("version").GetString()).IsEqualTo("2020_10_22");
         await Assert.That(root.GetProperty("host").GetString()).IsEqualTo(Host);
@@ -48,7 +48,7 @@ public sealed class AwsMskIamAuthenticatorTests
     {
         var credentials = new AwsCredentials("access", "secret", "session-token");
 
-        var payload = AwsMskIamSignedPayload.Create(
+        string payload = AwsMskIamSignedPayload.Create(
             credentials,
             Host,
             "us-east-1",
@@ -76,7 +76,7 @@ public sealed class AwsMskIamAuthenticatorTests
 
         await authenticator.GetCredentialsAsync();
 
-        var response = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
+        string response = Encoding.UTF8.GetString(authenticator.GetInitialResponse());
 
         await Assert.That(response).Contains("\"host\":\"" + Host + "\"");
         await Assert.That(authenticator.IsComplete).IsFalse();
@@ -98,7 +98,7 @@ public sealed class AwsMskIamAuthenticatorTests
 
         await authenticator.GetCredentialsAsync();
 
-        var exception = await Assert.That(() => authenticator.GetInitialResponse())
+        InvalidOperationException? exception = await Assert.That(() => authenticator.GetInitialResponse())
             .Throws<InvalidOperationException>();
         await Assert.That(exception!.Message).Contains("region");
     }
@@ -106,7 +106,7 @@ public sealed class AwsMskIamAuthenticatorTests
     [Test]
     public async Task TryResolveFromHost_ReturnsMskRegion()
     {
-        var region = AwsMskIamRegionResolver.TryResolveFromHost(Host);
+        string? region = AwsMskIamRegionResolver.TryResolveFromHost(Host);
 
         await Assert.That(region).IsEqualTo("us-east-1");
     }
@@ -114,7 +114,7 @@ public sealed class AwsMskIamAuthenticatorTests
     [Test]
     public async Task TryResolveFromHost_ReturnsMskServerlessRegion()
     {
-        var region = AwsMskIamRegionResolver.TryResolveFromHost(
+        string? region = AwsMskIamRegionResolver.TryResolveFromHost(
             "boot-abcdefghij.c1.kafka-serverless.us-west-2.amazonaws.com");
 
         await Assert.That(region).IsEqualTo("us-west-2");
@@ -123,7 +123,7 @@ public sealed class AwsMskIamAuthenticatorTests
     [Test]
     public async Task TryResolveFromHost_IgnoresClusterNameThatLooksLikeRegion()
     {
-        var region = AwsMskIamRegionResolver.TryResolveFromHost(
+        string? region = AwsMskIamRegionResolver.TryResolveFromHost(
             "b-1.my-cluster-2.abcdef.c2.kafka.us-east-1.amazonaws.com");
 
         await Assert.That(region).IsEqualTo("us-east-1");
@@ -132,7 +132,7 @@ public sealed class AwsMskIamAuthenticatorTests
     [Test]
     public async Task TryResolveFromHost_ReturnsNullWhenHostIsNotMskShape()
     {
-        var region = AwsMskIamRegionResolver.TryResolveFromHost("b-1.test.c2.us-east-1.amazonaws.com");
+        string? region = AwsMskIamRegionResolver.TryResolveFromHost("b-1.test.c2.us-east-1.amazonaws.com");
 
         await Assert.That(region).IsNull();
     }
@@ -140,7 +140,7 @@ public sealed class AwsMskIamAuthenticatorTests
     [Test]
     public async Task TryResolveFromHost_ReturnsNullWhenAmazonAwsIsNotSuffix()
     {
-        var region = AwsMskIamRegionResolver.TryResolveFromHost(
+        string? region = AwsMskIamRegionResolver.TryResolveFromHost(
             "b-1.test.c2.kafka.us-east-1.amazonaws.com.example.com");
 
         await Assert.That(region).IsNull();

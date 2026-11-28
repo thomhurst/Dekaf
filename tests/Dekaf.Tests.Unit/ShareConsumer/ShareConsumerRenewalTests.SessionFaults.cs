@@ -18,7 +18,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchHandler = (request, _) => broker.Fetch(request, cancelAfter: 3, cancellation)
         };
-        await using var fixture = CreateFixture(
+        await using Fixture fixture = CreateFixture(
             connection,
             acknowledgementCommitCallback: results => CaptureOutcomes(results, outcomes));
         PrepareForPoll(fixture.Consumer);
@@ -47,7 +47,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchHandler = (request, _) => broker.Fetch(request, cancelAfter: 3, cancellation)
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 1);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 1);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         SetSessionEpoch(fixture.Consumer, brokerId: 1, epoch: 3);
@@ -70,7 +70,7 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchHandler = (request, _) => broker.Fetch(request, cancelAfter: 4, cancellation)
         };
-        await using var fixture = CreateFixture(
+        await using Fixture fixture = CreateFixture(
             connection,
             acknowledgementCommitCallback: results => CaptureOutcomes(results, outcomes),
             retryBackoffMs: 1);
@@ -109,7 +109,7 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchHandler = (request, _) => broker.Fetch(request, cancelAfter: 2, cancellation),
             ShareAcknowledgeHandler = (request, _) => broker.Acknowledge(request)
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 1);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 1);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         SetSessionEpoch(fixture.Consumer, brokerId: 1, epoch: 3);
@@ -147,14 +147,14 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchHandler = (request, _) => broker.Fetch(request, cancelAfter: 2, cancellation),
             ShareAcknowledgeHandler = (request, _) => broker.Acknowledge(request)
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 1);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 1);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         SetSessionEpoch(fixture.Consumer, brokerId: 1, epoch: 3);
         SetSessionEpoch(fixture.Consumer, brokerId: 1, epoch: 0);
         fixture.Consumer.Acknowledge(CreateRecord(0, 42));
 
-        var rejected = await Assert.ThrowsAsync<Dekaf.Errors.KafkaException>(
+        Dekaf.Errors.KafkaException? rejected = await Assert.ThrowsAsync<Dekaf.Errors.KafkaException>(
             async () => await fixture.Consumer.CommitAsync(CancellationToken.None));
 
         await Assert.That(rejected!.InnerException).IsTypeOf<Dekaf.Errors.KafkaException>();
@@ -182,7 +182,7 @@ public sealed partial class ShareConsumerRenewalTests
         // reset it before this fetch is written. The request that opens the next session cannot
         // carry them, so they stay pending instead of being rejected with INVALID_REQUEST.
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2);
-        await using var fixture = CreateFixture(connection);
+        await using Fixture fixture = CreateFixture(connection);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         SetSessionEpoch(fixture.Consumer, brokerId: 1, epoch: 3);
@@ -210,7 +210,7 @@ public sealed partial class ShareConsumerRenewalTests
         // delivering the buffered records and leave the acknowledgements for the fetch after them.
         using var cancellation = new CancellationTokenSource();
         var outcomes = new List<(long[] Offsets, Exception? Error)>();
-        var fetches = 0;
+        int fetches = 0;
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
         {
             ShareFetchHandler = (request, _) =>
@@ -253,19 +253,19 @@ public sealed partial class ShareConsumerRenewalTests
                     new IOException("Connection reset before the response arrived."));
             }
         };
-        await using var fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
+        await using Fixture fixture = CreateFixture(connection, ShareAcknowledgementMode.Implicit,
             maxPollRecords: 1,
             acknowledgementCommitCallback: results => CaptureOutcomes(results, outcomes),
             valueDeserializer: Serializers.String,
             retryBackoffMs: 1);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
-        await using (var first = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
         }
 
-        await using (var failed = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> failed = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
         {
             await Assert.That(async () => await failed.MoveNextAsync()).Throws<Dekaf.Errors.KafkaException>();
         }
@@ -273,7 +273,7 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(connection.ShareAcknowledgeRequests).HasSingleItem();
         await Assert.That(GetSessionEpoch(fixture.Consumer, 1)).IsEqualTo(0);
         var delivered = new List<long>();
-        await using (var next = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
+        await using (IAsyncEnumerator<ShareConsumeResult<string, string>> next = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator(CancellationToken.None))
         {
             try
             {
@@ -309,7 +309,7 @@ public sealed partial class ShareConsumerRenewalTests
         Dekaf.ShareConsumer.KafkaShareConsumer<string, string> consumer,
         CancellationToken cancellationToken)
     {
-        await using var poll = consumer.PollAsync(cancellationToken).GetAsyncEnumerator(CancellationToken.None);
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = consumer.PollAsync(cancellationToken).GetAsyncEnumerator(CancellationToken.None);
         try
         {
             while (await poll.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None))
@@ -325,7 +325,7 @@ public sealed partial class ShareConsumerRenewalTests
         ReadOnlySpan<ShareAcknowledgementCommitResult> results,
         List<(long[] Offsets, Exception? Error)> outcomes)
     {
-        foreach (ref readonly var result in results)
+        foreach (ref readonly ShareAcknowledgementCommitResult result in results)
         {
             outcomes.Add((CopyOffsets(result.Offsets), result.Exception));
         }
@@ -334,18 +334,18 @@ public sealed partial class ShareConsumerRenewalTests
     private static List<long> AcknowledgedOffsets(ShareFetchRequest request)
     {
         var offsets = new List<long>();
-        foreach (var topic in request.Topics)
+        foreach (ShareFetchRequestTopic topic in request.Topics)
         {
-            foreach (var partition in topic.Partitions)
+            foreach (ShareFetchRequestPartition partition in topic.Partitions)
             {
                 if (partition.AcknowledgementBatches is not { } batches)
                 {
                     continue;
                 }
 
-                foreach (var batch in batches)
+                foreach (ShareFetchAcknowledgementBatch batch in batches)
                 {
-                    for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
+                    for (long offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
                     {
                         offsets.Add(offset);
                     }
@@ -365,7 +365,7 @@ public sealed partial class ShareConsumerRenewalTests
             .GetField("_sessionManager", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
         sessionManager.ResetSession(brokerId);
-        for (var i = 0; i < epoch; i++)
+        for (int i = 0; i < epoch; i++)
         {
             sessionManager.IncrementEpoch(brokerId);
         }
@@ -445,7 +445,7 @@ public sealed partial class ShareConsumerRenewalTests
         public ValueTask<ShareAcknowledgeResponse> Acknowledge(ShareAcknowledgeRequest request)
         {
             // A ShareAcknowledge cannot open a session; Kafka 4.x rejects epoch 0 as a malformed request.
-            var error = request.ShareSessionEpoch == 0
+            ErrorCode error = request.ShareSessionEpoch == 0
                 ? ErrorCode.InvalidRequest
                 : Advance(request.ShareSessionEpoch);
             if (error != ErrorCode.None)
@@ -487,9 +487,9 @@ public sealed partial class ShareConsumerRenewalTests
 
         private static bool HasAcknowledgements(ShareFetchRequest request)
         {
-            foreach (var topic in request.Topics)
+            foreach (ShareFetchRequestTopic topic in request.Topics)
             {
-                foreach (var partition in topic.Partitions)
+                foreach (ShareFetchRequestPartition partition in topic.Partitions)
                 {
                     if (partition.AcknowledgementBatches is { Count: > 0 })
                     {

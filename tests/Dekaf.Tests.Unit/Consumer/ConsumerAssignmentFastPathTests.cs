@@ -63,16 +63,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ConsumeAsync_LargePendingBatch_RefreshesPollProgress()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(connectionPool);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         SetInitialized(consumer);
         consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 0)]);
         GetPendingFetches(consumer).Enqueue(CreateFetchWithRecords(recordCount: 33));
-        var initialPollVersion = GetPollVersion(consumer);
-        var consumed = 0;
+        long initialPollVersion = GetPollVersion(consumer);
+        int consumed = 0;
 
-        await foreach (var _ in consumer.ConsumeAsync())
+        await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync())
         {
             if (++consumed == 33)
             {
@@ -87,11 +87,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
         Func<KafkaConsumer<string, string>, CancellationToken, IAsyncEnumerable<T>> consume,
         CancellationToken testTimeout)
     {
-        await using var consumer = CreatePausedGroupConsumer();
+        await using KafkaConsumer<string, string> consumer = CreatePausedGroupConsumer();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
         cts.CancelAfter(TimeSpan.FromSeconds(3));
-        await using var enumerator = consume(consumer, cts.Token).GetAsyncEnumerator(testTimeout);
-        var moveNext = enumerator.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<T> enumerator = consume(consumer, cts.Token).GetAsyncEnumerator(testTimeout);
+        Task<bool> moveNext = enumerator.MoveNextAsync().AsTask();
 
         try
         {
@@ -112,11 +112,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_UnchangedManualAssignment_SkipsAssignmentLock()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset("topic-a", 0, 10)]);
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var assignmentLock = GetAssignmentLock(consumer);
+        SemaphoreSlim assignmentLock = GetAssignmentLock(consumer);
         await assignmentLock.WaitAsync(CancellationToken.None);
         try
         {
@@ -133,13 +133,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_ChangedManualAssignment_RequiresAssignmentLock()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset("topic-a", 0, 10)]);
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         consumer.IncrementalAssign([new TopicPartitionOffset("topic-a", 1, 20)]);
 
-        var assignmentLock = GetAssignmentLock(consumer);
+        SemaphoreSlim assignmentLock = GetAssignmentLock(consumer);
         await assignmentLock.WaitAsync(CancellationToken.None);
         try
         {
@@ -157,20 +157,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_UnchangedCoordinatorAssignment_SkipsAssignmentLock()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var assignmentLock = GetAssignmentLock(consumer);
+        SemaphoreSlim assignmentLock = GetAssignmentLock(consumer);
         await assignmentLock.WaitAsync(CancellationToken.None);
         try
         {
@@ -187,16 +187,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task StageRebalanceSeek_SyncedAssignment_DiscardsStalePendingFetch()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
@@ -214,9 +214,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task StageRebalanceSeek_RevokedBeforeSync_DiscardsPendingSeek()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(connectionPool);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
 
         consumer.StageRebalanceSeek(new TopicPartitionOffset(partition.Topic, partition.Partition, 42));
@@ -234,23 +234,23 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // switches to manual assignment) seeks a partition its notification announced. The
         // membership has ended, so the seek must not survive for a later subscription that is
         // assigned the same partition, whether it was staged before or after the unsubscribe.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         // The revocation sequence a callback's notification captures when it is published. The
         // notification announced partition 1, which the consumer has not synchronized yet, so a
         // seek before the unsubscribe stays staged rather than being applied.
-        var notificationSequence = GetCoordinatorRevocationSequence(GetCoordinator(consumer));
+        long notificationSequence = GetCoordinatorRevocationSequence(GetCoordinator(consumer));
         var partition = new TopicPartition("test-topic", 1);
         var seek = new TopicPartitionOffset(partition.Topic, partition.Partition, 42);
 
@@ -274,33 +274,33 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Unsubscribe while the last yielded record is still being processed: the leave's
         // CommitAsync() snapshot vouches for it, but the shared stored-offset map must not, or an
         // auto-commit already past its stable check would commit past the unprocessed record.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var partition = new TopicPartition("test-topic", 0);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var type = typeof(KafkaConsumer<string, string>);
+        Type type = typeof(KafkaConsumer<string, string>);
         // Record 4 was yielded and is still being processed.
         type.GetMethod("PublishActiveConsumedPosition", flags)!.Invoke(consumer, [partition, 5L, -1]);
 
-        var snapshot = type.GetMethod("CaptureLeaveCommitSnapshot", flags)!
+        object? snapshot = type.GetMethod("CaptureLeaveCommitSnapshot", flags)!
             .Invoke(consumer, [GetCoordinator(consumer).Assignment, 0]);
 
         await Assert.That(consumer.DirtyStoredOffsetsForTest.ContainsKey(partition)).IsFalse();
-        var vouched = ((ConcurrentDictionary<TopicPartition, TopicPartitionOffset>)snapshot!.GetType().GetProperty("Explicit")!.GetValue(snapshot)!).Values.ToArray();
+        TopicPartitionOffset[] vouched = ((ConcurrentDictionary<TopicPartition, TopicPartitionOffset>)snapshot!.GetType().GetProperty("Explicit")!.GetValue(snapshot)!).Values.ToArray();
         await Assert.That(vouched.Single().Offset).IsEqualTo(5L);
-        var proven = ((ConcurrentDictionary<TopicPartition, TopicPartitionOffset>)snapshot.GetType().GetProperty("Proven")!.GetValue(snapshot)!).Values.ToArray();
+        TopicPartitionOffset[] proven = ((ConcurrentDictionary<TopicPartition, TopicPartitionOffset>)snapshot.GetType().GetProperty("Proven")!.GetValue(snapshot)!).Values.ToArray();
         await Assert.That(proven).IsEmpty();
     }
 
@@ -310,22 +310,22 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Unsubscribe from inside a consume loop: records the application processed in the head
         // fetch are not staged yet (stored offsets advance at fetch boundaries), and Unsubscribe
         // discards that fetch, so the leave's processed snapshot must read them from it.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         // Record 10 was processed (the loop asked for the next one), record 11 is in doubt.
-        var pending = CreateFetch(partition: 0, baseOffset: 10, value: "v");
+        PendingFetchData pending = CreateFetch(partition: 0, baseOffset: 10, value: "v");
         pending.TrackConsumed(10, 1);
         pending.MarkYieldedProcessed();
         pending.TrackConsumed(11, 1);
@@ -334,9 +334,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // The clear Unsubscribe performs reads the fetch as it discards it.
         consumer.Unsubscribe();
 
-        var proven = GetDepartingOffsets(consumer, "Proven").Values.ToArray();
+        TopicPartitionOffset[] proven = GetDepartingOffsets(consumer, "Proven").Values.ToArray();
         await Assert.That(proven.Single().Offset).IsEqualTo(11L);
-        var vouched = GetDepartingOffsets(consumer, "Explicit").Values.ToArray();
+        TopicPartitionOffset[] vouched = GetDepartingOffsets(consumer, "Explicit").Values.ToArray();
         await Assert.That(vouched.Single().Offset).IsEqualTo(12L);
     }
 
@@ -347,22 +347,22 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Unsubscribe or Assign from another thread while ConsumeAsync runs: the capture must not
         // read the fetch queues the consume loop owns (a Peek racing a dequeue, or an enumeration
         // racing a change, throws before the member has left the group).
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
 
-        var fetch = CreateFetch(partition: 0, baseOffset: 10, value: "v");
+        PendingFetchData fetch = CreateFetch(partition: 0, baseOffset: 10, value: "v");
         fetch.TrackConsumed(10, 1);
         fetch.MarkYieldedProcessed();
-        var pendingFetches = GetPendingFetches(consumer);
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
         var pausedFetches = (Queue<PendingFetchData>)typeof(KafkaConsumer<string, string>)
             .GetField("_pausedPendingFetches", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
@@ -379,12 +379,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             }
         }, CancellationToken.None);
 
-        var capture = typeof(KafkaConsumer<string, string>)
+        MethodInfo capture = typeof(KafkaConsumer<string, string>)
             .GetMethod("CaptureLeaveCommitSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var held = new HashSet<TopicPartition> { new("test-topic", 0) };
         try
         {
-            for (var i = 0; i < 1000; i++)
+            for (int i = 0; i < 1000; i++)
             {
                 capture.Invoke(consumer, [held, 0]);
             }
@@ -405,8 +405,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
     {
         // Auto commit: a CommitAsync() right after Unsubscribe (vouched 10) races the leave's
         // revoked-offset commit (processed 8). Whatever the interleaving, the group must not end at 8.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
         SetupFindCoordinator(connection);
         SetupOffsetFetch(connection);
@@ -418,13 +418,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(call => RespondToCommitAsync(call.ArgAt<OffsetCommitRequest>(0)));
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
         consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 8));
         // Record 9 yielded and being processed.
@@ -432,7 +432,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             .GetMethod("PublishActiveConsumedPosition", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(consumer, [partition, 10L, -1]);
 
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         Task explicitCommit;
         try
@@ -442,7 +442,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await firstCommitSent.Task.WaitAsync(testTimeout);
 
             // The leave's revoked-offset commit runs while the explicit one is in flight.
-            var revokedCommit = InvokeCommitRevokedOffsetsAsync(consumer, [partition], testTimeout).AsTask();
+            Task revokedCommit = InvokeCommitRevokedOffsetsAsync(consumer, [partition], testTimeout).AsTask();
             await Task.Delay(200, testTimeout);
             releaseFirstCommit.SetResult();
             await revokedCommit.WaitAsync(testTimeout);
@@ -489,20 +489,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // callback, with the automatic revoked-offset commit, has not run when the application
         // unsubscribes. The consumer still held the partition's stored offset; that commit must
         // still send it, although Unsubscribe cleared the consumer's state.
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var revoked = new TopicPartition("test-topic", 1);
         consumer.StoreOffset(new TopicPartitionOffset(revoked.Topic, revoked.Partition, 7));
         SetCoordinatorField(coordinator, "_assignedPartitions", new HashSet<TopicPartition> { new("test-topic", 0) });
 
         // Hold the leave before it resets the membership, as a revocation queued ahead of it does.
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         try
         {
@@ -514,7 +514,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             stateLock.Release();
         }
 
-        var commit = commits.Single();
+        OffsetCommitRequest commit = commits.Single();
         await Assert.That(commit.MemberId).IsEqualTo("member-1");
         await Assert.That(commit.Topics.Single().Partitions.Single().PartitionIndex).IsEqualTo(1);
         await Assert.That(commit.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(7L);
@@ -524,18 +524,18 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Timeout(30_000)]
     public async Task Assign_SecondSwitchCoveredByLeave_KeepsFirstCapture(CancellationToken testTimeout)
     {
-        var (connectionPool, connection, _) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> _) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
         consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 5));
 
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         try
         {
@@ -544,7 +544,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 9));
             consumer.Assign(partition);
 
-            var proven = GetDepartingOffsets(consumer, "Proven");
+            ConcurrentDictionary<TopicPartition, TopicPartitionOffset> proven = GetDepartingOffsets(consumer, "Proven");
             await Assert.That(proven[partition].Offset).IsEqualTo(5L);
         }
         finally
@@ -557,19 +557,19 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Timeout(30_000)]
     public async Task DepartingOffsets_AfterLeaveCompleted_AreNotCommitted(CancellationToken testTimeout)
     {
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
         consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 5));
 
         // The membership's own revocation is held off; the leave resets the membership first.
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         consumer.Unsubscribe();
         SetCoordinatorField(coordinator, "_assignedPartitions", new HashSet<TopicPartition>());
@@ -591,16 +591,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task Assign_ThenCommitAsync_WaitsForLeaveAndCommitsWithoutMemberIdentity(
         CancellationToken testTimeout)
     {
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
 
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         ValueTask commit;
         try
@@ -619,7 +619,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await commit;
 
-        var request = commits.Single();
+        OffsetCommitRequest request = commits.Single();
         await Assert.That(string.IsNullOrEmpty(request.MemberId)).IsTrue();
         await Assert.That(request.GenerationIdOrMemberEpoch).IsEqualTo(-1);
         await Assert.That(request.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(3L);
@@ -632,19 +632,19 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Unsubscribe overlapping a heartbeat revocation: its revoked-offset commit is cancelled
         // (the leave stops the heartbeat) and the coordinator delivers it again. The retry must
         // still send the departing offsets; the consumer's own state for them is already gone.
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var revoked = new TopicPartition("test-topic", 1);
         consumer.StoreOffset(new TopicPartitionOffset(revoked.Topic, revoked.Partition, 7));
         SetCoordinatorField(coordinator, "_assignedPartitions", new HashSet<TopicPartition> { new("test-topic", 0) });
 
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         try
         {
@@ -671,8 +671,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
     {
         // A CommitAsync() from the leave's revoke callback fails; the application retries it. The
         // retry must send the departing offsets again rather than report success with nothing.
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
         SetupFindCoordinator(connection);
         SetupOffsetFetch(connection);
@@ -683,7 +683,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<OffsetCommitRequest>(0);
+                OffsetCommitRequest request = call.ArgAt<OffsetCommitRequest>(0);
                 int count;
                 lock (commits)
                 {
@@ -691,7 +691,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     count = commits.Count;
                 }
 
-                var error = count == 1 ? ErrorCode.OffsetMetadataTooLarge : ErrorCode.None;
+                ErrorCode error = count == 1 ? ErrorCode.OffsetMetadataTooLarge : ErrorCode.None;
                 return ValueTask.FromResult(new OffsetCommitResponse
                 {
                     Topics = request.Topics.Select(topic => new OffsetCommitResponseTopic
@@ -706,17 +706,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     }).ToList()
                 });
             });
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
         consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 5));
 
         // The leave is held before it resets the membership, as while its callbacks run.
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         Task retry;
         try
@@ -747,18 +747,18 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // Subscribe -> Assign keeping a group-owned partition. The group membership stored 5; the
         // manual assignment then stores 9 before the leave's revoked-offset commit runs. The leave
         // must commit 5 (the group's) and never 9 (the manual assignment's) under the old member.
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool, metadataManager, offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition = new TopicPartition("test-topic", 0);
         consumer.StoreOffset(new TopicPartitionOffset(partition.Topic, partition.Partition, 5));
 
-        var stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
+        SemaphoreSlim stateLock = GetCoordinatorField<SemaphoreSlim>(coordinator, "_lock");
         await stateLock.WaitAsync(testTimeout);
         try
         {
@@ -773,7 +773,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             stateLock.Release();
         }
 
-        var commit = commits.Single();
+        OffsetCommitRequest commit = commits.Single();
         await Assert.That(commit.MemberId).IsEqualTo("member-1");
         await Assert.That(commit.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(5L);
     }
@@ -784,13 +784,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     {
         // The leave's OnPartitionsRevokedAsync runs after the manual assignment stored a newer
         // offset; its parameterless CommitAsync() commits the group's offset only.
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         KafkaConsumer<string, string>? consumer = null;
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask(CommitAfterGateAsync(call.ArgAt<CancellationToken>(1))));
         consumer = new KafkaConsumer<string, string>(
@@ -806,7 +806,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             Serializers.String,
             connectionPool,
             metadataManager);
-        await using var disposeConsumer = consumer;
+        await using KafkaConsumer<string, string> disposeConsumer = consumer;
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
         var partition = new TopicPartition("test-topic", 0);
@@ -818,7 +818,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await callbackCommitted.Task.WaitAsync(testTimeout);
         await GetCoordinatorField<Task>(GetCoordinator(consumer), "_pendingLeave").WaitAsync(testTimeout);
 
-        var commit = commits.Single();
+        OffsetCommitRequest commit = commits.Single();
         await Assert.That(commit.MemberId).IsEqualTo("member-1");
         await Assert.That(commit.Topics.Single().Partitions.Single().CommittedOffset).IsEqualTo(5L);
 
@@ -850,14 +850,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // CommitAsync() must commit nothing (not the manual assignment's offsets under the old
         // member), and warn. The same holds for the explicit-offsets overload: the partitions it
         // names belonged to the membership that ended and may have moved to another member.
-        var (connectionPool, connection, commits) = CreateCommitCapturingConnection();
-        await using var metadataManager = CreateCommitMetadataManager(connectionPool);
+        (IConnectionPool connectionPool, IKafkaConnection connection, List<OffsetCommitRequest> commits) = CreateCommitCapturingConnection();
+        await using MetadataManager metadataManager = CreateCommitMetadataManager(connectionPool);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackCommitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var logger = new CapturingLogger();
         KafkaConsumer<string, string>? consumer = null;
-        var listener = Substitute.For<IRebalanceListener>();
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask(CommitAfterGateAsync()));
         consumer = new KafkaConsumer<string, string>(
@@ -875,7 +875,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             connectionPool,
             metadataManager,
             new SingleLoggerFactory(logger));
-        await using var disposeConsumer = consumer;
+        await using KafkaConsumer<string, string> disposeConsumer = consumer;
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
         var partition = new TopicPartition("test-topic", 0);
@@ -937,8 +937,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static (IConnectionPool Pool, IKafkaConnection Connection, List<OffsetCommitRequest> Commits)
         CreateCommitCapturingConnection()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
         SetupFindCoordinator(connection);
         SetupOffsetFetch(connection);
@@ -961,7 +961,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static MetadataManager CreateCommitMetadataManager(IConnectionPool connectionPool)
     {
-        var metadataManager = CreateMetadataManager(connectionPool);
+        MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(ApiKey.OffsetCommit, OffsetCommitRequest.LowestSupportedVersion, 9);
         return metadataManager;
     }
@@ -980,7 +980,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         string kind)
     {
-        var state = typeof(KafkaConsumer<string, string>)
+        object state = typeof(KafkaConsumer<string, string>)
             .GetField("_departingOffsets", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(consumer)!;
         return (ConcurrentDictionary<TopicPartition, TopicPartitionOffset>)state.GetType()
@@ -1012,22 +1012,22 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_ChangedCoordinatorAssignment_RequiresAssignmentLock()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupChangingConsumerGroupHeartbeat(connection);
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         GetCoordinator(consumer).RequestRejoin();
 
-        var assignmentLock = GetAssignmentLock(consumer);
+        SemaphoreSlim assignmentLock = GetAssignmentLock(consumer);
         await assignmentLock.WaitAsync(CancellationToken.None);
         try
         {
@@ -1052,16 +1052,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentForPollAsync_SlowPositionInitialization_DoesNotExpireMember(
         CancellationToken testTimeout)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager, maxPollIntervalMs: 100);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager, maxPollIntervalMs: 100);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
@@ -1071,9 +1071,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
         SetupBlockingOffsetFetch(connection, offsetFetchStarted, releaseOffsetFetch);
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         coordinator.RequestRejoin();
-        var assignment = consumer.EnsureAssignmentForPollAsync(CancellationToken.None).AsTask();
+        Task assignment = consumer.EnsureAssignmentForPollAsync(CancellationToken.None).AsTask();
         CoordinatorState stateDuringInitialization;
         try
         {
@@ -1101,22 +1101,22 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task DelayForForegroundPollAsync_EmptyAssignment_DoesNotExpireMember()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment());
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         await coordinator.StopHeartbeatAsync();
         using var delayCancellation = new CancellationTokenSource();
-        var delay = consumer.DelayForForegroundPollAsync(
+        Task delay = consumer.DelayForForegroundPollAsync(
             Timeout.Infinite,
             delayCancellation.Token).AsTask();
         try
@@ -1138,16 +1138,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ConsumeOneAsync_CoordinatorRevocation_ClearsPendingAndPrefetchedRecordsForRemovedPartitions()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupRevokingConsumerGroupHeartbeat(connection);
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager, queuedMinMessages: 2);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager, queuedMinMessages: 2);
         SetInitialized(consumer);
         SetPrefetchStarted(consumer);
         consumer.Subscribe("test-topic");
@@ -1155,10 +1155,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         var revokedPartition = new TopicPartition("test-topic", 0);
         var retainedPartition = new TopicPartition("test-topic", 1);
-        var revokedPending = CreateFetch(partition: 0, baseOffset: 10, value: "revoked-pending");
-        var retainedPending = CreateFetch(partition: 1, baseOffset: 20, value: "retained-pending");
-        var revokedPrefetched = CreateFetch(partition: 0, baseOffset: 30, value: "revoked-prefetched");
-        var retainedPrefetched = CreateFetch(partition: 1, baseOffset: 40, value: "retained-prefetched");
+        PendingFetchData revokedPending = CreateFetch(partition: 0, baseOffset: 10, value: "revoked-pending");
+        PendingFetchData retainedPending = CreateFetch(partition: 1, baseOffset: 20, value: "retained-pending");
+        PendingFetchData revokedPrefetched = CreateFetch(partition: 0, baseOffset: 30, value: "revoked-prefetched");
+        PendingFetchData retainedPrefetched = CreateFetch(partition: 1, baseOffset: 40, value: "retained-prefetched");
 
         GetPendingFetches(consumer).Enqueue(revokedPending);
         GetPendingFetches(consumer).Enqueue(retainedPending);
@@ -1171,7 +1171,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         GetCoordinator(consumer).RequestRejoin();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Partition).IsEqualTo(1);
@@ -1186,23 +1186,23 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_RevokeAndReassignBetweenPolls_InvalidatesPrefetchAndReinitializesPosition()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupAssignmentAbaConsumerGroupHeartbeat(connection);
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var reassignedPartition = new TopicPartition("test-topic", 1);
-        var stalePendingFetch = CreateFetch(partition: 1, baseOffset: 0, value: "stale-pending");
-        var stalePrefetch = CreateFetch(partition: 1, baseOffset: 1_999_999, value: "stale-prefetch");
-        var staleFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData stalePendingFetch = CreateFetch(partition: 1, baseOffset: 0, value: "stale-pending");
+        PendingFetchData stalePrefetch = CreateFetch(partition: 1, baseOffset: 1_999_999, value: "stale-prefetch");
+        int staleFetchBufferEpoch = GetFetchBufferEpoch(consumer);
         GetPendingFetches(consumer).Enqueue(stalePendingFetch);
         GetFetchPositions(consumer)[reassignedPartition] = 0;
         StageDivergingEpochReset(
@@ -1213,7 +1213,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             staleFetchBufferEpoch);
         CompleteDivergingEpochResets(consumer);
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         coordinator.RequestRejoin();
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         await Assert.That(GetCoordinatorRevokedPartitionsPendingFetchClear(consumer))
@@ -1240,16 +1240,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_RevocationDiscardsPendingDivergenceReset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupRevokingConsumerGroupHeartbeat(connection);
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
@@ -1273,21 +1273,21 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_AbaStaleMemberEpoch_RetriesRevocationRecovery()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupAssignmentAbaConsumerGroupHeartbeat(connection);
         SetupOffsetFetchFailureAfterInitialAssignment(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var reassignedPartition = new TopicPartition("test-topic", 1);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         coordinator.RequestRejoin();
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, CancellationToken.None);
         coordinator.RequestRejoin();
@@ -1301,16 +1301,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_InitialPositionStaleMemberEpoch_RetriesUnchangedAssignment()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetchFailureThenSuccess(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
 
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
@@ -1323,16 +1323,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_InitialPositionRejoinRestartsChangedAssignment()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupChangingConsumerGroupHeartbeat(connection);
         SetupOffsetFetchFailureThenSuccess(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
 
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
@@ -1348,21 +1348,21 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_RejoinsAndRetriesWithUpdatedEpoch()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupIncrementingConsumerGroupHeartbeat(connection, CreateAssignment(0));
         var requestedEpochs = new ConcurrentQueue<int>();
         SetupOffsetFetchStaleAfterInitialSuccess(connection, requestedEpochs);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var committed = await consumer.GetCommittedOffsetAsync(
+        long? committed = await consumer.GetCommittedOffsetAsync(
             new TopicPartition("test-topic", 1),
             CancellationToken.None);
 
@@ -1373,11 +1373,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetsAsync_FetchesAllPartitionsInOneRequest_WithLeaderEpochs()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         OffsetFetchRequest? capturedRequest = null;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
@@ -1390,7 +1390,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 return ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse());
             });
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         TopicPartition[] partitions =
         [
             new("test-topic", 0),
@@ -1398,7 +1398,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             new("test-topic", 2)
         ];
 
-        var committed = await consumer.GetCommittedOffsetsAsync(partitions, CancellationToken.None);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> committed = await consumer.GetCommittedOffsetsAsync(partitions, CancellationToken.None);
 
         await Assert.That(committed).Count().IsEqualTo(2);
         await Assert.That(committed[partitions[0]])
@@ -1421,11 +1421,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetsAsync_PreservesActiveFetchLeaderEpoch()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -1433,7 +1433,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         SetLastConsumedLeaderEpoch(consumer, partition, 9);
 
@@ -1447,11 +1447,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(true)]
     public async Task GetCommittedOffsetQueries_SeedLeaderEpochWithoutFetchProgress(bool bulk)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -1459,7 +1459,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
 
         await (bulk
@@ -1474,11 +1474,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(true)]
     public async Task GetCommittedOffsetQueries_DoNotSeedEpochWithActiveFetchProgress(bool bulk)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -1486,7 +1486,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         GetFetchPositions(consumer)[partition] = 100;
 
@@ -1500,13 +1500,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetsAsync_MissingCommit_EvictsScalarCache()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -1518,7 +1518,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 _ => ValueTask.FromResult(CreateOffsetFetchResponse((0, 30)))
             });
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
 
         await Assert.That(await consumer.GetCommittedOffsetAsync(partition)).IsEqualTo(10);
@@ -1533,11 +1533,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task GetCommittedOffsetsAsync_StaleResponse_DoesNotOverwriteOrRemoveNewerCommit(
         long fetchedOffset)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.OffsetCommit,
             OffsetCommitRequest.LowestSupportedVersion,
@@ -1557,8 +1557,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new OffsetCommitResponse { Topics = [] }));
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        var fetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> fetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
         await fetchCaptured.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         try
@@ -1570,7 +1570,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             releaseFetch.TrySetResult();
         }
 
-        var fetched = await fetch;
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> fetched = await fetch;
 
         if (fetchedOffset < 0)
         {
@@ -1585,7 +1585,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         async ValueTask<OffsetFetchResponse> CaptureOffsetFetchAsync(CancellationToken cancellationToken)
         {
-            var captured = CreateOffsetFetchResponse((partition.Partition, fetchedOffset));
+            OffsetFetchResponse captured = CreateOffsetFetchResponse((partition.Partition, fetchedOffset));
             fetchCaptured.TrySetResult();
             await releaseFetch.Task.WaitAsync(cancellationToken);
             return captured;
@@ -1595,34 +1595,34 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetsAsync_OverlappingFetchesPublishInBrokerOrder()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         var partition = new TopicPartition("test-topic", 0);
         var firstFetchCaptured = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstFetch = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = 0;
+        int fetchCount = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(call => FetchOffsetsAsync(call.ArgAt<CancellationToken>(2)));
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
-        var firstFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> firstFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
         await firstFetchCaptured.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var secondFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
+        Task<IReadOnlyDictionary<TopicPartition, TopicPartitionOffset>> secondFetch = consumer.GetCommittedOffsetsAsync([partition]).AsTask();
 
         try
         {
             releaseFirstFetch.TrySetResult();
-            var first = await firstFetch;
-            var second = await secondFetch;
+            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> first = await firstFetch;
+            IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> second = await secondFetch;
 
             await Assert.That(first[partition].Offset).IsEqualTo(10);
             await Assert.That(second[partition].Offset).IsEqualTo(20);
@@ -1637,7 +1637,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         async ValueTask<OffsetFetchResponse> FetchOffsetsAsync(CancellationToken cancellationToken)
         {
-            var fetch = Interlocked.Increment(ref fetchCount);
+            int fetch = Interlocked.Increment(ref fetchCount);
             if (fetch == 1)
             {
                 firstFetchCaptured.TrySetResult();
@@ -1651,16 +1651,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_UsesAggregateRequestTimeout()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
+        TaskCompletionSource rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetchStaleAfterInitialSuccess(connection, new ConcurrentQueue<int>());
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             requestTimeoutMs: 100);
@@ -1677,16 +1677,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_UsesDefaultApiTimeout()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
+        TaskCompletionSource rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetchStaleAfterInitialSuccess(connection, new ConcurrentQueue<int>());
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             requestTimeoutMs: 5000,
@@ -1694,7 +1694,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var exception = await Assert.That(async () => await consumer.GetCommittedOffsetAsync(
+        KafkaTimeoutException? exception = await Assert.That(async () => await consumer.GetCommittedOffsetAsync(
                 new TopicPartition("test-topic", 1),
                 CancellationToken.None))
             .Throws<KafkaTimeoutException>();
@@ -1707,21 +1707,21 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_PreservesCallerCancellation()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
+        TaskCompletionSource rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetchStaleAfterInitialSuccess(connection, new ConcurrentQueue<int>());
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
 
-        var committed = consumer.GetCommittedOffsetAsync(
+        Task<long?> committed = consumer.GetCommittedOffsetAsync(
             new TopicPartition("test-topic", 1),
             cancellation.Token).AsTask();
         await rejoinStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1734,20 +1734,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_AssignmentChangesBeforeRevocationDrain_UsesMatchingSnapshot()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var revokedPartition = new TopicPartition("test-topic", 0);
         var assignedPartition = new TopicPartition("test-topic", 1);
         InvalidateCoordinatorAssignmentSnapshot(consumer);
@@ -1767,11 +1767,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_LateNewPartitionClassification_ReinitializesPosition()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -1786,14 +1786,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
-                var partition = request.Topics[0].Partitions[0];
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequestPartition partition = request.Topics[0].Partitions[0];
                 requestedTimestamps.Enqueue(partition.Timestamp);
-                var offset = partition.Timestamp == TopicPartitionTimestamp.Earliest ? 0 : 100;
+                int offset = partition.Timestamp == TopicPartitionTimestamp.Earliest ? 0 : 100;
                 return ValueTask.FromResult(CreateListOffsetsResponse(partition.PartitionIndex, offset));
             });
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetResetNewPartitions: AutoOffsetReset.Earliest);
@@ -1802,24 +1802,24 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         var partition = new TopicPartition("test-topic", 0);
         await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(100L);
-        var staleFetchBufferEpoch = GetFetchBufferEpoch(consumer);
-        var stalePendingFetch = CreateFetch(partition: 0, baseOffset: 100, value: "stale-pending");
-        var stalePrefetchedFetch = CreateFetch(partition: 0, baseOffset: 101, value: "stale-prefetched");
+        int staleFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData stalePendingFetch = CreateFetch(partition: 0, baseOffset: 100, value: "stale-pending");
+        PendingFetchData stalePrefetchedFetch = CreateFetch(partition: 0, baseOffset: 101, value: "stale-prefetched");
         GetPendingFetches(consumer).Enqueue(stalePendingFetch);
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(stalePrefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
             KafkaConsumer<string, string>.EstimatePendingFetchBytes(stalePrefetchedFetch));
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(
             coordinator,
             CreateAssignmentWithNewPartitions([0], [0]));
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
-        var staleInFlightFetch = CreateFetch(partition: 0, baseOffset: 102, value: "stale-in-flight");
+        PendingFetchData staleInFlightFetch = CreateFetch(partition: 0, baseOffset: 102, value: "stale-in-flight");
         await WritePrefetchedItemsAsync(consumer, [staleInFlightFetch], staleFetchBufferEpoch);
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
-        var (_, _, _, pendingClassifications, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> pendingClassifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(0L);
@@ -1834,11 +1834,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_LateClassificationWithoutPolicy_PreservesPositionAndBuffers()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -1853,34 +1853,34 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
-                var partition = request.Topics[0].Partitions[0];
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequestPartition partition = request.Topics[0].Partitions[0];
                 requestedTimestamps.Enqueue(partition.Timestamp);
                 return ValueTask.FromResult(CreateListOffsetsResponse(partition.PartitionIndex, 100));
             });
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         var partition = new TopicPartition("test-topic", 0);
-        var pendingFetch = CreateFetch(partition: 0, baseOffset: 100, value: "pending");
-        var prefetchedFetch = CreateFetch(partition: 0, baseOffset: 101, value: "prefetched");
+        PendingFetchData pendingFetch = CreateFetch(partition: 0, baseOffset: 100, value: "pending");
+        PendingFetchData prefetchedFetch = CreateFetch(partition: 0, baseOffset: 101, value: "prefetched");
         GetPendingFetches(consumer).Enqueue(pendingFetch);
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(prefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
             KafkaConsumer<string, string>.EstimatePendingFetchBytes(prefetchedFetch));
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(coordinator, CreateAssignmentWithNewPartitions([0], [0]));
         await consumer.EnsureAssignmentAsync(CancellationToken.None);
-        var (_, _, _, pendingClassifications, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> pendingClassifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(100L);
         await Assert.That(GetPendingFetches(consumer)).Contains(pendingFetch);
-        await Assert.That(GetPrefetchBuffer(consumer).TryRead(out var retainedPrefetch)).IsTrue();
+        await Assert.That(GetPrefetchBuffer(consumer).TryRead(out PendingFetchData? retainedPrefetch)).IsTrue();
         await Assert.That(retainedPrefetch).IsSameReferenceAs(prefetchedFetch);
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsFalse();
         await Assert.That(requestedTimestamps).IsEquivalentTo([TopicPartitionTimestamp.Latest]);
@@ -1898,13 +1898,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         bool manualAssignment,
         CancellationToken testTimeout)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var firstConnection = Substitute.For<IKafkaConnection>();
-        var secondConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection firstConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection secondConnection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, firstConnection);
         connectionPool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(secondConnection));
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.Metadata.Update(CreateOffsetResetMetadata(0, 0, 1, 1));
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
@@ -1922,7 +1922,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Enqueue(request);
                 firstStarted.TrySetResult();
                 return CompleteFirstAsync(request, call.ArgAt<CancellationToken>(2));
@@ -1931,13 +1931,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Enqueue(request);
                 secondStarted.TrySetResult();
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
                     static partition => (100 + partition.PartitionIndex, ErrorCode.None)));
             });
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             autoOffsetReset: AutoOffsetReset.Earliest);
         if (manualAssignment)
         {
@@ -1949,7 +1949,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             consumer.Subscribe("test-topic");
         }
 
-        var initialization = consumer.EnsureAssignmentAsync(testTimeout).AsTask();
+        Task initialization = consumer.EnsureAssignmentAsync(testTimeout).AsTask();
         try
         {
             await firstStarted.Task.WaitAsync(testTimeout);
@@ -1957,11 +1957,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await secondStarted.Task.WaitAsync(testTimeout);
             await Assert.That(initialization.IsCompleted).IsFalse();
             await Assert.That(requests.Count).IsEqualTo(2);
-            foreach (var request in requests)
+            foreach (ListOffsetsRequest request in requests)
             {
                 await Assert.That(request.Topics.Count).IsEqualTo(1);
                 await Assert.That(request.Topics[0].Partitions.Count).IsEqualTo(2);
-                foreach (var partition in request.Topics[0].Partitions)
+                foreach (ListOffsetsRequestPartition partition in request.Topics[0].Partitions)
                 {
                     await Assert.That(partition.Timestamp).IsEqualTo(TopicPartitionTimestamp.Earliest);
                 }
@@ -1973,7 +1973,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await initialization;
         }
 
-        for (var partition = 0; partition < 4; partition++)
+        for (int partition = 0; partition < 4; partition++)
         {
             await Assert.That(GetFetchPositions(consumer)[new TopicPartition("test-topic", partition)])
                 .IsEqualTo(100L + partition);
@@ -1991,10 +1991,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_ByDuration_BatchesLatestFallbackOnlyForUnmatchedPartitions()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.Metadata.Update(CreateOffsetResetMetadata(0, 0, 0));
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
@@ -2008,14 +2008,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Add(request);
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
                     static partition => (partition.Timestamp == TopicPartitionTimestamp.Latest
                         ? 200 + partition.PartitionIndex
                         : partition.PartitionIndex == 0 ? 50 : -1, ErrorCode.None)));
             });
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration, autoOffsetResetDuration: TimeSpan.FromMinutes(1));
         consumer.Subscribe("test-topic");
 
@@ -2037,13 +2037,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ResolveSpecialOffsetsAsync_RetriesOnlyFailedPartitionAtNewLeader()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var firstConnection = Substitute.For<IKafkaConnection>();
-        var secondConnection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection firstConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection secondConnection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, firstConnection);
         connectionPool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(secondConnection));
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         SetMetadataApiVersion(metadataManager);
@@ -2055,7 +2055,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Add((0, request));
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
                     static partition => partition.PartitionIndex == 0
@@ -2065,12 +2065,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Add((1, request));
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
                     static _ => (200, ErrorCode.None)));
             });
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             retryBackoffMs: 0, retryBackoffMaxMs: 0);
         var partitions = new List<TopicPartition> { new("test-topic", 0), new("test-topic", 1) };
         consumer.IncrementalAssign(partitions.Select(static partition =>
@@ -2092,14 +2092,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ResolveSpecialOffsetsAsync_BatchesMixedSentinelsAndPreservesConcurrentSeek()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.Metadata.Update(CreateOffsetResetMetadata(0, 0, 0));
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partitions = Enumerable.Range(0, 3).Select(static partition => new TopicPartition("test-topic", partition)).ToList();
         consumer.IncrementalAssign(partitions.Select(static partition =>
             new TopicPartitionOffset(partition.Topic, partition.Partition, 10)));
@@ -2110,7 +2110,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Add(request);
                 consumer.Seek(new TopicPartitionOffset("test-topic", 2, 42));
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
@@ -2130,10 +2130,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_ResetPartitionError_PublishesOtherSuccessfulPartitions()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         SetupFindCoordinator(connection);
@@ -2144,25 +2144,25 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<ListOffsetsRequest>(0);
+                ListOffsetsRequest request = call.ArgAt<ListOffsetsRequest>(0);
                 requests.Add(request);
                 return ValueTask.FromResult(CreateOffsetResetResponse(request,
                     static partition => partition.PartitionIndex == 0
                         ? (-1, ErrorCode.TopicAuthorizationFailed) : (200, ErrorCode.None)));
             });
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             autoOffsetReset: AutoOffsetReset.Earliest,
             autoOffsetResetNewPartitions: AutoOffsetReset.Earliest);
         consumer.Subscribe("test-topic");
 
-        var exception = await Assert.That(async () => await consumer.EnsureAssignmentAsync(CancellationToken.None))
+        KafkaException? exception = await Assert.That(async () => await consumer.EnsureAssignmentAsync(CancellationToken.None))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await Assert.That(requests.Count).IsEqualTo(1);
         await Assert.That(GetFetchPositions(consumer)).DoesNotContainKey(new TopicPartition("test-topic", 0));
         await Assert.That(GetFetchPositions(consumer)[new TopicPartition("test-topic", 1)]).IsEqualTo(200L);
-        var (_, _, _, pendingClassifications, _) =
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> pendingClassifications, Dictionary<TopicPartition, long>? _) =
             await GetCoordinator(consumer).GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
         await Assert.That(pendingClassifications).IsEquivalentTo([new TopicPartition("test-topic", 0)]);
     }
@@ -2171,33 +2171,33 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Timeout(30_000)]
     public async Task ResolveSpecialOffsetsAsync_CancellationReachesAllBrokers(CancellationToken testTimeout)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.Metadata.Update(CreateOffsetResetMetadata(0, 1));
         metadataManager.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var startedCount = 0;
-        var canceledCount = 0;
+        int startedCount = 0;
+        int canceledCount = 0;
         connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.ArgAt<CancellationToken>(2)));
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partitions = new List<TopicPartition> { new("test-topic", 0), new("test-topic", 1) };
         consumer.IncrementalAssign(partitions.Select(static partition =>
             new TopicPartitionOffset(partition.Topic, partition.Partition, 10)));
         consumer.SeekToBeginning(partitions.ToArray());
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(testTimeout);
-        var resolution = InvokeResolveSpecialOffsetsAsync(consumer, partitions, cancellation.Token).AsTask();
+        Task resolution = InvokeResolveSpecialOffsetsAsync(consumer, partitions, cancellation.Token).AsTask();
         await requestsStarted.Task.WaitAsync(testTimeout);
 
         cancellation.Cancel();
         _ = await Assert.That(async () => await resolution).Throws<OperationCanceledException>();
 
         await Assert.That(canceledCount).IsEqualTo(2);
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(TopicPartitionTimestamp.Earliest);
         }
@@ -2225,11 +2225,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_PartialInitializationFailure_AcknowledgesSuccessfulPartitions()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -2247,7 +2247,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 ErrorCode.InvalidRequest,
                 "Injected ListOffsets failure"));
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetResetNewPartitions: AutoOffsetReset.Earliest);
@@ -2256,8 +2256,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         _ = await Assert.That(async () => await consumer.EnsureAssignmentAsync(CancellationToken.None))
             .Throws<KafkaException>();
 
-        var coordinator = GetCoordinator(consumer);
-        var (_, _, _, pendingClassifications, _) =
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        (IReadOnlySet<TopicPartition> _, int _, HashSet<TopicPartition>? _, HashSet<TopicPartition> pendingClassifications, Dictionary<TopicPartition, long>? _) =
             await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(CancellationToken.None);
 
         await Assert.That(GetFetchPositions(consumer)[new TopicPartition("test-topic", 0)]).IsEqualTo(10L);
@@ -2270,10 +2270,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_RevocationCommitPending_WaitsForCommit(
         CancellationToken testTimeout)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.OffsetCommit,
             OffsetCommitRequest.LowestSupportedVersion,
@@ -2292,24 +2292,24 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 call.ArgAt<OffsetCommitRequest>(0),
                 call.ArgAt<CancellationToken>(2)));
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe("test-topic");
         await consumer.EnsureAssignmentAsync(testTimeout);
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var revokedPartition = new TopicPartition("test-topic", 0);
         var assignedPartition = new TopicPartition("test-topic", 1);
         consumer.StoreOffset(new TopicPartitionOffset(revokedPartition.Topic, revokedPartition.Partition, 10));
 
-        var revokedResult = ProcessCoordinatorAssignment(coordinator, CreateAssignment(1));
-        var listenerTask = FireConsumerProtocolRebalanceListenersAsync(
+        object revokedResult = ProcessCoordinatorAssignment(coordinator, CreateAssignment(1));
+        Task listenerTask = FireConsumerProtocolRebalanceListenersAsync(
             coordinator,
             revokedResult,
             testTimeout).AsTask();
         await commitStarted.Task.WaitAsync(testTimeout);
-        var assignmentTask = consumer.EnsureAssignmentAsync(testTimeout).AsTask();
+        Task assignmentTask = consumer.EnsureAssignmentAsync(testTimeout).AsTask();
 
         await Assert.That(assignmentTask.IsCompleted).IsFalse();
         await Assert.That(consumer.Assignment).Contains(revokedPartition);
@@ -2336,10 +2336,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task CoordinatorRevocationFetchClear_ConcurrentQueueAndDrain_KeepsPendingFlagConsistent()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var tasks = new List<Task>();
 
-        for (var i = 0; i < 500; i++)
+        for (int i = 0; i < 500; i++)
         {
             var partition = new TopicPartition("test-topic", i);
             tasks.Add(Task.Run(() => QueueCoordinatorRevokedPartitionsForFetchClear(consumer, [partition])));
@@ -2348,8 +2348,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         await Task.WhenAll(tasks);
 
-        var pendingRevocations = GetCoordinatorRevokedPartitionsPendingFetchClear(consumer);
-        var pendingFlag = GetCoordinatorRevokedPartitionsPendingFetchClearPending(consumer);
+        ConcurrentDictionary<TopicPartition, long> pendingRevocations = GetCoordinatorRevokedPartitionsPendingFetchClear(consumer);
+        int pendingFlag = GetCoordinatorRevokedPartitionsPendingFetchClearPending(consumer);
 
         await Assert.That(pendingFlag == 1 || pendingRevocations.IsEmpty).IsTrue();
 
@@ -2364,13 +2364,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingFetchClear_MissingMarkers_RepairsAndDrains()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
         GetCoordinatorRevokedPartitionsPendingFetchClear(consumer)[partition] = 0;
 
-        var filtered = ExcludePartitionsPendingFetchClear(
+        Dictionary<int, List<TopicPartition>> filtered = ExcludePartitionsPendingFetchClear(
             consumer,
             new Dictionary<int, List<TopicPartition>> { [0] = [partition] });
 
@@ -2387,7 +2387,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingFetchClear_MissingPendingFlag_RepairsAndDrains()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
@@ -2404,7 +2404,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingFetchClear_StagedDivergence_WaitsForCompletion()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
@@ -2419,7 +2419,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         // before the fetch response is complete.
         await Assert.That(GetCoordinatorRevokedPartitionsPendingFetchClearMarkerPresent(consumer)).IsEqualTo(1);
         await Assert.That(GetCoordinatorRevokedPartitionsPendingFetchClearPending(consumer)).IsEqualTo(0);
-        var batchIterationVersion = GetBatchIterationVersion(consumer);
+        int batchIterationVersion = GetBatchIterationVersion(consumer);
         SetCoordinatorRevokedPartitionsPendingFetchClearMarkerPresent(consumer, 0);
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsFalse();
         await Assert.That(GetCoordinatorRevokedPartitionsPendingFetchClearMarkerPresent(consumer)).IsEqualTo(1);
@@ -2436,7 +2436,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingFetchClear_CompletedDivergence_RepairsLostPendingFlag()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
@@ -2456,7 +2456,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingFetchClear_MultipleStagedBatches_WaitsForAllCompletions()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var first = new TopicPartition("test-topic", 0);
         var second = new TopicPartition("test-topic", 1);
         consumer.IncrementalAssign(
@@ -2479,7 +2479,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task IncrementalUnassign_InvalidatesOnlyRemovedPartitionFetches()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var removedPartition = new TopicPartition("test-topic", 0);
         var retainedPartition = new TopicPartition("test-topic", 1);
         consumer.IncrementalAssign(
@@ -2487,11 +2487,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
             new TopicPartitionOffset(removedPartition.Topic, removedPartition.Partition, 0),
             new TopicPartitionOffset(retainedPartition.Topic, retainedPartition.Partition, 0)
         ]);
-        var globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
+        int globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
 
         consumer.IncrementalUnassign([removedPartition]);
 
-        var partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
+        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
         await Assert.That(GetMinimumFetchBufferEpoch(consumer)).IsEqualTo(globalMinimumEpoch);
         await Assert.That(partitionMinimumEpochs.ContainsKey(removedPartition)).IsTrue();
         await Assert.That(partitionMinimumEpochs.ContainsKey(retainedPartition)).IsFalse();
@@ -2500,7 +2500,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task PendingRevocationDrain_InvalidatesOnlyAffectedPartitionFetches()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var divergingPartition = new TopicPartition("test-topic", 0);
         var revokedPartition = new TopicPartition("test-topic", 1);
         var retainedPartition = new TopicPartition("test-topic", 2);
@@ -2518,11 +2518,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
             GetFetchBufferEpoch(consumer));
         CompleteDivergingEpochResets(consumer);
         QueueCoordinatorRevokedPartitionsForFetchClear(consumer, [revokedPartition]);
-        var globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
+        int globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
 
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
 
-        var partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
+        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
         await Assert.That(GetMinimumFetchBufferEpoch(consumer)).IsEqualTo(globalMinimumEpoch);
         await Assert.That(partitionMinimumEpochs.ContainsKey(divergingPartition)).IsTrue();
         await Assert.That(partitionMinimumEpochs.ContainsKey(revokedPartition)).IsTrue();
@@ -2532,10 +2532,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task RemovePartitionState_RemovesPartitionFetchEpochMinimum()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var removedPartition = new TopicPartition("test-topic", 0);
         var retainedPartition = new TopicPartition("test-topic", 1);
-        var minimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
+        ConcurrentDictionary<TopicPartition, int> minimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
         minimumEpochs[removedPartition] = 2;
         minimumEpochs[retainedPartition] = 3;
 
@@ -2551,19 +2551,19 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(5)]
     public async Task WritePrefetchedItemsAsync_OverlappingResponsesPublishEachOffsetOnce(int secondRecordCount)
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 0)]);
         // Both responses finish parsing before either is published, as can happen
         // when a partition changes its fetch destination from leader to follower.
-        var first = CreateFetchWithRecords(3);
-        var overlapping = CreateFetchWithRecords(secondRecordCount);
+        PendingFetchData first = CreateFetchWithRecords(3);
+        PendingFetchData overlapping = CreateFetchWithRecords(secondRecordCount);
         await WritePrefetchedItemsAsync(consumer, [first]);
         await WritePrefetchedItemsAsync(consumer, [overlapping]);
 
-        var flushPositions = consumer.GetType().GetMethod("FlushConsumedPositions", BindingFlags.Instance | BindingFlags.NonPublic)!
+        Func<PendingFetchData, bool> flushPositions = consumer.GetType().GetMethod("FlushConsumedPositions", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<PendingFetchData, bool>>(consumer);
         var offsets = new List<long>();
-        while (GetPrefetchBuffer(consumer).TryRead(out var pending))
+        while (GetPrefetchBuffer(consumer).TryRead(out PendingFetchData? pending))
         {
             using (pending)
             {
@@ -2577,7 +2577,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         }
 
         SetPrefetchedBytes(consumer, 0);
-        var expectedCount = Math.Max(3, secondRecordCount);
+        int expectedCount = Math.Max(3, secondRecordCount);
         await Assert.That(offsets.SequenceEqual(Enumerable.Range(0, expectedCount).Select(static value => (long)value))).IsTrue();
         await Assert.That(offsets.Count).IsEqualTo(expectedCount);
         await Assert.That(consumer.GetPosition(new TopicPartition("test-topic", 0))).IsEqualTo((long)expectedCount);
@@ -2586,20 +2586,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task WritePrefetchedItemsAsync_DropsUnassignedPartitionsBeforeAdvancingFetchPosition()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var revokedPartition = new TopicPartition("test-topic", 0);
         var retainedPartition = new TopicPartition("test-topic", 1);
-        var revokedFetch = CreateFetch(partition: 0, baseOffset: 10, value: "revoked-prefetch");
-        var retainedFetch = CreateFetch(partition: 1, baseOffset: 20, value: "retained-prefetch");
+        PendingFetchData revokedFetch = CreateFetch(partition: 0, baseOffset: 10, value: "revoked-prefetch");
+        PendingFetchData retainedFetch = CreateFetch(partition: 1, baseOffset: 20, value: "retained-prefetch");
 
         consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 1, 20)]);
 
         await WritePrefetchedItemsAsync(consumer, [revokedFetch, retainedFetch]);
 
-        var fetchPositions = GetFetchPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetFetchPositions(consumer);
         await Assert.That(fetchPositions.ContainsKey(revokedPartition)).IsFalse();
         await Assert.That(fetchPositions[retainedPartition]).IsEqualTo(21L);
-        await Assert.That(GetPrefetchBuffer(consumer).TryRead(out var prefetched)).IsTrue();
+        await Assert.That(GetPrefetchBuffer(consumer).TryRead(out PendingFetchData? prefetched)).IsTrue();
         await Assert.That(prefetched!.TopicPartition).IsEqualTo(retainedPartition);
         await Assert.That(GetPrefetchBuffer(consumer).TryRead(out _)).IsFalse();
 
@@ -2610,17 +2610,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task WritePrefetchedItemsAsync_StaleEpochAfterSeek_DropsWithoutAdvancingFetchPosition()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
 
         consumer.IncrementalAssign([new TopicPartitionOffset("test-topic", 0, 0)]);
-        var staleEpoch = GetFetchBufferEpoch(consumer);
-        var staleFetch = CreateFetch(partition: 0, baseOffset: 1_999_999, value: "stale-prefetch");
+        int staleEpoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData staleFetch = CreateFetch(partition: 0, baseOffset: 1_999_999, value: "stale-prefetch");
         consumer.SeekToBeginning(partition);
 
         await WritePrefetchedItemsAsync(consumer, [staleFetch], staleEpoch);
 
-        var fetchPositions = GetFetchPositions(consumer);
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetFetchPositions(consumer);
         await Assert.That(fetchPositions[partition]).IsEqualTo(TopicPartitionTimestamp.Earliest);
         await Assert.That(GetPrefetchBuffer(consumer).TryRead(out _)).IsFalse();
         await Assert.That(GetPrefetchedBytes(consumer)).IsEqualTo(0L);
@@ -2629,14 +2629,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task WritePrefetchedItemsAsync_SeekWhileWaitingToWrite_DropsStaleFetch()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
-        var prefetchBuffer = GetPrefetchBuffer(consumer);
+        MpscFetchBuffer prefetchBuffer = GetPrefetchBuffer(consumer);
         while (true)
         {
-            var filler = CreateFetch(partition: 0, baseOffset: 0, value: "filler");
+            PendingFetchData filler = CreateFetch(partition: 0, baseOffset: 0, value: "filler");
             if (prefetchBuffer.TryWrite(filler))
             {
                 continue;
@@ -2646,9 +2646,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
             break;
         }
 
-        var staleEpoch = GetFetchBufferEpoch(consumer);
-        var staleFetch = CreateFetch(partition: 0, baseOffset: 1_999_999, value: "stale-prefetch");
-        var writeTask = StartWritePrefetchedItemsAsync(consumer, [staleFetch], staleEpoch).AsTask();
+        int staleEpoch = GetFetchBufferEpoch(consumer);
+        PendingFetchData staleFetch = CreateFetch(partition: 0, baseOffset: 1_999_999, value: "stale-prefetch");
+        Task writeTask = StartWritePrefetchedItemsAsync(consumer, [staleFetch], staleEpoch).AsTask();
 
         await Assert.That(writeTask.IsCompleted).IsFalse();
 
@@ -2663,14 +2663,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task WritePrefetchedItemsAsync_CancellationDisposesUnpublishedSharedMemory()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
 
-        var prefetchBuffer = GetPrefetchBuffer(consumer);
+        MpscFetchBuffer prefetchBuffer = GetPrefetchBuffer(consumer);
         while (true)
         {
-            var filler = CreateFetch(partition: 0, baseOffset: 0, value: "filler");
+            PendingFetchData filler = CreateFetch(partition: 0, baseOffset: 0, value: "filler");
             if (prefetchBuffer.TryWrite(filler))
             {
                 continue;
@@ -2682,20 +2682,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         var memory = new TrackingPooledMemory();
         var shared = RefCountedMemoryOwner.Create(memory, initialRefCount: 2);
-        var first = CreateFetch(partition: 0, baseOffset: 10, value: "first");
-        var second = CreateFetch(partition: 0, baseOffset: 11, value: "second");
+        PendingFetchData first = CreateFetch(partition: 0, baseOffset: 10, value: "first");
+        PendingFetchData second = CreateFetch(partition: 0, baseOffset: 11, value: "second");
         first.SetMemoryOwner(shared);
         second.SetMemoryOwner(shared);
         using var cts = new CancellationTokenSource();
 
-        var writeTask = StartWritePrefetchedItemsAsync(
+        Task writeTask = StartWritePrefetchedItemsAsync(
             consumer,
             [first, second],
             GetFetchBufferEpoch(consumer),
             cts.Token).AsTask();
         await Assert.That(writeTask.IsCompleted).IsFalse();
 
-        var positionWhileBlocked = GetFetchPositions(consumer)[partition];
+        long positionWhileBlocked = GetFetchPositions(consumer)[partition];
         cts.Cancel();
         await Assert.That(async () => await writeTask).Throws<OperationCanceledException>();
 
@@ -2707,15 +2707,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_ResetsPartitionsConcurrently()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -2730,15 +2730,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
         var firstRequestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstRequest = new TaskCompletionSource<ListOffsetsResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var requestCount = 0;
-        var firstPartition = -1;
+        int requestCount = 0;
+        int firstPartition = -1;
         connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 Arg.Any<ListOffsetsRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
+                int partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
                 if (Interlocked.Increment(ref requestCount) != 1)
                 {
                     return ValueTask.FromResult(CreateListOffsetsResponse(partition, 100 + partition));
@@ -2751,7 +2751,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         var recreatedTopicId = Guid.NewGuid();
         metadataManager.Metadata.Update(CreateMetadataResponse(recreatedTopicId, partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
 
         await firstRequestStarted.Task;
         try
@@ -2772,15 +2772,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_FailedResetKeepsWatermarkGenerationInvalid()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -2809,15 +2809,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_ResetsBeforeRequestingRejoin()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -2828,7 +2828,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         ]);
         await InvokeHandleTopicIdentityChangesAsync(consumer);
 
-        var coordinator = GetCoordinator(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         SetCoordinatorState(coordinator, CoordinatorState.Stable);
         var resetStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseReset = new TaskCompletionSource<ListOffsetsResponse>(
@@ -2844,7 +2844,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
@@ -2865,9 +2865,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_PreexistingRevocation_DoesNotSuppressReset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(connectionPool);
-        await using var consumer = CreateGroupConsumer(
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.Earliest);
@@ -2888,9 +2888,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_ExplicitSeekMarker_DoesNotGetClaimed()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(connectionPool);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([
             new TopicPartitionOffset(partition.Topic, partition.Partition, 10)
@@ -2915,15 +2915,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
         long expectedTimestamp,
         long resolvedOffset)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 60)]);
 
@@ -2959,15 +2959,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task SeekToBeginning_SeekWhileResolving_KeepsLaterSeek()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 60)]);
 
@@ -2992,15 +2992,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_PendingRevocationDrainDuringReset_DoesNotSuppressReset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3026,7 +3026,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         QueueCoordinatorRevokedPartitionsForFetchClear(consumer, [partition]);
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
@@ -3045,15 +3045,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_DivergingEpochStagedDuringReset_DoesNotGetOverwritten()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3078,12 +3078,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
         {
-            var staged = StageDivergingEpochReset(
+            bool staged = StageDivergingEpochReset(
                 consumer,
                 partition,
                 endOffset: 5,
@@ -3105,15 +3105,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_CoordinatorAbaDuringReset_DoesNotOverwriteReinitializedPosition()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3133,7 +3133,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var requestedPartition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
+                int requestedPartition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
                 if (requestedPartition != partition.Partition)
                 {
                     return ValueTask.FromResult(CreateListOffsetsResponse(requestedPartition, 100));
@@ -3144,7 +3144,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
@@ -3174,15 +3174,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_UnrelatedAssignmentUpdateDuringReset_DoesNotSuppressReset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3207,7 +3207,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
@@ -3228,20 +3228,20 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_AssignmentMutationDuringReset_IsReobserved()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
             ListOffsetsRequest.HighestSupportedVersion);
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
             autoOffsetResetDuration: TimeSpan.FromMinutes(1));
-        var partitions = new[]
+        TopicPartition[] partitions = new[]
         {
             new TopicPartition("test-topic", 0),
             new TopicPartition("test-topic", 1)
@@ -3262,7 +3262,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
+                int partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
                 if (partition != 0)
                 {
                     return ValueTask.FromResult(CreateListOffsetsResponse(partition, 100 + partition));
@@ -3273,7 +3273,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         metadataManager.Metadata.Update(CreateMetadataResponse(Guid.NewGuid(), partitionCount: 2));
-        var recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
+        Task recovery = InvokeHandleTopicIdentityChangesAsync(consumer).AsTask();
         await resetStarted.Task;
 
         try
@@ -3294,10 +3294,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityChange_DropsVanishedPartition()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -3308,10 +3308,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
+                int partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
                 return ValueTask.FromResult(CreateListOffsetsResponse(partition, 100));
             });
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3337,10 +3337,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityRefresh_SeedsRejectedTopicIdBeforeReset()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion,
@@ -3350,7 +3350,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateListOffsetsResponse(0, 100)));
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.ByDuration,
@@ -3368,10 +3368,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task FetchV13_TopicIdentityErrors_UseRequestIdentityAndRefreshOnce()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(ApiKey.Fetch, 13, 13);
         metadataManager.SetApiVersion(
             ApiKey.ListOffsets,
@@ -3424,11 +3424,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
+                int partition = call.ArgAt<ListOffsetsRequest>(0).Topics[0].Partitions[0].PartitionIndex;
                 return ValueTask.FromResult(CreateListOffsetsResponse(partition, 100 + partition));
             });
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partitions = new List<TopicPartition>
         {
             new("test-topic", 0),
@@ -3440,7 +3440,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             new TopicPartitionOffset(partitions[1].Topic, partitions[1].Partition, 20)
         ]);
 
-        var pending = await InvokeFetchFromBrokerAsync(
+        List<PendingFetchData>? pending = await InvokeFetchFromBrokerAsync(
             consumer,
             brokerId: 0,
             partitions,
@@ -3458,9 +3458,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task TopicIdentityObservation_UnassignedTopic_IsPruned()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(connectionPool);
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         var partition = new TopicPartition("test-topic", 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(partition.Topic, partition.Partition, 0)]);
         await InvokeHandleTopicIdentityChangesAsync(consumer);
@@ -3487,9 +3487,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static KafkaConsumer<string, string> CreatePausedGroupConsumer()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var metadataManager = CreateMetadataManager(connectionPool);
-        var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        MetadataManager metadataManager = CreateMetadataManager(connectionPool);
+        KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         SetInitialized(consumer);
 
         var partition = new TopicPartition("test-topic", 0);
@@ -3564,7 +3564,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetMetadataApiVersion(MetadataManager metadataManager)
     {
-        var field = typeof(MetadataManager).GetField(
+        FieldInfo field = typeof(MetadataManager).GetField(
             "_metadataApiVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_metadataApiVersion field not found.");
@@ -3651,14 +3651,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetupChangingConsumerGroupHeartbeat(IKafkaConnection connection)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -3674,7 +3674,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         IKafkaConnection connection,
         ConsumerGroupHeartbeatAssignment assignment)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -3688,7 +3688,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         IKafkaConnection connection,
         ConsumerGroupHeartbeatAssignment assignment)
     {
-        var callCount = 0;
+        int callCount = 0;
         var rejoinStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
@@ -3696,7 +3696,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return count == 2
                     ? WaitForRejoinCancellationAsync(
                         rejoinStarted,
@@ -3731,14 +3731,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetupRevokingConsumerGroupHeartbeat(IKafkaConnection connection)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -3752,14 +3752,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetupAssignmentAbaConsumerGroupHeartbeat(IKafkaConnection connection)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                var count = Interlocked.Increment(ref callCount);
+                int count = Interlocked.Increment(ref callCount);
                 return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
                 {
                     ErrorCode = ErrorCode.None,
@@ -3823,7 +3823,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetupOffsetFetchFailureAfterInitialAssignment(IKafkaConnection connection)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -3846,7 +3846,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetupOffsetFetchFailureThenSuccess(IKafkaConnection connection)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -3871,14 +3871,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
         IKafkaConnection connection,
         ConcurrentQueue<int> requestedEpochs)
     {
-        var callCount = 0;
+        int callCount = 0;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.ArgAt<OffsetFetchRequest>(0);
+                OffsetFetchRequest request = call.ArgAt<OffsetFetchRequest>(0);
                 requestedEpochs.Enqueue(request.Groups![0].MemberEpoch);
                 return Interlocked.Increment(ref callCount) == 2
                     ? ValueTask.FromResult(new OffsetFetchResponse
@@ -3993,7 +3993,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Name = topic.Name,
                 Partitions = topic.Partitions.Select(partition =>
                 {
-                    var result = resolve(partition);
+                    (long Offset, ErrorCode Error) result = resolve(partition);
                     return new ListOffsetsResponsePartition
                     {
                         PartitionIndex = partition.PartitionIndex,
@@ -4065,7 +4065,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static SemaphoreSlim GetAssignmentLock(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_assignmentLock",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_assignmentLock field not found.");
@@ -4075,7 +4075,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_pendingFetches",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found.");
@@ -4085,7 +4085,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static MpscFetchBuffer GetPrefetchBuffer(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_prefetchBuffer",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchBuffer field not found.");
@@ -4095,7 +4095,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static long GetPrefetchedBytes(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_prefetchedBytes",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchedBytes field not found.");
@@ -4105,7 +4105,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchBufferEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchBufferEpoch field not found.");
@@ -4115,7 +4115,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static int GetBatchIterationVersion(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_batchIterationEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_batchIterationEpoch field not found.");
@@ -4125,7 +4125,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static int GetMinimumFetchBufferEpoch(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_minimumFetchBufferEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_minimumFetchBufferEpoch field not found.");
@@ -4136,7 +4136,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static ConcurrentDictionary<TopicPartition, int> GetMinimumFetchBufferEpochsByPartition(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_minimumFetchBufferEpochsByPartition",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_minimumFetchBufferEpochsByPartition field not found.");
@@ -4147,7 +4147,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static ConcurrentDictionary<TopicPartition, long> GetCoordinatorRevokedPartitionsPendingFetchClear(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinatorRevokedPartitionsPendingFetchClear",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinatorRevokedPartitionsPendingFetchClear field not found.");
@@ -4158,7 +4158,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static int GetCoordinatorRevokedPartitionsPendingFetchClearPending(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinatorRevokedPartitionsPendingFetchClearPending",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinatorRevokedPartitionsPendingFetchClearPending field not found.");
@@ -4169,7 +4169,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static int GetCoordinatorRevokedPartitionsPendingFetchClearMarkerPresent(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinatorRevokedPartitionsPendingFetchClearMarkerPresent",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinatorRevokedPartitionsPendingFetchClearMarkerPresent field not found.");
@@ -4181,7 +4181,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         int value)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinatorRevokedPartitionsPendingFetchClearMarkerPresent",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinatorRevokedPartitionsPendingFetchClearMarkerPresent field not found.");
@@ -4193,7 +4193,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         int value)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinatorRevokedPartitionsPendingFetchClearPending",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinatorRevokedPartitionsPendingFetchClearPending field not found.");
@@ -4205,7 +4205,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         Dictionary<int, List<TopicPartition>> partitionsByBroker)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "ExcludePartitionsPendingFetchClear",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ExcludePartitionsPendingFetchClear method not found.");
@@ -4218,7 +4218,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         TopicPartition partition,
         int fetchBufferEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "ShouldDropStaleFetchPartition",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ShouldDropStaleFetchPartition method not found.");
@@ -4229,7 +4229,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchPositions",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found.");
@@ -4240,7 +4240,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static Dictionary<string, Guid> GetObservedTopicIds(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_observedTopicIds",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_observedTopicIds field not found.");
@@ -4251,7 +4251,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static ConcurrentDictionary<TopicPartition, int> GetWatermarkAssignmentVersions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_watermarkAssignmentVersions",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_watermarkAssignmentVersions field not found.");
@@ -4264,12 +4264,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         List<TopicPartition> partitions,
         CancellationToken cancellationToken = default)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "ResolveSpecialOffsetsAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ResolveSpecialOffsetsAsync method not found.");
 
-        var result = method.Invoke(consumer, [partitions, 0, partitions.Count, cancellationToken]);
+        object? result = method.Invoke(consumer, [partitions, 0, partitions.Count, cancellationToken]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("ResolveSpecialOffsetsAsync returned unexpected type.");
@@ -4283,12 +4283,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         string? rejectedTopic = null,
         Guid rejectedTopicId = default)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "HandleTopicIdentityChangesAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("HandleTopicIdentityChangesAsync method not found.");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [CancellationToken.None, rejectedTopic, rejectedTopicId]);
         if (result is not ValueTask valueTask)
@@ -4305,11 +4305,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
         List<TopicPartition> partitions,
         int fetchBufferEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "FetchFromBrokerAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found.");
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [brokerId, partitions, fetchBufferEpoch, CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
@@ -4324,7 +4324,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         TopicPartition partition)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "GetLastConsumedLeaderEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("GetLastConsumedLeaderEpoch method not found.");
@@ -4337,7 +4337,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         TopicPartition partition,
         int leaderEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "SetLastConsumedLeaderEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("SetLastConsumedLeaderEpoch method not found.");
@@ -4349,7 +4349,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         TopicPartition[] partitions)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "QueueCoordinatorRevokedPartitionsForFetchClear",
             BindingFlags.NonPublic | BindingFlags.Instance,
             [typeof(IReadOnlyList<TopicPartition>)])
@@ -4362,7 +4362,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         KafkaConsumer<string, string> consumer,
         TopicPartition[] partitions)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "RemovePartitionState",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("RemovePartitionState method not found.");
@@ -4372,7 +4372,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void PublishAssignmentSnapshot(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PublishAssignmentSnapshot",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("PublishAssignmentSnapshot method not found.");
@@ -4385,7 +4385,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         TopicPartition partition,
         long position)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "SetPosition",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("SetPosition method not found.");
@@ -4400,7 +4400,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         int epoch,
         int fetchBufferEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "StageDivergingEpochReset",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("StageDivergingEpochReset method not found.");
@@ -4410,7 +4410,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void CompleteDivergingEpochResets(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "CompleteDivergingEpochResets",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("CompleteDivergingEpochResets method not found.");
@@ -4420,7 +4420,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static bool ClearFetchBufferForPendingCoordinatorRevocations(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "RecoverAndClearFetchBufferForPendingCoordinatorRevocations",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("RecoverAndClearFetchBufferForPendingCoordinatorRevocations method not found.");
@@ -4445,7 +4445,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         int fetchBufferEpoch,
         CancellationToken cancellationToken = default)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "WritePrefetchedItemsAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("WritePrefetchedItemsAsync method not found.");
@@ -4470,7 +4470,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_prefetchedBytes",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchedBytes field not found.");
@@ -4480,7 +4480,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetPrefetchStarted(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_prefetchTask",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_prefetchTask field not found.");
@@ -4490,7 +4490,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_initialized",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found.");
@@ -4500,7 +4500,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static ConsumerCoordinator GetCoordinator(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_coordinator",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_coordinator field not found.");
@@ -4510,7 +4510,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void SetCoordinatorState(ConsumerCoordinator coordinator, CoordinatorState state)
     {
-        var field = typeof(ConsumerCoordinator).GetField(
+        FieldInfo field = typeof(ConsumerCoordinator).GetField(
             "_state",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_state field not found.");
@@ -4525,7 +4525,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
     private static void InvalidateCoordinatorAssignmentSnapshot(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_lastCoordinatorAssignmentVersion",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_lastCoordinatorAssignmentVersion field not found.");
@@ -4537,7 +4537,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         ConsumerCoordinator coordinator,
         ConsumerGroupHeartbeatAssignment assignment)
     {
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo method = typeof(ConsumerCoordinator).GetMethod(
             "ProcessConsumerGroupAssignment",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ProcessConsumerGroupAssignment method not found.");
@@ -4552,7 +4552,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         object result,
         CancellationToken cancellationToken)
     {
-        var method = typeof(ConsumerCoordinator).GetMethod(
+        MethodInfo method = typeof(ConsumerCoordinator).GetMethod(
             "FireConsumerProtocolRebalanceListenersAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FireConsumerProtocolRebalanceListenersAsync method not found.");
@@ -4591,7 +4591,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static PendingFetchData CreateFetchWithRecords(int recordCount)
     {
         var records = new List<Record>(recordCount);
-        for (var i = 0; i < recordCount; i++)
+        for (int i = 0; i < recordCount; i++)
         {
             records.Add(new Record
             {

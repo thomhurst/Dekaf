@@ -26,7 +26,7 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_RoundTrip_PreservesData()
     {
         var codec = new Lz4CompressionCodec();
-        var originalData = "Hello, Kafka! This is a test message for LZ4 compression."u8.ToArray();
+        byte[] originalData = "Hello, Kafka! This is a test message for LZ4 compression."u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -41,7 +41,7 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_RoundTrip_EmptyData()
     {
         var codec = new Lz4CompressionCodec();
-        var originalData = Array.Empty<byte>();
+        byte[] originalData = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -56,7 +56,7 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_RoundTrip_LargeData()
     {
         var codec = new Lz4CompressionCodec();
-        var originalData = new byte[100_000];
+        byte[] originalData = new byte[100_000];
         Random.Shared.NextBytes(originalData);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -72,13 +72,13 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_Compress_ProducesFrameFormat()
     {
         var codec = new Lz4CompressionCodec();
-        var data = "Test data for LZ4 frame format verification"u8.ToArray();
+        byte[] data = "Test data for LZ4 frame format verification"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
 
         // LZ4 frame magic bytes: 0x04 0x22 0x4D 0x18
-        var magic = compressedBuffer.WrittenSpan[..4].ToArray();
+        byte[] magic = compressedBuffer.WrittenSpan[..4].ToArray();
         await Assert.That(magic[0]).IsEqualTo((byte)0x04);
         await Assert.That(magic[1]).IsEqualTo((byte)0x22);
         await Assert.That(magic[2]).IsEqualTo((byte)0x4D);
@@ -89,10 +89,10 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_Decompress_TruncatedFrame_Throws()
     {
         var codec = new Lz4CompressionCodec();
-        var originalData = Enumerable.Range(0, 200).Select(static i => (byte)i).ToArray();
+        byte[] originalData = Enumerable.Range(0, 200).Select(static i => (byte)i).ToArray();
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
-        var truncatedFrame = compressedBuffer.WrittenSpan[..^5].ToArray();
+        byte[] truncatedFrame = compressedBuffer.WrittenSpan[..^5].ToArray();
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         await Assert.That(() => codec.Decompress(new ReadOnlySequence<byte>(truncatedFrame), decompressedBuffer))
@@ -103,7 +103,7 @@ public class Lz4CompressionCodecTests
     public async Task Lz4CompressionCodec_Decompress_MalformedBlock_ThrowsInvalidDataException()
     {
         var codec = new Lz4CompressionCodec();
-        var malformedFrame = Convert.FromBase64String(
+        byte[] malformedFrame = Convert.FromBase64String(
             "BCJNGGBAghwAAAAAAAAAAAB5YmF0Y2gtY29kZWMtZnV6ei1zZWVkAAAAAA==");
 
         await Assert.That(() => codec.Decompress(
@@ -183,7 +183,7 @@ public class Lz4CompressionCodecTests
         var highCodec = new Lz4CompressionCodec(LZ4Level.L12_MAX);
 
         // Create compressible data (repeated patterns compress well)
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var fastBuffer = new ArrayBufferWriter<byte>();
         fastCodec.Compress(new ReadOnlySequence<byte>(originalData), fastBuffer);
@@ -214,13 +214,13 @@ public class Lz4CompressionCodecTests
         var codec = new Lz4CompressionCodec();
 
         // Create a multi-segment sequence
-        var segment1 = new byte[] { 1, 2, 3, 4, 5 };
-        var segment2 = new byte[] { 6, 7, 8, 9, 10 };
-        var segment3 = new byte[] { 11, 12, 13, 14, 15 };
+        byte[] segment1 = new byte[] { 1, 2, 3, 4, 5 };
+        byte[] segment2 = new byte[] { 6, 7, 8, 9, 10 };
+        byte[] segment3 = new byte[] { 11, 12, 13, 14, 15 };
 
         var firstSegment = new TestMemorySegment(segment1);
-        var secondSegment = firstSegment.Append(segment2);
-        var thirdSegment = secondSegment.Append(segment3);
+        TestMemorySegment secondSegment = firstSegment.Append(segment2);
+        TestMemorySegment thirdSegment = secondSegment.Append(segment3);
 
         var sequence = new ReadOnlySequence<byte>(firstSegment, 0, thirdSegment, segment3.Length);
 
@@ -230,7 +230,7 @@ public class Lz4CompressionCodecTests
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        var expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
+        byte[] expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 
@@ -246,7 +246,7 @@ public class Lz4CompressionCodecTests
 
         await Assert.That(registry.IsSupported(CompressionType.Lz4)).IsTrue();
 
-        var codec = registry.GetCodec(CompressionType.Lz4);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
         await Assert.That(codec).IsTypeOf<Lz4CompressionCodec>();
     }
 
@@ -254,7 +254,7 @@ public class Lz4CompressionCodecTests
     public async Task AddLz4Extension_ReturnsSameRegistry_ForFluentChaining()
     {
         var registry = new CompressionCodecRegistry();
-        var result = registry.AddLz4();
+        CompressionCodecRegistry result = registry.AddLz4();
 
         await Assert.That(result).IsSameReferenceAs(registry);
     }
@@ -268,8 +268,8 @@ public class Lz4CompressionCodecTests
         await Assert.That(registry.IsSupported(CompressionType.Lz4)).IsTrue();
 
         // Verify it works by compressing and decompressing
-        var codec = registry.GetCodec(CompressionType.Lz4);
-        var data = "test"u8.ToArray();
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Lz4);
+        byte[] data = "test"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);

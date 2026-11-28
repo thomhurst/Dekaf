@@ -17,10 +17,10 @@ public sealed class QueryWatermarkOffsetsRetryTests
     [Test]
     public async Task QueryWatermarkOffsetsAsync_NotLeaderOrFollower_RefreshesMetadataAndRetries()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
-        var listOffsetCalls = 0;
-        var earliestOffsetCalls = 0;
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        int listOffsetCalls = 0;
+        int earliestOffsetCalls = 0;
 
         pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection>(connection));
@@ -43,7 +43,7 @@ public sealed class QueryWatermarkOffsetsRetryTests
             {
                 listOffsetCalls++;
                 var request = (ListOffsetsRequest)_[0]!;
-                var timestamp = request.Topics[0].Partitions[0].Timestamp;
+                long timestamp = request.Topics[0].Partitions[0].Timestamp;
 
                 if (timestamp == -2)
                 {
@@ -76,7 +76,7 @@ public sealed class QueryWatermarkOffsetsRetryTests
             metadataManager);
         SetInitialized(consumer);
 
-        var watermarks = await consumer.QueryWatermarkOffsetsAsync(TopicPartition);
+        WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(TopicPartition);
 
         await Assert.That(watermarks.Low).IsEqualTo(10);
         await Assert.That(watermarks.High).IsEqualTo(42);
@@ -89,7 +89,7 @@ public sealed class QueryWatermarkOffsetsRetryTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found");
 
@@ -98,7 +98,7 @@ public sealed class QueryWatermarkOffsetsRetryTests
 
     private static void SetMetadataApiVersion(MetadataManager metadataManager)
     {
-        var field = typeof(MetadataManager)
+        FieldInfo field = typeof(MetadataManager)
             .GetField("_metadataApiVersion", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_metadataApiVersion field not found");
 

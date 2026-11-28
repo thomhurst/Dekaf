@@ -11,7 +11,7 @@ public sealed class ConsumerWarmupTests
     [Arguments(false, true)]
     public async Task IncompleteFailedOrCancelledReplay_DoesNotStartMeasurement(bool fail, bool cancel)
     {
-        var directory = Path.Join(Path.GetTempPath(), "dekaf-consumer-warmup-" + Guid.NewGuid().ToString("N"));
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-consumer-warmup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -25,7 +25,7 @@ public sealed class ConsumerWarmupTests
                 ProducerWarmupSeconds = 20,
                 ProgressWatchdog = watchdog
             };
-            var cycles = 0;
+            int cycles = 0;
             using var cancellation = new CancellationTokenSource();
 
             async Task RunAsync()

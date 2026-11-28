@@ -17,34 +17,34 @@ public sealed class RecordBatchWireFormatSnapshotTests
     [Test]
     public async Task Record_batches_match_golden_wire_format()
     {
-        var registry = new CompressionCodecRegistry()
+        CompressionCodecRegistry registry = new CompressionCodecRegistry()
             .AddBrotli()
             .AddLz4()
             .AddSnappy()
             .AddZstd();
         var snapshots = new List<RecordBatchWireSnapshot>();
 
-        foreach (var compression in Enum.GetValues<CompressionType>())
+        foreach (CompressionType compression in Enum.GetValues<CompressionType>())
         {
-            foreach (var includeHeaders in new[] { false, true })
+            foreach (bool includeHeaders in new[] { false, true })
             {
-                using var batch = CreateRecordBatch(RecordBatchAttributes.None, includeHeaders);
+                using RecordBatch batch = CreateRecordBatch(RecordBatchAttributes.None, includeHeaders);
                 snapshots.Add(EncodeRecordBatch($"{compression}-headers-{includeHeaders}", batch, compression, registry));
             }
         }
 
-        using (var transactional = CreateRecordBatch(RecordBatchAttributes.IsTransactional, includeHeaders: true))
+        using (RecordBatch transactional = CreateRecordBatch(RecordBatchAttributes.IsTransactional, includeHeaders: true))
         {
             snapshots.Add(EncodeRecordBatch("transactional", transactional, CompressionType.None, registry));
         }
 
-        using (var transactionalLz4 = CreateRecordBatch(RecordBatchAttributes.IsTransactional, includeHeaders: true))
+        using (RecordBatch transactionalLz4 = CreateRecordBatch(RecordBatchAttributes.IsTransactional, includeHeaders: true))
         {
             snapshots.Add(EncodeRecordBatch("transactional-lz4", transactionalLz4, CompressionType.Lz4, registry));
         }
 
         // Kafka control batches contain one uncompressed control record.
-        using (var control = CreateControlBatch())
+        using (RecordBatch control = CreateControlBatch())
         {
             snapshots.Add(EncodeRecordBatch("control-commit-marker", control, CompressionType.None, registry));
         }
@@ -56,7 +56,7 @@ public sealed class RecordBatchWireFormatSnapshotTests
 
     private static RecordBatch CreateRecordBatch(RecordBatchAttributes attributes, bool includeHeaders)
     {
-        var headers = includeHeaders
+        Header[]? headers = includeHeaders
             ? new[]
             {
                 new Header("trace-id", "abc123"u8.ToArray()),
@@ -131,10 +131,10 @@ public sealed class RecordBatchWireFormatSnapshotTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         batch.Write(buffer, compression, registry);
-        var bytes = buffer.WrittenSpan.ToArray();
+        byte[] bytes = buffer.WrittenSpan.ToArray();
 
         // The writer must produce a valid CRC before any normalization.
-        var crc = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(CrcOffset));
+        uint crc = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(CrcOffset));
         if (crc != Crc32C.Compute(bytes.AsSpan(CrcCoveredOffset)))
         {
             throw new InvalidOperationException($"Scenario {scenario} wrote an invalid batch CRC.");
@@ -153,7 +153,7 @@ public sealed class RecordBatchWireFormatSnapshotTests
     // batch CRC that covers it, so one snapshot holds on every platform.
     private static void NormalizeGzipOperatingSystem(byte[] bytes)
     {
-        var gzip = bytes.AsSpan(RecordsOffset);
+        Span<byte> gzip = bytes.AsSpan(RecordsOffset);
         if (gzip.Length < GzipHeaderLength || gzip[0] != 0x1F || gzip[1] != 0x8B)
         {
             throw new InvalidOperationException("Gzip batch records do not start with a gzip header.");

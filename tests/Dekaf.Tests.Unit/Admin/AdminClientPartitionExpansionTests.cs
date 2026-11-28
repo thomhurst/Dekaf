@@ -14,13 +14,13 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(true)]
     public async Task AmbiguousPartialSuccess_RetriesOnlyUnconfirmedTopics(bool typed)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
+        int calls = 0;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<CreatePartitionsRequest>();
+                CreatePartitionsRequest request = call.Arg<CreatePartitionsRequest>();
                 if (++calls == 1)
                 {
                     throw new KafkaException(ErrorCode.RequestTimedOut, "ambiguous timeout");
@@ -69,13 +69,13 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(true, true)]
     public async Task PartialSuccess_RetriesOnlyUnconfirmedTopics(bool successFirst, bool typed)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
+        int calls = 0;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<CreatePartitionsRequest>();
+                CreatePartitionsRequest request = call.Arg<CreatePartitionsRequest>();
                 if (++calls == 1)
                 {
                     var success = new CreatePartitionsResponseResult { Name = "applied", ErrorCode = ErrorCode.None };
@@ -112,8 +112,8 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(true)]
     public async Task CreatePartitions_PropagatesOptionsAndOrderedAssignments(bool explicitAssignments)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
         CreatePartitionsRequest? captured = null;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -186,9 +186,9 @@ public sealed class AdminClientPartitionExpansionTests
     [Test]
     public async Task ValidateOnly_AmbiguousRetry_DoesNotSuppressInvalidPartitions()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
+        int calls = 0;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -202,7 +202,7 @@ public sealed class AdminClientPartitionExpansionTests
                     Results = [new() { Name = "retry-topic", ErrorCode = ErrorCode.InvalidPartitions }]
                 });
             });
-        var error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(
+        KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["retry-topic"] = new() { TotalCount = 3 } },
             new CreatePartitionsOptions { ValidateOnly = true }));
         await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidPartitions);
@@ -219,8 +219,8 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(6)]
     public async Task InvalidShape_IsRejectedBeforeSending(int shape)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
         IReadOnlyList<IReadOnlyList<int>> assignments = shape switch
         {
             0 => [],
@@ -231,7 +231,7 @@ public sealed class AdminClientPartitionExpansionTests
             5 => [null!],
             _ => [[1], [1], [1], [1], [1]]
         };
-        var error = await Assert.ThrowsAsync<ArgumentException>(async () => await admin.CreatePartitionsAsync(
+        ArgumentException? error = await Assert.ThrowsAsync<ArgumentException>(async () => await admin.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["retry-topic"] = new() { TotalCount = 5, ReplicaAssignments = assignments } }));
         await Assert.That(error!.ParamName).IsEqualTo("newPartitions");
         await connection.DidNotReceive().SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
@@ -242,14 +242,14 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(false)]
     public async Task ExplicitAssignments_AmbiguousRetry_RequiresMatchingReplicas(bool matches)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
-        var calls = 0;
-        var replicas = new[] { matches ? 1 : 2 };
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
+        int calls = 0;
+        int[] replicas = new[] { matches ? 1 : 2 };
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<CreatePartitionsRequest>();
+                CreatePartitionsRequest request = call.Arg<CreatePartitionsRequest>();
                 if (request.Topics[0].Assignments![0].BrokerIds[0] != (matches ? 1 : 2))
                 {
                     throw new InvalidOperationException("Retry lost original replica assignment");
@@ -276,7 +276,7 @@ public sealed class AdminClientPartitionExpansionTests
         }
         else
         {
-            var error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(expansion));
+            KafkaException? error = await Assert.ThrowsAsync<KafkaException>(async () => await admin.CreatePartitionsAsync(expansion));
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.InvalidPartitions);
         }
 
@@ -286,13 +286,13 @@ public sealed class AdminClientPartitionExpansionTests
     [Test]
     public async Task ValidateOnly_RetriableResponse_PreservesOptions()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
+        int calls = 0;
         connection.SendAsync<CreatePartitionsRequest, CreatePartitionsResponse>(Arg.Any<CreatePartitionsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<CreatePartitionsRequest>();
+                CreatePartitionsRequest request = call.Arg<CreatePartitionsRequest>();
                 if (!request.ValidateOnly || request.TimeoutMs != 2000)
                 {
                     throw new InvalidOperationException("Retry changed validation options");
@@ -311,8 +311,8 @@ public sealed class AdminClientPartitionExpansionTests
     [Test]
     public async Task CancelledOperation_DoesNotSend()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await admin.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["retry-topic"] = new() { TotalCount = 5 } },
             cancellationToken: new CancellationToken(true)));
@@ -325,8 +325,8 @@ public sealed class AdminClientPartitionExpansionTests
     [Arguments(5, -1)]
     public async Task InvalidCountOrTimeout_IsRejectedBeforeSending(int count, int timeoutMs)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
-        await using var client = admin;
+        (AdminClient admin, Dekaf.Networking.IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(ApiKey.CreatePartitions);
+        await using AdminClient client = admin;
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await admin.CreatePartitionsAsync(
             new Dictionary<string, NewPartitions> { ["retry-topic"] = new() { TotalCount = count } },
             new CreatePartitionsOptions { TimeoutMs = timeoutMs }));
@@ -336,7 +336,7 @@ public sealed class AdminClientPartitionExpansionTests
     [Test]
     public async Task UnsupportedCustomClient_ThrowsClearly()
     {
-        var custom = Substitute.For<IAdminClient>();
+        IAdminClient custom = Substitute.For<IAdminClient>();
         await Assert.ThrowsAsync<NotSupportedException>(async () => await custom.CreatePartitionsAsync(new Dictionary<string, NewPartitions>()));
     }
 }

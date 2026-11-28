@@ -18,11 +18,11 @@ public sealed class CoordinatedRetryTests
         // batch2 gets OutOfOrderSequenceNumber, waits for batch1 to complete, then retries.
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        var entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
 
         // batch2 got OutOfOrderSequenceNumber — start waiting for predecessor
-        var retryReady = false;
+        bool retryReady = false;
         var waitTask = Task.Run(async () =>
         {
             await tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
@@ -51,10 +51,10 @@ public sealed class CoordinatedRetryTests
         // WaitForPredecessorAsync completes immediately — batch retries without delay.
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
 
         // entry1 is the head — no predecessor
-        var waitTask = tracker.WaitForPredecessorAsync(entry1, CancellationToken.None);
+        ValueTask waitTask = tracker.WaitForPredecessorAsync(entry1, CancellationToken.None);
         await Assert.That(waitTask.IsCompleted).IsTrue();
 
         tracker.Complete(entry1);
@@ -67,8 +67,8 @@ public sealed class CoordinatedRetryTests
         // Uses deterministic synchronization instead of wall-clock timing to avoid flakiness on slow CI.
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        var entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
 
         var waitingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -99,18 +99,18 @@ public sealed class CoordinatedRetryTests
         // retries anyway (the broker may accept it now that predecessor is out of the way).
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        var entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
 
         // batch2 starts waiting for predecessor
-        var waitTask = tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
+        ValueTask waitTask = tracker.WaitForPredecessorAsync(entry2, CancellationToken.None);
 
         // Predecessor fails
         var fatalException = new InvalidOperationException("Network error");
         tracker.FailAll(Tp0, fatalException);
 
         // Successor should get the exception from predecessor's TCS
-        var caughtException = await Assert.ThrowsAsync<InvalidOperationException>(async () => await waitTask);
+        InvalidOperationException? caughtException = await Assert.ThrowsAsync<InvalidOperationException>(async () => await waitTask);
 
         await Assert.That(caughtException!.Message).IsEqualTo("Network error");
 
@@ -127,13 +127,13 @@ public sealed class CoordinatedRetryTests
         // both (transitively) wait for batch1.
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        var entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
-        var entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry3 = tracker.Register(Tp0, baseSequence: 15, recordCount: 8);
 
         // batch2 waits for batch1, batch3 waits for batch2
-        var wait2Done = false;
-        var wait3Done = false;
+        bool wait2Done = false;
+        bool wait3Done = false;
 
         var waitTask2 = Task.Run(async () =>
         {
@@ -179,8 +179,8 @@ public sealed class CoordinatedRetryTests
         // before calling WaitForPredecessorAsync.
         var tracker = new PartitionInflightTracker();
 
-        var entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
-        var entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
+        InflightEntry entry1 = tracker.Register(Tp0, baseSequence: 0, recordCount: 10);
+        InflightEntry entry2 = tracker.Register(Tp0, baseSequence: 10, recordCount: 5);
 
         // Simulate: entry2 gets LeaderNotAvailable.
         // Real code would NOT call WaitForPredecessorAsync — it uses backoff instead.

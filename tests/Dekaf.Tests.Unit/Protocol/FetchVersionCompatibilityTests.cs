@@ -20,11 +20,11 @@ public sealed class FetchVersionCompatibilityTests
     [Test]
     public async Task ConsumerDefaults_KeepV17AndV18RequestBytesEqualToV16()
     {
-        var request = CreateConsumerRequest();
+        FetchRequest request = CreateConsumerRequest();
 
-        var version16 = Serialize(request, version: 16);
-        var version17 = Serialize(request, version: 17);
-        var version18 = Serialize(request, version: 18);
+        byte[] version16 = Serialize(request, version: 16);
+        byte[] version17 = Serialize(request, version: 17);
+        byte[] version18 = Serialize(request, version: 18);
 
         await Assert.That(version16.Length).IsEqualTo(76);
         await Assert.That(version17.AsSpan().SequenceEqual(version16)).IsTrue();
@@ -46,8 +46,8 @@ public sealed class FetchVersionCompatibilityTests
             HighWatermark = 100
         };
 
-        var actual = SerializePartition(partition, version: 18);
-        var expected = Convert.FromHexString(
+        byte[] actual = SerializePartition(partition, version: 18);
+        byte[] expected = Convert.FromHexString(
             "0000000200000003000000000000002A00000003000000000000000500000400" +
             "02001000112233445566778899AABBCCDDEEFF01080000000000000064");
 
@@ -69,8 +69,8 @@ public sealed class FetchVersionCompatibilityTests
             HighWatermark = 100
         };
 
-        var actual = SerializePartition(partition, version: 17);
-        var expected = Convert.FromHexString(
+        byte[] actual = SerializePartition(partition, version: 17);
+        byte[] expected = Convert.FromHexString(
             "0000000200000003000000000000002A00000003000000000000000500000400" +
             "01001000112233445566778899AABBCCDDEEFF");
 
@@ -90,8 +90,8 @@ public sealed class FetchVersionCompatibilityTests
             Topics = []
         };
 
-        var actual = Serialize(request, version: 15);
-        var expected = Convert.FromHexString(
+        byte[] actual = Serialize(request, version: 15);
+        byte[] expected = Convert.FromHexString(
             "000001F400000001000004000000000000FFFFFFFF010101" +
             "02000808636C7573746572010D00000002000000000000000300");
 

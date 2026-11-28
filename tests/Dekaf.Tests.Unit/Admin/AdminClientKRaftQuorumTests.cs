@@ -66,19 +66,19 @@ public sealed class AdminClientKRaftQuorumTests
             ]
         });
 
-        var result = await context.Client.DescribeMetadataQuorumAsync();
+        MetadataQuorumDescription result = await context.Client.DescribeMetadataQuorumAsync();
 
-        var request = context.SingleRequest<DescribeQuorumRequest>();
-        var requestTopic = request.Topics.Single();
+        DescribeQuorumRequest request = context.SingleRequest<DescribeQuorumRequest>();
+        DescribeQuorumRequestTopic requestTopic = request.Topics.Single();
         await Assert.That(context.SingleVersion<DescribeQuorumRequest>()).IsEqualTo((short)2);
         await Assert.That(requestTopic.TopicName).IsEqualTo("__cluster_metadata");
         await Assert.That(requestTopic.Partitions.Single().PartitionIndex).IsEqualTo(0);
         await Assert.That(result.LeaderId).IsEqualTo(1);
         await Assert.That(result.LeaderEpoch).IsEqualTo(7);
         await Assert.That(result.HighWatermark).IsEqualTo(42);
-        var voter = result.CurrentVoters.Single();
+        QuorumReplicaState voter = result.CurrentVoters.Single();
         await Assert.That(voter.ReplicaDirectoryId).IsEqualTo(directoryId);
-        var listener = result.Nodes.Single().Listeners.Single();
+        RaftVoterEndpoint listener = result.Nodes.Single().Listeners.Single();
         await Assert.That(listener.Port).IsEqualTo(9093);
     }
 
@@ -110,7 +110,7 @@ public sealed class AdminClientKRaftQuorumTests
                 AckWhenCommitted = false
             });
 
-        var request = context.SingleRequest<AddRaftVoterRequest>();
+        AddRaftVoterRequest request = context.SingleRequest<AddRaftVoterRequest>();
         await Assert.That(context.SingleVersion<AddRaftVoterRequest>()).IsEqualTo((short)1);
         await Assert.That(request.ClusterId).IsEqualTo("cluster-a");
         await Assert.That(request.TimeoutMs).IsEqualTo(1234);
@@ -157,7 +157,7 @@ public sealed class AdminClientKRaftQuorumTests
             voterDirectoryId: directoryId,
             options: new RemoveRaftVoterOptions { ClusterId = "cluster-a" });
 
-        var request = context.SingleRequest<RemoveRaftVoterRequest>();
+        RemoveRaftVoterRequest request = context.SingleRequest<RemoveRaftVoterRequest>();
         await Assert.That(context.SingleVersion<RemoveRaftVoterRequest>()).IsEqualTo((short)0);
         await Assert.That(request.ClusterId).IsEqualTo("cluster-a");
         await Assert.That(request.VoterId).IsEqualTo(2);
@@ -175,7 +175,7 @@ public sealed class AdminClientKRaftQuorumTests
 
         await context.Client.UnregisterBrokerAsync(brokerId: 3);
 
-        var request = context.SingleRequest<UnregisterBrokerRequest>();
+        UnregisterBrokerRequest request = context.SingleRequest<UnregisterBrokerRequest>();
         await Assert.That(context.SingleVersion<UnregisterBrokerRequest>()).IsEqualTo((short)0);
         await Assert.That(request.BrokerId).IsEqualTo(3);
     }

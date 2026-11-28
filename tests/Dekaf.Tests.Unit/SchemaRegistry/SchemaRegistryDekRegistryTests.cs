@@ -10,7 +10,7 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task RegisterKekAsync_SendsCreateRequestAndMapsResponse()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """
                 {
                   "name": "payments-kek",
@@ -23,9 +23,9 @@ public sealed class SchemaRegistryDekRegistryTests
                   "ts": { "timestamp": 1631206325000 }
                 }
                 """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var kek = await client.RegisterKekAsync(
+        Kek kek = await client.RegisterKekAsync(
             new RegisterKekRequest
             {
                 Name = "payments-kek",
@@ -46,12 +46,12 @@ public sealed class SchemaRegistryDekRegistryTests
         await Assert.That(kek.Shared).IsTrue();
         await Assert.That(kek.Timestamp).IsEqualTo(1631206325000);
 
-        var request = handler.Requests[0];
+        CapturedRequest request = handler.Requests[0];
         await Assert.That(request.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(request.Uri.PathAndQuery).IsEqualTo("/dek-registry/v1/keks?testSharing=true");
 
         using var document = JsonDocument.Parse(request.Body!);
-        var root = document.RootElement;
+        JsonElement root = document.RootElement;
         await Assert.That(root.GetProperty("name").GetString()).IsEqualTo("payments-kek");
         await Assert.That(root.GetProperty("kmsType").GetString()).IsEqualTo("aws-kms");
         await Assert.That(root.GetProperty("kmsProps").GetProperty("region").GetString()).IsEqualTo("us-west-2");
@@ -61,11 +61,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetKekNamesAsync_UsesListQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """["payments-kek","orders-kek"]""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var names = await client.GetKekNamesAsync(deleted: true, offset: 5, limit: 10);
+        IReadOnlyList<string> names = await client.GetKekNamesAsync(deleted: true, offset: 5, limit: 10);
 
         await Assert.That(names).IsEquivalentTo(["payments-kek", "orders-kek"]);
         await Assert.That(handler.Requests[0].Method).IsEqualTo(HttpMethod.Get);
@@ -76,7 +76,7 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetKekAsync_UsesDeletedQueryAndMapsResponse()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """
                 {
                   "name": "payments-kek",
@@ -86,9 +86,9 @@ public sealed class SchemaRegistryDekRegistryTests
                   "ts": 42
                 }
                 """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var kek = await client.GetKekAsync("payments-kek", deleted: true);
+        Kek kek = await client.GetKekAsync("payments-kek", deleted: true);
 
         await Assert.That(kek.KmsType).IsEqualTo("azure-kv");
         await Assert.That(kek.Deleted).IsTrue();
@@ -100,9 +100,9 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task DeleteKekAsync_UsesPermanentQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.NoContent, "");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         await client.DeleteKekAsync("payments-kek", permanent: true);
 
@@ -114,7 +114,7 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task RegisterDekAsync_SendsCreateRequestAndMapsResponse()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """
                 {
                   "kekName": "payments-kek",
@@ -127,9 +127,9 @@ public sealed class SchemaRegistryDekRegistryTests
                   "ts": 123
                 }
                 """);
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var dek = await client.RegisterDekAsync(
+        Dek dek = await client.RegisterDekAsync(
             "payments-kek",
             new RegisterDekRequest
             {
@@ -147,12 +147,12 @@ public sealed class SchemaRegistryDekRegistryTests
         await Assert.That(dek.KeyMaterial).IsEqualTo("plain");
         await Assert.That(dek.Timestamp).IsEqualTo(123);
 
-        var request = handler.Requests[0];
+        CapturedRequest request = handler.Requests[0];
         await Assert.That(request.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(request.Uri.PathAndQuery).IsEqualTo("/dek-registry/v1/keks/payments-kek/deks");
 
         using var document = JsonDocument.Parse(request.Body!);
-        var root = document.RootElement;
+        JsonElement root = document.RootElement;
         await Assert.That(root.GetProperty("subject").GetString()).IsEqualTo("orders-value");
         await Assert.That(root.GetProperty("version").GetInt32()).IsEqualTo(3);
         await Assert.That(root.GetProperty("algorithm").GetString()).IsEqualTo("AES256_SIV");
@@ -162,11 +162,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetDekSubjectsAsync_UsesListQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, """["orders-value","customers-value"]""");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var subjects = await client.GetDekSubjectsAsync("payments-kek", deleted: true, offset: 2, limit: 20);
+        IReadOnlyList<string> subjects = await client.GetDekSubjectsAsync("payments-kek", deleted: true, offset: 2, limit: 20);
 
         await Assert.That(subjects).IsEquivalentTo(["orders-value", "customers-value"]);
         await Assert.That(handler.Requests[0].Uri.PathAndQuery)
@@ -176,11 +176,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetDekAsync_UsesAlgorithmAndDeletedQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, DekJson("payments-kek", "customer/orders-value", 4, "AES256_GCM"));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var dek = await client.GetDekAsync(
+        Dek dek = await client.GetDekAsync(
             "payments-kek",
             "customer/orders-value",
             DekAlgorithm.Aes256Gcm,
@@ -194,11 +194,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetDekAsync_ByVersion_UsesVersionPath()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, DekJson("payments-kek", "orders-value", 5, "AES128_GCM"));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var dek = await client.GetDekAsync("payments-kek", "orders-value", version: 5, deleted: true);
+        Dek dek = await client.GetDekAsync("payments-kek", "orders-value", version: 5, deleted: true);
 
         await Assert.That(dek.Version).IsEqualTo(5);
         await Assert.That(dek.Algorithm).IsEqualTo(DekAlgorithm.Aes128Gcm);
@@ -211,11 +211,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Arguments(-1)]
     public async Task GetDekAsync_ByVersionAndAlgorithm_UsesAlgorithmQuery(int version)
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, DekJson("payments-kek", "orders-value", 5, "AES256_SIV"));
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var dek = await client.GetDekAsync(
+        Dek dek = await client.GetDekAsync(
             "payments-kek",
             "orders-value",
             version: version,
@@ -231,11 +231,11 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task GetDekVersionsAsync_UsesVersionListQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.OK, "[1,2,3]");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
-        var versions = await client.GetDekVersionsAsync(
+        IReadOnlyList<int> versions = await client.GetDekVersionsAsync(
             "payments-kek",
             "orders-value",
             DekAlgorithm.Aes256Gcm,
@@ -251,9 +251,9 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task DeleteDekAsync_UsesSubjectPathWithAlgorithmAndPermanentQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.NoContent, "");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         await client.DeleteDekAsync(
             "payments-kek",
@@ -269,9 +269,9 @@ public sealed class SchemaRegistryDekRegistryTests
     [Test]
     public async Task DeleteDekVersionAsync_UsesAlgorithmAndPermanentQuery()
     {
-        using var handler = new CapturingSchemaRegistryHandler()
+        using CapturingSchemaRegistryHandler handler = new CapturingSchemaRegistryHandler()
             .Enqueue(HttpStatusCode.NoContent, "");
-        using var client = CreateClient(handler);
+        using SchemaRegistryClient client = CreateClient(handler);
 
         await client.DeleteDekVersionAsync(
             "payments-kek",
@@ -324,13 +324,13 @@ public sealed class SchemaRegistryDekRegistryTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var body = request.Content is null
+            string? body = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             Requests.Add(new CapturedRequest(request.Method, request.RequestUri!, body));
 
-            var (statusCode, content) = _responses.Count > 0
+            (HttpStatusCode statusCode, string content) = _responses.Count > 0
                 ? _responses.Dequeue()
                 : (HttpStatusCode.OK, "{}");
 

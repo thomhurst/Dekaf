@@ -22,17 +22,17 @@ public sealed class OutboxFairDrainTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            var first = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call first = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             await Assert.That(first.Bucket).IsEqualTo(0);
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(10));
             time.Advance(TimeSpan.FromSeconds(10));
             await store.Renewed.Task.WaitAsync(Timeout);
             first.Completion.SetResult(new OutboxPublishResult(1, null));
-            var second = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call second = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             await Assert.That(second.Bucket).IsEqualTo(1);
             second.Completion.SetResult(new OutboxPublishResult(1, null));
             await store.Rebalanced.Task.WaitAsync(Timeout);
-            var afterRebalance = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call afterRebalance = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             await Assert.That(afterRebalance.Bucket).IsEqualTo(1);
             await Assert.That(store.Acquisitions).IsEqualTo(2);
         }
@@ -54,22 +54,22 @@ public sealed class OutboxFairDrainTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            for (var index = 0; index < 4; index++)
+            for (int index = 0; index < 4; index++)
             {
-                var call = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+                Call call = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
                 await Assert.That(call.Bucket).IsEqualTo(0);
                 await Assert.That(store.Probes).IsEqualTo(1);
                 call.Completion.SetResult(new OutboxPublishResult(1, null));
             }
 
-            var pending = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call pending = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             store.OnlyFirstInitially = false;
             time.Advance(TimeSpan.FromSeconds(1));
             pending.Completion.SetResult(new OutboxPublishResult(1, null));
-            var first = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call first = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             await Assert.That(store.Probes).IsEqualTo(2);
             first.Completion.SetResult(new OutboxPublishResult(1, null));
-            var second = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            Call second = await publisher.Calls.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
             await Assert.That(second.Bucket).IsEqualTo(1);
         }
         finally

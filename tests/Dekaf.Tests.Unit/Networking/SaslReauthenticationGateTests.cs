@@ -10,8 +10,8 @@ public class SaslReauthenticationGateTests
         var gate = new SaslReauthenticationGate();
         await gate.EnterAsync(cancellationToken);
         await gate.EnterAsync(cancellationToken);
-        var paused = gate.PauseAsync(cancellationToken);
-        var waiting = gate.EnterAsync(cancellationToken).AsTask();
+        Task paused = gate.PauseAsync(cancellationToken);
+        Task waiting = gate.EnterAsync(cancellationToken).AsTask();
         await Assert.That(paused.IsCompleted).IsFalse();
         await Assert.That(waiting.IsCompleted).IsFalse();
         gate.Exit();
@@ -30,7 +30,7 @@ public class SaslReauthenticationGateTests
         var gate = new SaslReauthenticationGate();
         await gate.PauseAsync(cancellationToken);
         using var cancelled = new CancellationTokenSource();
-        var waiting = gate.EnterAsync(cancelled.Token).AsTask();
+        Task waiting = gate.EnterAsync(cancelled.Token).AsTask();
         cancelled.Cancel();
         await Assert.That(async () => await waiting).Throws<OperationCanceledException>();
         gate.Resume();
@@ -46,11 +46,11 @@ public class SaslReauthenticationGateTests
         var gate = new SaslReauthenticationGate();
         await gate.EnterAsync(cancellationToken);
         using var cancelled = new CancellationTokenSource();
-        var pause = gate.PauseAsync(cancelled.Token);
+        Task pause = gate.PauseAsync(cancelled.Token);
         cancelled.Cancel();
         await Assert.That(async () => await pause).Throws<OperationCanceledException>();
         gate.Resume();
-        var nextPause = gate.PauseAsync(cancellationToken);
+        Task nextPause = gate.PauseAsync(cancellationToken);
         await Assert.That(nextPause.IsCompleted).IsFalse();
         gate.Exit();
         await nextPause.WaitAsync(cancellationToken);
@@ -62,8 +62,8 @@ public class SaslReauthenticationGateTests
     {
         var gate = new SaslReauthenticationGate();
         await gate.EnterAsync(cancellationToken);
-        var pause = gate.PauseAsync(cancellationToken);
-        var waiting = gate.EnterAsync(cancellationToken).AsTask();
+        Task pause = gate.PauseAsync(cancellationToken);
+        Task waiting = gate.EnterAsync(cancellationToken).AsTask();
         gate.Close();
         await pause.WaitAsync(cancellationToken);
         await Assert.That(async () => await waiting).Throws<ObjectDisposedException>();

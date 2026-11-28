@@ -18,17 +18,17 @@ public class RecordAccumulatorDequeCacheTests
     public async Task GetOrCreateDeque_ConcurrentCollidingPartitions_ReturnCorrectDeques(
         CancellationToken cancellationToken)
     {
-        await using var accumulator = CreateAccumulator();
+        await using RecordAccumulator accumulator = CreateAccumulator();
         using var start = new ManualResetEventSlim();
         object? partition0Deque = null;
         object? partition16Deque = null;
 
-        var partition0Thread = StartLookupThread(
+        Thread partition0Thread = StartLookupThread(
             accumulator,
             partition: 0,
             start,
             deque => partition0Deque = deque);
-        var partition16Thread = StartLookupThread(
+        Thread partition16Thread = StartLookupThread(
             accumulator,
             partition: 16,
             start,
@@ -49,15 +49,15 @@ public class RecordAccumulatorDequeCacheTests
     [Timeout(30_000)]
     public async Task GetOrCreateDeque_ReusedWorkerCachesNewLiveOwner(CancellationToken cancellationToken)
     {
-        await using var firstAccumulator = CreateAccumulator();
-        await using var secondAccumulator = CreateAccumulator();
-        var firstCached = false;
-        var secondCached = false;
+        await using RecordAccumulator firstAccumulator = CreateAccumulator();
+        await using RecordAccumulator secondAccumulator = CreateAccumulator();
+        bool firstCached = false;
+        bool secondCached = false;
 
         var thread = new Thread(() =>
         {
-            var first = GetOrCreateDeque(firstAccumulator, "orders", partition: 0);
-            var second = GetOrCreateDeque(secondAccumulator, "orders", partition: 16);
+            object first = GetOrCreateDeque(firstAccumulator, "orders", partition: 0);
+            object second = GetOrCreateDeque(secondAccumulator, "orders", partition: 16);
             firstCached = IsCachedForCurrentThread(first);
             secondCached = IsCachedForCurrentThread(second);
         })
@@ -74,11 +74,11 @@ public class RecordAccumulatorDequeCacheTests
     [Test]
     public async Task GetOrCreateDeque_SamePartitionAcrossTopics_ReturnsTopicSpecificDeque()
     {
-        await using var accumulator = CreateAccumulator();
+        await using RecordAccumulator accumulator = CreateAccumulator();
 
-        var orders = GetOrCreateDeque(accumulator, "orders", partition: 3);
-        var payments = GetOrCreateDeque(accumulator, "payments", partition: 3);
-        var ordersAgain = GetOrCreateDeque(accumulator, "orders", partition: 3);
+        object orders = GetOrCreateDeque(accumulator, "orders", partition: 3);
+        object payments = GetOrCreateDeque(accumulator, "payments", partition: 3);
+        object ordersAgain = GetOrCreateDeque(accumulator, "orders", partition: 3);
 
         await Assert.That(ordersAgain).IsSameReferenceAs(orders);
         await Assert.That(payments).IsNotSameReferenceAs(orders);
@@ -89,13 +89,13 @@ public class RecordAccumulatorDequeCacheTests
     [Test]
     public async Task GetOrCreateDeque_AlternatingAccumulators_PreservesInstanceOwnership()
     {
-        await using var firstAccumulator = CreateAccumulator();
-        await using var secondAccumulator = CreateAccumulator();
+        await using RecordAccumulator firstAccumulator = CreateAccumulator();
+        await using RecordAccumulator secondAccumulator = CreateAccumulator();
 
-        var first = GetOrCreateDeque(firstAccumulator, "orders", partition: 5);
-        var second = GetOrCreateDeque(secondAccumulator, "orders", partition: 5);
-        var firstAgain = GetOrCreateDeque(firstAccumulator, "orders", partition: 5);
-        var secondAgain = GetOrCreateDeque(secondAccumulator, "orders", partition: 5);
+        object first = GetOrCreateDeque(firstAccumulator, "orders", partition: 5);
+        object second = GetOrCreateDeque(secondAccumulator, "orders", partition: 5);
+        object firstAgain = GetOrCreateDeque(firstAccumulator, "orders", partition: 5);
+        object secondAgain = GetOrCreateDeque(secondAccumulator, "orders", partition: 5);
 
         await Assert.That(firstAgain).IsSameReferenceAs(first);
         await Assert.That(secondAgain).IsSameReferenceAs(second);
@@ -123,7 +123,7 @@ public class RecordAccumulatorDequeCacheTests
         {
             start.Wait();
             object? deque = null;
-            for (var i = 0; i < 1_000; i++)
+            for (int i = 0; i < 1_000; i++)
             {
                 deque = GetOrCreateDeque(accumulator, "orders", partition);
             }
@@ -168,16 +168,16 @@ public class RecordAccumulatorDequeCacheTests
             return false;
         }
 
-        for (var i = 0; i < cache.Length; i++)
+        for (int i = 0; i < cache.Length; i++)
         {
-            var weakEntry = cache.GetValue(i);
+            object? weakEntry = cache.GetValue(i);
             if (weakEntry is null)
             {
                 continue;
             }
 
             object?[] arguments = [null];
-            var found = (bool)weakEntry.GetType().GetMethod("TryGetTarget")!.Invoke(weakEntry, arguments)!;
+            bool found = (bool)weakEntry.GetType().GetMethod("TryGetTarget")!.Invoke(weakEntry, arguments)!;
             if (found && ReferenceEquals(arguments[0], deque))
             {
                 return true;

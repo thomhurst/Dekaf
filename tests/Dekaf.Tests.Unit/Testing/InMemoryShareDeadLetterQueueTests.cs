@@ -39,7 +39,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         });
         consumer.Subscribe("orders");
 
-        await foreach (var record in consumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
         {
             consumer.Acknowledge(record, record.Offset == 0 ? AcknowledgeType.Reject : AcknowledgeType.Accept);
             if (record.Offset == 1)
@@ -50,8 +50,8 @@ public sealed class InMemoryShareDeadLetterQueueTests
 
         await consumer.CommitAsync();
 
-        var deadLetter = cluster.ReadRecords("dlq.orders").Single();
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(deadLetter.Headers, out var context)).IsTrue();
+        InMemoryRecord deadLetter = cluster.ReadRecords("dlq.orders").Single();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(deadLetter.Headers, out ShareGroupDeadLetterContext context)).IsTrue();
         await Assert.That(context).IsEqualTo(new ShareGroupDeadLetterContext(
             "orders", 0, 0, "workers", 1, "Offset rejected by client."));
         await Assert.That(deadLetter.IsKeyNull).IsEqualTo(!copyRecord);
@@ -87,18 +87,18 @@ public sealed class InMemoryShareDeadLetterQueueTests
         consumer.Subscribe("orders");
 
         // Populate the completion buffer with a valid Reject before reusing it for a stale one.
-        var first = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> first = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(first, AcknowledgeType.Reject);
         await consumer.CommitAsync();
         await Assert.That(cluster.ReadRecords("dlq.orders").Count).IsEqualTo(1);
 
-        var stale = await consumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> stale = await consumer.PollAsync().FirstAsync();
         consumer.Acknowledge(stale, AcknowledgeType.Reject);
-        var barrier = withFault
+        KafkaFaultBarrier? barrier = withFault
             ? cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.ShareAcknowledge,
                 "orders", partition: 0, groupId: "workers"))
             : null;
-        var pendingCommit = withFault ? consumer.CommitAsync().AsTask() : null;
+        Task? pendingCommit = withFault ? consumer.CommitAsync().AsTask() : null;
         if (barrier is not null)
         {
             await barrier.WaitUntilEnteredAsync();
@@ -117,7 +117,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
             DeadLetterQueueTopic = "dlq.orders"
         });
         replacement.Subscribe("orders");
-        var current = await replacement.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> current = await replacement.PollAsync().FirstAsync();
         await Assert.That(current.Offset).IsEqualTo(stale.Offset);
         await Assert.That(current.DeliveryCount).IsEqualTo(2);
 
@@ -146,9 +146,9 @@ public sealed class InMemoryShareDeadLetterQueueTests
         replacement.Acknowledge(current, AcknowledgeType.Reject);
         await replacement.CommitAsync();
         await replacement.CommitAsync();
-        var deadLetters = cluster.ReadRecords("dlq.orders");
+        IReadOnlyList<InMemoryRecord> deadLetters = cluster.ReadRecords("dlq.orders");
         await Assert.That(deadLetters.Count).IsEqualTo(2);
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(deadLetters[1].Headers, out var context)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(deadLetters[1].Headers, out ShareGroupDeadLetterContext context)).IsTrue();
         await Assert.That(context.Offset).IsEqualTo(stale.Offset);
         await Assert.That(context.DeliveryCount).IsEqualTo(2);
         await Assert.That(cluster.GetCommittedShareOffset("workers", partition)).IsEqualTo(2);
@@ -163,7 +163,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         await using var consumer = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "workers" });
         consumer.Subscribe("orders");
 
-        await foreach (var record in consumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
         {
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
@@ -189,7 +189,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         });
         consumer.Subscribe("orders");
 
-        await foreach (var record in consumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
         {
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
@@ -214,7 +214,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         });
         consumer.Subscribe("orders");
 
-        await foreach (var record in consumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
         {
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;
@@ -245,7 +245,7 @@ public sealed class InMemoryShareDeadLetterQueueTests
         });
         consumer.Subscribe("orders");
 
-        await foreach (var record in consumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync())
         {
             consumer.Acknowledge(record, AcknowledgeType.Reject);
             break;

@@ -19,16 +19,16 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
         using var caller = new CancellationTokenSource();
         using var shutdown = new CancellationTokenSource();
         var context = new KafkaRequestWriteContext(shutdown.Token);
         SemaphoreSlim? held = null;
-        var heldCount = 0;
+        int heldCount = 0;
         try
         {
             if (wait == "broker throttle")
@@ -45,7 +45,7 @@ public sealed partial class KafkaConnectionTests
                 }
             }
 
-            var send = ((IKafkaRequestCancellationConnection)connection)
+            Task<ApiVersionsResponse> send = ((IKafkaRequestCancellationConnection)connection)
                 .SendWithResponseCancellationAsync<ApiVersionsRequest, ApiVersionsResponse>(
                     new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
                     3, context, caller.Token).AsTask();
@@ -76,31 +76,31 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
         using var caller = new CancellationTokenSource();
         using var shutdown = new CancellationTokenSource();
         var context = new KafkaRequestWriteContext(shutdown.Token);
-        var send = ((IKafkaRequestCancellationConnection)connection)
+        Task<ApiVersionsResponse> send = ((IKafkaRequestCancellationConnection)connection)
             .SendWithResponseCancellationAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
                 3, context, caller.Token).AsTask();
-        var request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
         await caller.CancelAsync();
         await Assert.That(context.WriteStarted).IsTrue();
         await Assert.That(send.IsCompleted).IsFalse();
         if (deadlineExpires)
         {
             await shutdown.CancelAsync();
-            var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await send);
+            OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await send);
             await Assert.That(exception!.CancellationToken).IsEqualTo(shutdown.Token);
         }
         else
         {
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
             await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId), cancellationToken);
             await Assert.That((await send).ErrorCode).IsEqualTo(ErrorCode.None);
         }

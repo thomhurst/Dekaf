@@ -15,9 +15,9 @@ public sealed class OutboxBucketHintDrainTests
         using var notifier = new OutboxNotifier(new ManualTimeProvider(), 8193);
         using var barrier = new Barrier(2);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var writer = Task.Factory.StartNew(() =>
+        Task writer = Task.Factory.StartNew(() =>
         {
-            for (var iteration = 0; iteration < 1000; iteration++)
+            for (int iteration = 0; iteration < 1000; iteration++)
             {
                 barrier.SignalAndWait(timeout.Token);
                 notifier.NotifyCommitted(0);
@@ -28,17 +28,17 @@ public sealed class OutboxBucketHintDrainTests
                 barrier.SignalAndWait(timeout.Token);
             }
         }, timeout.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        var reader = Task.Factory.StartNew(() =>
+        Task<bool> reader = Task.Factory.StartNew(() =>
         {
-            var output = new int[3];
-            var complete = true;
-            for (var iteration = 0; iteration < 1000; iteration++)
+            int[] output = new int[3];
+            bool complete = true;
+            for (int iteration = 0; iteration < 1000; iteration++)
             {
                 barrier.SignalAndWait(timeout.Token);
-                var count = notifier.DrainHints(output, out var unknown);
-                var seen = Seen(output, count);
+                int count = notifier.DrainHints(output, out bool unknown);
+                int seen = Seen(output, count);
                 barrier.SignalAndWait(timeout.Token);
-                count = notifier.DrainHints(output, out var followingUnknown);
+                count = notifier.DrainHints(output, out bool followingUnknown);
                 seen |= Seen(output, count);
                 complete &= seen == 7 && (unknown || followingUnknown);
                 barrier.SignalAndWait(timeout.Token);
@@ -51,8 +51,8 @@ public sealed class OutboxBucketHintDrainTests
 
         static int Seen(int[] output, int count)
         {
-            var mask = 0;
-            for (var index = 0; index < count; index++)
+            int mask = 0;
+            for (int index = 0; index < count; index++)
             {
                 mask |= output[index] switch
                 {
@@ -71,15 +71,15 @@ public sealed class OutboxBucketHintDrainTests
     public async Task EmptyDrains_DoNotPreventLaterKnownOrUnknownHints()
     {
         using var notifier = new OutboxNotifier(new ManualTimeProvider(), 1000001);
-        var output = new int[1];
-        for (var index = 0; index < 10; index++)
+        int[] output = new int[1];
+        for (int index = 0; index < 10; index++)
         {
-            await Assert.That(notifier.DrainHints(output, out var emptyUnknown)).IsEqualTo(0);
+            await Assert.That(notifier.DrainHints(output, out bool emptyUnknown)).IsEqualTo(0);
             await Assert.That(emptyUnknown).IsFalse();
         }
 
         notifier.NotifyCommitted(1000000);
-        await Assert.That(notifier.DrainHints(output, out var unknown)).IsEqualTo(1);
+        await Assert.That(notifier.DrainHints(output, out bool unknown)).IsEqualTo(1);
         await Assert.That(output[0]).IsEqualTo(1000000);
         await Assert.That(unknown).IsFalse();
         notifier.NotifyCommitted();
@@ -110,7 +110,7 @@ public sealed class OutboxBucketHintDrainTests
         using var fixture = new Fixture();
         await fixture.Cycle();
         fixture.Add(1); // No notification: committed on a different process.
-        for (var index = 0; index < 5; index++)
+        for (int index = 0; index < 5; index++)
         {
             fixture.Add(0);
             fixture.Notifier.NotifyCommitted(0);
@@ -198,17 +198,17 @@ public sealed class OutboxBucketHintDrainTests
     public async Task HintsAcrossWords_CoalesceWithoutDroppingBuckets()
     {
         var hints = new OutboxBucketHints(130);
-        var output = new int[130];
+        int[] output = new int[130];
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
         {
-            for (var index = 0; index < 1000; index++)
+            for (int index = 0; index < 1000; index++)
             {
                 hints.Add(0);
                 hints.Add(65);
                 hints.Add(129);
             }
         })));
-        var count = hints.Drain(output, out var unknown);
+        int count = hints.Drain(output, out bool unknown);
         await Assert.That(output.Take(count)).IsEquivalentTo([0, 65, 129]);
         await Assert.That(unknown).IsFalse();
         await Assert.That(hints.Drain(output, out _)).IsEqualTo(0);
@@ -294,7 +294,7 @@ public sealed class OutboxBucketHintDrainTests
         public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
         {
             Probes++;
-            var result = buckets.Where(bucket => Rows[bucket].Count > 0).ToArray();
+            int[] result = buckets.Where(bucket => Rows[bucket].Count > 0).ToArray();
             AfterProbe?.Invoke();
             return new(result);
         }
@@ -335,13 +335,13 @@ internal static class OutboxTestCycle
 {
     public static Func<Task> Bind(OutboxRelayService relay)
     {
-        var method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(OutboxRelayService).GetMethod("RunCycleAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (Func<Task>)typeof(OutboxTestCycle).GetMethod(nameof(BindCore), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(method.ReturnType.GenericTypeArguments[0]).Invoke(null, [relay, method])!;
     }
     private static Func<Task> BindCore<T>(OutboxRelayService relay, MethodInfo method)
     {
-        var cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
+        Func<CancellationToken, ValueTask<T>> cycle = method.CreateDelegate<Func<CancellationToken, ValueTask<T>>>(relay);
         return () => cycle(default).AsTask();
     }
 }

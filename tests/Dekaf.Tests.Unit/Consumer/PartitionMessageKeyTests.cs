@@ -11,11 +11,11 @@ public sealed class PartitionMessageKeyTests
     {
         var first = (BinaryPartitionMessageKeyComparer<byte[]>)GetComparer<byte[]>();
         var second = (BinaryPartitionMessageKeyComparer<byte[]>)GetComparer<byte[]>();
-        var bytes = new byte[65536];
+        byte[] bytes = new byte[65536];
         bytes[100] = 1;
         var key = PartitionMessageKey<byte[]>.From(bytes);
         var keys = new Dictionary<PartitionMessageKey<byte[]>, int>(second) { [key] = 42 };
-        var originalHash = second.GetHashCode(key);
+        int originalHash = second.GetHashCode(key);
 
         first.EnableFullHashing();
 
@@ -36,14 +36,14 @@ public sealed class PartitionMessageKeyTests
             }, static (_, error) => throw error);
         var context = new PartitionProcessorContext<byte[], string>(lane);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var active = new int[keyCount];
-        var last = Enumerable.Repeat(-1, keyCount).ToArray();
+        int[] active = new int[keyCount];
+        int[] last = Enumerable.Repeat(-1, keyCount).ToArray();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var dispatcher = new KeyOrderedPartitionDispatcher<byte[], string>(context, 1, 2, recordCount,
             async (records, cancellationToken) =>
             {
-                var record = records[0];
-                var key = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(record.Key!.AsSpan(65536 - 32));
+                ConsumeResult<byte[], string> record = records[0];
+                int key = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(record.Key!.AsSpan(65536 - 32));
                 if (Interlocked.Increment(ref active[key]) != 1 || record.Offset / keyCount != last[key] + 1)
                 {
                     throw new InvalidOperationException("Equal keys overlapped or arrived out of order.");
@@ -64,15 +64,15 @@ public sealed class PartitionMessageKeyTests
                     Interlocked.Decrement(ref active[key]);
                 }
             });
-        for (var offset = 0; offset < recordCount; offset++)
+        for (int offset = 0; offset < recordCount; offset++)
         {
-            var key = new byte[65536];
+            byte[] key = new byte[65536];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(key.AsSpan(key.Length - 32), offset % keyCount);
             lane.TryEnqueueForTest(Message(offset, key));
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var running = dispatcher.RunAsync(timeout.Token).AsTask();
+        Task running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
             await Assert.That(dispatcher.LaneCount).IsEqualTo(keyCount);
@@ -97,10 +97,10 @@ public sealed class PartitionMessageKeyTests
     [Test]
     public async Task LargeBinaryKeys_WithUnsampledDifferencesRemainDistinct()
     {
-        var first = new byte[65536];
-        var second = new byte[65536];
+        byte[] first = new byte[65536];
+        byte[] second = new byte[65536];
         second[100] = 1;
-        var comparer = GetComparer<byte[]>();
+        IEqualityComparer<PartitionMessageKey<byte[]>> comparer = GetComparer<byte[]>();
         var left = PartitionMessageKey<byte[]>.From(first);
         var right = PartitionMessageKey<byte[]>.From(second);
         var keys = new Dictionary<PartitionMessageKey<byte[]>, int>(comparer)
@@ -118,13 +118,13 @@ public sealed class PartitionMessageKeyTests
     [Test]
     public async Task CachedBinaryHash_CollisionsStillCompareEveryByte()
     {
-        var first = new byte[65536];
-        var other = new byte[65536];
+        byte[] first = new byte[65536];
+        byte[] other = new byte[65536];
         other[32768] = 1;
-        var comparer = GetComparer<byte[]>();
-        var left = PartitionMessageKey<byte[]>.From(first).WithBinaryHashCode(42);
-        var equal = PartitionMessageKey<byte[]>.From(new byte[65536]).WithBinaryHashCode(42);
-        var different = PartitionMessageKey<byte[]>.From(other).WithBinaryHashCode(42);
+        IEqualityComparer<PartitionMessageKey<byte[]>> comparer = GetComparer<byte[]>();
+        PartitionMessageKey<byte[]> left = PartitionMessageKey<byte[]>.From(first).WithBinaryHashCode(42);
+        PartitionMessageKey<byte[]> equal = PartitionMessageKey<byte[]>.From(new byte[65536]).WithBinaryHashCode(42);
+        PartitionMessageKey<byte[]> different = PartitionMessageKey<byte[]>.From(other).WithBinaryHashCode(42);
         var keys = new Dictionary<PartitionMessageKey<byte[]>, int>(comparer)
         {
             [left] = 1,
@@ -139,9 +139,9 @@ public sealed class PartitionMessageKeyTests
     [Test]
     public async Task CachedBinaryHash_PreservesBothNullKinds()
     {
-        var comparer = GetComparer<byte[]>();
-        var wireNull = PartitionMessageKey<byte[]>.From(null, isKeyNull: true).WithBinaryHashCode(0);
-        var deserializedNull = PartitionMessageKey<byte[]>.From(null).WithBinaryHashCode(0);
+        IEqualityComparer<PartitionMessageKey<byte[]>> comparer = GetComparer<byte[]>();
+        PartitionMessageKey<byte[]> wireNull = PartitionMessageKey<byte[]>.From(null, isKeyNull: true).WithBinaryHashCode(0);
+        PartitionMessageKey<byte[]> deserializedNull = PartitionMessageKey<byte[]>.From(null).WithBinaryHashCode(0);
         await Assert.That(comparer.Equals(wireNull, deserializedNull)).IsFalse();
         await Assert.That(comparer.GetHashCode(wireNull)).IsEqualTo(0);
         await Assert.That(comparer.GetHashCode(deserializedNull)).IsEqualTo(0);
@@ -150,7 +150,7 @@ public sealed class PartitionMessageKeyTests
     [Test]
     public async Task DeserializedNull_IsDistinctFromWireNullAndEmptyBinaryKey()
     {
-        var comparer = GetComparer<byte[]>();
+        IEqualityComparer<PartitionMessageKey<byte[]>> comparer = GetComparer<byte[]>();
         var wireNull = PartitionMessageKey<byte[]>.From(null, isKeyNull: true);
         var deserializedNull = PartitionMessageKey<byte[]>.From(null, isKeyNull: false);
         var empty = PartitionMessageKey<byte[]>.From([]);
@@ -258,7 +258,7 @@ public sealed class PartitionMessageKeyTests
 
                 context.MarkProcessed(records[0]);
             });
-        var running = dispatcher.RunAsync(timeout.Token).AsTask();
+        Task running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
             lane.TryEnqueueForTest(Message(0, keyKind == 1 ? null : keyKind == 2 ? [] : [1, 2, 3]));
@@ -324,7 +324,7 @@ public sealed class PartitionMessageKeyTests
 
                 context.MarkProcessed(records[0]);
             });
-        for (var offset = 0; offset < 4; offset++)
+        for (int offset = 0; offset < 4; offset++)
         {
             byte[] key = offset == 2 ? [2] : [1];
             lane.TryEnqueueForTest(new ConsumeResult<TKey, string>("topic", 0, offset,
@@ -333,7 +333,7 @@ public sealed class PartitionMessageKeyTests
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var running = dispatcher.RunAsync(timeout.Token).AsTask();
+        Task running = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
             await started.Task.WaitAsync(timeout.Token);
@@ -360,7 +360,7 @@ public sealed class PartitionMessageKeyTests
             }, static (_, error) => throw error);
         var context = new PartitionProcessorContext<byte[], string>(lane);
         using var cancellation = new CancellationTokenSource();
-        var calls = 0;
+        int calls = 0;
         var expected = new InvalidOperationException("handler failure");
         var dispatcher = new KeyOrderedPartitionDispatcher<byte[], string>(context, 1, 1, 8,
             (_, _) =>
@@ -403,11 +403,11 @@ public sealed class PartitionMessageKeyTests
     {
         var left = PartitionMessageKey<TKey>.From(first);
         var right = PartitionMessageKey<TKey>.From(second);
-        var comparer = GetComparer<TKey>();
+        IEqualityComparer<PartitionMessageKey<TKey>> comparer = GetComparer<TKey>();
         await Assert.That(comparer.Equals(left, right)).IsTrue();
         await Assert.That(comparer.Equals(right, left)).IsTrue();
         await Assert.That(comparer.GetHashCode(left)).IsEqualTo(comparer.GetHashCode(right));
-        var cached = left.WithBinaryHashCode(comparer.GetHashCode(left));
+        PartitionMessageKey<TKey> cached = left.WithBinaryHashCode(comparer.GetHashCode(left));
         await Assert.That(comparer.GetHashCode(cached)).IsEqualTo(comparer.GetHashCode(right));
         await Assert.That(comparer.Equals(cached, right)).IsTrue();
     }

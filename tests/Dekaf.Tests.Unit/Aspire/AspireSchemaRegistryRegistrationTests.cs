@@ -12,7 +12,7 @@ public class AspireSchemaRegistryRegistrationTests
     [Arguments(true)]
     public async Task ConnectionString_ReplacesConfiguredUrls_AndKeepsNativeOptions(bool keyed)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:registry", "https://connection:8081"),
             ("Aspire:Dekaf:SchemaRegistry:Config:Urls:0", "https://shared-a:8081"),
             ("Aspire:Dekaf:SchemaRegistry:Config:Urls:1", "https://shared-b:8081"),
@@ -35,7 +35,7 @@ public class AspireSchemaRegistryRegistrationTests
             builder.AddDekafSchemaRegistryClient("registry", clientFactory: Factory);
         }
 
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
         _ = keyed
             ? provider.GetRequiredKeyedService<ISchemaRegistryClient>("registry")
             : provider.GetRequiredService<ISchemaRegistryClient>();
@@ -51,7 +51,7 @@ public class AspireSchemaRegistryRegistrationTests
     [Arguments("Config:Urls:0", "https://named:8081")]
     public async Task NamedUrls_ReplaceSharedUrls(string namedKey, string value)
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("Aspire:Dekaf:SchemaRegistry:Config:Url", "https://shared:8081"),
             ("Aspire:Dekaf:SchemaRegistry:Config:Urls:0", "https://shared-a:8081"),
             ($"Aspire:Dekaf:SchemaRegistry:registry:{namedKey}", value));
@@ -61,23 +61,23 @@ public class AspireSchemaRegistryRegistrationTests
             captured = config;
             return new SchemaRegistryClient(config);
         });
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
         _ = provider.GetRequiredService<ISchemaRegistryClient>();
 
-        var urls = captured!.Urls ?? [captured.Url];
+        IReadOnlyList<string> urls = captured!.Urls ?? [captured.Url];
         await Assert.That(urls).IsEquivalentTo([value]);
     }
 
     [Test]
     public async Task SettingsCallback_RunsAfterConfiguration()
     {
-        var builder = HostBuilder(("ConnectionStrings:registry", "https://connection:8081"), ("Aspire:Dekaf:SchemaRegistry:DisableHealthChecks", "false"));
+        HostApplicationBuilder builder = HostBuilder(("ConnectionStrings:registry", "https://connection:8081"), ("Aspire:Dekaf:SchemaRegistry:DisableHealthChecks", "false"));
         builder.AddDekafSchemaRegistryClient("registry", settings =>
         {
             settings.Config = new SchemaRegistryConfig { Url = "https://code:8081" };
             settings.HealthCheck.Timeout = TimeSpan.FromSeconds(3);
         });
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(HealthCheck(provider, "Dekaf_schema_registry").Timeout).IsEqualTo(TimeSpan.FromSeconds(3));
         await Assert.That(provider.GetRequiredService<ISchemaRegistryClient>()).IsTypeOf<SchemaRegistryClient>();
@@ -86,7 +86,7 @@ public class AspireSchemaRegistryRegistrationTests
     [Test]
     public async Task HealthChecks_ArePerKeyAndCanBeDisabled()
     {
-        var builder = HostBuilder(
+        HostApplicationBuilder builder = HostBuilder(
             ("ConnectionStrings:registry", "http://registry:8081"),
             ("ConnectionStrings:orders", "http://orders:8081"),
             ("ConnectionStrings:quiet", "http://quiet:8081"),
@@ -95,7 +95,7 @@ public class AspireSchemaRegistryRegistrationTests
         builder.AddDekafSchemaRegistryClient("registry");
         builder.AddKeyedDekafSchemaRegistryClient("orders");
         builder.AddKeyedDekafSchemaRegistryClient("quiet");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(HealthCheckNames(provider)).IsEquivalentTo(["Dekaf_schema_registry", "Dekaf_schema_registry_orders"]);
     }
@@ -103,9 +103,9 @@ public class AspireSchemaRegistryRegistrationTests
     [Test]
     public async Task MissingUrl_FailsWhenTheClientIsResolved()
     {
-        var builder = HostBuilder();
+        HostApplicationBuilder builder = HostBuilder();
         builder.AddDekafSchemaRegistryClient("missing");
-        await using var provider = builder.Services.BuildServiceProvider();
+        await using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<ISchemaRegistryClient>())
             .Throws<InvalidOperationException>().WithMessageContaining("ConnectionStrings:missing");

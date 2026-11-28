@@ -14,7 +14,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var observer = new RecordingCommitObserver(consumer);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -24,8 +24,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
             cts.Token).AsTask();
 
         consumer.Enqueue(CreateResult(partition, 0), CreateResult(partition, 1));
-        var committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
-        var completed = await observer.Completed.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+        FakeTransactions.FakeTransaction committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
+        ObservedCommitCompletion completed = await observer.Completed.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 2) });
@@ -43,19 +43,19 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions();
         var control = new PartitionedProcessingControl();
-        var produced = NewCompletionSource();
+        TaskCompletionSource produced = NewCompletionSource();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stop = new CancellationTokenSource();
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (context, message, cancellationToken) =>
             {
                 transactions.Produce(message.Offset);
                 produced.TrySetResult();
 
                 // Stay in flight until shutdown asks the handler to finish.
-                var stopping = NewCompletionSource();
-                using var registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
+                TaskCompletionSource stopping = NewCompletionSource();
+                using CancellationTokenRegistration registration = context.StopRequestedToken.Register(() => stopping.TrySetResult());
                 await stopping.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             },
             TransactionalOptions(transactions, control: control),
@@ -74,7 +74,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await StopRuntimeAsync(stop, runTask.WaitAsync(timeout.Token)).ConfigureAwait(false);
 
         await Assert.That(transactions.AbortedCount).IsEqualTo(0);
-        var committed = await transactions.WaitForCommitAsync(offset: 1, timeout.Token).ConfigureAwait(false);
+        FakeTransactions.FakeTransaction committed = await transactions.WaitForCommitAsync(offset: 1, timeout.Token).ConfigureAwait(false);
         await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 1) });
         transactions.AssertOutputMatchesOffsets(partition);
     }
@@ -82,14 +82,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
     [Test]
     public async Task Transactional_KeyOrderedHandlers_CommitOnlyOutputOfCommittedRecords()
     {
-        var partitions = new[] { new TopicPartition("topic-a", 0), new TopicPartition("topic-a", 1) };
+        TopicPartition[] partitions = new[] { new TopicPartition("topic-a", 0), new TopicPartition("topic-a", 1) };
         var consumer = new TestConsumer();
         consumer.SetAssignment(partitions);
         var transactions = new FakeTransactions();
         const int recordsPerPartition = 200;
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 // Out-of-order completion across keys, so the frontier trails completed records.
@@ -108,18 +108,18 @@ public sealed partial class PartitionedConsumerRuntimeTests
             cts.Token).AsTask();
 
         // Two waves, so at least two transactions commit.
-        for (var wave = 1; wave <= 2; wave++)
+        for (int wave = 1; wave <= 2; wave++)
         {
-            var end = recordsPerPartition * wave / 2;
-            for (var offset = end - (recordsPerPartition / 2); offset < end; offset++)
+            int end = recordsPerPartition * wave / 2;
+            for (int offset = end - (recordsPerPartition / 2); offset < end; offset++)
             {
-                foreach (var partition in partitions)
+                foreach (TopicPartition partition in partitions)
                 {
                     consumer.Enqueue(CreateResult(partition, offset, key: $"key-{offset % 7}"));
                 }
             }
 
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 await transactions.WaitForCommitAsync(partition, end, cts.Token).ConfigureAwait(false);
             }
@@ -128,7 +128,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(transactions.CommittedCount).IsGreaterThan(1);
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             transactions.AssertOutputMatchesOffsets(partition);
         }
@@ -145,7 +145,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         transactions.CommitFailures.Enqueue(new InvalidOperationException("commit failed"));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -172,7 +172,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var transactions = new FakeTransactions();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -198,10 +198,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions();
-        var processed = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -231,10 +231,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(lost, kept);
         var transactions = new FakeTransactions();
-        var processedLost = NewCompletionSource();
+        TaskCompletionSource processedLost = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Partition, message.Offset);
@@ -270,10 +270,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(Enumerable.Range(0, 5).Select(offset => CreateResult(partition, offset)).ToArray());
         var transactions = new FakeTransactions();
         var control = new PartitionedProcessingControl();
-        var firstPass = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -298,7 +298,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             .ConfigureAwait(false);
 
         // The seek committed the first pass's output with the seek target as the restart position.
-        var committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
+        FakeTransactions.FakeTransaction committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 2) });
@@ -316,10 +316,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var transactions = new FakeTransactions();
         transactions.CommitFailures.Enqueue(new InvalidOperationException("commit failed"));
         var control = new PartitionedProcessingControl();
-        var firstPass = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -339,8 +339,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
             .Throws<InvalidOperationException>().WithMessage("commit failed");
 
         // The aborted output is produced again from the rewind position, not skipped by the seek.
-        var seeks = consumer.SeekCalls.Select(offset => offset.Offset).ToArray();
-        var abortedCount = transactions.AbortedCount;
+        long[] seeks = consumer.SeekCalls.Select(offset => offset.Offset).ToArray();
+        int abortedCount = transactions.AbortedCount;
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(seeks).IsEquivalentTo(new long[] { 0 });
@@ -358,7 +358,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var control = new PartitionedProcessingControl();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -373,7 +373,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         // With no completed record, the seek still moves the group's restart position back.
         await Assert.That(transactions.CommittedCount).IsEqualTo(1);
-        var committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
+        FakeTransactions.FakeTransaction committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
         await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 2) });
         await Assert.That(committed.Produced).IsEmpty();
     }
@@ -393,7 +393,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var control = new PartitionedProcessingControl();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -406,7 +406,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             .ConfigureAwait(false);
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
-        var committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
+        FakeTransactions.FakeTransaction committed = await transactions.WaitForCommitAsync(offset: 2, cts.Token).ConfigureAwait(false);
         await Assert.That(committed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 2) });
     }
 
@@ -417,10 +417,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions { BlockCommits = true };
-        var processed = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -436,8 +436,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         // The member holds the revocation callback, so a stuck commit gives up after StopTimeout.
         await consumer.RevokeFromCoordinatorAsync(partition).WaitAsync(TimeSpan.FromSeconds(5), cts.Token)
             .ConfigureAwait(false);
-        var committedCount = transactions.CommittedCount;
-        var abortedCount = transactions.AbortedCount;
+        int committedCount = transactions.CommittedCount;
+        int abortedCount = transactions.AbortedCount;
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(committedCount).IsEqualTo(0);
@@ -451,10 +451,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions { BlockCommits = true, BlockAborts = true };
-        var processed = NewCompletionSource();
+        TaskCompletionSource processed = NewCompletionSource();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 transactions.Produce(message.Offset);
@@ -486,7 +486,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var transactions = new FakeTransactions();
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (context, _, cancellationToken) => context.CommitProcessedAsync(cancellationToken),
             TransactionalOptions(transactions),
             cts.Token).AsTask();
@@ -502,7 +502,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
     {
         var consumer = new TestConsumer();
         consumer.SetAssignment(new TopicPartition("topic-a", 0));
-        var producer = new FakeTransactions().Producer;
+        PartitionedTransactionalProducer producer = new FakeTransactions().Producer;
         PartitionRecordProcessor<string, string> handler = static (_, _, _) => ValueTask.CompletedTask;
 
         await Assert.That(async () => await consumer.RunPartitionedAsync(
@@ -674,8 +674,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
         {
             lock (_gate)
             {
-                var committedOffset = 0L;
-                foreach (var transaction in _all.Where(transaction => transaction.Committed))
+                long committedOffset = 0L;
+                foreach (FakeTransaction transaction in _all.Where(transaction => transaction.Committed))
                 {
                     if (transaction.Offsets!.FirstOrDefault(offset => offset.Partition == partition.Partition) is { Topic: not null } offset)
                     {
@@ -683,8 +683,8 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     }
                 }
 
-                var output = CommittedOutput(partition).Order().ToArray();
-                var expected = Enumerable.Range(0, (int)committedOffset).Select(value => (long)value).ToArray();
+                long[] output = CommittedOutput(partition).Order().ToArray();
+                long[] expected = Enumerable.Range(0, (int)committedOffset).Select(value => (long)value).ToArray();
                 if (!output.SequenceEqual(expected))
                 {
                     throw new InvalidOperationException(
@@ -705,7 +705,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                 Task changed;
                 lock (_gate)
                 {
-                    var committed = _all.FirstOrDefault(transaction => transaction.Committed
+                    FakeTransaction? committed = _all.FirstOrDefault(transaction => transaction.Committed
                         && transaction.Offsets!.Any(value => value.Partition == partition.Partition && value.Offset >= offset));
                     if (committed is not null)
                     {
@@ -763,7 +763,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     throw new InvalidOperationException("The transaction already ended.");
                 }
 
-                if (commit && CommitFailures.TryDequeue(out var failure))
+                if (commit && CommitFailures.TryDequeue(out Exception? failure))
                 {
                     throw failure;
                 }

@@ -66,7 +66,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         long? expectPosition,
         CancellationToken testTimeout)
     {
-        var aba = transition is CallbackTransition.ReassignedSynced
+        bool aba = transition is CallbackTransition.ReassignedSynced
             or CallbackTransition.SyncCancelledThenRetried
             or CallbackTransition.SyncSupersededThenRetried
             or CallbackTransition.PreviousOwnershipPauseReassigned;
@@ -81,7 +81,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 [AssignedResponse(1, 0), AssignedResponse(2, 0, 1), FencedResponse(), AssignedResponse(1, 0, 1)],
             _ => [AssignedResponse(1, 0), AssignedResponse(2, 0, 1)]
         };
-        var heartbeats = transition switch
+        int heartbeats = transition switch
         {
             _ when aba => 2,
             CallbackTransition.RevokedBeforeSync or CallbackTransition.RevokedThenAssignedManuallyBeforeSync => 2,
@@ -91,15 +91,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
         };
 
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessCoreAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessCoreAsync(
             listener,
             consumerAwareListener: null,
             script,
             newPartitionsReset: transition == CallbackTransition.SupersededByClassificationBeforeAck
                 ? AutoOffsetReset.Earliest
                 : null);
-        var consumer = harness.Consumer;
-        var acted = false;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        bool acted = false;
         if (transition != CallbackTransition.PreviousOwnershipPauseReassigned)
         {
             listener.OnAssigned = partitions =>
@@ -119,12 +119,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
             consumer.Pause(Partition1);
         }
 
-        for (var i = 0; i < heartbeats; i++)
+        for (int i = 0; i < heartbeats; i++)
         {
             await harness.HeartbeatAsync();
         }
 
-        var sync = true;
+        bool sync = true;
         switch (transition)
         {
             case CallbackTransition.ResumedBeforeSync:
@@ -177,8 +177,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
             case CallbackTransition.SupersededByReassignmentBeforeAck:
                 // A heartbeat publishes a newer version after the pass's last version check and
                 // before its acknowledgement; the next sync must still start from the callback seek.
-                var coordinator = GetCoordinator(consumer);
-                var superseded = false;
+                ConsumerCoordinator coordinator = GetCoordinator(consumer);
+                bool superseded = false;
                 consumer.BeforeAssignmentSyncAcknowledgedForTest = () =>
                 {
                     if (superseded)
@@ -255,17 +255,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_AbandonInsideCallback_EndsStaging(AbandonInCallback abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var partition0 = new TopicPartition("test-topic", 0);
 
         bool? stagingAfterAbandon = null;
         long? positionAfterSeek = null;
-        var pausedAfterResume = true;
+        bool pausedAfterResume = true;
         listener.OnAssigned = partitions =>
         {
             if (!partitions.Contains(Partition1) || stagingAfterAbandon is not null)
@@ -341,13 +341,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessCoreAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessCoreAsync(
             listener,
             consumerAwareListener: null,
             [AssignedResponse(1, 0, 1)],
             initialSync: false);
-        var consumer = harness.Consumer;
-        var acted = false;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        bool acted = false;
         listener.OnAssigned = partitions =>
         {
             if (!partitions.Contains(Partition1))
@@ -416,13 +416,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
-        var acted = false;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        bool acted = false;
         listener.OnAssigned = partitions =>
         {
             if (acted || !partitions.Contains(Partition1))
@@ -491,13 +491,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
-        var acted = false;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        bool acted = false;
         listener.OnAssignedAsync = async partitions =>
         {
             if (acted || !partitions.Contains(Partition1))
@@ -569,12 +569,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
             AssignedResponse(3, 0, 1));
-        var consumer = harness.Consumer;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
         listener.OnAssigned = partitions =>
         {
             if (!partitions.Contains(Partition1))
@@ -619,14 +619,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_ConsumerAwareViewAfterAbandonInsideCallback_ActsDirectly()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             consumerAwareListener: listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
         long? positionAfterSeek = null;
-        var pausedAfterResume = true;
-        var acted = false;
+        bool pausedAfterResume = true;
+        bool acted = false;
         listener.OnAssignedConsumer = (view, partitions) =>
         {
             if (acted || !partitions.Contains(Partition1))
@@ -675,9 +675,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         AbandonBeforeCallbackStart abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         bool? staging = null;
         listener.OnAssigned = partitions =>
         {
@@ -719,18 +719,18 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_RevokedBetweenAckAndCompletion_NewerPauseDoesNotSurviveAbandon()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
             AssignedResponse(3, 0, 1));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
 
         await harness.HeartbeatAsync();
         await harness.HeartbeatAsync();
 
-        var revoked = false;
+        bool revoked = false;
         consumer.AfterAssignmentSyncAcknowledgedForTest = () =>
         {
             if (revoked)
@@ -779,13 +779,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_SupersededAckThenLaterAck_CoversDrainedRevocation(bool reclassify)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessCoreAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessCoreAsync(
             listener,
             consumerAwareListener: null,
             [AssignedResponse(1, 0, 1), AssignedResponse(2, 0), AssignedResponse(3, 0, 1)],
             newPartitionsReset: reclassify ? AutoOffsetReset.Earliest : null);
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         listener.OnAssigned = partitions =>
         {
             if (partitions.Contains(Partition1))
@@ -797,7 +797,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
         await harness.HeartbeatAsync();
 
-        var superseded = false;
+        bool superseded = false;
         consumer.BeforeAssignmentSyncAcknowledgedForTest = () =>
         {
             if (superseded)
@@ -857,12 +857,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         AbandonAfterPublish abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         bool? staging = null;
         listener.OnAssigned = partitions =>
         {
@@ -876,7 +876,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             consumer.Pause(Partition1);
         };
 
-        var abandoned = false;
+        bool abandoned = false;
         coordinator.AfterAssignmentPublishedForTest = () =>
         {
             if (abandoned)
@@ -920,15 +920,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_RevocationChurn_TrackingStaysBounded(CancellationToken testTimeout)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
 
         const int churned = 10_000;
         const int perSync = 500;
-        for (var start = 0; start < churned; start += perSync)
+        for (int start = 0; start < churned; start += perSync)
         {
-            for (var partition = start; partition < start + perSync; partition++)
+            for (int partition = start; partition < start + perSync; partition++)
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("churn-topic", partition));
             }
@@ -941,14 +941,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         // Cycles whose sync drains revocations but is never acknowledged, then switches to manual
         // assignment (which never acknowledges a group sync) before subscribing again.
-        for (var cycle = 0; cycle < 20; cycle++)
+        for (int cycle = 0; cycle < 20; cycle++)
         {
-            for (var partition = 0; partition < perSync; partition++)
+            for (int partition = 0; partition < perSync; partition++)
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("abandon-topic", (cycle * perSync) + partition));
             }
 
-            var superseded = false;
+            bool superseded = false;
             consumer.BeforeAssignmentSyncAcknowledgedForTest = () =>
             {
                 if (superseded)
@@ -978,9 +978,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         // Cycles whose revocations are queued but never drained before the switch to manual
         // assignment, and which keep arriving while manually assigned (the heartbeat outlives it).
-        for (var cycle = 0; cycle < 20; cycle++)
+        for (int cycle = 0; cycle < 20; cycle++)
         {
-            for (var partition = 0; partition < perSync; partition++)
+            for (int partition = 0; partition < perSync; partition++)
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("queued-topic", (cycle * perSync) + partition));
             }
@@ -988,7 +988,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             consumer.Assign(new TopicPartition("test-topic", 0));
             await Assert.That(coordinator.RevocationSequenceTrackingCountForTest).IsEqualTo(0);
 
-            for (var partition = 0; partition < perSync; partition++)
+            for (int partition = 0; partition < perSync; partition++)
             {
                 coordinator.RevokeAndReassignForTest(new TopicPartition("manual-topic", (cycle * perSync) + partition));
             }
@@ -1030,12 +1030,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         var listener = new CallbackListener();
         var heartbeatInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseHeartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var connectionPool = Substitute.For<Dekaf.Networking.IConnectionPool>();
-        var connection = Substitute.For<Dekaf.Networking.IKafkaConnection>();
+        Dekaf.Networking.IConnectionPool connectionPool = Substitute.For<Dekaf.Networking.IConnectionPool>();
+        Dekaf.Networking.IKafkaConnection connection = Substitute.For<Dekaf.Networking.IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
         connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(),
                 Arg.Any<short>(),
@@ -1056,10 +1056,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
         SetupOffsetFetch(connection);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager, rebalanceListener: listener);
-        var coordinator = GetCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager, rebalanceListener: listener);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var callbackRan = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var abandoned = false;
+        bool abandoned = false;
         listener.OnAssigned = partitions =>
         {
             // Only a delivery after the abandon (and any resubscription's own join) is the stale one.
@@ -1068,7 +1068,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 return;
             }
 
-            var staging = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
+            bool staging = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
             consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
             consumer.Pause(Partition1);
             callbackRan.TrySetResult(staging);
@@ -1127,9 +1127,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
         AbandonAfterPublish abandon)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         bool? staging = null;
         listener.OnAssigned = partitions =>
         {
@@ -1139,7 +1139,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             }
         };
 
-        var abandoned = false;
+        bool abandoned = false;
         consumer.BeforeEnsureActiveGroupForTest = () =>
         {
             if (abandoned)
@@ -1184,16 +1184,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_SubscriptionChangeDuringRequestBuild_StampMatchesPayload()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
 
         (int Generation, bool Changed, IReadOnlyCollection<string>? Topics)? observed = null;
         coordinator.AfterSubscriptionTopicsUpdatedForTest = () =>
         {
             if (observed is null)
             {
-                var read = coordinator.ReadSubscriptionForRequestForTest();
+                (int Generation, bool Changed, IReadOnlySet<string>? Topics) read = coordinator.ReadSubscriptionForRequestForTest();
                 observed = (read.Generation, read.Changed, read.Topics);
             }
         };
@@ -1208,7 +1208,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         }
 
         await Assert.That(observed).IsNotNull();
-        var (generation, changed, topics) = observed!.Value;
+        (int generation, bool changed, IReadOnlyCollection<string>? topics) = observed!.Value;
         await Assert.That(changed).IsTrue();
         await Assert.That(topics).IsNotNull();
         await Assert.That(topics!).Contains("other-topic");
@@ -1228,13 +1228,13 @@ public sealed partial class ConsumerAssignmentFastPathTests
         var first = new CallbackListener();
         var second = new CallbackListener();
         // The consumer-aware listener runs first, then the additional plain listener.
-        await using var harness = await CreateCallbackHarnessCoreAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessCoreAsync(
             listener: null,
             consumerAwareListener: first,
             [AssignedResponse(1, 0)],
             additionalListener: second);
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         var secondRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool>? lateWork = null;
         bool? secondStaging = null;
@@ -1249,7 +1249,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 async () =>
                 {
                     await secondRunning.Task;
-                    var staging = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
+                    bool staging = coordinator.TryGetAssignedCallbackRevocationSequence(Partition1, out _);
                     consumer.Seek(new TopicPartitionOffset(Partition1.Topic, Partition1.Partition, 42));
                     return staging;
                 },
@@ -1287,12 +1287,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         bool seekToBeginning)
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             AssignedResponse(2, 0, 1));
-        var consumer = harness.Consumer;
-        var abandoned = false;
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        bool abandoned = false;
         consumer.BeforeStageRebalanceSeekLockForTest = () =>
         {
             if (abandoned)
@@ -1357,7 +1357,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             PendingTopicPartitions = []
         };
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0),
             CreateHeartbeatResponse(withUnknownTopic, 2),
@@ -1368,8 +1368,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 MemberEpoch = 3,
                 HeartbeatIntervalMs = 60000
             });
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         bool? staging = null;
         listener.OnAssigned = partitions =>
         {
@@ -1437,9 +1437,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task RebalanceCallbackStateTransitions_SubscribeAfterAbandon_Reactivates()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
-        var consumer = harness.Consumer;
-        var coordinator = GetCoordinator(consumer);
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(listener, AssignedResponse(1, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
         bool? staging = null;
         listener.OnAssigned = partitions =>
         {
@@ -1466,7 +1466,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_RepeatedlySupersededSync_TracksOneAppliedSeekPerPartition()
     {
         var listener = new CallbackListener();
-        await using var harness = await CreateCallbackHarnessAsync(
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
             listener,
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0),
@@ -1484,7 +1484,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await harness.HeartbeatAsync();
 
         const int passes = 5;
-        var maxTracked = SupersedeFirstSyncPasses(harness, passes);
+        Func<int> maxTracked = SupersedeFirstSyncPasses(harness, passes);
         await harness.Consumer.EnsureAssignmentAsync(CancellationToken.None);
 
         await Assert.That(maxTracked()).IsEqualTo(1);
@@ -1500,9 +1500,9 @@ public sealed partial class ConsumerAssignmentFastPathTests
     /// </summary>
     private static Func<int> SupersedeFirstSyncPasses(CallbackHarness harness, int passes)
     {
-        var coordinator = GetCoordinator(harness.Consumer);
-        var calls = 0;
-        var maxTracked = 0;
+        ConsumerCoordinator coordinator = GetCoordinator(harness.Consumer);
+        int calls = 0;
+        int maxTracked = 0;
         harness.Connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -1523,7 +1523,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
     private static async Task CancelFirstSyncDuringOffsetFetchAsync(CallbackHarness harness)
     {
         var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
+        int calls = 0;
         harness.Connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -1533,7 +1533,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 : ValueTask.FromResult(CreateSuccessfulOffsetFetchResponse()));
 
         using var cts = new CancellationTokenSource();
-        var sync = harness.Consumer.EnsureAssignmentAsync(cts.Token).AsTask();
+        Task sync = harness.Consumer.EnsureAssignmentAsync(cts.Token).AsTask();
         await fetchStarted.Task;
         await cts.CancelAsync();
         await Assert.That(async () => await sync).Throws<OperationCanceledException>();

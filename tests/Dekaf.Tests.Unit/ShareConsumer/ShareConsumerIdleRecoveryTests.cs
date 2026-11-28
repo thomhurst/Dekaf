@@ -77,14 +77,14 @@ public sealed partial class ShareConsumerRenewalTests
             }
             : null
         };
-        await using var fixture = CreateFixture(connection, retryBackoffMs: 60_000);
+        await using Fixture fixture = CreateFixture(connection, retryBackoffMs: 60_000);
         fixture.MetadataManager.Metadata.Update(missing);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
-        await using var batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
-        var pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> records = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ShareConsumeBatch<string, string>> batches = fixture.Consumer.PollBatchesAsync(cancellation.Token).GetAsyncEnumerator();
+        Task<bool> pending = (batch ? batches.MoveNextAsync() : records.MoveNextAsync()).AsTask();
         try
         {
             await requested.Task.WaitAsync(TimeSpan.FromSeconds(3));

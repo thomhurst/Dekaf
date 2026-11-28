@@ -189,7 +189,7 @@ internal static class DeterministicResponseFixtureFactory
     private static void WriteCompactStrings(ref KafkaProtocolWriter writer, IReadOnlyList<string> values)
     {
         WriteCompactArrayLength(ref writer, values.Count);
-        for (var i = 0; i < values.Count; i++)
+        for (int i = 0; i < values.Count; i++)
         {
             writer.WriteCompactString(values[i]);
         }
@@ -202,7 +202,7 @@ internal static class DeterministicResponseFixtureFactory
     {
         writer.WriteCompactString(subtopologyId);
         WriteCompactArrayLength(ref writer, partitions.Count);
-        for (var i = 0; i < partitions.Count; i++)
+        for (int i = 0; i < partitions.Count; i++)
         {
             writer.WriteInt32(partitions[i]);
         }
@@ -629,7 +629,7 @@ internal static class DeterministicResponseFixtureFactory
 
     private static void WriteFetchResponse(ref KafkaProtocolWriter writer)
     {
-        var recordBatch = CreateRecordBatchBytes();
+        byte[] recordBatch = CreateRecordBatchBytes();
 
         writer.WriteInt32(31);
         writer.WriteInt16((short)ErrorCode.None);
@@ -748,7 +748,7 @@ internal static class DeterministicResponseFixtureFactory
 
     private static byte[] EncodeLegacyFetchResponse(short version)
     {
-        var recordBatch = CreateRecordBatchBytes();
+        byte[] recordBatch = CreateRecordBatchBytes();
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(31);
@@ -1146,7 +1146,7 @@ internal static class DeterministicResponseFixtureFactory
         IReadOnlyList<int> values)
     {
         WriteCompactArrayLength(ref writer, values.Count);
-        for (var index = 0; index < values.Count; index++)
+        for (int index = 0; index < values.Count; index++)
         {
             writer.WriteInt32(values[index]);
         }
@@ -1157,7 +1157,7 @@ internal static class DeterministicResponseFixtureFactory
         IReadOnlyList<int> values)
     {
         writer.WriteInt32(values.Count);
-        for (var index = 0; index < values.Count; index++)
+        for (int index = 0; index < values.Count; index++)
         {
             writer.WriteInt32(values[index]);
         }

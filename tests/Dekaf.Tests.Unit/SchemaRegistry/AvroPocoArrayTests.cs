@@ -13,9 +13,9 @@ public sealed class AvroPocoArrayTests
     public async Task GeneratedCodec_RoundTripsJaggedArrays(bool empty)
     {
         using var registry = new MockSchemaRegistryClient();
-        await using var serializer = PocoJaggedArrays.CreateAvroSerializer(registry);
-        await using var deserializer = PocoJaggedArrays.CreateAvroDeserializer(registry);
-        var expected = empty ? new PocoJaggedArrays() : new PocoJaggedArrays
+        await using AvroPocoSchemaRegistrySerializer<PocoJaggedArrays, PocoJaggedArrays.AvroCodec> serializer = PocoJaggedArrays.CreateAvroSerializer(registry);
+        await using AvroPocoSchemaRegistryDeserializer<PocoJaggedArrays, PocoJaggedArrays.AvroCodec> deserializer = PocoJaggedArrays.CreateAvroDeserializer(registry);
+        PocoJaggedArrays expected = empty ? new PocoJaggedArrays() : new PocoJaggedArrays
         {
             Bytes = [[1, 2], [], [255]],
             Values = [[1, -2], [], [3]],
@@ -30,7 +30,7 @@ public sealed class AvroPocoArrayTests
         await serializer.WarmupAsync(context.Topic);
 
         serializer.Serialize(expected, ref destination, context);
-        var actual = deserializer.Deserialize(destination.WrittenMemory, context);
+        PocoJaggedArrays actual = deserializer.Deserialize(destination.WrittenMemory, context);
 
         await Assert.That(JsonSerializer.Serialize(actual)).IsEqualTo(JsonSerializer.Serialize(expected));
     }

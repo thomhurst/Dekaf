@@ -12,7 +12,7 @@ public sealed class SaslSessionStateTests
         var state = new SaslSessionState(sessionLifetimeMs, new SaslReauthenticationConfig());
 
         await Assert.That(state.SessionExpiryTime).IsEqualTo(DateTimeOffset.MaxValue);
-        var remainingMs = (long)(state.SessionExpiryTime!.Value - DateTimeOffset.UtcNow).TotalMilliseconds;
+        long remainingMs = (long)(state.SessionExpiryTime!.Value - DateTimeOffset.UtcNow).TotalMilliseconds;
         await Assert.That(Dekaf.Networking.KafkaConnection.ComputeReauthenticationRetryDelayMs(remainingMs, 30_000, 1))
             .IsEqualTo(1_000L);
     }
@@ -107,7 +107,7 @@ public sealed class SaslSessionStateTests
         var state = new SaslSessionState(100_000, DefaultConfig, authTime);
 
         // Delay = 100_000 * 0.9 = 90_000ms = 90 seconds
-        var expectedDeadline = authTime.AddMilliseconds(90_000);
+        DateTimeOffset expectedDeadline = authTime.AddMilliseconds(90_000);
 
         await Assert.That(state.ReauthenticationDeadline).IsEqualTo(expectedDeadline);
     }
@@ -118,7 +118,7 @@ public sealed class SaslSessionStateTests
         var authTime = new DateTimeOffset(2025, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var state = new SaslSessionState(60_000, DefaultConfig, authTime);
 
-        var expectedExpiry = authTime.AddMilliseconds(60_000);
+        DateTimeOffset expectedExpiry = authTime.AddMilliseconds(60_000);
 
         await Assert.That(state.SessionExpiryTime).IsEqualTo(expectedExpiry);
     }
@@ -130,8 +130,8 @@ public sealed class SaslSessionStateTests
         var state = new SaslSessionState(100_000, DefaultConfig, authTime);
 
         // Check at 80 seconds after auth (deadline is at 90 seconds)
-        var checkTime = authTime.AddSeconds(80);
-        var result = state.ShouldReauthenticateNow(checkTime);
+        DateTimeOffset checkTime = authTime.AddSeconds(80);
+        bool result = state.ShouldReauthenticateNow(checkTime);
 
         await Assert.That(result).IsFalse();
     }
@@ -143,8 +143,8 @@ public sealed class SaslSessionStateTests
         var state = new SaslSessionState(100_000, DefaultConfig, authTime);
 
         // Check exactly at deadline (90 seconds after auth)
-        var checkTime = authTime.AddMilliseconds(90_000);
-        var result = state.ShouldReauthenticateNow(checkTime);
+        DateTimeOffset checkTime = authTime.AddMilliseconds(90_000);
+        bool result = state.ShouldReauthenticateNow(checkTime);
 
         await Assert.That(result).IsTrue();
     }
@@ -156,8 +156,8 @@ public sealed class SaslSessionStateTests
         var state = new SaslSessionState(100_000, DefaultConfig, authTime);
 
         // Check 95 seconds after auth (deadline is at 90 seconds)
-        var checkTime = authTime.AddSeconds(95);
-        var result = state.ShouldReauthenticateNow(checkTime);
+        DateTimeOffset checkTime = authTime.AddSeconds(95);
+        bool result = state.ShouldReauthenticateNow(checkTime);
 
         await Assert.That(result).IsTrue();
     }
@@ -167,7 +167,7 @@ public sealed class SaslSessionStateTests
     {
         var state = new SaslSessionState(0, DefaultConfig);
 
-        var result = state.ShouldReauthenticateNow();
+        bool result = state.ShouldReauthenticateNow();
 
         await Assert.That(result).IsFalse();
     }
@@ -175,9 +175,9 @@ public sealed class SaslSessionStateTests
     [Test]
     public async Task AuthenticationTime_DefaultsToUtcNow()
     {
-        var before = DateTimeOffset.UtcNow;
+        DateTimeOffset before = DateTimeOffset.UtcNow;
         var state = new SaslSessionState(60_000, DefaultConfig);
-        var after = DateTimeOffset.UtcNow;
+        DateTimeOffset after = DateTimeOffset.UtcNow;
 
         await Assert.That(state.AuthenticationTime).IsGreaterThanOrEqualTo(before);
         await Assert.That(state.AuthenticationTime).IsLessThanOrEqualTo(after);
@@ -250,10 +250,10 @@ public sealed class SaslSessionStateTests
         await Assert.That(state.RequiresReauthentication).IsTrue();
         await Assert.That(state.ReauthenticationDelayMs).IsEqualTo(77_760_000L);
 
-        var expectedDeadline = authTime.AddMilliseconds(77_760_000);
+        DateTimeOffset expectedDeadline = authTime.AddMilliseconds(77_760_000);
         await Assert.That(state.ReauthenticationDeadline).IsEqualTo(expectedDeadline);
 
-        var expectedExpiry = authTime.AddMilliseconds(86_400_000);
+        DateTimeOffset expectedExpiry = authTime.AddMilliseconds(86_400_000);
         await Assert.That(state.SessionExpiryTime).IsEqualTo(expectedExpiry);
     }
 }

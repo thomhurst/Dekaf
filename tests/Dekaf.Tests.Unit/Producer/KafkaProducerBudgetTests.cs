@@ -13,8 +13,8 @@ public class KafkaProducerBudgetTests
     [Test]
     public async Task KafkaProducer_ImplementsIBudgetedInstance()
     {
-        var type = typeof(KafkaProducer<,>).MakeGenericType(typeof(string), typeof(string));
-        var implements = typeof(IBudgetedInstance).IsAssignableFrom(type);
+        Type type = typeof(KafkaProducer<,>).MakeGenericType(typeof(string), typeof(string));
+        bool implements = typeof(IBudgetedInstance).IsAssignableFrom(type);
         await Assert.That(implements).IsTrue();
     }
 
@@ -29,11 +29,11 @@ public class KafkaProducerBudgetTests
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
-        var maxBuffer = ((KafkaProducer<string, string>)producer).RecordAccumulator.MaxBufferMemory;
+        ulong maxBuffer = ((KafkaProducer<string, string>)producer).RecordAccumulator.MaxBufferMemory;
         await Assert.That(maxBuffer).IsEqualTo(TestBudget / ProducerDivisor);
 
         DekafMemoryBudget.ResetForTesting();
@@ -45,12 +45,12 @@ public class KafkaProducerBudgetTests
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithBufferMemory(64UL * 1024 * 1024)
             .Build();
 
-        var maxBuffer = ((KafkaProducer<string, string>)producer).RecordAccumulator.MaxBufferMemory;
+        ulong maxBuffer = ((KafkaProducer<string, string>)producer).RecordAccumulator.MaxBufferMemory;
         await Assert.That(maxBuffer).IsEqualTo(64UL * 1024 * 1024);
 
         DekafMemoryBudget.ResetForTesting();
@@ -62,16 +62,16 @@ public class KafkaProducerBudgetTests
         DekafMemoryBudget.ResetForTesting();
         DekafMemoryBudget.SetBudget(TestBudget);
 
-        await using var p1 = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> p1 = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092").Build();
-        var p1Limit1 = ((KafkaProducer<string, string>)p1).RecordAccumulator.MaxBufferMemory;
+        ulong p1Limit1 = ((KafkaProducer<string, string>)p1).RecordAccumulator.MaxBufferMemory;
         await Assert.That(p1Limit1).IsEqualTo(TestBudget / ProducerDivisor);
 
-        await using var p2 = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> p2 = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092").Build();
 
-        var p1Limit2 = ((KafkaProducer<string, string>)p1).RecordAccumulator.MaxBufferMemory;
-        var p2Limit = ((KafkaProducer<string, string>)p2).RecordAccumulator.MaxBufferMemory;
+        ulong p1Limit2 = ((KafkaProducer<string, string>)p1).RecordAccumulator.MaxBufferMemory;
+        ulong p2Limit = ((KafkaProducer<string, string>)p2).RecordAccumulator.MaxBufferMemory;
         await Assert.That(p1Limit2).IsEqualTo(TestBudget / 2 / ProducerDivisor);
         await Assert.That(p2Limit).IsEqualTo(TestBudget / 2 / ProducerDivisor);
 

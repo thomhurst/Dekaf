@@ -11,7 +11,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task CustomScalarComparer_SerializesEqualKeysWhileDifferentKeysProgress()
     {
-        var lane = CreateLane(3);
+        PartitionLane<int, int> lane = CreateLane(3);
         await Assert.That(lane.TryEnqueueForTest(CreateRecord(0, keyOverride: 10))).IsTrue();
         await Assert.That(lane.TryEnqueueForTest(CreateRecord(1, keyOverride: 20))).IsTrue();
         await Assert.That(lane.TryEnqueueForTest(CreateRecord(2, keyOverride: 11))).IsTrue();
@@ -40,7 +40,7 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return default;
             }, new KeyOrderedStorageTests.ModuloTenComparer());
-        var processing = dispatcher.RunAsync(timeout.Token).AsTask();
+        Task processing = dispatcher.RunAsync(timeout.Token).AsTask();
         try
         {
             await differentStarted.Task.WaitAsync(timeout.Token);
@@ -59,10 +59,10 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task AutomaticCompletion_RetiresQueuedReservationsAndSkipsFutureStorage()
     {
-        var lane = CreateLane(4);
-        var publishing = lane.CreateCompletionBatch(4)!;
+        PartitionLane<int, int> lane = CreateLane(4);
+        OffsetCompletionBatch publishing = lane.CreateCompletionBatch(4)!;
         await Assert.That(lane.TryEnqueue(CreateRecord(0), publishing)).IsTrue();
-        var finished = lane.CreateCompletionBatch(1)!;
+        OffsetCompletionBatch finished = lane.CreateCompletionBatch(1)!;
         await Assert.That(lane.TryEnqueue(CreateRecord(1), finished)).IsTrue();
         lane.EndBatch(finished, 1);
 
@@ -73,13 +73,13 @@ public sealed class PartitionedDispatchCoordinatorTests
         await Assert.That(lane.TryEnqueue(CreateRecord(2), publishing)).IsTrue();
         lane.EndBatch(publishing, 2);
         await Assert.That(publishing.Nodes).IsNull();
-        var automatic = lane.CreateCompletionBatch(4);
+        OffsetCompletionBatch? automatic = lane.CreateCompletionBatch(4);
         await Assert.That(automatic).IsNull();
         await Assert.That(lane.TryEnqueue(CreateRecord(3), automatic)).IsTrue();
         lane.EndBatch(automatic, 1);
-        for (var offset = 0; offset < 4; offset++)
+        for (int offset = 0; offset < 4; offset++)
         {
-            await Assert.That(lane.TryReadMessage(out var record)).IsTrue();
+            await Assert.That(lane.TryReadMessage(out ConsumeResult<int, int> record)).IsTrue();
             await Assert.That(record.Offset).IsEqualTo(offset);
             record.ReleaseStorage();
         }
@@ -93,24 +93,24 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task ConfiguredBatchBudget_AppliesDocumentedKeyOrderedCap(
         int bufferedRecords, int concurrency, int requestedBatchSize, int expectedBatchSize)
     {
-        var count = bufferedRecords + 1;
-        var lane = CreateLane(count);
-        for (var offset = 0; offset < count; offset++)
+        int count = bufferedRecords + 1;
+        PartitionLane<int, int> lane = CreateLane(count);
+        for (int offset = 0; offset < count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: 0))).IsTrue();
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handled = 0;
-        var largestBatch = 0;
+        int handled = 0;
+        int largestBatch = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), requestedBatchSize, concurrency, bufferedRecords,
             (records, _) =>
             {
-                var first = handled == 0;
+                bool first = handled == 0;
                 largestBatch = Math.Max(largestBatch, records.Count);
-                foreach (var record in records)
+                foreach (ConsumeResult<int, int> record in records)
                 {
                     if (record.Offset != handled++)
                     {
@@ -121,7 +121,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 // so the next invocation can reach the documented cap for this key.
                 return first ? new ValueTask(releaseFirst.Task) : default;
             }, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             await Assert.That(handled).IsEqualTo(1);
@@ -141,23 +141,23 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task GrowingPendingAndBatchStorage_PreservesActiveRecordsAndOrder()
     {
         const int count = 257;
-        var lane = CreateLane(count);
-        for (var offset = 0; offset < count; offset++)
+        PartitionLane<int, int> lane = CreateLane(count);
+        for (int offset = 0; offset < count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: 0))).IsTrue();
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var handled = 0;
-        var largestBatch = 0;
+        int handled = 0;
+        int largestBatch = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), 32, 2, count,
             (records, _) =>
             {
-                var first = handled == 0;
+                bool first = handled == 0;
                 largestBatch = Math.Max(largestBatch, records.Count);
-                foreach (var record in records)
+                foreach (ConsumeResult<int, int> record in records)
                 {
                     if (record.Offset != handled++)
                     {
@@ -167,7 +167,7 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return first ? new ValueTask(releaseFirst.Task) : default;
             }, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             await Assert.That(handled).IsEqualTo(1);
@@ -188,10 +188,10 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Arguments(int.MaxValue)]
     public async Task LargeConfiguredLimits_AllocateOnlyForActiveWork(int concurrency)
     {
-        var lane = CreateLane(1);
+        PartitionLane<int, int> lane = CreateLane(1);
         await Assert.That(lane.TryEnqueueForTest(CreateRecord(0))).IsTrue();
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var handled = 0;
+        int handled = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), int.MaxValue, concurrency, int.MaxValue,
             (records, _) =>
@@ -207,8 +207,8 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task HandlerFailure_IsObservedWhileInputRemainsAvailable()
     {
-        var lane = CreateLane(8);
-        for (var index = 0; index < 8; index++)
+        PartitionLane<int, int> lane = CreateLane(8);
+        for (int index = 0; index < 8; index++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(index))).IsTrue();
         }
@@ -221,7 +221,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             new PartitionProcessorContext<int, int>(lane), 1, 2, 2,
             (records, _) =>
             {
-                var offset = records[0].Offset;
+                long offset = records[0].Offset;
                 handled.Add(offset);
                 if (offset == 0)
                 {
@@ -236,7 +236,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 return default;
             }, automaticCompletion: true);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await dispatcher.RunAsync(CancellationToken.None));
         await Assert.That(thrown).IsSameReferenceAs(failure);
         await Assert.That(handled).IsEquivalentTo(new long[] { 0, 1 });
@@ -245,14 +245,14 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task PublishedCheckpoint_KeepsOffsetAndEpochFromSameCompletion()
     {
-        var lane = CreateLane(1);
-        var progress = lane.EnableAutomaticCompletion();
+        PartitionLane<int, int> lane = CreateLane(1);
+        AutomaticPartitionProgress progress = lane.EnableAutomaticCompletion();
         using var start = new ManualResetEventSlim();
-        var finished = 0;
+        int finished = 0;
         var writer = Task.Run(() =>
         {
             start.Wait();
-            for (var offset = 1; offset <= 100000; offset++)
+            for (int offset = 1; offset <= 100000; offset++)
             {
                 progress.Publish(offset, offset, offset);
             }
@@ -264,7 +264,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             start.Set();
             do
             {
-                if (lane.GetCommitOffset(out var completedRecords) is { } checkpoint
+                if (lane.GetCommitOffset(out long completedRecords) is { } checkpoint
                     && (checkpoint.Offset != checkpoint.LeaderEpoch || checkpoint.Offset != completedRecords))
                 {
                     throw new InvalidOperationException("Checkpoint mixed two publications.");
@@ -280,28 +280,28 @@ public sealed class PartitionedDispatchCoordinatorTests
     {
         const int rounds = 64;
         const int concurrency = 3;
-        var lane = CreateLane(rounds * concurrency);
+        PartitionLane<int, int> lane = CreateLane(rounds * concurrency);
         var releases = new TaskCompletionSource[rounds * concurrency];
         var started = new TaskCompletionSource[rounds];
-        for (var index = 0; index < releases.Length; index++)
+        for (int index = 0; index < releases.Length; index++)
         {
             releases[index] = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(index))).IsTrue();
         }
 
-        for (var index = 0; index < started.Length; index++)
+        for (int index = 0; index < started.Length; index++)
         {
             started[index] = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
 
-        var handled = 0;
+        int handled = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), 1, concurrency, concurrency,
             (records, _) =>
             {
-                var offset = checked((int)records[0].Offset);
+                int offset = checked((int)records[0].Offset);
                 if (++handled % concurrency == 0)
                 {
                     started[handled / concurrency - 1].TrySetResult();
@@ -309,16 +309,16 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return new ValueTask(releases[offset].Task);
             }, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
-            for (var round = 0; round < rounds; round++)
+            for (int round = 0; round < rounds; round++)
             {
                 await started[round].Task.WaitAsync(TimeSpan.FromSeconds(10));
-                var first = round * concurrency;
+                int first = round * concurrency;
                 // Complete in reverse order. Task continuations run independently and
                 // publish to the shared stack while the coordinator can drain it.
-                for (var index = concurrency - 1; index >= 0; index--)
+                for (int index = concurrency - 1; index >= 0; index--)
                 {
                     releases[first + index].TrySetResult();
                 }
@@ -326,7 +326,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         }
         finally
         {
-            foreach (var release in releases)
+            foreach (TaskCompletionSource release in releases)
             {
                 release.TrySetResult();
             }
@@ -343,9 +343,9 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task StalledFirstRecord_ReusesCompletedSlotsWithoutCommittingPastGap()
     {
-        var lane = CreateLane(8);
+        PartitionLane<int, int> lane = CreateLane(8);
         long[] offsets = [10, 12, 20, 21, 30, 31];
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
@@ -362,7 +362,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 return records[0].Offset == 10 ? new ValueTask(releaseFirst.Task) : default;
             }, automaticCompletion: true);
 
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             // Later keys can progress beyond the two-record pending budget while
@@ -386,8 +386,8 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task HandlerFailure_ObservesOtherHandlerBeforeReleasingItsBatch()
     {
-        var lane = CreateLane(4);
-        for (var offset = 0; offset < 4; offset++)
+        PartitionLane<int, int> lane = CreateLane(4);
+        for (int offset = 0; offset < 4; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
@@ -399,12 +399,12 @@ public sealed class PartitionedDispatchCoordinatorTests
         var secondCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failure = new InvalidOperationException("first handler failed");
         var invoked = new List<long>();
-        var secondObserved = false;
+        bool secondObserved = false;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), 1, 2, 4,
             async (records, token) =>
             {
-                var offset = records[0].Offset;
+                long offset = records[0].Offset;
                 invoked.Add(offset);
                 if (offset == 0)
                 {
@@ -414,7 +414,7 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 if (offset == 1)
                 {
-                    using var registration = token.Register(() => secondCancelled.TrySetResult());
+                    using CancellationTokenRegistration registration = token.Register(() => secondCancelled.TrySetResult());
                     await releaseSecond.Task;
                     await Assert.That(records.Count).IsEqualTo(1);
                     await Assert.That(records[0].Offset).IsEqualTo(1);
@@ -422,7 +422,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 }
             }, automaticCompletion: true);
 
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             failFirst.TrySetResult();
@@ -435,7 +435,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             releaseSecond.TrySetResult();
         }
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(10)));
         await Assert.That(thrown).IsSameReferenceAs(failure);
         await Assert.That(secondObserved).IsTrue();
@@ -447,14 +447,14 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task DistinctKeyChurn_RemovesMembershipAndPreservesEveryCheckpoint()
     {
         const int count = 513;
-        var lane = CreateLane(count);
-        for (var offset = 0; offset < count; offset++)
+        PartitionLane<int, int> lane = CreateLane(count);
+        for (int offset = 0; offset < count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset))).IsTrue();
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var handled = 0;
+        int handled = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), 1, 4, 7,
             (records, _) =>
@@ -467,7 +467,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                 return default;
             }, automaticCompletion: true);
 
-        var processing = dispatcher.RunAsync(CancellationToken.None);
+        ValueTask processing = dispatcher.RunAsync(CancellationToken.None);
         await Assert.That(processing.IsCompletedSuccessfully).IsTrue();
         await processing;
         await Assert.That(handled).IsEqualTo(count);
@@ -483,7 +483,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task CompletionCleanupFailure_ObservesEveryDetachedWorker(bool multipleFailures, bool changeHash = false)
     {
         var failure = new InvalidOperationException("key cleanup failed");
-        var keys = new[] { new ThrowingHashKey(0), new ThrowingHashKey(1), new ThrowingHashKey(2) };
+        ThrowingHashKey[] keys = new[] { new ThrowingHashKey(0), new ThrowingHashKey(1), new ThrowingHashKey(2) };
         var lane = new PartitionLane<ThrowingHashKey, int>(
             new TopicPartition("dispatch", 0), 3,
             static (_, _) => default, static _ =>
@@ -491,7 +491,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             }, static (_, _) =>
             {
             });
-        for (var offset = 0; offset < keys.Length; offset++)
+        for (int offset = 0; offset < keys.Length; offset++)
         {
             var record = new ConsumeResult<ThrowingHashKey, int>("dispatch", 0, offset,
                 keys[offset], offset, null, 0, TimestampType.CreateTime, offset);
@@ -541,8 +541,8 @@ public sealed class PartitionedDispatchCoordinatorTests
                 }
             }, automaticCompletion: true);
 
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(5)));
         if (changeHash)
         {
@@ -564,8 +564,8 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task CancellationDuringReadyDispatch_DoesNotStartQueuedHandlers(int batchSize)
     {
         const int count = 16;
-        var lane = CreateLane(count);
-        for (var offset = 0; offset < count; offset++)
+        PartitionLane<int, int> lane = CreateLane(count);
+        for (int offset = 0; offset < count; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateRecord(offset, keyOverride: offset % 4))).IsTrue();
         }
@@ -573,14 +573,14 @@ public sealed class PartitionedDispatchCoordinatorTests
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         using var cancellation = new CancellationTokenSource();
         var first = new ObservedCompletion();
-        var calls = 0;
+        int calls = 0;
         var completed = new List<long>();
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), batchSize, 1, count,
             (records, _) =>
             {
                 calls++;
-                foreach (var record in records)
+                foreach (ConsumeResult<int, int> record in records)
                 {
                     completed.Add(record.Offset);
                 }
@@ -595,9 +595,9 @@ public sealed class PartitionedDispatchCoordinatorTests
                 return default;
             }, automaticCompletion: true);
 
-        var processing = dispatcher.RunAsync(cancellation.Token).AsTask();
-        var initiallyStarted = calls;
-        var bufferedKeys = dispatcher.LaneCount;
+        Task processing = dispatcher.RunAsync(cancellation.Token).AsTask();
+        int initiallyStarted = calls;
+        int bufferedKeys = dispatcher.LaneCount;
         first.Complete();
         await Assert.ThrowsAsync<OperationCanceledException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -619,7 +619,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Arguments(false, 2)]
     public async Task AwaiterSetupFailure_ReleasesWorkerAndPropagatesError(bool failStatus, int callbackMode = 0)
     {
-        var lane = CreateLane(1);
+        PartitionLane<int, int> lane = CreateLane(1);
         await Assert.That(lane.TryEnqueueForTest(CreateRecord(0))).IsTrue();
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
         var failure = new InvalidOperationException("awaiter setup failed");
@@ -627,8 +627,8 @@ public sealed class PartitionedDispatchCoordinatorTests
         var dispatcher = new KeyOrderedPartitionDispatcher<int, int>(
             new PartitionProcessorContext<int, int>(lane), 1, 1, 1,
             (_, _) => new ValueTask(source, 0), automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(2)));
         await Assert.That(thrown).IsSameReferenceAs(failure);
         source.CompleteLate();
@@ -640,7 +640,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task MutatedKeyMatchingAnotherLane_StopsBeforeDispatchingMoreRecords()
     {
-        var keys = new[] { new MutableKey(0), new MutableKey(1), new MutableKey(2), new MutableKey(3) };
+        MutableKey[] keys = new[] { new MutableKey(0), new MutableKey(1), new MutableKey(2), new MutableKey(3) };
         var lane = new PartitionLane<MutableKey, int>(new TopicPartition("dispatch", 0), 4,
             static (_, _) => default, static _ =>
             {
@@ -648,9 +648,9 @@ public sealed class PartitionedDispatchCoordinatorTests
             {
             });
         var storage = new TrackedMemory[keys.Length];
-        for (var offset = 0; offset < keys.Length; offset++)
+        for (int offset = 0; offset < keys.Length; offset++)
         {
-            var memory = storage[offset] = new TrackedMemory();
+            TrackedMemory memory = storage[offset] = new TrackedMemory();
             var batch = new RecordBatch
             {
                 BaseOffset = offset,
@@ -659,7 +659,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             };
             using var pending = PendingFetchData.Create("dispatch", 0, [batch], memoryOwner: memory);
             pending.EagerParseAll();
-            var records = new ConsumeBatch<MutableKey, int>(pending, new MutableKeyDeserializer(keys[offset]), Serializers.Int32).GetEnumerator();
+            ConsumeBatch<MutableKey, int>.Enumerator records = new ConsumeBatch<MutableKey, int>(pending, new MutableKeyDeserializer(keys[offset]), Serializers.Int32).GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
@@ -672,7 +672,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             new PartitionProcessorContext<MutableKey, int>(lane), 1, 3, 4,
             (records, _) =>
             {
-                var offset = records[0].Offset;
+                long offset = records[0].Offset;
                 handled.Add(offset);
                 if (offset == 0)
                 {
@@ -692,12 +692,12 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return default;
             }, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         second.Complete();
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(2)));
         await Assert.That(thrown!.Message).IsEqualTo("A partition key changed its hash code or equality while being processed.");
-        foreach (var memory in storage)
+        foreach (TrackedMemory memory in storage)
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
@@ -711,7 +711,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     [Test]
     public async Task CustomScalarComparerMutation_ReleasesDisplacedLaneAndObservesWorkers()
     {
-        var (lane, storage) = await CreateOwnedInt32LaneAsync(4);
+        (PartitionLane<int, int> lane, TrackedMemory[] storage) = await CreateOwnedInt32LaneAsync(4);
         var first = new ObservedCompletion();
         var second = new ObservedCompletion();
         var comparer = new MutatingInt32Comparer();
@@ -720,7 +720,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             new PartitionProcessorContext<int, int>(lane), 1, 3, 4,
             (records, _) =>
             {
-                var offset = records[0].Offset;
+                long offset = records[0].Offset;
                 handled.Add(offset);
                 if (offset == 0)
                 {
@@ -740,12 +740,12 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return default;
             }, comparer, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         second.Complete();
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(2)));
         await Assert.That(thrown!.Message).IsEqualTo("A partition key changed its hash code or equality while being processed.");
-        foreach (var memory in storage)
+        foreach (TrackedMemory memory in storage)
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
@@ -763,7 +763,7 @@ public sealed class PartitionedDispatchCoordinatorTests
     public async Task CompactPool_ReusedLaneKeepsRecordStorage(
         bool customComparer, CancellationToken cancellationToken)
     {
-        var (lane, storage) = await CreateOwnedInt32LaneAsync(8);
+        (PartitionLane<int, int> lane, TrackedMemory[] storage) = await CreateOwnedInt32LaneAsync(8);
         var first = new ObservedCompletion();
         var second = new ObservedCompletion();
         var handled = new List<long>();
@@ -771,7 +771,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             new PartitionProcessorContext<int, int>(lane), 1, 2, 4,
             (records, _) =>
             {
-                var offset = records[0].Offset;
+                long offset = records[0].Offset;
                 handled.Add(offset);
                 return offset switch
                 {
@@ -780,7 +780,7 @@ public sealed class PartitionedDispatchCoordinatorTests
                     _ => default
                 };
             }, customComparer ? new MutatingInt32Comparer() : null, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(cancellationToken).AsTask();
+        Task processing = dispatcher.RunAsync(cancellationToken).AsTask();
         try
         {
             // Both workers are held while the complete pending window owns lanes.
@@ -795,7 +795,7 @@ public sealed class PartitionedDispatchCoordinatorTests
         }
 
         await Assert.That(handled).IsEquivalentTo(new long[] { 0, 1, 2, 3, 4, 5, 6, 7 });
-        foreach (var memory in storage)
+        foreach (TrackedMemory memory in storage)
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
@@ -807,11 +807,11 @@ public sealed class PartitionedDispatchCoordinatorTests
 
     private static async Task<(PartitionLane<int, int> Lane, TrackedMemory[] Storage)> CreateOwnedInt32LaneAsync(int count)
     {
-        var lane = CreateLane(count);
+        PartitionLane<int, int> lane = CreateLane(count);
         var storage = new TrackedMemory[count];
-        for (var offset = 0; offset < count; offset++)
+        for (int offset = 0; offset < count; offset++)
         {
-            var memory = storage[offset] = new TrackedMemory();
+            TrackedMemory memory = storage[offset] = new TrackedMemory();
             System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(memory.Bytes, offset);
             var batch = new RecordBatch
             {
@@ -821,7 +821,7 @@ public sealed class PartitionedDispatchCoordinatorTests
             };
             using var pending = PendingFetchData.Create("dispatch", 0, [batch], memoryOwner: memory);
             pending.EagerParseAll();
-            var records = new ConsumeBatch<int, int>(pending, Serializers.Int32, Serializers.Int32).GetEnumerator();
+            ConsumeBatch<int, int>.Enumerator records = new ConsumeBatch<int, int>(pending, Serializers.Int32, Serializers.Int32).GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
@@ -862,9 +862,9 @@ public sealed class PartitionedDispatchCoordinatorTests
             {
             });
         var storage = new TrackedMemory[count];
-        for (var offset = 0; offset < count; offset++)
+        for (int offset = 0; offset < count; offset++)
         {
-            var memory = storage[offset] = new TrackedMemory(1024);
+            TrackedMemory memory = storage[offset] = new TrackedMemory(1024);
             memory.Bytes[^32] = (byte)offset;
             var batch = new RecordBatch
             {
@@ -874,19 +874,19 @@ public sealed class PartitionedDispatchCoordinatorTests
             };
             using var pending = PendingFetchData.Create("dispatch", 0, [batch], memoryOwner: memory);
             pending.EagerParseAll();
-            var records = new ConsumeBatch<ReadOnlyMemory<byte>, int>(pending, Serializers.RawBytes, Serializers.Int32).GetEnumerator();
+            ConsumeBatch<ReadOnlyMemory<byte>, int>.Enumerator records = new ConsumeBatch<ReadOnlyMemory<byte>, int>(pending, Serializers.RawBytes, Serializers.Int32).GetEnumerator();
             await Assert.That(records.MoveNext()).IsTrue();
             await Assert.That(lane.TryEnqueueForTest(records.Current)).IsTrue();
         }
 
         await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
-        var workers = new[] { new ObservedCompletion(), new ObservedCompletion(), new ObservedCompletion() };
-        var started = 0;
+        ObservedCompletion[] workers = new[] { new ObservedCompletion(), new ObservedCompletion(), new ObservedCompletion() };
+        int started = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<ReadOnlyMemory<byte>, int>(
             new PartitionProcessorContext<ReadOnlyMemory<byte>, int>(lane), 1, 3, count,
             (records, _) =>
             {
-                var offset = checked((int)records[0].Offset);
+                int offset = checked((int)records[0].Offset);
                 started++;
                 // Both keys already own different lanes. Mutation makes the later
                 // collision-triggered rebuild encounter duplicate keys after clearing.
@@ -897,33 +897,33 @@ public sealed class PartitionedDispatchCoordinatorTests
 
                 return workers[offset].Task;
             }, automaticCompletion: true);
-        var processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task processing = dispatcher.RunAsync(CancellationToken.None).AsTask();
         try
         {
             await Assert.That(started).IsEqualTo(3);
             await Assert.That(processing.IsCompleted).IsFalse();
-            foreach (var memory in storage)
+            foreach (TrackedMemory memory in storage)
             {
                 await Assert.That(memory.DisposeCount).IsEqualTo(0);
             }
         }
         finally
         {
-            foreach (var worker in workers)
+            foreach (ObservedCompletion worker in workers)
             {
                 worker.Complete();
             }
         }
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await processing.WaitAsync(TimeSpan.FromSeconds(5)));
         await Assert.That(thrown!.InnerException).IsTypeOf<ArgumentException>();
-        foreach (var memory in storage)
+        foreach (TrackedMemory memory in storage)
         {
             await Assert.That(memory.DisposeCount).IsEqualTo(1);
         }
 
-        foreach (var worker in workers)
+        foreach (ObservedCompletion worker in workers)
         {
             await Assert.That(worker.Observed).IsEqualTo(1);
         }
@@ -1070,7 +1070,7 @@ public sealed class PartitionedDispatchCoordinatorTests
 
     private static ConsumeResult<int, int> CreateRecord(long offset, int? keyOverride = null)
     {
-        var key = new byte[sizeof(int)];
+        byte[] key = new byte[sizeof(int)];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(key, keyOverride ?? checked((int)offset));
         return new ConsumeResult<int, int>("dispatch", 0, offset, key, false,
             default, true, null, 0, TimestampType.CreateTime, checked((int)offset), Serializers.Int32, null);

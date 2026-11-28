@@ -21,12 +21,12 @@ public sealed class ReadyBatchDeliveryMetricsTests
     [NotInParallel("MeterListener")]
     public async Task CompleteSend_EmitsRecordCountAndEncodedBytes_OncePerBatch()
     {
-        var topic = $"delivery-metrics-{Guid.NewGuid():N}";
-        var (listener, counters) = CreateSentCounterListener(topic);
-        using var _ = listener;
+        string topic = $"delivery-metrics-{Guid.NewGuid():N}";
+        (MeterListener listener, SentCounters counters) = CreateSentCounterListener(topic);
+        using MeterListener _ = listener;
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var (batch, _) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 4096);
+        (ReadyBatch batch, Task<RecordMetadata> _) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 4096);
 
         batch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
         // Second call must hit the completion guard — no double count.
@@ -40,9 +40,9 @@ public sealed class ReadyBatchDeliveryMetricsTests
     [NotInParallel("MeterListener")]
     public async Task CompleteSend_FireAndForgetBatch_NoCompletionSources_StillEmits()
     {
-        var topic = $"delivery-metrics-fnf-{Guid.NewGuid():N}";
-        var (listener, counters) = CreateSentCounterListener(topic);
-        using var _ = listener;
+        string topic = $"delivery-metrics-fnf-{Guid.NewGuid():N}";
+        (MeterListener listener, SentCounters counters) = CreateSentCounterListener(topic);
+        using MeterListener _ = listener;
 
         var batch = new ReadyBatch();
         batch.Initialize(
@@ -70,17 +70,17 @@ public sealed class ReadyBatchDeliveryMetricsTests
         // after CompleteSend has claimed the once-only completion guard. If it escaped, the
         // batch would retire with its awaiters unsignalled and every later Fail would
         // short-circuit on the same guard — ProduceAsync callers would wait forever.
-        var topic = $"delivery-metrics-throw-{Guid.NewGuid():N}";
-        var (listener, _) = CreateSentCounterListener(
+        string topic = $"delivery-metrics-throw-{Guid.NewGuid():N}";
+        (MeterListener listener, SentCounters _) = CreateSentCounterListener(
             topic, onMeasurement: () => throw new InvalidOperationException("exporter blew up"));
-        using var _1 = listener;
+        using MeterListener _1 = listener;
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var (batch, delivery) = CreateBatch(pool, topic, recordCount: 1, encodedSize: 512);
+        (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateBatch(pool, topic, recordCount: 1, encodedSize: 512);
 
         batch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
 
-        var metadata = await delivery.WaitAsync(TimeSpan.FromSeconds(5));
+        RecordMetadata metadata = await delivery.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(metadata.Offset).IsEqualTo(7);
     }
 
@@ -90,8 +90,8 @@ public sealed class ReadyBatchDeliveryMetricsTests
     {
         // Same hazard on the failure path: the unobserved-error counter is emitted after the
         // guard is claimed but before the completion sources receive the exception.
-        var topic = $"delivery-metrics-fail-throw-{Guid.NewGuid():N}";
-        using var listener = AccumulatorTestHelpers.StartMeterListener(
+        string topic = $"delivery-metrics-fail-throw-{Guid.NewGuid():N}";
+        using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
             ["dekaf.producer.send.errors"],
             onLong: (_, _, tags, _) =>
             {
@@ -103,7 +103,7 @@ public sealed class ReadyBatchDeliveryMetricsTests
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         // 3 records, 1 awaiter — the other two are unobserved, so the error counter fires.
-        var (batch, delivery) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 512);
+        (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 512);
 
         batch.Fail(new InvalidOperationException("delivery failed"));
 
@@ -121,7 +121,7 @@ public sealed class ReadyBatchDeliveryMetricsTests
         string topic, Action? onMeasurement = null)
     {
         var counters = new SentCounters();
-        var listener = AccumulatorTestHelpers.StartMeterListener(
+        MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
             SentInstrumentNames,
             onLong: (instrument, measurement, tags, _) =>
             {
@@ -149,10 +149,10 @@ public sealed class ReadyBatchDeliveryMetricsTests
         ValueTaskSourcePool<RecordMetadata> pool, string topic, int recordCount, int encodedSize)
     {
         var batch = new ReadyBatch();
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
-        var source = pool.Rent();
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
         sources[0] = source;
-        var delivery = source.Task.AsTask();
+        Task<RecordMetadata> delivery = source.Task.AsTask();
 
         batch.Initialize(
             new TopicPartition(topic, 0),

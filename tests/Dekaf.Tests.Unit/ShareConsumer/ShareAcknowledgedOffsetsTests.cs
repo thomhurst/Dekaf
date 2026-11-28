@@ -9,9 +9,9 @@ public sealed class ShareAcknowledgedOffsetsTests
     [Arguments(true)]
     public async Task OffsetView_MixedRangesPreserveRandomAccessAndZeroAllocation(bool compactFirst)
     {
-        var expanded = new byte[65];
+        byte[] expanded = new byte[65];
         var expected = new List<long>();
-        for (var index = 0; index < expanded.Length; index++)
+        for (int index = 0; index < expanded.Length; index++)
         {
             expanded[index] = index % 2 == 0 ? (byte)255 : (byte)0;
         }
@@ -21,9 +21,9 @@ public sealed class ShareAcknowledgedOffsetsTests
         List<AcknowledgementBatchData> batches = compactFirst ? [compact, sparse] : [sparse, compact];
         batches.Insert(1, new AcknowledgementBatchData(300, 331, [0]));
         batches.Add(new AcknowledgementBatchData(400, 400, [3]));
-        foreach (var batch in batches)
+        foreach (AcknowledgementBatchData batch in batches)
         {
-            for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
+            for (long offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
             {
                 if (batch.AcknowledgeTypes[batch.AcknowledgeTypes.Length == 1 ? 0 : (int)(offset - batch.FirstOffset)] != 0)
                 {
@@ -32,27 +32,27 @@ public sealed class ShareAcknowledgedOffsetsTests
             }
         }
 
-        var indexed = new long[expected.Count];
-        var copied = new long[expected.Count];
-        var enumerated = new long[expected.Count];
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long[] indexed = new long[expected.Count];
+        long[] copied = new long[expected.Count];
+        long[] enumerated = new long[expected.Count];
+        long before = GC.GetAllocatedBytesForCurrentThread();
         var offsets = new ShareAcknowledgedOffsets(batches);
-        var retainedCopy = offsets;
-        var enumerator = offsets.GetEnumerator();
-        for (var index = expected.Count - 1; index >= 0; index--)
+        ShareAcknowledgedOffsets retainedCopy = offsets;
+        ShareAcknowledgedOffsets.Enumerator enumerator = offsets.GetEnumerator();
+        for (int index = expected.Count - 1; index >= 0; index--)
         {
             indexed[index] = retainedCopy[index];
         }
 
-        var count = 0;
+        int count = 0;
         while (enumerator.MoveNext())
         {
             enumerated[count++] = enumerator.Current;
         }
 
-        var remainsExhausted = !enumerator.MoveNext();
+        bool remainsExhausted = !enumerator.MoveNext();
         offsets.CopyTo(copied);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(offsets.Length).IsEqualTo(expected.Count);
@@ -74,8 +74,8 @@ public sealed class ShareAcknowledgedOffsetsTests
         ];
         var offsets = new ShareAcknowledgedOffsets(batches);
         long[] expected = [20, 21, 22, 31];
-        var enumerator = offsets.GetEnumerator();
-        foreach (var offset in expected)
+        ShareAcknowledgedOffsets.Enumerator enumerator = offsets.GetEnumerator();
+        foreach (long offset in expected)
         {
             await Assert.That(enumerator.MoveNext()).IsTrue();
             await Assert.That(enumerator.Current).IsEqualTo(offset);
@@ -83,7 +83,7 @@ public sealed class ShareAcknowledgedOffsetsTests
 
         await Assert.That(enumerator.MoveNext()).IsFalse();
         await Assert.That(enumerator.MoveNext()).IsFalse();
-        var copied = new long[expected.Length];
+        long[] copied = new long[expected.Length];
         offsets.CopyTo(copied);
         await Assert.That(copied).IsEquivalentTo(expected);
     }
@@ -101,11 +101,11 @@ public sealed class ShareAcknowledgedOffsetsTests
         var offsets = new ShareAcknowledgedOffsets(batches);
         long[] expected = [10, 11, 3_000_000_012];
         await Assert.That(offsets.Length).IsEqualTo(expected.Length);
-        var copy = new long[offsets.Length];
+        long[] copy = new long[offsets.Length];
         offsets.CopyTo(copy);
         await Assert.That(copy).IsEquivalentTo(expected);
-        var index = 0;
-        foreach (var offset in offsets)
+        int index = 0;
+        foreach (long offset in offsets)
         {
             await Assert.That(offset).IsEqualTo(expected[index]);
             await Assert.That(offsets[index]).IsEqualTo(expected[index++]);
@@ -120,11 +120,11 @@ public sealed class ShareAcknowledgedOffsetsTests
         List<AcknowledgementBatchData> batches = [new(10, 12, [2]), new(20, 22, [0]), new(30, 32, [1, 0, 3])];
         var offsets = new ShareAcknowledgedOffsets(batches);
         long[] expected = [10, 11, 12, 30, 32];
-        var copy = new long[offsets.Length];
+        long[] copy = new long[offsets.Length];
         offsets.CopyTo(copy);
         await Assert.That(copy).IsEquivalentTo(expected);
-        var index = 0;
-        foreach (var offset in offsets)
+        int index = 0;
+        foreach (long offset in offsets)
         {
             await Assert.That(offset).IsEqualTo(expected[index]);
             await Assert.That(offsets[index]).IsEqualTo(expected[index++]);
@@ -138,9 +138,9 @@ public sealed class ShareAcknowledgedOffsetsTests
     [Arguments(true)]
     public async Task OffsetView_FirstAccessDoesNotAllocate(bool sparse)
     {
-        var types = new byte[64];
+        byte[] types = new byte[64];
         long expectedSum = 0;
-        for (var index = 0; index < types.Length; index++)
+        for (int index = 0; index < types.Length; index++)
         {
             types[index] = sparse && index % 2 != 0 ? (byte)0 : (byte)1;
             if (types[index] != 0)
@@ -150,24 +150,24 @@ public sealed class ShareAcknowledgedOffsetsTests
         }
 
         List<AcknowledgementBatchData> batches = [new(10, 73, types)];
-        var destination = new long[64];
+        long[] destination = new long[64];
 
         // Construct this view inside the measured region, without warming an index or cursor.
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         var offsets = new ShareAcknowledgedOffsets(batches);
         long sum = 0;
-        for (var index = 0; index < offsets.Length; index++)
+        for (int index = 0; index < offsets.Length; index++)
         {
             sum += offsets[index];
         }
 
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             sum += offset;
         }
 
         offsets.CopyTo(destination);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(sum).IsEqualTo(expectedSum * 2);
@@ -188,12 +188,12 @@ public sealed class ShareAcknowledgedOffsetsTests
         byte[] dispositions = [1, 2, 3, 4, 127, 128, 255];
         var expected = new List<long>();
         var batches = new List<AcknowledgementBatchData>();
-        for (var batchIndex = 0; batchIndex < 3; batchIndex++)
+        for (int batchIndex = 0; batchIndex < 3; batchIndex++)
         {
-            var firstOffset = 10L + batchIndex * (length + 100L);
+            long firstOffset = 10L + batchIndex * (length + 100L);
             batches.Add(new AcknowledgementBatchData(firstOffset, firstOffset - 1, []));
-            var types = new byte[length];
-            for (var index = 0; index < length; index++)
+            byte[] types = new byte[length];
+            for (int index = 0; index < length; index++)
             {
                 if (sparse && index % 3 == 0)
                 {
@@ -211,19 +211,19 @@ public sealed class ShareAcknowledgedOffsetsTests
             }
         }
 
-        var expectedOffsets = expected.ToArray();
-        var indexed = new long[expectedOffsets.Length];
-        var enumerated = new long[expectedOffsets.Length];
-        var copied = new long[expectedOffsets.Length + 1];
+        long[] expectedOffsets = expected.ToArray();
+        long[] indexed = new long[expectedOffsets.Length];
+        long[] enumerated = new long[expectedOffsets.Length];
+        long[] copied = new long[expectedOffsets.Length + 1];
         copied[^1] = -1;
 
         // Include construction and every access path, with no view or cursor warmup.
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         var offsets = new ShareAcknowledgedOffsets(batches);
-        var retainedCopy = offsets;
-        var enumerator = offsets.GetEnumerator();
-        var enumeratedCount = 0;
-        for (var index = expectedOffsets.Length - 1; index >= 0; index--)
+        ShareAcknowledgedOffsets retainedCopy = offsets;
+        ShareAcknowledgedOffsets.Enumerator enumerator = offsets.GetEnumerator();
+        int enumeratedCount = 0;
+        for (int index = expectedOffsets.Length - 1; index >= 0; index--)
         {
             // Reverse indexing through a copied view must not move the forward enumerator.
             indexed[index] = retainedCopy[index];
@@ -233,9 +233,9 @@ public sealed class ShareAcknowledgedOffsetsTests
             }
         }
 
-        var exhausted = !enumerator.MoveNext();
+        bool exhausted = !enumerator.MoveNext();
         retainedCopy.CopyTo(copied);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(offsets.Length).IsEqualTo(expectedOffsets.Length);
@@ -278,15 +278,15 @@ public sealed class ShareAcknowledgedOffsetsTests
         // Include unknown dispositions and signed-byte boundaries: only Gap is excluded.
         byte[] dispositions = [1, 2, 3, 127, 128, 255];
         var random = new Random(3261 + length);
-        foreach (var gapPercent in new[] { 0, 1, 50, 99, 100 })
+        foreach (int gapPercent in new[] { 0, 1, 50, 99, 100 })
         {
             var batches = new List<AcknowledgementBatchData>();
             var expected = new List<long>();
-            for (var batchIndex = 0; batchIndex < 4; batchIndex++)
+            for (int batchIndex = 0; batchIndex < 4; batchIndex++)
             {
-                var types = new byte[length];
-                var firstOffset = 10L + batchIndex * (length + 13L);
-                for (var index = 0; index < types.Length; index++)
+                byte[] types = new byte[length];
+                long firstOffset = 10L + batchIndex * (length + 13L);
+                for (int index = 0; index < types.Length; index++)
                 {
                     types[index] = random.Next(100) < gapPercent
                         ? (byte)0
@@ -304,19 +304,19 @@ public sealed class ShareAcknowledgedOffsetsTests
             }
 
             var offsets = new ShareAcknowledgedOffsets(batches);
-            var retainedCopy = offsets;
+            ShareAcknowledgedOffsets retainedCopy = offsets;
             var result = new ShareAcknowledgementCommitResult(default, offsets, null);
             await Assert.That(offsets.Length).IsEqualTo(expected.Count);
 
-            var ascending = new long[expected.Count];
-            var descending = new long[expected.Count];
-            var shuffled = new long[expected.Count];
-            var order = Enumerable.Range(0, expected.Count).ToArray();
+            long[] ascending = new long[expected.Count];
+            long[] descending = new long[expected.Count];
+            long[] shuffled = new long[expected.Count];
+            int[] order = Enumerable.Range(0, expected.Count).ToArray();
             random.Shuffle(order);
-            for (var index = 0; index < expected.Count; index++)
+            for (int index = 0; index < expected.Count; index++)
             {
                 ascending[index] = offsets[index];
-                var reverseIndex = expected.Count - index - 1;
+                int reverseIndex = expected.Count - index - 1;
                 descending[reverseIndex] = retainedCopy[reverseIndex];
                 shuffled[order[index]] = result.Offsets[order[index]];
             }
@@ -325,13 +325,13 @@ public sealed class ShareAcknowledgedOffsetsTests
             await Assert.That(descending.SequenceEqual(expected)).IsTrue();
             await Assert.That(shuffled.SequenceEqual(expected)).IsTrue();
 
-            var copied = new long[expected.Count + 1];
+            long[] copied = new long[expected.Count + 1];
             copied[^1] = -1;
             retainedCopy.CopyTo(copied);
             await Assert.That(copied.Take(expected.Count).SequenceEqual(expected)).IsTrue();
             await Assert.That(copied[^1]).IsEqualTo(-1);
             var enumerated = new List<long>();
-            foreach (var offset in result.Offsets)
+            foreach (long offset in result.Offsets)
             {
                 enumerated.Add(offset);
             }
@@ -356,11 +356,11 @@ public sealed class ShareAcknowledgedOffsetsTests
         await Assert.That(offsets[1]).IsEqualTo(13);
         await Assert.That(offsets[2]).IsEqualTo(30);
         await Assert.That(() => offsets[3]).Throws<ArgumentOutOfRangeException>();
-        var copy = new long[3];
+        long[] copy = new long[3];
         offsets.CopyTo(copy);
         await Assert.That(copy).IsEquivalentTo(new long[] { 11, 13, 30 });
         var enumerated = new List<long>();
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             enumerated.Add(offset);
         }
@@ -382,12 +382,12 @@ public sealed class ShareAcknowledgedOffsetsTests
         await Assert.That(offsets[2]).IsEqualTo(20);
         await Assert.That(offsets[4]).IsEqualTo(22);
 
-        var copied = new long[offsets.Length];
+        long[] copied = new long[offsets.Length];
         offsets.CopyTo(copied);
         await Assert.That(copied).IsEquivalentTo([10L, 11L, 20L, 21L, 22L]);
 
         var enumerated = new List<long>();
-        foreach (var offset in offsets)
+        foreach (long offset in offsets)
         {
             enumerated.Add(offset);
         }
@@ -399,7 +399,7 @@ public sealed class ShareAcknowledgedOffsetsTests
     public async Task DefaultOffsetView_IsEmpty()
     {
         var offsets = default(ShareAcknowledgedOffsets);
-        var enumerator = offsets.GetEnumerator();
+        ShareAcknowledgedOffsets.Enumerator enumerator = offsets.GetEnumerator();
 
         await Assert.That(offsets.Length).IsEqualTo(0);
         await Assert.That(enumerator.MoveNext()).IsFalse();

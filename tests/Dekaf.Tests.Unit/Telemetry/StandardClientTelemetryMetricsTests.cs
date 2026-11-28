@@ -11,14 +11,14 @@ public sealed class StandardClientTelemetryMetricsTests
     public async Task ConcurrentRecording_CollectsConsistentAverageAndMaximum(bool queue)
     {
         var recorder = new StandardClientTelemetryMetrics(queue, () => 1000, 1000);
-        var prefix = queue ? StandardClientTelemetryMetrics.QueuePrefix : StandardClientTelemetryMetrics.FetchPrefix;
+        string prefix = queue ? StandardClientTelemetryMetrics.QueuePrefix : StandardClientTelemetryMetrics.FetchPrefix;
         string[] prefixes = [prefix];
         recorder.Subscribe(prefixes, 0);
         var subscription = new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 10000, false, prefixes);
         var metrics = new List<ClientTelemetryMetric>(2);
         if (queue)
         {
-            var batch = recorder.BeginQueueTimeBatch();
+            StandardClientTelemetryMetrics.QueueTimeBatch batch = recorder.BeginQueueTimeBatch();
             batch.Record(1000, 1010);
             batch.Complete();
         }
@@ -29,9 +29,9 @@ public sealed class StandardClientTelemetryMetricsTests
 
         recorder.Collect(subscription, metrics, 0);
         using var start = new Barrier(5);
-        var stop = 0;
+        int stop = 0;
         var writers = new Thread[4];
-        for (var index = 0; index < writers.Length; index++)
+        for (int index = 0; index < writers.Length; index++)
         {
             writers[index] = new Thread(() =>
             {
@@ -40,7 +40,7 @@ public sealed class StandardClientTelemetryMetricsTests
                 {
                     if (queue)
                     {
-                        var batch = recorder.BeginQueueTimeBatch();
+                        StandardClientTelemetryMetrics.QueueTimeBatch batch = recorder.BeginQueueTimeBatch();
                         batch.Record(1000, 1010);
                         batch.Record(1000, 1010);
                         batch.Complete();
@@ -55,16 +55,16 @@ public sealed class StandardClientTelemetryMetricsTests
             writers[index].Start();
         }
 
-        var observations = 0;
+        int observations = 0;
         double? inconsistent = null;
         try
         {
             start.SignalAndWait();
-            for (var sample = 0; sample < 10000; sample++)
+            for (int sample = 0; sample < 10000; sample++)
             {
                 metrics.Clear();
                 recorder.Collect(subscription, metrics, 0);
-                foreach (var metric in metrics)
+                foreach (ClientTelemetryMetric metric in metrics)
                 {
                     observations++;
                     if (metric.Value != 10d)
@@ -82,7 +82,7 @@ public sealed class StandardClientTelemetryMetricsTests
         finally
         {
             Volatile.Write(ref stop, 1);
-            foreach (var writer in writers)
+            foreach (Thread writer in writers)
             {
                 writer.Join();
             }
@@ -97,7 +97,7 @@ public sealed class StandardClientTelemetryMetricsTests
     public async Task RequestClock_IsReadOnlyForSubscribedRequestsWithinTheMeasurementWindow()
     {
         long now = 1000;
-        var reads = 0;
+        int reads = 0;
         var recorder = new StandardClientTelemetryMetrics(
             false,
             () =>
@@ -107,8 +107,8 @@ public sealed class StandardClientTelemetryMetricsTests
             },
             1000
         );
-        var prefix = StandardClientTelemetryMetrics.FetchPrefix;
-        var before = reads;
+        string prefix = StandardClientTelemetryMetrics.FetchPrefix;
+        int before = reads;
         recorder.RecordRequest(ApiKey.Fetch, 1000);
         await Assert.That(reads).IsEqualTo(before);
         recorder.Subscribe([prefix], 0);
@@ -129,12 +129,12 @@ public sealed class StandardClientTelemetryMetricsTests
     {
         long now = 1000;
         var recorder = new StandardClientTelemetryMetrics(producer, () => now, 1000);
-        var name = (producer ? StandardClientTelemetryMetrics.ProducerPrefix : StandardClientTelemetryMetrics.ConsumerPrefix)
+        string name = (producer ? StandardClientTelemetryMetrics.ProducerPrefix : StandardClientTelemetryMetrics.ConsumerPrefix)
             + "connection.creation.rate";
         recorder.Subscribe([name], 5);
         await Assert.That(Collect(recorder, [name], connections: 5).Count).IsEqualTo(0);
         now += 2000;
-        var metric = Collect(recorder, [name], connections: 9).Single();
+        ClientTelemetryMetric metric = Collect(recorder, [name], connections: 9).Single();
         await Assert.That(metric.Value).IsEqualTo(2d);
         await Assert.That(metric.Kind).IsEqualTo(ClientTelemetryMetricKind.Gauge);
         await Assert.That(metric.Unit).IsEqualTo("1/s");
@@ -152,22 +152,22 @@ public sealed class StandardClientTelemetryMetricsTests
     {
         long now = 1000;
         var recorder = new StandardClientTelemetryMetrics(true, () => now, 1000);
-        var prefix = StandardClientTelemetryMetrics.QueuePrefix;
+        string prefix = StandardClientTelemetryMetrics.QueuePrefix;
         recorder.Subscribe([prefix], 0);
         await Assert.That(Collect(recorder, [prefix]).Count).IsEqualTo(0);
-        var samples = recorder.BeginQueueTimeBatch();
+        StandardClientTelemetryMetrics.QueueTimeBatch samples = recorder.BeginQueueTimeBatch();
         samples.Record(1000, 1010);
         samples.Record(1000, 1030);
         await Assert.That(Collect(recorder, [prefix]).Count).IsEqualTo(0);
         samples.Complete();
-        var metrics = Collect(recorder, [prefix]);
+        List<ClientTelemetryMetric> metrics = Collect(recorder, [prefix]);
         await Assert.That(metrics.Single(m => m.Name.EndsWith("avg", StringComparison.Ordinal)).Value).IsEqualTo(20d);
         await Assert.That(metrics.Single(m => m.Name.EndsWith("max", StringComparison.Ordinal)).Value).IsEqualTo(30d);
         await Assert.That(metrics.All(m => m.Unit == "ms" && m.Kind == ClientTelemetryMetricKind.Gauge)).IsTrue();
         // Reading one gauge does not consume the other gauge's samples.
         await Assert.That(Collect(recorder, [prefix + "avg"]).Count).IsEqualTo(1);
         await Assert.That(Collect(recorder, [prefix + "max"]).Single().Value).IsEqualTo(30d);
-        var oldSubscriptionSamples = recorder.BeginQueueTimeBatch();
+        StandardClientTelemetryMetrics.QueueTimeBatch oldSubscriptionSamples = recorder.BeginQueueTimeBatch();
         oldSubscriptionSamples.Record(1000, 2000);
         recorder.Disable();
         samples = recorder.BeginQueueTimeBatch();
@@ -199,7 +199,7 @@ public sealed class StandardClientTelemetryMetricsTests
         recorder.RecordRequest(ApiKey.OffsetCommit, 1000, 50);
         recorder.RecordRequest(ApiKey.Produce, 1000, 1000);
         recorder.RecordRequest(ApiKey.Fetch, 999, 1000);
-        var metrics = Collect(recorder, prefixes, delta);
+        List<ClientTelemetryMetric> metrics = Collect(recorder, prefixes, delta);
         await Assert.That(metrics.Count).IsEqualTo(4);
         await Assert.That(Value(metrics, StandardClientTelemetryMetrics.FetchPrefix + "avg")).IsEqualTo(20d);
         await Assert.That(Value(metrics, StandardClientTelemetryMetrics.FetchPrefix + "max")).IsEqualTo(30d);
@@ -212,16 +212,16 @@ public sealed class StandardClientTelemetryMetricsTests
     {
         long now = 1000;
         var recorder = new StandardClientTelemetryMetrics(false, () => now, 1000);
-        var prefix = StandardClientTelemetryMetrics.RebalancePrefix;
+        string prefix = StandardClientTelemetryMetrics.RebalancePrefix;
         recorder.Subscribe([prefix], 0);
-        var started = recorder.RebalanceStarted();
+        long started = recorder.RebalanceStarted();
         now += 20;
         recorder.RebalanceCompleted(started);
         await Assert.That(Value(Collect(recorder, [prefix], delta: true), prefix + "total")).IsEqualTo(20d);
         started = recorder.RebalanceStarted();
         now += 40;
         recorder.RebalanceCompleted(started);
-        var delta = Collect(recorder, [prefix], delta: true);
+        List<ClientTelemetryMetric> delta = Collect(recorder, [prefix], delta: true);
         await Assert.That(Value(delta, prefix + "total")).IsEqualTo(40d);
         await Assert.That(Value(delta, prefix + "avg")).IsEqualTo(30d);
         await Assert.That(Value(delta, prefix + "max")).IsEqualTo(40d);
@@ -247,7 +247,7 @@ public sealed class StandardClientTelemetryMetricsTests
     {
         long now = 1000;
         var recorder = new StandardClientTelemetryMetrics(false, () => now, 1000);
-        var name = StandardClientTelemetryMetrics.PollIdleRatio;
+        string name = StandardClientTelemetryMetrics.PollIdleRatio;
         recorder.Subscribe([name], 0);
         now += 100;
         await Assert.That(Collect(recorder, [name]).Count).IsEqualTo(0);
@@ -287,12 +287,12 @@ public sealed class StandardClientTelemetryMetricsTests
     [Test]
     public async Task AssignmentGauge_ReflectsManualAssignmentAndClearWithoutSamples()
     {
-        var assigned = 2;
+        int assigned = 2;
         var recorder = new StandardClientTelemetryMetrics(false)
         {
             AssignedPartitionCountProvider = () => assigned
         };
-        var name = StandardClientTelemetryMetrics.AssignedPartitions;
+        string name = StandardClientTelemetryMetrics.AssignedPartitions;
         recorder.Subscribe([name], 0);
         await Assert.That(Value(Collect(recorder, [name]), name)).IsEqualTo(2d);
         assigned = 0;

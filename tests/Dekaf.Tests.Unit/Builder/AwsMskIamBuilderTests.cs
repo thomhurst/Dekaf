@@ -9,11 +9,11 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task Producer_WithAwsMskIam_SetsMechanismAndConfig()
     {
-        var config = CreateConfig();
-        var builder = Kafka.CreateProducer<string, string>()
+        AwsMskIamConfig config = CreateConfig();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithSaslScramSha256DelegationToken("token-id", "token-hmac");
 
-        var result = builder.WithAwsMskIam(config);
+        ProducerBuilder<string, string> result = builder.WithAwsMskIam(config);
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.AwsMskIam);
@@ -24,10 +24,10 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task Consumer_WithAwsMskIam_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithSaslScramSha256DelegationToken("token-id", "token-hmac");
 
-        var result = builder.WithAwsMskIam(CreateConfig());
+        ConsumerBuilder<string, string> result = builder.WithAwsMskIam(CreateConfig());
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.AwsMskIam);
@@ -37,10 +37,10 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task ShareConsumer_WithAwsMskIam_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>()
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>()
             .WithSaslScram256DelegationToken("token-id", "token-hmac");
 
-        var result = builder.WithAwsMskIam(CreateConfig());
+        ShareConsumerBuilder<string, string> result = builder.WithAwsMskIam(CreateConfig());
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.AwsMskIam);
@@ -50,9 +50,9 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task ShareConsumer_WithSaslScramSha256DelegationToken_SetsTokenAuth()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
 
-        var result = builder.WithSaslScramSha256DelegationToken("token-id", "token-hmac");
+        ShareConsumerBuilder<string, string> result = builder.WithSaslScramSha256DelegationToken("token-id", "token-hmac");
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.ScramSha256);
@@ -64,9 +64,9 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task ShareConsumer_WithSaslScramSha512DelegationToken_SetsTokenAuth()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
 
-        var result = builder.WithSaslScramSha512DelegationToken("token-id", "token-hmac");
+        ShareConsumerBuilder<string, string> result = builder.WithSaslScramSha512DelegationToken("token-id", "token-hmac");
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.ScramSha512);
@@ -78,10 +78,10 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task AdminClient_WithAwsMskIam_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateAdminClient()
+        Dekaf.Admin.AdminClientBuilder builder = Kafka.CreateAdminClient()
             .WithSaslScramSha256DelegationToken("token-id", "token-hmac");
 
-        var result = builder.WithAwsMskIam(CreateConfig());
+        Dekaf.Admin.AdminClientBuilder result = builder.WithAwsMskIam(CreateConfig());
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.AwsMskIam);
@@ -91,10 +91,10 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task KafkaClient_WithAwsMskIam_ReturnsSameBuilder()
     {
-        var builder = Kafka.Connect()
+        KafkaClientBuilder builder = Kafka.Connect()
             .WithSaslScramSha256DelegationToken("token-id", "token-hmac");
 
-        var result = builder.WithAwsMskIam(CreateConfig());
+        KafkaClientBuilder result = builder.WithAwsMskIam(CreateConfig());
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.AwsMskIam);
@@ -104,14 +104,14 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task Producer_Build_WithAwsMskIam_PreservesConfig()
     {
-        var config = CreateConfig();
+        AwsMskIamConfig config = CreateConfig();
 
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAwsMskIam(config)
             .Build();
 
-        var options = GetField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.AwsMskIam);
         await Assert.That(options.AwsMskIamConfig).IsSameReferenceAs(config);
@@ -120,7 +120,7 @@ public sealed class AwsMskIamBuilderTests
     [Test]
     public async Task KafkaClient_CreatedBuilders_RejectAwsMskIamOverrides()
     {
-        await using var client = Kafka.Connect("localhost:9092");
+        await using KafkaClient client = Kafka.Connect("localhost:9092");
 
         await Assert.That(() => client.CreateProducer<string, string>().WithAwsMskIam())
             .Throws<InvalidOperationException>();
@@ -168,7 +168,7 @@ public sealed class AwsMskIamBuilderTests
 
     private static T GetField<T>(object instance, string name)
     {
-        var field = instance.GetType()
+        FieldInfo field = instance.GetType()
             .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{name} field not found");
 

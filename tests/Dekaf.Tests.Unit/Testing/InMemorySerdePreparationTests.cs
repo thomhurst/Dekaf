@@ -22,7 +22,7 @@ public sealed class InMemorySerdePreparationTests
         var cluster = new InMemoryKafkaCluster();
         var serializer = new PreparingSerializer();
         var asyncSerde = new AsyncStringSerde();
-        await using var producer = prepareKey
+        await using InMemoryProducer<string, string> producer = prepareKey
             ? new InMemoryProducer<string, string>(cluster, serializer, asyncSerde)
             : new InMemoryProducer<string, string>(cluster, asyncSerde, serializer);
         var message = new ProducerMessage<string, string>
@@ -36,7 +36,7 @@ public sealed class InMemorySerdePreparationTests
         if (transactional)
         {
             await producer.InitTransactionsAsync();
-            await using var transaction = producer.BeginTransaction();
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
             await transaction.ProduceAsync(message);
             await transaction.CommitAsync();
         }
@@ -45,7 +45,7 @@ public sealed class InMemorySerdePreparationTests
             await producer.ProduceAsync(message);
         }
 
-        var record = cluster.ReadRecords("prepared")[0];
+        InMemoryRecord record = cluster.ReadRecords("prepared")[0];
         await Assert.That(Encoding.UTF8.GetString(record.Key)).IsEqualTo("key");
         await Assert.That(Encoding.UTF8.GetString(record.Value)).IsEqualTo("value");
         await Assert.That(serializer.PrepareCalls).IsEqualTo(1);
@@ -83,8 +83,8 @@ public sealed class InMemorySerdePreparationTests
             await producer.InitTransactionsAsync();
         }
 
-        await using var transaction = transactional ? producer.BeginTransaction() : null;
-        var pending = transactional
+        await using ITransaction<string, string>? transaction = transactional ? producer.BeginTransaction() : null;
+        Task<RecordMetadata> pending = transactional
             ? transaction!.ProduceAsync("prepared", "key", "value", cancellation.Token).AsTask()
             : producer.ProduceAsync("prepared", "key", "value", cancellation.Token).AsTask();
 
@@ -133,12 +133,12 @@ public sealed class InMemorySerdePreparationTests
         var asyncSerde = new AsyncStringSerde();
         if (share)
         {
-            await using var consumer = prepareKey
+            await using InMemoryShareConsumer<string, string> consumer = prepareKey
                 ? new InMemoryShareConsumer<string, string>(cluster, deserializer, asyncSerde, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest })
                 : new InMemoryShareConsumer<string, string>(cluster, asyncSerde, deserializer, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
             consumer.Subscribe("prepared");
-            var count = 0;
-            await foreach (var result in consumer.PollAsync())
+            int count = 0;
+            await foreach (Dekaf.ShareConsumer.ShareConsumeResult<string, string> result in consumer.PollAsync())
             {
                 await Assert.That(result.Key).IsEqualTo("key");
                 await Assert.That(result.Value).IsEqualTo("value");
@@ -149,12 +149,12 @@ public sealed class InMemorySerdePreparationTests
         }
         else
         {
-            await using var consumer = prepareKey
+            await using InMemoryConsumer<string, string> consumer = prepareKey
                 ? new InMemoryConsumer<string, string>(cluster, deserializer, asyncSerde, ConsumerOptions())
                 : new InMemoryConsumer<string, string>(cluster, asyncSerde, deserializer, ConsumerOptions());
             consumer.Subscribe("prepared");
-            await using var records = consumer.ConsumeAsync().GetAsyncEnumerator();
-            for (var index = 0; index < 2; index++)
+            await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
+            for (int index = 0; index < 2; index++)
             {
                 await Assert.That(await records.MoveNextAsync()).IsTrue();
                 await Assert.That(records.Current.Key).IsEqualTo("key");
@@ -186,9 +186,9 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryShareConsumer<string, string>(cluster, Serializers.String, deserializer, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
             consumer.Subscribe("prepared");
-            await using (var records = consumer.PollAsync(cancellation.Token).GetAsyncEnumerator())
+            await using (IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> records = consumer.PollAsync(cancellation.Token).GetAsyncEnumerator())
             {
-                var pending = records.MoveNextAsync().AsTask();
+                Task<bool> pending = records.MoveNextAsync().AsTask();
                 await deserializer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 await cancellation.CancelAsync();
                 deserializer.Release.TrySetResult();
@@ -196,7 +196,7 @@ public sealed class InMemorySerdePreparationTests
                 await Assert.That(deserializer.LastCancellationToken).IsEqualTo(cancellation.Token);
             }
 
-            await using var retry = consumer.PollAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> retry = consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await retry.MoveNextAsync()).IsTrue();
             await Assert.That(retry.Current.Offset).IsEqualTo(0);
         }
@@ -204,13 +204,13 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryConsumer<string, string>(cluster, Serializers.String, deserializer, ConsumerOptions());
             consumer.Subscribe("prepared");
-            var pending = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token).AsTask();
+            Task<ConsumeResult<string, string>?> pending = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10), cancellation.Token).AsTask();
             await deserializer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await cancellation.CancelAsync();
             deserializer.Release.TrySetResult();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
             await Assert.That(deserializer.LastCancellationToken).IsEqualTo(cancellation.Token);
-            var retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+            ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             await Assert.That(retry!.Value.Offset).IsEqualTo(0);
         }
     }
@@ -229,7 +229,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryShareConsumer<string, string>(cluster, key, value, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
             consumer.Subscribe("prepared");
-            await using var records = consumer.PollAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> records = consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await records.MoveNextAsync()).IsTrue();
             await Assert.That(records.Current.Key).IsNull();
         }
@@ -237,7 +237,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryConsumer<string, string>(cluster, key, value, ConsumerOptions());
             consumer.Subscribe("prepared");
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             await Assert.That(result!.Value.Key).IsNull();
         }
 
@@ -261,7 +261,7 @@ public sealed class InMemorySerdePreparationTests
         await producer.ProduceAsync("prepared", "key", 42);
         consumer.Subscribe("prepared");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, int>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await Assert.That(result!.Value.Value).IsEqualTo(42);
         await Assert.That(strategy.Calls).IsEqualTo(1);
     }
@@ -273,7 +273,7 @@ public sealed class InMemorySerdePreparationTests
     {
         var cluster = new InMemoryKafkaCluster();
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("prepared-value", new Schema
+        int schemaId = await registry.RegisterSchemaAsync("prepared-value", new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{\"type\":\"integer\"}"
@@ -295,7 +295,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryShareConsumer<string, int>(cluster, Serializers.String, deserializer, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
             consumer.Subscribe("prepared");
-            await using var records = consumer.PollAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, int>> records = consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await records.MoveNextAsync()).IsTrue();
             await Assert.That(records.Current.Value).IsEqualTo(42);
         }
@@ -303,7 +303,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryConsumer<string, int>(cluster, Serializers.String, deserializer, ConsumerOptions());
             consumer.Subscribe("prepared");
-            var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+            ConsumeResult<string, int>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             await Assert.That(result!.Value.Value).IsEqualTo(42);
         }
     }
@@ -323,7 +323,7 @@ public sealed class InMemorySerdePreparationTests
         {
             await using var consumer = new InMemoryShareConsumer<string, string>(cluster, Serializers.String, deserializer, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
             consumer.Subscribe("prepared");
-            await using (var records = consumer.PollAsync().GetAsyncEnumerator())
+            await using (IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> records = consumer.PollAsync().GetAsyncEnumerator())
             {
                 if (requiredPreparations > 2)
                 {
@@ -338,7 +338,7 @@ public sealed class InMemorySerdePreparationTests
             await Assert.That(deserializer.PrepareCalls).IsEqualTo(2);
             if (requiredPreparations > 2)
             {
-                await using var retry = consumer.PollAsync().GetAsyncEnumerator();
+                await using IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> retry = consumer.PollAsync().GetAsyncEnumerator();
                 await Assert.That(await retry.MoveNextAsync()).IsTrue();
                 await Assert.That(retry.Current.Offset).IsEqualTo(0);
             }
@@ -349,7 +349,7 @@ public sealed class InMemorySerdePreparationTests
             consumer.Subscribe("prepared");
             if (requiredPreparations > 2)
             {
-                var exception = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
+                RecordDeserializationException? exception = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
                     .Throws<RecordDeserializationException>();
                 await Assert.That(exception!.Origin).IsEqualTo(DeserializationExceptionOrigin.Value);
             }
@@ -361,7 +361,7 @@ public sealed class InMemorySerdePreparationTests
             await Assert.That(deserializer.PrepareCalls).IsEqualTo(2);
             if (requiredPreparations > 2)
             {
-                var retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+                ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
                 await Assert.That(retry!.Value.Offset).IsEqualTo(0);
             }
         }

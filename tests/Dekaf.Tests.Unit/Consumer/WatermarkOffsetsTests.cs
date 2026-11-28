@@ -53,7 +53,7 @@ public class WatermarkOffsetsTests
     public async Task WatermarkOffsets_Deconstruction_WorksCorrectly()
     {
         var watermarks = new WatermarkOffsets(10, 100);
-        var (low, high) = watermarks;
+        (long low, long high) = watermarks;
 
         await Assert.That(low).IsEqualTo(10);
         await Assert.That(high).IsEqualTo(100);
@@ -63,7 +63,7 @@ public class WatermarkOffsetsTests
     public async Task WatermarkOffsets_ToString_ContainsValues()
     {
         var watermarks = new WatermarkOffsets(10, 100);
-        var str = watermarks.ToString();
+        string str = watermarks.ToString();
 
         await Assert.That(str).Contains("10");
         await Assert.That(str).Contains("100");
@@ -73,10 +73,10 @@ public class WatermarkOffsetsTests
     public async Task WatermarkOffsets_CalculateLag_CanComputeFromValues()
     {
         var watermarks = new WatermarkOffsets(10, 100);
-        var currentPosition = 50L;
+        long currentPosition = 50L;
 
         // Consumer lag = high watermark - current position
-        var lag = watermarks.High - currentPosition;
+        long lag = watermarks.High - currentPosition;
 
         await Assert.That(lag).IsEqualTo(50);
     }
@@ -87,7 +87,7 @@ public class WatermarkOffsetsTests
         var watermarks = new WatermarkOffsets(10, 100);
 
         // Available messages = high - low
-        var available = watermarks.High - watermarks.Low;
+        long available = watermarks.High - watermarks.Low;
 
         await Assert.That(available).IsEqualTo(90);
     }

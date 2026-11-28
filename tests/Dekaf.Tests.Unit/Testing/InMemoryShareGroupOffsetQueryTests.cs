@@ -16,7 +16,7 @@ public sealed class InMemoryShareGroupOffsetQueryTests
         await using var admin = new InMemoryAdminClient(cluster);
         admin.ConfigureTimeoutSourceTestHook = _ => throw new InvalidOperationException("Empty query created a timer.");
         var empty = new Dictionary<string, ListShareGroupOffsetsSpec>();
-        var query = admin.ListShareGroupOffsetsAsync(empty, new() { TimeoutMs = timeoutMs });
+        ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> query = admin.ListShareGroupOffsetsAsync(empty, new() { TimeoutMs = timeoutMs });
         await Assert.That(query.IsCompletedSuccessfully).IsTrue();
         await Assert.That(await query).IsEmpty();
         using var cancellation = new CancellationTokenSource();
@@ -54,7 +54,7 @@ public sealed class InMemoryShareGroupOffsetQueryTests
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Admin, "input", 0, "selected"),
             new KafkaException(ErrorCode.TopicAuthorizationFailed, "partition denied"));
         IAdminClient client = admin;
-        var results = await client.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec>
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await client.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec>
         {
             ["all"] = new(),
             ["selected"] = new() { TopicPartitions = [new("input", 0), new("unknown", 0)] },
@@ -82,8 +82,8 @@ public sealed class InMemoryShareGroupOffsetQueryTests
         using var caller = new CancellationTokenSource();
         CancellationTokenSource? deadline = null;
         admin.ConfigureTimeoutSourceTestHook = source => deadline = source;
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group"));
-        var pending = admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["group"] = new() },
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group"));
+        Task<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> pending = admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["group"] = new() },
             new() { TimeoutMs = 1234 }, caller.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         if (timeout)
@@ -111,7 +111,7 @@ public sealed class InMemoryShareGroupOffsetQueryTests
         using var caller = new CancellationTokenSource();
         CancellationTokenSource? deadline = null;
         admin.ConfigureTimeoutSourceTestHook = source => deadline = source;
-        var scope = partitionFault
+        KafkaFaultScope scope = partitionFault
             ? new KafkaFaultScope(KafkaFaultOperation.Admin, "input", 0, "group")
             : new KafkaFaultScope(KafkaFaultOperation.Admin, groupId: "group");
         cluster.FaultPlan.Fail(scope, new KafkaException(ErrorCode.GroupAuthorizationFailed, "scripted failure"));
@@ -152,7 +152,7 @@ public sealed class InMemoryShareGroupOffsetQueryTests
             new GroupException(ErrorCode.GroupAuthorizationFailed, "queued"));
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec>
         { ["group"] = new() { TopicPartitions = [new("input", 0), new("input", 0)] } })).Throws<ArgumentException>();
-        var results = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["group"] = new() });
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["group"] = new() });
         await Assert.That(results["group"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
     }
 }

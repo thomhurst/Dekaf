@@ -31,11 +31,11 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeConsumerGroupsAsync_TransportFailuresBeyondRetryCount_SucceedsWithinApiTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.ConsumerGroupDescribe);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
                 Arg.Any<ConsumerGroupDescribeRequest>(),
@@ -66,7 +66,7 @@ public sealed class AdminClientTransportRetryTests
                 });
             });
 
-        var groups = await admin.DescribeConsumerGroupsAsync([GroupId]);
+        IReadOnlyDictionary<string, GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([GroupId]);
 
         await Assert.That(groups[GroupId].State).IsEqualTo("Stable");
         await Assert.That(calls).IsEqualTo(6);
@@ -75,10 +75,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeConfigsAsync_TransportFailuresBeyondRetryCount_SucceedsWithinApiTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeConfigs);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
                 Arg.Any<DescribeConfigsRequest>(),
@@ -106,7 +106,7 @@ public sealed class AdminClientTransportRetryTests
                 });
             });
 
-        var result = await admin.DescribeConfigsAsync([ConfigResource.Topic("orders")]);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await admin.DescribeConfigsAsync([ConfigResource.Topic("orders")]);
 
         await Assert.That(result.ContainsKey(ConfigResource.Topic("orders"))).IsTrue();
         await Assert.That(calls).IsEqualTo(6);
@@ -115,10 +115,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeConfigsAsync_TransportFailuresPastTimeout_ThrowsTypedTimeoutWithTransportCause()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeConfigs);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
                 Arg.Any<DescribeConfigsRequest>(),
@@ -130,7 +130,7 @@ public sealed class AdminClientTransportRetryTests
                 throw new SocketException((int)SocketError.ConnectionRefused);
             });
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeConfigsAsync(
                 [ConfigResource.Topic("orders")],
                 new DescribeConfigsOptions { TimeoutMs = 300 }));
@@ -143,10 +143,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeConfigsAsync_ZeroTimeout_ThrowsWithoutSending()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeConfigs);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeConfigsRequest, DescribeConfigsResponse>(
                 Arg.Any<DescribeConfigsRequest>(),
@@ -159,7 +159,7 @@ public sealed class AdminClientTransportRetryTests
             });
 
         // An explicit zero is an already-expired deadline, not "use the default timeout".
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeConfigsAsync(
                 [ConfigResource.Topic("orders")],
                 new DescribeConfigsOptions { TimeoutMs = 0 }));
@@ -173,7 +173,7 @@ public sealed class AdminClientTransportRetryTests
     {
         // A fresh client whose bootstrap broker accepts nothing: initialization counts against
         // the per-call timeout instead of running to its own, much longer, timeout first.
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.ArgAt<CancellationToken>(2)));
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -184,7 +184,7 @@ public sealed class AdminClientTransportRetryTests
             new MetadataManager(pool, ["localhost:9092"]));
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeConfigsAsync(
                 [ConfigResource.Topic("orders")],
                 new DescribeConfigsOptions { TimeoutMs = 200 }));
@@ -203,11 +203,11 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeConsumerGroupsAsync_BrokerAnsweredRetriableError_StaysCountBounded()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.ConsumerGroupDescribe);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<ConsumerGroupDescribeRequest, ConsumerGroupDescribeResponse>(
                 Arg.Any<ConsumerGroupDescribeRequest>(),
@@ -232,7 +232,7 @@ public sealed class AdminClientTransportRetryTests
                 });
             });
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DescribeConsumerGroupsAsync([GroupId]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
@@ -244,10 +244,10 @@ public sealed class AdminClientTransportRetryTests
     {
         // The mocked connection applies no request timeout of its own, standing in for a broker
         // that accepted the request and stopped answering: only the API timeout can end it.
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeAcls);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeAclsRequest, DescribeAclsResponse>(
                 Arg.Any<DescribeAclsRequest>(),
@@ -260,7 +260,7 @@ public sealed class AdminClientTransportRetryTests
             });
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeAclsAsync(new AclBindingFilter(), new DescribeAclsOptions { TimeoutMs = 200 }));
         stopwatch.Stop();
 
@@ -281,7 +281,7 @@ public sealed class AdminClientTransportRetryTests
     {
         // The send observes a token linked to the API timeout. The caller's cancellation must
         // still be reported with the caller's own token, so token-specific catch filters work.
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeConfigs);
         using var cancellation = new CancellationTokenSource();
@@ -295,7 +295,7 @@ public sealed class AdminClientTransportRetryTests
                 return ValueTask.FromCanceled<DescribeConfigsResponse>(call.ArgAt<CancellationToken>(2));
             });
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await admin.DescribeConfigsAsync(
                 [ConfigResource.Topic("orders")],
                 new DescribeConfigsOptions { TimeoutMs = 30_000 },
@@ -307,7 +307,7 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeAclsAsync_CallerCancelsInFlightRequest_ThrowsCancellation()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeAcls);
         using var cts = new CancellationTokenSource();
@@ -329,10 +329,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeAclsAsync_RetriableEofBeyondRetryCount_RecoversWithinApiTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeAcls);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeAclsRequest, DescribeAclsResponse>(
                 Arg.Any<DescribeAclsRequest>(),
@@ -342,7 +342,7 @@ public sealed class AdminClientTransportRetryTests
                 ? throw ConnectionClosedByBroker()
                 : ValueTask.FromResult(new DescribeAclsResponse { Resources = [] }));
 
-        var result = await admin.DescribeAclsAsync(new AclBindingFilter());
+        IReadOnlyList<AclBinding> result = await admin.DescribeAclsAsync(new AclBindingFilter());
 
         await Assert.That(result).IsEmpty();
         await Assert.That(calls).IsEqualTo(FailuresBeyondRetryCount + 1);
@@ -351,10 +351,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeClientQuotasAsync_RetriableEofBeyondRetryCount_RecoversWithinApiTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeClientQuotas);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 Arg.Any<DescribeClientQuotasRequest>(),
@@ -364,7 +364,7 @@ public sealed class AdminClientTransportRetryTests
                 ? throw ConnectionClosedByBroker()
                 : ValueTask.FromResult(new DescribeClientQuotasResponse { Entries = [] }));
 
-        var result = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter { Components = [] });
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> result = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter { Components = [] });
 
         await Assert.That(result).IsEmpty();
         await Assert.That(calls).IsEqualTo(FailuresBeyondRetryCount + 1);
@@ -373,11 +373,11 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task ListConsumerGroupOffsetsAsync_RetriableEofBeyondRetryCount_RecoversWithinApiTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.OffsetFetch);
         SetupFindCoordinator(connection);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
@@ -413,7 +413,7 @@ public sealed class AdminClientTransportRetryTests
                     ]
                 }));
 
-        var result = await admin.ListConsumerGroupOffsetsAsync(GroupId);
+        IReadOnlyDictionary<TopicPartition, long> result = await admin.ListConsumerGroupOffsetsAsync(GroupId);
 
         await Assert.That(result[new TopicPartition("orders", 0)]).IsEqualTo(42);
         await Assert.That(calls).IsEqualTo(FailuresBeyondRetryCount + 1);
@@ -422,10 +422,10 @@ public sealed class AdminClientTransportRetryTests
     [Test]
     public async Task DescribeClientQuotasAsync_TransportFailuresPastTimeout_EndsAtPerCallTimeout()
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.DescribeClientQuotas);
-        var calls = 0;
+        int calls = 0;
 
         connection.SendAsync<DescribeClientQuotasRequest, DescribeClientQuotasResponse>(
                 Arg.Any<DescribeClientQuotasRequest>(),
@@ -439,7 +439,7 @@ public sealed class AdminClientTransportRetryTests
 
         // DescribeClientQuotasOptions.TimeoutMs bounds the retries, not the 60 s default.
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeClientQuotasAsync(
                 new ClientQuotaFilter { Components = [] },
                 new DescribeClientQuotasOptions { TimeoutMs = 300 }));
@@ -464,9 +464,9 @@ public sealed class AdminClientTransportRetryTests
     [Arguments(nameof(IAdminClient.ListConsumerGroupsAsync))]
     public async Task PerCallTimeout_Zero_ThrowsApiTimeoutWithoutSending(string api)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await InvokeWithTimeoutAsync(admin, api, timeoutMs: 0));
 
         await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
@@ -486,7 +486,7 @@ public sealed class AdminClientTransportRetryTests
     [Arguments(nameof(IAdminClient.ListConsumerGroupsAsync))]
     public async Task PerCallTimeout_Negative_IsRejected(string api)
     {
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(FastRetryOptions());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
             await InvokeWithTimeoutAsync(admin, api, timeoutMs: -1));
@@ -499,7 +499,7 @@ public sealed class AdminClientTransportRetryTests
     {
         // An API without a per-call timeout: the default API timeout starts before
         // initialization, so a bootstrap broker that accepts nothing cannot extend the call.
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.ArgAt<CancellationToken>(2)));
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -513,7 +513,7 @@ public sealed class AdminClientTransportRetryTests
         };
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.DescribeConsumerGroupsAsync([GroupId]));
         stopwatch.Stop();
 
@@ -619,10 +619,10 @@ public sealed class AdminClientTransportRetryTests
     {
         // No broker is reachable to enforce the operation timeout carried in the request, so the
         // client must stop at it instead of retrying for the default API timeout.
-        await using var admin = CreateAdminWithUnreachableBootstrap();
+        await using AdminClient admin = CreateAdminWithUnreachableBootstrap();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await InvokeWithOperationTimeoutAsync(admin, api, timeoutMs: 300));
         stopwatch.Stop();
 
@@ -638,7 +638,7 @@ public sealed class AdminClientTransportRetryTests
     {
         // Without options the fencing timeout sent to the coordinator is RequestTimeoutMs, so the
         // call is bounded by that value and not by the separate default API budget.
-        var options = FastRetryOptions();
+        AdminClientOptions options = FastRetryOptions();
         options = new AdminClientOptions
         {
             BootstrapServers = options.BootstrapServers,
@@ -646,9 +646,9 @@ public sealed class AdminClientTransportRetryTests
             RetryBackoffMaxMs = options.RetryBackoffMaxMs,
             RequestTimeoutMs = 400
         };
-        await using var admin = CreateAdminWithUnreachableBootstrap(defaultApiTimeoutBudgetMs: 5_000, options: options);
+        await using AdminClient admin = CreateAdminWithUnreachableBootstrap(defaultApiTimeoutBudgetMs: 5_000, options: options);
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
         {
             if (api == nameof(IAdminClient.FenceProducersAsync))
             {
@@ -668,10 +668,10 @@ public sealed class AdminClientTransportRetryTests
     public async Task CreateTopicsAsync_ZeroOperationTimeout_StillSendsTheRequest()
     {
         // Zero keeps its broker meaning: start the creation and do not wait for it to complete.
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithMockConnection(
             FastRetryOptions(),
             ApiKey.CreateTopics);
-        var sentTimeoutMs = -1;
+        int sentTimeoutMs = -1;
 
         connection.SendAsync<CreateTopicsRequest, CreateTopicsResponse>(
                 Arg.Any<CreateTopicsRequest>(),
@@ -697,9 +697,9 @@ public sealed class AdminClientTransportRetryTests
     {
         // new AlterConfigsOptions() documents 30 s; omitting the options must not select the
         // longer default budget of APIs without a per-call timeout.
-        await using var admin = CreateAdminWithUnreachableBootstrap(defaultApiTimeoutBudgetMs: 45_000);
+        await using AdminClient admin = CreateAdminWithUnreachableBootstrap(defaultApiTimeoutBudgetMs: 45_000);
 
-        var exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+        KafkaTimeoutException? exception = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
             await admin.AlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>>
             {
                 [ConfigResource.Topic("orders")] = [new ConfigEntry { Name = "retention.ms", Value = "1000" }]
@@ -714,14 +714,14 @@ public sealed class AdminClientTransportRetryTests
     {
         // An explicitly timed call must not stop at the default budget of its inner retry.
         var outage = System.Diagnostics.Stopwatch.StartNew();
-        var (admin, _) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection _) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
             FastRetryOptions(),
             connection => new FailingUntilConnection(connection, outage, TimeSpan.FromMilliseconds(800)),
             ApiKey.ApiVersions);
-        await using var disposeAdmin = admin;
+        await using AdminClient disposeAdmin = admin;
         SetDefaultApiTimeoutBudget(admin, 200);
 
-        var features = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { TimeoutMs = 10_000 });
+        FeatureMetadata features = await admin.DescribeFeaturesAsync(new DescribeFeaturesOptions { TimeoutMs = 10_000 });
 
         await Assert.That(features).IsNotNull();
         await Assert.That(outage.Elapsed).IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(800));
@@ -731,11 +731,11 @@ public sealed class AdminClientTransportRetryTests
     public async Task DeleteConsumerGroupsDetailedAsync_TimeoutLongerThanDefaultBudget_KeepsRetrying()
     {
         var outage = System.Diagnostics.Stopwatch.StartNew();
-        var (admin, connection) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
+        (AdminClient admin, IKafkaConnection connection) = AdminClientIdempotentRetryTests.CreateAdminWithConnection(
             FastRetryOptions(),
             connection => new FailingUntilConnection(connection, outage, TimeSpan.FromMilliseconds(800)),
             ApiKey.DeleteGroups);
-        await using var disposeAdmin = admin;
+        await using AdminClient disposeAdmin = admin;
         SetDefaultApiTimeoutBudget(admin, 200);
         SetupFindCoordinator(connection);
         connection.SendAsync<DeleteGroupsRequest, DeleteGroupsResponse>(
@@ -747,7 +747,7 @@ public sealed class AdminClientTransportRetryTests
                 Results = [new DeleteGroupsResponseResult { GroupId = GroupId, ErrorCode = ErrorCode.None }]
             }));
 
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(
             [GroupId],
             new ConsumerGroupMutationOptions { TimeoutMs = 10_000 });
 
@@ -767,7 +767,7 @@ public sealed class AdminClientTransportRetryTests
         int defaultApiTimeoutBudgetMs = AdminClient.DefaultApiTimeoutMs,
         AdminClientOptions? options = null)
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => WaitForCancellationAsync(call.ArgAt<CancellationToken>(2)));
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())

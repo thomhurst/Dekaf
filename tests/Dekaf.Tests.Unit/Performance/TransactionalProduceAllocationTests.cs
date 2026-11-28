@@ -70,15 +70,15 @@ public class TransactionalProduceAllocationTests
         SeedProducerMetadata(producer);
         InitializeTransactionalState(producer);
 
-        var transaction = producer.BeginTransaction();
-        var accumulator = producer.RecordAccumulator;
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        RecordAccumulator accumulator = producer.RecordAccumulator;
         var topicPartition = new TopicPartition(Topic, 0);
         using var cts = new CancellationTokenSource();
-        var cancellationToken = cts.Token;
-        var offset = 0L;
+        CancellationToken cancellationToken = cts.Token;
+        long offset = 0L;
 
         // The closure display class is allocated once here, before the measured window.
-        var result = WarmAndMeasure(
+        GateResult result = WarmAndMeasure(
             () => ProduceDrainAwaitOne(transaction, accumulator, topicPartition, offset++, cancellationToken),
             WarmupIterations,
             MeasuredIterations);
@@ -90,7 +90,7 @@ public class TransactionalProduceAllocationTests
         // Every cycle must have produced, drained, retired and completed one message.
         await Assert.That(result.Checksum).IsEqualTo(result.Cycles);
 
-        var measurement = result.Best;
+        AllocationMeasurement measurement = result.Best;
         await Assert.That(measurement.NonZeroCycles).IsLessThanOrEqualTo(MaxQueueSegmentGrowthBursts);
         await Assert.That(measurement.AllocatedBytes).IsLessThanOrEqualTo(MaxTotalAllocatedBytes);
         if (measurement.NonZeroCycles > 0)
@@ -115,10 +115,10 @@ public class TransactionalProduceAllocationTests
         long offset,
         CancellationToken cancellationToken)
     {
-        var produce = transaction.ProduceAsync(Topic, "allocation-key", "allocation-value", cancellationToken);
+        ValueTask<RecordMetadata> produce = transaction.ProduceAsync(Topic, "allocation-key", "allocation-value", cancellationToken);
 
         // LingerMs = 0: the sweep seals the just-appended batch immediately.
-        var seal = accumulator.ExpireLingerAsync(CancellationToken.None);
+        ValueTask seal = accumulator.ExpireLingerAsync(CancellationToken.None);
         if (!seal.IsCompletedSuccessfully)
         {
             return 0;
@@ -126,14 +126,14 @@ public class TransactionalProduceAllocationTests
 
         seal.GetAwaiter().GetResult();
 
-        if (!accumulator.TryDrainBatch(topicPartition, out var batch))
+        if (!accumulator.TryDrainBatch(topicPartition, out ReadyBatch? batch))
         {
             return 0;
         }
 
         LeakGateHarness.RetireBatch(accumulator, batch, offset);
 
-        var metadata = produce.GetAwaiter().GetResult();
+        RecordMetadata metadata = produce.GetAwaiter().GetResult();
         return metadata.Partition == topicPartition.Partition ? 1 : 0;
     }
 
@@ -167,7 +167,7 @@ public class TransactionalProduceAllocationTests
     private static void InitializeTransactionalState(KafkaProducer<string, string> producer)
     {
         AccumulatorTestHelpers.SetPrivateField(producer, "_initialized", true);
-        var metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
         metadataManager.ObserveClusterCapabilities(
             "txn-allocation-gate-cluster",
             KafkaConnectionCapabilities.Create(new ApiVersionsResponse
@@ -185,7 +185,7 @@ public class TransactionalProduceAllocationTests
 
     private static void SeedProducerMetadata(KafkaProducer<string, string> producer)
     {
-        var metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
+        MetadataManager metadataManager = AccumulatorTestHelpers.GetPrivateField<MetadataManager>(producer, "_metadataManager");
         metadataManager.Metadata.Update(new MetadataResponse
         {
             Brokers =
@@ -231,32 +231,32 @@ public class TransactionalProduceAllocationTests
         int warmupIterations,
         int measuredIterations)
     {
-        var checksum = 0;
-        var cycles = 0;
-        for (var i = 0; i < warmupIterations; i++, cycles++)
+        int checksum = 0;
+        int cycles = 0;
+        for (int i = 0; i < warmupIterations; i++, cycles++)
         {
             checksum += operation();
         }
 
         var best = default(AllocationMeasurement);
-        for (var window = 0; window < MeasurementWindows; window++)
+        for (int window = 0; window < MeasurementWindows; window++)
         {
             // Take the Gen2 collection — and the pool trim it may trigger — before the
             // window, then re-rent the cycle's buffers so the window starts pool-warm.
             GC.Collect(2, GCCollectionMode.Forced, blocking: true);
-            for (var i = 0; i < PoolRefillIterations; i++, cycles++)
+            for (int i = 0; i < PoolRefillIterations; i++, cycles++)
             {
                 checksum += operation();
             }
 
             long allocatedBytes = 0;
-            var nonZeroCycles = 0;
-            var minNonZeroCycleBytes = long.MaxValue;
-            for (var i = 0; i < measuredIterations; i++, cycles++)
+            int nonZeroCycles = 0;
+            long minNonZeroCycleBytes = long.MaxValue;
+            for (int i = 0; i < measuredIterations; i++, cycles++)
             {
-                var before = GC.GetAllocatedBytesForCurrentThread();
+                long before = GC.GetAllocatedBytesForCurrentThread();
                 checksum += operation();
-                var cycleBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                long cycleBytes = GC.GetAllocatedBytesForCurrentThread() - before;
                 allocatedBytes += cycleBytes;
                 if (cycleBytes != 0)
                 {

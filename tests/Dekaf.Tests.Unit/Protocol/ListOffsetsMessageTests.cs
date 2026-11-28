@@ -23,12 +23,12 @@ public sealed class ListOffsetsMessageTests
         request.Write(ref writer, version);
 
         var reader = new KafkaProtocolReader(buffer.WrittenSpan);
-        var replicaId = reader.ReadInt32();
-        var isolationLevel = reader.ReadInt8();
-        var topicsLength = reader.ReadUnsignedVarInt();
-        var timeoutMs = hasTimeout ? reader.ReadInt32() : 0;
+        int replicaId = reader.ReadInt32();
+        sbyte isolationLevel = reader.ReadInt8();
+        int topicsLength = reader.ReadUnsignedVarInt();
+        int timeoutMs = hasTimeout ? reader.ReadInt32() : 0;
         reader.SkipTaggedFields();
-        var remaining = reader.Remaining;
+        long remaining = reader.Remaining;
 
         await Assert.That(replicaId).IsEqualTo(-1);
         await Assert.That(isolationLevel).IsEqualTo((sbyte)IsolationLevel.ReadUncommitted);

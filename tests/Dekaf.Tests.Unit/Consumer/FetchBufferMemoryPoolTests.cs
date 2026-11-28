@@ -31,13 +31,13 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task ReserveAsync_WaitsUntilExistingReservationReleases()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var first = await pool.ReserveAsync(70, CancellationToken.None);
+        IResponseMemoryReservation first = await pool.ReserveAsync(70, CancellationToken.None);
 
-        var waiting = pool.ReserveAsync(40, CancellationToken.None).AsTask();
+        Task<IResponseMemoryReservation> waiting = pool.ReserveAsync(40, CancellationToken.None).AsTask();
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         first.Dispose();
-        using var second = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        using IResponseMemoryReservation second = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(pool.UsedBytes).IsEqualTo(40);
     }
@@ -46,12 +46,12 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task ReserveSlowAsync_RechecksCapacityBeforeWaiting()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var first = await pool.ReserveAsync(100, CancellationToken.None);
+        IResponseMemoryReservation first = await pool.ReserveAsync(100, CancellationToken.None);
 
         await Assert.That(pool.TryReserve(1)).IsFalse();
         first.Dispose();
 
-        using var reservation = await pool
+        using IResponseMemoryReservation reservation = await pool
             .ReserveSlowAsync(1, CancellationToken.None)
             .AsTask()
             .WaitAsync(TimeSpan.FromSeconds(5));
@@ -63,7 +63,7 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task Reservation_DisposeReleasesMemory()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var reservation = await pool.ReserveAsync(60, CancellationToken.None);
+        IResponseMemoryReservation reservation = await pool.ReserveAsync(60, CancellationToken.None);
 
         await Assert.That(pool.UsedBytes).IsEqualTo(60);
 
@@ -76,14 +76,14 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task FailedReservation_TracksDepletionUntilMemoryIsReleased()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var first = await pool.ReserveAsync(70, CancellationToken.None);
+        IResponseMemoryReservation first = await pool.ReserveAsync(70, CancellationToken.None);
 
-        var waiting = pool.ReserveAsync(40, CancellationToken.None).AsTask();
+        Task<IResponseMemoryReservation> waiting = pool.ReserveAsync(40, CancellationToken.None).AsTask();
         await Task.Delay(20);
-        var depletedBeforeRelease = pool.DepletedDurationSeconds;
+        double depletedBeforeRelease = pool.DepletedDurationSeconds;
 
         first.Dispose();
-        using var second = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        using IResponseMemoryReservation second = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(depletedBeforeRelease).IsGreaterThan(0);
         await Assert.That(pool.DepletedDurationSeconds).IsGreaterThanOrEqualTo(depletedBeforeRelease);
@@ -94,9 +94,9 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task ReserveAsync_CancelledWaiterDoesNotLeakCapacity()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var first = await pool.ReserveAsync(100, CancellationToken.None);
+        IResponseMemoryReservation first = await pool.ReserveAsync(100, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var waiting = pool.ReserveAsync(1, cancellation.Token).AsTask();
+        Task<IResponseMemoryReservation> waiting = pool.ReserveAsync(1, cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
@@ -111,14 +111,14 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task ReserveAsync_WakesSmallerWaiterWhenFirstWaiterDoesNotFit()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        using var first = await pool.ReserveAsync(60, CancellationToken.None);
-        var released = await pool.ReserveAsync(20, CancellationToken.None);
+        using IResponseMemoryReservation first = await pool.ReserveAsync(60, CancellationToken.None);
+        IResponseMemoryReservation released = await pool.ReserveAsync(20, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var large = pool.ReserveAsync(70, cancellation.Token).AsTask();
-        var small = pool.ReserveAsync(20, CancellationToken.None).AsTask();
+        Task<IResponseMemoryReservation> large = pool.ReserveAsync(70, cancellation.Token).AsTask();
+        Task<IResponseMemoryReservation> small = pool.ReserveAsync(20, CancellationToken.None).AsTask();
 
         released.Dispose();
-        using var smallReservation = await small.WaitAsync(TimeSpan.FromSeconds(5));
+        using IResponseMemoryReservation smallReservation = await small.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(large.IsCompleted).IsFalse();
 
         cancellation.Cancel();
@@ -129,11 +129,11 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task ReserveAsync_StopsWakingWhenReleasedCapacityFitsNoWaiter()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        using var retained = await pool.ReserveAsync(80, CancellationToken.None);
-        var released = await pool.ReserveAsync(10, CancellationToken.None);
+        using IResponseMemoryReservation retained = await pool.ReserveAsync(80, CancellationToken.None);
+        IResponseMemoryReservation released = await pool.ReserveAsync(10, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
-        var first = pool.ReserveAsync(70, cancellation.Token).AsTask();
-        var second = pool.ReserveAsync(80, cancellation.Token).AsTask();
+        Task<IResponseMemoryReservation> first = pool.ReserveAsync(70, cancellation.Token).AsTask();
+        Task<IResponseMemoryReservation> second = pool.ReserveAsync(80, cancellation.Token).AsTask();
 
         released.Dispose();
 
@@ -152,9 +152,9 @@ public sealed class FetchBufferMemoryPoolTests
     public async Task Dispose_WakesAllWaitingReservations(CancellationToken cancellationToken)
     {
         var pool = new FetchBufferMemoryPool(100);
-        using var retained = await pool.ReserveAsync(100, CancellationToken.None);
-        var first = pool.ReserveAsync(1, CancellationToken.None).AsTask();
-        var second = pool.ReserveAsync(1, CancellationToken.None).AsTask();
+        using IResponseMemoryReservation retained = await pool.ReserveAsync(100, CancellationToken.None);
+        Task<IResponseMemoryReservation> first = pool.ReserveAsync(1, CancellationToken.None).AsTask();
+        Task<IResponseMemoryReservation> second = pool.ReserveAsync(1, CancellationToken.None).AsTask();
 
         pool.Dispose();
 

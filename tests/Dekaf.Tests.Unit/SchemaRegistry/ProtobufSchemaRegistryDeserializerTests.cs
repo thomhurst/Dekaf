@@ -63,8 +63,8 @@ public class ProtobufSchemaRegistryDeserializerTests
 
     private static byte[] CreateWireBytes(int schemaId, TestMessage message)
     {
-        var protoBytes = message.ToByteArray();
-        var wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
+        byte[] protoBytes = message.ToByteArray();
+        byte[] wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
         wireBytes[0] = 0x00;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
         wireBytes[5] = 0;
@@ -76,7 +76,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_ReadsCorrectWireFormat()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetSchemaAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new Schema
             {
@@ -90,8 +90,8 @@ public class ProtobufSchemaRegistryDeserializerTests
         var originalMessage = new TestMessage { Id = 42, Name = "Hello", Value = 3.14 };
 
         // Build the wire format manually
-        var protoBytes = originalMessage.ToByteArray();
-        var wireBytes = new byte[1 + 4 + 1 + protoBytes.Length]; // magic + schemaId + indexes + proto
+        byte[] protoBytes = originalMessage.ToByteArray();
+        byte[] wireBytes = new byte[1 + 4 + 1 + protoBytes.Length]; // magic + schemaId + indexes + proto
 
         wireBytes[0] = 0x00; // Magic byte
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 123); // Schema ID
@@ -99,7 +99,7 @@ public class ProtobufSchemaRegistryDeserializerTests
         protoBytes.CopyTo(wireBytes.AsSpan(6));
 
         // Act
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(42);
@@ -112,7 +112,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     {
         // Arrange
         var schemaRegistry = new MockSchemaRegistryClient();
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", new Schema
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = "syntax = \"proto3\";"
@@ -121,8 +121,8 @@ public class ProtobufSchemaRegistryDeserializerTests
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry);
 
         var originalMessage = new TestMessage { Id = 42, Name = "Hello", Value = 3.14 };
-        var protoBytes = originalMessage.ToByteArray();
-        var wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
+        byte[] protoBytes = originalMessage.ToByteArray();
+        byte[] wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
 
         wireBytes[0] = 0x00;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), schemaId);
@@ -130,7 +130,7 @@ public class ProtobufSchemaRegistryDeserializerTests
         protoBytes.CopyTo(wireBytes.AsSpan(6));
 
         // Act
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(42);
@@ -147,7 +147,7 @@ public class ProtobufSchemaRegistryDeserializerTests
             SchemaType = SchemaType.Protobuf,
             SchemaString = "syntax = \"proto3\";"
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync(TestMessage.Descriptor.FullName, schema);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync(TestMessage.Descriptor.FullName, schema);
         var replacement = new TestMessage { Id = 9, Name = "Plain", Value = 1.25 };
         var executor = new CapturingRuleExecutor(replacement.ToByteArray());
         var config = new ProtobufDeserializerConfig
@@ -156,9 +156,9 @@ public class ProtobufSchemaRegistryDeserializerTests
             RuleExecutor = executor
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry, config);
-        var wireBytes = CreateWireBytes(schemaId, new TestMessage { Id = 1, Name = "Encrypted", Value = 3.14 });
+        byte[] wireBytes = CreateWireBytes(schemaId, new TestMessage { Id = 1, Name = "Encrypted", Value = 3.14 });
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext(isKey: true));
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext(isKey: true));
 
         await Assert.That(result.Id).IsEqualTo(replacement.Id);
         await Assert.That(result.Name).IsEqualTo(replacement.Name);
@@ -174,13 +174,13 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_ThrowsOnInvalidMagicByte()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry);
 
-        var invalidBytes = new byte[] { 0x01, 0, 0, 0, 123, 1, 0 }; // Invalid magic byte
+        byte[] invalidBytes = new byte[] { 0x01, 0, 0, 0, 123, 1, 0 }; // Invalid magic byte
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(invalidBytes, CreateContext())));
 
         await Assert.That(exception!.Message).Contains("Unknown magic byte");
@@ -190,13 +190,13 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_ThrowsOnTooShortMessage()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry);
 
-        var shortBytes = new byte[] { 0x00, 0, 0 }; // Only 3 bytes
+        byte[] shortBytes = new byte[] { 0x00, 0, 0 }; // Only 3 bytes
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(shortBytes, CreateContext())));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -206,7 +206,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_ValidatesSchemaType()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetSchemaAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new Schema
             {
@@ -216,10 +216,10 @@ public class ProtobufSchemaRegistryDeserializerTests
 
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry);
 
-        var wireBytes = new byte[] { 0x00, 0, 0, 0, 42, 1, 0, 8, 1 }; // Valid format with minimal proto
+        byte[] wireBytes = new byte[] { 0x00, 0, 0, 0, 42, 1, 0, 8, 1 }; // Valid format with minimal proto
 
         // Act & Assert
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(wireBytes, CreateContext())));
 
         await Assert.That(exception!.Message).Contains("not a Protobuf schema");
@@ -229,14 +229,14 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_SkipsSchemaValidation()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var config = new ProtobufDeserializerConfig { SkipSchemaValidation = true };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry, config);
 
         // Create a valid wire format message
         var originalMessage = new TestMessage { Id = 42, Name = "Hello", Value = 3.14 };
-        var protoBytes = originalMessage.ToByteArray();
-        var wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
+        byte[] protoBytes = originalMessage.ToByteArray();
+        byte[] wireBytes = new byte[1 + 4 + 1 + protoBytes.Length];
 
         wireBytes[0] = 0x00;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 123);
@@ -244,7 +244,7 @@ public class ProtobufSchemaRegistryDeserializerTests
         protoBytes.CopyTo(wireBytes.AsSpan(6));
 
         // Act
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         // Assert - schema registry should not be called
         await schemaRegistry.DidNotReceive().GetSchemaAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
@@ -254,7 +254,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     [Test]
     public async Task Deserialize_RuleExecutor_SkipSchemaValidation_PassesNullSchema()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var executor = new CapturingRuleExecutor();
         var config = new ProtobufDeserializerConfig
         {
@@ -262,9 +262,9 @@ public class ProtobufSchemaRegistryDeserializerTests
             RuleExecutor = executor
         };
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry, config);
-        var wireBytes = CreateWireBytes(123, new TestMessage { Id = 42, Name = "Hello", Value = 3.14 });
+        byte[] wireBytes = CreateWireBytes(123, new TestMessage { Id = 42, Name = "Hello", Value = 3.14 });
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         await schemaRegistry.DidNotReceive().GetSchemaAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         await Assert.That(result.Id).IsEqualTo(42);
@@ -295,7 +295,7 @@ public class ProtobufSchemaRegistryDeserializerTests
                 ]
             }
         };
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetSchemaAsync(123, "test-topic-value", Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(schema));
         var handler = new CapturingRuleHandler();
@@ -307,9 +307,9 @@ public class ProtobufSchemaRegistryDeserializerTests
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             schemaRegistry,
             config);
-        var wireBytes = CreateWireBytes(123, new TestMessage { Id = 42 });
+        byte[] wireBytes = CreateWireBytes(123, new TestMessage { Id = 42 });
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         await schemaRegistry.Received(1).GetSchemaAsync(
             123,
@@ -322,7 +322,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     [Test]
     public async Task Deserialize_InlineValidation_SkipSchemaValidation_LoadsRegisteredDescriptor()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetSchemaAsync(123, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new Schema
             {
@@ -337,9 +337,9 @@ public class ProtobufSchemaRegistryDeserializerTests
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             schemaRegistry,
             config);
-        var wireBytes = CreateWireBytes(123, new TestMessage { Id = 42 });
+        byte[] wireBytes = CreateWireBytes(123, new TestMessage { Id = 42 });
 
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         await schemaRegistry.Received(1).GetSchemaAsync(123, Arg.Any<CancellationToken>());
         await Assert.That(result.Id).IsEqualTo(42);
@@ -349,7 +349,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task Deserialize_SkipsConfluentZigZagEncodedMessageIndexes()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetSchemaAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new Schema
             {
@@ -359,8 +359,8 @@ public class ProtobufSchemaRegistryDeserializerTests
 
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry);
         var originalMessage = new TestMessage { Id = 42, Name = "Nested", Value = 6.28 };
-        var protoBytes = originalMessage.ToByteArray();
-        var wireBytes = new byte[1 + 4 + 3 + protoBytes.Length];
+        byte[] protoBytes = originalMessage.ToByteArray();
+        byte[] wireBytes = new byte[1 + 4 + 3 + protoBytes.Length];
 
         wireBytes[0] = 0x00;
         BinaryPrimitives.WriteInt32BigEndian(wireBytes.AsSpan(1, 4), 123);
@@ -370,7 +370,7 @@ public class ProtobufSchemaRegistryDeserializerTests
         protoBytes.CopyTo(wireBytes.AsSpan(8));
 
         // Act
-        var result = deserializer.Deserialize(wireBytes, CreateContext());
+        TestMessage result = deserializer.Deserialize(wireBytes, CreateContext());
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(42);
@@ -382,7 +382,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task DisposeAsync_DisposesOwnedClient()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry, ownsClient: true);
 
         // Act
@@ -396,7 +396,7 @@ public class ProtobufSchemaRegistryDeserializerTests
     public async Task DisposeAsync_DoesNotDisposeNonOwnedClient()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(schemaRegistry, ownsClient: false);
 
         // Act

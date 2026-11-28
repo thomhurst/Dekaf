@@ -23,17 +23,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_UnstableOffsetCommit_InitializesStablePartitionsAndRetriesTheUnstableOneLater()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
 
         // Partition 1's offsets were committed by a transaction that is still open.
-        var requests = 0;
-        var transactionOpen = 1;
+        int requests = 0;
+        int transactionOpen = 1;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(),
                 Arg.Any<short>(),
@@ -47,7 +47,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
 
         // A backoff far longer than the test, so only the forced retry below can refetch.
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             retryBackoffMs: 600_000,
@@ -82,11 +82,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task StageRebalanceSeek_InitializedPartitionWhileDeferredRetryIsDue_AppliesSeekAtOnce()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
@@ -95,7 +95,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(CreateOffsetFetchResponseWithUnstablePartition1()));
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             retryBackoffMs: 600_000,
@@ -127,15 +127,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
     public async Task EnsureAssignmentAsync_RetriableLookup_DefersAfterOneAttemptAndKeepsDelivering(
         ErrorCode errorCode, bool transportFailure)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
-        var requests = 0;
-        var failing = false;
+        int requests = 0;
+        bool failing = false;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -151,7 +151,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     : CreateOffsetFetchResponseWithUnstablePartition1());
             });
 
-        await using var consumer = CreateGroupConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
             retryBackoffMs: 600_000,
@@ -165,14 +165,14 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         // Each due retry must return after one failed request, rather than enter a retry delay
         // or wait for the 30 s request timeout. Already positioned records remain deliverable.
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 2; attempt++)
         {
             DeferredPositionRetryDueField.SetValue(consumer, 1L);
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await Assert.That(Volatile.Read(ref requests)).IsEqualTo(attempt + 2);
             await Assert.That(GetAssignmentLock(consumer).CurrentCount).IsEqualTo(1);
             GetPendingFetches(consumer).Enqueue(CreateFetch(0, 10 + attempt, $"record-{attempt}"));
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), timeout.Token);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), timeout.Token);
             await Assert.That(record).IsNotNull();
             await Assert.That(record!.Value.Value).IsEqualTo($"record-{attempt}");
             await Assert.That(Volatile.Read(ref requests)).IsEqualTo(attempt + 2);
@@ -195,23 +195,23 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(ErrorCode.UnknownTopicOrPartition)]
     public async Task EnsureAssignmentAsync_DeferredTopicIdentityError_RefreshesWithoutBlockingDelivery(ErrorCode errorCode)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         metadataManager.SetApiVersion(ApiKey.OffsetFetch, 10, 10);
         SetMetadataApiVersion(metadataManager);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
         var recreatedTopicId = Guid.NewGuid();
-        var failing = false;
-        var requestedTopicId = Guid.Empty;
+        bool failing = false;
+        Guid requestedTopicId = Guid.Empty;
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 requestedTopicId = call.ArgAt<OffsetFetchRequest>(0).Groups![0].Topics![0].TopicId;
-                var topic = CreateOffsetFetchResponseWithUnstablePartition1().Topics![0];
+                OffsetFetchResponseTopic topic = CreateOffsetFetchResponseWithUnstablePartition1().Topics![0];
                 return ValueTask.FromResult(new OffsetFetchResponse
                 {
                     Groups = [new OffsetFetchResponseGroup
@@ -230,11 +230,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
             });
         var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var refreshes = 0;
+        int refreshes = 0;
         connection.SendAsync<MetadataRequest, MetadataResponse>(
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<MetadataResponse>(RefreshAsync(call.ArgAt<CancellationToken>(2))));
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             retryBackoffMs: 600_000, retryBackoffMaxMs: 600_000);
         consumer.Subscribe("test-topic");
         SetInitialized(consumer);
@@ -253,7 +253,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             await consumer.EnsureAssignmentForPollAsync(timeout.Token);
             await Assert.That(Volatile.Read(ref refreshes)).IsEqualTo(1);
             GetPendingFetches(consumer).Enqueue(CreateFetch(0, 10, "during-refresh"));
-            var record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), timeout.Token);
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), timeout.Token);
             await Assert.That(record!.Value.Value).IsEqualTo("during-refresh");
 
             releaseRefresh.TrySetResult();
@@ -302,10 +302,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(true)]
     public async Task EnsureAssignmentAsync_CancellationDuringOffsetLookup_PropagatesAndReleasesAssignmentLock(bool transportFailure)
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0));
         using var cancellation = new CancellationTokenSource();
@@ -318,7 +318,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                     ? ValueTask.FromException<OffsetFetchResponse>(new IOException("Connection closed during cancellation"))
                     : ValueTask.FromCanceled<OffsetFetchResponse>(call.Arg<CancellationToken>());
             });
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
 
         await Assert.That(async () => await consumer.EnsureAssignmentForPollAsync(cancellation.Token))
@@ -330,22 +330,22 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_DeferredLookupDiscoveryFailure_MakesOneDiscoveryAttempt()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateOffsetFetchResponseWithUnstablePartition1()));
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager,
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager,
             retryBackoffMs: 600_000, retryBackoffMaxMs: 600_000);
         consumer.Subscribe("test-topic");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await consumer.EnsureAssignmentAsync(timeout.Token);
 
-        var discoveries = 0;
+        int discoveries = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -375,19 +375,19 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task EnsureAssignmentAsync_NonRetriableLookupError_StillThrows()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(connectionPool, connection);
 
-        await using var metadataManager = CreateMetadataManager(connectionPool);
+        await using Dekaf.Metadata.MetadataManager metadataManager = CreateMetadataManager(connectionPool);
         SetupFindCoordinator(connection);
         SetupConsumerGroupHeartbeat(connection, CreateAssignment(0, 1));
         SetupOffsetFetchError(connection, ErrorCode.GroupAuthorizationFailed);
 
-        await using var consumer = CreateGroupConsumer(connectionPool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(connectionPool, metadataManager);
         consumer.Subscribe("test-topic");
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await consumer.EnsureAssignmentAsync(CancellationToken.None));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);

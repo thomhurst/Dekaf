@@ -26,7 +26,7 @@ public class OutboxHeaderCodecTests
     [Test]
     public async Task Encode_StampsFormatVersion()
     {
-        var blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
+        byte[] blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
 
         await Assert.That(blob[0]).IsEqualTo((byte)1);
     }
@@ -34,7 +34,7 @@ public class OutboxHeaderCodecTests
     [Test]
     public async Task Decode_UnknownVersion_Throws()
     {
-        var blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
+        byte[] blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
         blob[0] = 99;
 
         await Assert.That(() => OutboxHeaderCodec.Decode(blob)).Throws<FormatException>();
@@ -45,7 +45,7 @@ public class OutboxHeaderCodecTests
     {
         // A corrupt 5-byte blob claiming int.MaxValue headers must be rejected as
         // malformed, not turned into an enormous allocation.
-        var blob = new byte[5];
+        byte[] blob = new byte[5];
         blob[0] = 1;
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(1), int.MaxValue);
 
@@ -55,17 +55,17 @@ public class OutboxHeaderCodecTests
     [Test]
     public async Task RoundTrip_PreservesKeysValuesAndOrder()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("first", "value-1")
             .Add("second", new byte[] { 1, 2, 3, 255 })
             .Add("null-valued", (byte[]?)null)
             .Add("empty", Array.Empty<byte>())
             .Add("unicode-ключ", "значение");
 
-        var decoded = OutboxHeaderCodec.Decode(OutboxHeaderCodec.Encode(headers))!;
+        Headers decoded = OutboxHeaderCodec.Decode(OutboxHeaderCodec.Encode(headers))!;
 
         await Assert.That(decoded.Count).IsEqualTo(headers.Count);
-        for (var i = 0; i < headers.Count; i++)
+        for (int i = 0; i < headers.Count; i++)
         {
             await Assert.That(decoded[i].Key).IsEqualTo(headers[i].Key);
             await Assert.That(decoded[i].IsValueNull).IsEqualTo(headers[i].IsValueNull);
@@ -76,11 +76,11 @@ public class OutboxHeaderCodecTests
     [Test]
     public async Task RoundTrip_DuplicateKeys_PreservesBoth()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("dup", "one")
             .Add("dup", "two");
 
-        var decoded = OutboxHeaderCodec.Decode(OutboxHeaderCodec.Encode(headers))!;
+        Headers decoded = OutboxHeaderCodec.Decode(OutboxHeaderCodec.Encode(headers))!;
 
         await Assert.That(decoded.Count).IsEqualTo(2);
         await Assert.That(decoded[0].Value.ToArray()).IsEquivalentTo("one"u8.ToArray());

@@ -69,9 +69,9 @@ public class RecordAccumulatorTests
             BatchSize = 10,
             LingerMs = 10
         };
-        var callbackCount = 0;
+        int callbackCount = 0;
         string? callbackTopic = null;
-        var callbackPartitionCount = 0;
+        int callbackPartitionCount = 0;
 
         await using var accumulator = new RecordAccumulator(
             options,
@@ -82,10 +82,10 @@ public class RecordAccumulatorTests
                 callbackPartitionCount = partitionCount;
             });
 
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < 2; i++)
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 2; i++)
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic",
                 partition: 0,
                 timestamp + i,
@@ -109,12 +109,12 @@ public class RecordAccumulatorTests
     [Test]
     public async Task AppendAsync_WhenStickyPartitionTracked_NotifiesRecordAppendCallback()
     {
-        var options = CreateTestOptions();
-        var callbackCount = 0;
+        ProducerOptions options = CreateTestOptions();
+        int callbackCount = 0;
         string? callbackTopic = null;
-        var callbackPartition = -1;
-        var callbackBytes = 0;
-        var callbackPartitionCount = 0;
+        int callbackPartition = -1;
+        int callbackBytes = 0;
+        int callbackPartitionCount = 0;
 
         await using var accumulator = new RecordAccumulator(
             options,
@@ -127,7 +127,7 @@ public class RecordAccumulatorTests
                 callbackPartitionCount = partitionCount;
             });
 
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             "test-topic",
             partition: 2,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -161,14 +161,14 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
-            var value = new byte[30];
+            byte[] value = new byte[30];
             value[0] = (byte)(i + 1);
 
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 timestamp + i,
@@ -185,20 +185,20 @@ public class RecordAccumulatorTests
             await Assert.That(appended).IsTrue();
         }
 
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var secondBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? secondBatch)).IsTrue();
         await Assert.That(accumulator.TryDrainBatch(out _)).IsFalse();
 
         await Assert.That(firstBatch!.RecordBatch.Records[0].Value.Span[0]).IsEqualTo((byte)1);
         await Assert.That(secondBatch!.RecordBatch.Records[0].Value.Span[0]).IsEqualTo((byte)2);
 
-        var partitionDeque = GetPartitionDeque(accumulator, new TopicPartition("test-topic", 0));
-        var rotationField = partitionDeque.GetType().GetField("RotationInProgress");
+        object partitionDeque = GetPartitionDeque(accumulator, new TopicPartition("test-topic", 0));
+        FieldInfo? rotationField = partitionDeque.GetType().GetField("RotationInProgress");
 
         await Assert.That(rotationField).IsNotNull();
         await Assert.That((bool)rotationField!.GetValue(partitionDeque)!).IsFalse();
 
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         firstBatch.CompleteSend(baseOffset: 0, now);
         secondBatch.CompleteSend(baseOffset: 1, now);
     }
@@ -206,17 +206,17 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_FailsCurrentBatchWithPurgedProduceException()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var topicPartition = new TopicPartition("test-topic", 0);
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
 
-            var appended = accumulator.TryAppendWithCompletion(
+            bool appended = accumulator.TryAppendWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -228,10 +228,10 @@ public class RecordAccumulatorTests
 
             await Assert.That(appended).IsTrue();
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
-            var ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
+            ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(ex.IsRetriable).IsFalse();
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -246,14 +246,14 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_ReleasesDetachedCurrentBatchAdmissionLease()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: static (_, _) => 1);
 
         await Assert.That(await AppendNullRecordAsync(accumulator)).IsTrue();
 
-        var budget = accumulator.GetBrokerUnackedBudget(1)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(1)!;
         await Assert.That(budget.UnackedBytes).IsGreaterThan(0);
 
         await Assert.That(accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()))
@@ -281,13 +281,13 @@ public class RecordAccumulatorTests
         {
             await Assert.That(await AppendNullRecordAsync(accumulator)).IsTrue();
 
-            var firstBudget = accumulator.GetBrokerUnackedBudget(1)!;
+            BrokerUnackedByteBudget firstBudget = accumulator.GetBrokerUnackedBudget(1)!;
             await Assert.That(firstBudget.PipelineBatchCount).IsEqualTo(1);
             await Assert.That(accumulator.TryDrainBatch(out batch)).IsTrue();
 
             accumulator.ReattributeUnackedBudget(batch!, brokerId: 2);
 
-            var secondBudget = accumulator.GetBrokerUnackedBudget(2)!;
+            BrokerUnackedByteBudget secondBudget = accumulator.GetBrokerUnackedBudget(2)!;
             await Assert.That(firstBudget.PipelineBatchCount).IsEqualTo(0);
             await Assert.That(secondBudget.PipelineBatchCount).IsEqualTo(1);
 
@@ -331,16 +331,16 @@ public class RecordAccumulatorTests
         await Assert.That(await AppendNullRecordAsync(accumulator, firstPartition.Partition)).IsTrue();
         await Assert.That(await AppendNullRecordAsync(accumulator, secondPartition.Partition)).IsTrue();
 
-        var budget = accumulator.GetBrokerUnackedBudget(1)!;
-        var firstDeque = GetPartitionDeque(accumulator, firstPartition);
-        var secondDeque = GetPartitionDeque(accumulator, secondPartition);
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(1)!;
+        object firstDeque = GetPartitionDeque(accumulator, firstPartition);
+        object secondDeque = GetPartitionDeque(accumulator, secondPartition);
 
         // Model two appenders rejected by the shared broker budget without introducing
         // pending-append timers into this claim-contention test.
         RequestAdmissionFlushForTest(accumulator, firstDeque, firstPartition, budget);
         RequestAdmissionFlushForTest(accumulator, secondDeque, secondPartition, budget);
 
-        var firstClaim = GetPartitionDequeField<long>(firstDeque, "AdmissionFlushClaim");
+        long firstClaim = GetPartitionDequeField<long>(firstDeque, "AdmissionFlushClaim");
         await Assert.That(firstClaim).IsNotEqualTo(0);
         await Assert.That(GetPartitionDequeField<int>(firstDeque, "AdmissionFlushRequested")).IsEqualTo(1);
         await Assert.That(GetPartitionDequeField<int>(secondDeque, "AdmissionFlushRequested")).IsEqualTo(0);
@@ -354,9 +354,9 @@ public class RecordAccumulatorTests
         await Assert.That(GetPartitionDequeField<int>(firstDeque, "AdmissionFlushRequested")).IsEqualTo(0);
         await Assert.That(budget.IsAdmissionFlushClaimActive(firstClaim)).IsFalse();
         await Assert.That(budget.PipelineBatchCount).IsEqualTo(1);
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
-        var firstBatchPartition = firstBatch!.TopicPartition;
-        var firstExited = CompleteAndReturnPipelineBatch(accumulator, firstBatch);
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
+        TopicPartition firstBatchPartition = firstBatch!.TopicPartition;
+        bool firstExited = CompleteAndReturnPipelineBatch(accumulator, firstBatch);
 
         await Assert.That(firstBatchPartition).IsEqualTo(firstPartition);
         await Assert.That(firstExited).IsTrue();
@@ -364,7 +364,7 @@ public class RecordAccumulatorTests
 
         RequestAdmissionFlushForTest(accumulator, secondDeque, secondPartition, budget);
 
-        var secondClaim = GetPartitionDequeField<long>(secondDeque, "AdmissionFlushClaim");
+        long secondClaim = GetPartitionDequeField<long>(secondDeque, "AdmissionFlushClaim");
         await Assert.That(secondClaim).IsNotEqualTo(firstClaim);
         await Assert.That(budget.IsAdmissionFlushClaimActive(secondClaim)).IsTrue();
 
@@ -373,9 +373,9 @@ public class RecordAccumulatorTests
 
         await Assert.That(GetCurrentPartitionBatchOrDefault(accumulator, secondPartition)).IsNull();
         await Assert.That(GetPartitionDequeField<int>(secondDeque, "AdmissionFlushRequested")).IsEqualTo(0);
-        await Assert.That(accumulator.TryDrainBatch(out var secondBatch)).IsTrue();
-        var secondBatchPartition = secondBatch!.TopicPartition;
-        var secondExited = CompleteAndReturnPipelineBatch(accumulator, secondBatch);
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? secondBatch)).IsTrue();
+        TopicPartition secondBatchPartition = secondBatch!.TopicPartition;
+        bool secondExited = CompleteAndReturnPipelineBatch(accumulator, secondBatch);
 
         await Assert.That(secondBatchPartition).IsEqualTo(secondPartition);
         await Assert.That(secondExited).IsTrue();
@@ -385,13 +385,13 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_CompleteFailure_ReleasesReservedMemory()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -405,12 +405,12 @@ public class RecordAccumulatorTests
 
             await Assert.That(appended).IsTrue();
 
-            var currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+            PartitionBatch currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
             ForceSealOverestimateForTest(accumulator, currentBatch);
 
             PoisonBatchArena(currentBatch);
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -424,14 +424,14 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_WaitsForInProgressSpanAppendBeforeReturningCurrentBatch()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var headerValue = new BlockingReadOnlyMemoryManager(new byte[] { 1, 2, 3, 4 });
-        var headers = ProducerContainerPools.Headers.Rent(1);
+        Header[] headers = ProducerContainerPools.Headers.Rent(1);
         headers[0] = new Header("blocked", headerValue.ReadOnlyMemory);
-        var appendTask = RunOnDedicatedThread(() =>
+        Task<bool> appendTask = RunOnDedicatedThread(() =>
             accumulator.AppendFromSpansAsync(
                 topicPartition.Topic,
                 topicPartition.Partition,
@@ -451,7 +451,7 @@ public class RecordAccumulatorTests
 
             var purgeWaitObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             accumulator.PurgeAppendWaitObservedForTest = () => purgeWaitObserved.TrySetResult();
-            var purgeTask = RunOnDedicatedThread(
+            Task<int> purgeTask = RunOnDedicatedThread(
                 () => accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()));
             await purgeWaitObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(purgeTask.IsCompleted).IsFalse();
@@ -472,7 +472,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_CompleteFailure_ReleasesPendingAwaitedProduceCount()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -480,10 +480,10 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
 
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -498,10 +498,10 @@ public class RecordAccumulatorTests
             await Assert.That(appended).IsTrue();
             await Assert.That(GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount")).IsEqualTo(1);
 
-            var currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+            PartitionBatch currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
             PoisonBatchArena(currentBatch);
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
             await Assert.That(GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount")).IsEqualTo(0);
@@ -518,7 +518,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Purge_Queue_CompleteFailure_ContinuesToLaterPartitions()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -527,10 +527,10 @@ public class RecordAccumulatorTests
 
         try
         {
-            var poisonedCompletion = pool.Rent();
-            var poisonedTask = poisonedCompletion.Task;
-            var healthyCompletion = pool.Rent();
-            var healthyTask = healthyCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> poisonedCompletion = pool.Rent();
+            ValueTask<RecordMetadata> poisonedTask = poisonedCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> healthyCompletion = pool.Rent();
+            ValueTask<RecordMetadata> healthyTask = healthyCompletion.Task;
 
             await Assert.That(await accumulator.AppendAsync(
                 poisonedPartition.Topic,
@@ -558,11 +558,11 @@ public class RecordAccumulatorTests
 
             PoisonBatchArena(GetCurrentPartitionBatch(accumulator, poisonedPartition));
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(2);
             await Assert.ThrowsAsync<NullReferenceException>(async () => await poisonedTask);
-            var healthyException = await Assert.ThrowsAsync<ProduceException>(async () => await healthyTask);
+            ProduceException? healthyException = await Assert.ThrowsAsync<ProduceException>(async () => await healthyTask);
             await Assert.That(healthyException!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         }
@@ -576,15 +576,15 @@ public class RecordAccumulatorTests
     [Test]
     public async Task DisposeAsync_WaitsForInProgressSpanAppendBeforeReturningCurrentBatch()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var headerValue = new BlockingReadOnlyMemoryManager(new byte[] { 1, 2, 3, 4 });
-        var headers = ProducerContainerPools.Headers.Rent(1);
+        Header[] headers = ProducerContainerPools.Headers.Rent(1);
         headers[0] = new Header("blocked", headerValue.ReadOnlyMemory);
-        var disposed = false;
-        var appendTask = RunOnDedicatedThread(() =>
+        bool disposed = false;
+        Task<bool> appendTask = RunOnDedicatedThread(() =>
             accumulator.AppendFromSpansAsync(
                 topicPartition.Topic,
                 topicPartition.Partition,
@@ -605,7 +605,7 @@ public class RecordAccumulatorTests
                 () => IsAppendInProgress(accumulator, topicPartition),
                 TimeSpan.FromSeconds(5));
 
-            var disposeTask = RunOnDedicatedThread(() =>
+            Task<bool> disposeTask = RunOnDedicatedThread(() =>
             {
                 accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 return true;
@@ -644,37 +644,37 @@ public class RecordAccumulatorTests
             MaxBlockMs = 30_000
         });
         // Leave less than one record free without making any record exceed BufferMemory.
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await AppendNullRecordAsync(accumulator);
         }
 
-        var queueLock = GetPrivateField<object>(accumulator, "_pendingAppendQueueLock");
-        var queueLockHeld = false;
+        object queueLock = GetPrivateField<object>(accumulator, "_pendingAppendQueueLock");
+        bool queueLockHeld = false;
         Task<bool>? disposeTask = null;
         try
         {
             Monitor.Enter(queueLock, ref queueLockHeld);
-            var (appendThread, appendTask) = StartOnDedicatedThread(() =>
+            (Thread appendThread, Task<bool> appendTask) = StartOnDedicatedThread(() =>
                 AppendNullRecordAsync(accumulator).AsTask().GetAwaiter().GetResult());
 
-            var appendReachedQueueLock = SpinWait.SpinUntil(
+            bool appendReachedQueueLock = SpinWait.SpinUntil(
                 () => accumulator.BufferPressureEvents > 0
                     && appendThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
                 TimeSpan.FromSeconds(5));
 
-            var (disposeThread, startedDisposeTask) = StartOnDedicatedThread(() =>
+            (Thread disposeThread, Task<bool> startedDisposeTask) = StartOnDedicatedThread(() =>
             {
                 accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 return true;
             });
             disposeTask = startedDisposeTask;
-            var disposeReachedQueueLock = SpinWait.SpinUntil(
+            bool disposeReachedQueueLock = SpinWait.SpinUntil(
                 () => disposeTask.IsCompleted
                     || GetPrivateField<int>(accumulator, "_draining") != 0
                     && disposeThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin),
                 TimeSpan.FromSeconds(5));
-            var disposeCompletedBeforeEnqueue = disposeTask.IsCompleted;
+            bool disposeCompletedBeforeEnqueue = disposeTask.IsCompleted;
 
             Monitor.Exit(queueLock);
             queueLockHeld = false;
@@ -724,14 +724,14 @@ public class RecordAccumulatorTests
         var topicPartition = new TopicPartition("test-topic", 0);
         using var handoffEntered = new ManualResetEventSlim();
         using var releaseHandoff = new ManualResetEventSlim();
-        var disposed = false;
+        bool disposed = false;
         Task<bool>? handoffTask = null;
 
         try
         {
             await Assert.That(await AppendNullRecordAsync(accumulator)).IsTrue();
-            var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-            var admissionField = partitionDeque.GetType().GetField("AdmissionInProgress")!;
+            object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+            FieldInfo admissionField = partitionDeque.GetType().GetField("AdmissionInProgress")!;
             handoffTask = RunOnDedicatedThread(() =>
             {
                 admissionField.SetValue(partitionDeque, 1);
@@ -756,7 +756,7 @@ public class RecordAccumulatorTests
                 () => IsAdmissionInProgress(accumulator, topicPartition),
                 TimeSpan.FromSeconds(5));
 
-            var disposeTask = RunOnDedicatedThread(() =>
+            Task<bool> disposeTask = RunOnDedicatedThread(() =>
             {
                 accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 return true;
@@ -795,7 +795,7 @@ public class RecordAccumulatorTests
         using var enqueueReached = new ManualResetEventSlim();
         using var releaseEnqueue = new ManualResetEventSlim();
         Task<bool>? appendTask = null;
-        var disposed = false;
+        bool disposed = false;
 
         accumulator.BeforeCompletedBatchEnqueueForTest = () =>
         {
@@ -808,8 +808,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
             appendTask = RunOnDedicatedThread(() => accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
@@ -877,8 +877,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
             appendTask = RunOnDedicatedThread(() => accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
@@ -894,7 +894,7 @@ public class RecordAccumulatorTests
 
             var purgeWaitObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             accumulator.PurgeAppendWaitObservedForTest = () => purgeWaitObserved.TrySetResult();
-            var purgeTask = RunOnDedicatedThread(() =>
+            Task<int> purgeTask = RunOnDedicatedThread(() =>
                 accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()));
             await purgeWaitObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(purgeTask.IsCompleted).IsFalse();
@@ -903,7 +903,7 @@ public class RecordAccumulatorTests
 
             await Assert.That(await purgeTask.WaitAsync(TimeSpan.FromSeconds(5))).IsEqualTo(1);
             await Assert.That(await appendTask.WaitAsync(TimeSpan.FromSeconds(5))).IsTrue();
-            var exception = await Assert.ThrowsAsync<ProduceException>(async () =>
+            ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () =>
                 await completionTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)));
             await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
@@ -949,8 +949,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
             appendTask = RunOnDedicatedThread(() => accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
@@ -966,10 +966,10 @@ public class RecordAccumulatorTests
 
             var purgeWaitObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             accumulator.PurgeAppendWaitObservedForTest = () => purgeWaitObserved.TrySetResult();
-            var purgeTask = RunOnDedicatedThread(() =>
+            Task<int> purgeTask = RunOnDedicatedThread(() =>
                 accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()));
 
-            var first = await Task.WhenAny(purgeWaitObserved.Task, purgeTask).WaitAsync(TimeSpan.FromSeconds(5));
+            Task first = await Task.WhenAny(purgeWaitObserved.Task, purgeTask).WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(first == purgeWaitObserved.Task).IsTrue();
             await Assert.That(purgeTask.IsCompleted).IsFalse();
 
@@ -977,7 +977,7 @@ public class RecordAccumulatorTests
 
             await Assert.That(await purgeTask.WaitAsync(TimeSpan.FromSeconds(5))).IsEqualTo(1);
             await Assert.That(await appendTask.WaitAsync(TimeSpan.FromSeconds(5))).IsTrue();
-            var exception = await Assert.ThrowsAsync<ProduceException>(async () =>
+            ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () =>
                 await completionTask.AsTask().WaitAsync(TimeSpan.FromSeconds(1)));
             await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
@@ -1009,16 +1009,16 @@ public class RecordAccumulatorTests
         try
         {
             // The accumulator owns (and returns to the pool) the header array of an append.
-            var headers = ProducerContainerPools.Headers.Rent(1);
+            Header[] headers = ProducerContainerPools.Headers.Rent(1);
             headers[0] = new Header("h", new byte[] { 1 });
-            var admitted = accumulator.TransactionalAppendGeneration;
+            int admitted = accumulator.TransactionalAppendGeneration;
             accumulator.AfterReservedAppendEncodedForTest = () =>
             {
                 accumulator.AfterReservedAppendEncodedForTest = null;
                 accumulator.AdvanceTransactionalAppendGeneration();
             };
 
-            var exception = await Assert.That(async () => await accumulator.AppendFromSpansAsync(
+            ProduceException? exception = await Assert.That(async () => await accumulator.AppendFromSpansAsync(
                     "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     "key"u8.ToArray(), keyIsNull: false, "value"u8.ToArray(), valueIsNull: false,
                     headers, headerCount: 1, callback: null, CancellationToken.None,
@@ -1044,13 +1044,13 @@ public class RecordAccumulatorTests
         CancellationToken cancellationToken)
     {
         var accumulator = new RecordAccumulator(CreateTestOptions(CompressionType.Gzip));
-        var value = new byte[600];
+        byte[] value = new byte[600];
         using var failReached = new ManualResetEventSlim();
         using var releaseFail = new ManualResetEventSlim();
         Task<bool>? second = null;
         try
         {
-            var first = accumulator.AppendAsync(
+            ValueTask<bool> first = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, CopyToPooled(value), null, 0, null, null, CancellationToken.None);
             await Assert.That(first.IsCompletedSuccessfully).IsTrue();
@@ -1085,9 +1085,9 @@ public class RecordAccumulatorTests
 
             var purgeWaitObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             accumulator.PurgeAppendWaitObservedForTest = () => purgeWaitObserved.TrySetResult();
-            var purge = RunOnDedicatedThread(() => accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()));
+            Task<int> purge = RunOnDedicatedThread(() => accumulator.Purge(PurgeOptions.Queue, CreatePurgedException()));
 
-            var first2 = await Task.WhenAny(purgeWaitObserved.Task, purge).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            Task first2 = await Task.WhenAny(purgeWaitObserved.Task, purge).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             await Assert.That(first2 == purgeWaitObserved.Task).IsTrue();
             await Assert.That(purge.IsCompleted).IsFalse();
 
@@ -1109,7 +1109,7 @@ public class RecordAccumulatorTests
 
         static PooledMemory CopyToPooled(byte[] source)
         {
-            var buffer = ProducerDataPool.BytePool.Rent(source.Length);
+            byte[] buffer = ProducerDataPool.BytePool.Rent(source.Length);
             source.CopyTo(buffer, 0);
             return new PooledMemory(buffer, source.Length);
         }
@@ -1186,11 +1186,11 @@ public class RecordAccumulatorTests
         CancellationToken cancellationToken)
     {
         var accumulator = new RecordAccumulator(CreateTestOptions(CompressionType.Gzip));
-        var value = new byte[600];
+        byte[] value = new byte[600];
         try
         {
             // Fills most of the 1000-byte batch; the next record needs a rotation.
-            var first = accumulator.AppendAsync(
+            ValueTask<bool> first = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, CopyToPooled(value), null, 0, null, null, CancellationToken.None);
             await Assert.That(first.IsCompletedSuccessfully).IsTrue();
@@ -1201,12 +1201,12 @@ public class RecordAccumulatorTests
                 accumulator.CloseTransactionalAppends();
             };
 
-            var second = RunOnDedicatedThread(() => accumulator.AppendAsync(
+            Task<bool> second = RunOnDedicatedThread(() => accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, CopyToPooled(value), null, 0, null, null, CancellationToken.None)
                 .AsTask().GetAwaiter().GetResult());
 
-            var exception = await Assert.That(async () => await second.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+            ProduceException? exception = await Assert.That(async () => await second.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
                 .Throws<ProduceException>();
             await Assert.That(exception!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -1219,7 +1219,7 @@ public class RecordAccumulatorTests
 
         static PooledMemory CopyToPooled(byte[] source)
         {
-            var buffer = ProducerDataPool.BytePool.Rent(source.Length);
+            byte[] buffer = ProducerDataPool.BytePool.Rent(source.Length);
             source.CopyTo(buffer, 0);
             return new PooledMemory(buffer, source.Length);
         }
@@ -1235,7 +1235,7 @@ public class RecordAccumulatorTests
     {
         var accumulator = new RecordAccumulator(CreateTestOptions());
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         try
         {
@@ -1251,20 +1251,20 @@ public class RecordAccumulatorTests
 
             accumulator.CloseTransactionalAppends();
 
-            var spansException = Assert.Throws<ProduceException>(() => accumulator.AppendFromSpansAsync(
+            ProduceException spansException = Assert.Throws<ProduceException>(() => accumulator.AppendFromSpansAsync(
                 "test-topic", 1, timestamp, ReadOnlySpan<byte>.Empty, keyIsNull: true, "value"u8,
                 valueIsNull: false, headers: null, headerCount: 0, callback: null, CancellationToken.None));
             await Assert.That(spansException!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
 
-            var completion = pool.Rent();
-            var completionException = Assert.Throws<ProduceException>(() =>
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ProduceException completionException = Assert.Throws<ProduceException>(() =>
                 accumulator.TryAppendFromSpansWithCompletion(
                     "test-topic", 0, timestamp, ReadOnlySpan<byte>.Empty, keyIsNull: true, "value"u8,
                     valueIsNull: false, headers: null, headerCount: 0, completion));
             await Assert.That(completionException!.Kind).IsEqualTo(ProduceErrorKind.TransactionAborted);
             PooledCompletionSource.TrySetException(completion, completionException);
 
-            var pooledException = await Assert.ThrowsAsync<ProduceException>(async () =>
+            ProduceException? pooledException = await Assert.ThrowsAsync<ProduceException>(async () =>
                 await accumulator.AppendAsync(
                     "test-topic", 2, timestamp,
                     new PooledMemory(null, 0, isNull: true),
@@ -1307,8 +1307,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
 
             await accumulator.AppendAsync(
                 topicPartition.Topic,
@@ -1324,10 +1324,10 @@ public class RecordAccumulatorTests
 
             await accumulator.ExpireLingerAsync(CancellationToken.None);
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
-            var ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
+            ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
         }
@@ -1341,7 +1341,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task DisposeAsync_CompleteFailure_ReleasesReservedMemory()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -1349,10 +1349,10 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
 
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1366,7 +1366,7 @@ public class RecordAccumulatorTests
 
             await Assert.That(appended).IsTrue();
 
-            var currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+            PartitionBatch currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
             ForceSealOverestimateForTest(accumulator, currentBatch);
 
             PoisonBatchArena(currentBatch);
@@ -1384,7 +1384,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task DisposeAsync_CompleteFailure_ContinuesToLaterPartitions()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -1393,10 +1393,10 @@ public class RecordAccumulatorTests
 
         try
         {
-            var poisonedCompletion = pool.Rent();
-            var poisonedTask = poisonedCompletion.Task;
-            var healthyCompletion = pool.Rent();
-            var healthyTask = healthyCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> poisonedCompletion = pool.Rent();
+            ValueTask<RecordMetadata> poisonedTask = poisonedCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> healthyCompletion = pool.Rent();
+            ValueTask<RecordMetadata> healthyTask = healthyCompletion.Task;
 
             await Assert.That(await accumulator.AppendAsync(
                 poisonedPartition.Topic,
@@ -1454,8 +1454,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
 
             await accumulator.AppendAsync(
                 topicPartition.Topic,
@@ -1472,10 +1472,10 @@ public class RecordAccumulatorTests
             await accumulator.ExpireLingerAsync(CancellationToken.None);
             await Assert.That(accumulator.TryDrainBatch(out readyBatch)).IsTrue();
 
-            var purged = accumulator.Purge(PurgeOptions.InFlight, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.InFlight, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
-            var ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
+            ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
             await Assert.That(readyBatch!.IsReturnedToPool).IsFalse();
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -1528,8 +1528,8 @@ public class RecordAccumulatorTests
             await accumulator.ExpireLingerAsync(CancellationToken.None);
             await Assert.That(accumulator.TryDrainBatch(out inFlightBatch)).IsTrue();
 
-            var inFlightRecordCount = inFlightBatch!.RecordBatch.Records.Count;
-            var inFlightSequence = accumulator.GetAndIncrementSequence(topicPartition, inFlightRecordCount);
+            int inFlightRecordCount = inFlightBatch!.RecordBatch.Records.Count;
+            int inFlightSequence = accumulator.GetAndIncrementSequence(topicPartition, inFlightRecordCount);
             inFlightBatch.RecordBatch.BaseSequence = inFlightSequence;
 
             await accumulator.AppendAsync(
@@ -1545,12 +1545,12 @@ public class RecordAccumulatorTests
                 CancellationToken.None);
             await accumulator.ExpireLingerAsync(CancellationToken.None);
 
-            var purged = accumulator.Purge(PurgeOptions.InFlight, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.InFlight, CreatePurgedException());
             await Assert.That(purged).IsEqualTo(1);
             await accumulator.ExpireLingerAsync(CancellationToken.None);
             await Assert.That(accumulator.TryDrainBatch(out nextBatch)).IsTrue();
 
-            var nextSequence = accumulator.GetAndIncrementSequence(
+            int nextSequence = accumulator.GetAndIncrementSequence(
                 topicPartition,
                 nextBatch!.RecordBatch.Records.Count);
 
@@ -1588,16 +1588,16 @@ public class RecordAccumulatorTests
             MaxBlockMs = 30000
         };
         var accumulator = new RecordAccumulator(options);
-        var syntheticReservation = 4096;
-        var releaseSyntheticReservation = false;
+        int syntheticReservation = 4096;
+        bool releaseSyntheticReservation = false;
 
         try
         {
             await Assert.That(accumulator.TryReserveMemoryForTest(syntheticReservation)).IsTrue();
             releaseSyntheticReservation = true;
 
-            var largeValue = new byte[2048];
-            var appendTask = Task.Run(async () =>
+            byte[] largeValue = new byte[2048];
+            Task<bool> appendTask = Task.Run(async () =>
                 await accumulator.AppendFromSpansAsync(
                     "test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1617,10 +1617,10 @@ public class RecordAccumulatorTests
 
             await Assert.That(appendTask.IsCompleted).IsFalse();
 
-            var purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
+            int purged = accumulator.Purge(PurgeOptions.Queue, CreatePurgedException());
 
             await Assert.That(purged).IsEqualTo(1);
-            var ex = await Assert.ThrowsAsync<ProduceException>(async () =>
+            ProduceException? ex = await Assert.ThrowsAsync<ProduceException>(async () =>
                 await appendTask.WaitAsync(TimeSpan.FromSeconds(5)));
             await Assert.That(ex!.Kind).IsEqualTo(ProduceErrorKind.Purged);
         }
@@ -1648,11 +1648,11 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var key = Encoding.UTF8.GetBytes("key-1");
-        var value = Encoding.UTF8.GetBytes("value-1");
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        byte[] key = Encoding.UTF8.GetBytes("key-1");
+        byte[] value = Encoding.UTF8.GetBytes("value-1");
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             timestamp,
@@ -1668,16 +1668,16 @@ public class RecordAccumulatorTests
 
         await Assert.That(appended).IsTrue();
 
-        var readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
         await Assert.That(readyBatch.RecordBatch.HasPreEncodedRecords).IsTrue();
         await Assert.That(readyBatch.RecordBatch.HasPreCompressedRecords).IsFalse();
 
         // The append-time accounting (DataSize) plus the fixed batch header must equal the
         // full encoded size RecordBatch reports for MaxRequestSize drain accounting.
-        var encodedSize = readyBatch.RecordBatch.GetEncodedSize();
+        int encodedSize = readyBatch.RecordBatch.GetEncodedSize();
         await Assert.That(encodedSize).IsEqualTo(readyBatch.DataSize + RecordBatch.TotalBatchHeaderSize);
 
-        var record = readyBatch.RecordBatch.Records[0];
+        Record record = readyBatch.RecordBatch.Records[0];
         await Assert.That(Encoding.UTF8.GetString(record.Key.Span)).IsEqualTo("key-1");
         await Assert.That(Encoding.UTF8.GetString(record.Value.Span)).IsEqualTo("value-1");
 
@@ -1707,9 +1707,9 @@ public class RecordAccumulatorTests
 
         await using var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var seedAppended = await accumulator.AppendFromSpansAsync(
+        bool seedAppended = await accumulator.AppendFromSpansAsync(
             topicPartition.Topic,
             topicPartition.Partition,
             timestamp,
@@ -1730,10 +1730,10 @@ public class RecordAccumulatorTests
             GetPartitionDeque(accumulator, topicPartition),
             new byte[] { 1, 2, 3, 4 });
 
-        var headers = ProducerContainerPools.Headers.Rent(1);
+        Header[] headers = ProducerContainerPools.Headers.Rent(1);
         headers[0] = new Header("lock-check", headerValue.ReadOnlyMemory);
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             topicPartition.Topic,
             topicPartition.Partition,
             timestamp + 1,
@@ -1750,14 +1750,14 @@ public class RecordAccumulatorTests
         await Assert.That(appended).IsTrue();
         await Assert.That(headerValue.GetSpanCalls).IsGreaterThan(0);
 
-        var readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
+        ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
         var writer = new ArrayBufferWriter<byte>();
         readyBatch.RecordBatch.Write(writer);
         var reader = new KafkaProtocolReader(writer.WrittenMemory);
         using var parsed = RecordBatch.Read(ref reader);
 
-        var record = parsed.Records[1];
-        var recordHeaders = record.Headers!;
+        Record record = parsed.Records[1];
+        Header[] recordHeaders = record.Headers!;
         await Assert.That(recordHeaders[0].Key).IsEqualTo("lock-check");
         await Assert.That(recordHeaders[0].Value.ToArray()).IsEquivalentTo(new byte[] { 1, 2, 3, 4 });
 
@@ -1778,11 +1778,11 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var valueText = new string('x', batchSize * 3);
-        var value = Encoding.UTF8.GetBytes(valueText);
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string valueText = new string('x', batchSize * 3);
+        byte[] value = Encoding.UTF8.GetBytes(valueText);
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             timestamp,
@@ -1798,7 +1798,7 @@ public class RecordAccumulatorTests
 
         await Assert.That(appended).IsTrue();
 
-        var readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
+        ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
         await Assert.That(readyBatch.RecordBatch.HasPreEncodedRecords).IsTrue();
         await Assert.That(readyBatch.DataSize).IsGreaterThan(batchSize);
 
@@ -1817,7 +1817,7 @@ public class RecordAccumulatorTests
     public async Task AppendFromSpansAsync_BatchSizeBudgetReservesWireBatchHeader()
     {
         const int firstValueLength = 32;
-        var firstRecordSize = EncodedRecordSize(
+        int firstRecordSize = EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength: firstValueLength);
@@ -1832,9 +1832,9 @@ public class RecordAccumulatorTests
 
         await using var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             topicPartition.Topic,
             topicPartition.Partition,
             timestamp,
@@ -1865,15 +1865,15 @@ public class RecordAccumulatorTests
             partitionCount: 1);
 
         await Assert.That(appended).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
         await Assert.That(firstBatch!.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(firstBatch.DataSize).IsEqualTo(firstRecordSize);
         await Assert.That(firstBatch.RecordBatch.GetEncodedSize()).IsEqualTo(options.BatchSize);
 
-        var currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+        PartitionBatch currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(firstBatch.DataSize + currentBatch.ReservedSize);
 
-        var secondBatch = CompleteCurrentBatch(accumulator, topicPartition);
+        ReadyBatch secondBatch = CompleteCurrentBatch(accumulator, topicPartition);
         await Assert.That(secondBatch.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(secondBatch.RecordBatch.GetEncodedSize()).IsLessThanOrEqualTo(options.BatchSize);
 
@@ -1890,7 +1890,7 @@ public class RecordAccumulatorTests
     public async Task AppendAsync_Pooled_RotationIntoImmediatelySealedBatch_ReleasesRotatedBatchRefund()
     {
         const int fillingValueLength = 64;
-        var fillingRecordSize = EncodedRecordSize(
+        int fillingRecordSize = EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength: fillingValueLength);
@@ -1905,9 +1905,9 @@ public class RecordAccumulatorTests
 
         await using var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             topicPartition.Topic,
             topicPartition.Partition,
             timestamp,
@@ -1938,14 +1938,14 @@ public class RecordAccumulatorTests
             partitionCount: 1);
 
         await Assert.That(appended).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var secondBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? secondBatch)).IsTrue();
         await Assert.That(firstBatch!.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(secondBatch!.RecordBatch.Records.Count).IsEqualTo(1);
         await Assert.That(secondBatch.RecordBatch.GetEncodedSize()).IsEqualTo(options.BatchSize);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(firstBatch.DataSize + secondBatch.DataSize);
 
-        foreach (var batch in new[] { firstBatch, secondBatch })
+        foreach (ReadyBatch batch in new[] { firstBatch, secondBatch })
         {
             batch.CompleteSend(baseOffset: 0, DateTimeOffset.FromUnixTimeMilliseconds(timestamp));
             accumulator.ReleaseBatchMemory(batch);
@@ -1955,7 +1955,7 @@ public class RecordAccumulatorTests
 
         static PooledMemory CopyToPooled(byte[] source)
         {
-            var buffer = ProducerDataPool.BytePool.Rent(source.Length);
+            byte[] buffer = ProducerDataPool.BytePool.Rent(source.Length);
             source.CopyTo(buffer, 0);
             return new PooledMemory(buffer, source.Length);
         }
@@ -1966,11 +1966,11 @@ public class RecordAccumulatorTests
     {
         const string topic = "test-topic";
         const int valueLength = 32;
-        var encodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
+        int encodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength);
-        var maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
+        int maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             topic,
             encodedBatchSize);
@@ -1985,9 +1985,9 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             topic,
             partition: 0,
             timestamp,
@@ -2002,7 +2002,7 @@ public class RecordAccumulatorTests
             partitionCount: 1);
 
         await Assert.That(appended).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var readyBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? readyBatch)).IsTrue();
         await Assert.That(readyBatch!.RecordBatch.GetEncodedSize()).IsEqualTo(encodedBatchSize);
         await Assert.That(ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
@@ -2016,7 +2016,7 @@ public class RecordAccumulatorTests
     public async Task AppendFromSpansAsync_BatchFitsButRequestFramingExceedsMax_Throws()
     {
         const int valueLength = 32;
-        var encodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
+        int encodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength);
@@ -2031,7 +2031,7 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
         {
             await accumulator.AppendFromSpansAsync(
                 "test-topic",
@@ -2072,11 +2072,11 @@ public class RecordAccumulatorTests
 
         await using var accumulator = new RecordAccumulator(options);
         await using var completionPool = new ValueTaskSourcePool<RecordMetadata>();
-        var keyArray = ProducerDataPool.BytePool.Rent(16);
-        var valueArray = ProducerDataPool.BytePool.Rent(128);
-        var headers = ProducerContainerPools.Headers.Rent(1);
+        byte[] keyArray = ProducerDataPool.BytePool.Rent(16);
+        byte[] valueArray = ProducerDataPool.BytePool.Rent(128);
+        Header[] headers = ProducerContainerPools.Headers.Rent(1);
         headers[0] = new Header("test", new byte[] { 1 });
-        var completion = completionPool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
 
         await Assert.That(() => accumulator.TryAppendWithCompletion(
                 "test-topic",
@@ -2092,12 +2092,12 @@ public class RecordAccumulatorTests
 
         completionPool.Return(completion);
 
-        var returnedKeyArray = ProducerDataPool.BytePool.Rent(16);
-        var returnedValueArray = ProducerDataPool.BytePool.Rent(128);
-        var returnedHeaders = ProducerContainerPools.Headers.Rent(1);
-        var keyReturned = ReferenceEquals(returnedKeyArray, keyArray);
-        var valueReturned = ReferenceEquals(returnedValueArray, valueArray);
-        var headersReturned = ReferenceEquals(returnedHeaders, headers);
+        byte[] returnedKeyArray = ProducerDataPool.BytePool.Rent(16);
+        byte[] returnedValueArray = ProducerDataPool.BytePool.Rent(128);
+        Header[] returnedHeaders = ProducerContainerPools.Headers.Rent(1);
+        bool keyReturned = ReferenceEquals(returnedKeyArray, keyArray);
+        bool valueReturned = ReferenceEquals(returnedValueArray, valueArray);
+        bool headersReturned = ReferenceEquals(returnedHeaders, headers);
 
         ProducerDataPool.BytePool.Return(returnedKeyArray, clearArray: false);
         ProducerDataPool.BytePool.Return(returnedValueArray, clearArray: false);
@@ -2134,7 +2134,7 @@ public class RecordAccumulatorTests
     {
         const string transactionalId = "transactional-id";
         const string topic = "tøpic";
-        var maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
+        int maxEncodedBatchSize = ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
             maxRequestSize,
             transactionalId,
             topic);
@@ -2155,11 +2155,11 @@ public class RecordAccumulatorTests
         const string shortTopic = "a";
         const string longTopic = "topic-name-longer-than-a-topic-id";
 
-        var shortNameFixedSize = ProduceRequestSizeCalculator.GetSingleBatchFixedSize(null, shortTopic);
-        var shortConservativeFixedSize =
+        int shortNameFixedSize = ProduceRequestSizeCalculator.GetSingleBatchFixedSize(null, shortTopic);
+        int shortConservativeFixedSize =
             ProduceRequestSizeCalculator.GetConservativeSingleBatchFixedSize(null, shortTopic);
-        var longNameFixedSize = ProduceRequestSizeCalculator.GetSingleBatchFixedSize(null, longTopic);
-        var longConservativeFixedSize =
+        int longNameFixedSize = ProduceRequestSizeCalculator.GetSingleBatchFixedSize(null, longTopic);
+        int longConservativeFixedSize =
             ProduceRequestSizeCalculator.GetConservativeSingleBatchFixedSize(null, longTopic);
 
         await Assert.That(shortConservativeFixedSize - shortNameFixedSize)
@@ -2176,13 +2176,13 @@ public class RecordAccumulatorTests
         int expectedBatchSize)
     {
         const string topic = "t";
-        var fixedSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchFixedSize(
+        int fixedSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchFixedSize(
             transactionalId: null,
             topic);
-        var maxRequestSize = fixedSize + available;
+        int maxRequestSize = fixedSize + available;
 
         // Keep a non-termination regression from hanging the whole test process.
-        var maxEncodedBatchSize = await Task.Run(() =>
+        int maxEncodedBatchSize = await Task.Run(() =>
                 ProduceRequestSizeCalculator.GetMaxEncodedBatchSize(
                     maxRequestSize,
                     transactionalId: null,
@@ -2203,11 +2203,11 @@ public class RecordAccumulatorTests
     {
         const string topic = "test-topic";
         const int maxValueLength = 32;
-        var maxEncodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
+        int maxEncodedBatchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength: maxValueLength);
-        var maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
+        int maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             topic,
             maxEncodedBatchSize);
@@ -2222,7 +2222,7 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var exception = await Assert.That(async () =>
+        ProduceException? exception = await Assert.That(async () =>
         {
             await accumulator.AppendFromSpansAsync(
                 topic,
@@ -2251,7 +2251,7 @@ public class RecordAccumulatorTests
     public async Task AppendFromSpansAsync_RecordExactlyAtBatchSize_SealsImmediately()
     {
         const int valueLength = 32;
-        var batchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
+        int batchSize = RecordBatch.TotalBatchHeaderSize + EncodedRecordSize(
             timestampDelta: 0,
             offsetDelta: 0,
             valueLength);
@@ -2266,9 +2266,9 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             timestamp,
@@ -2283,7 +2283,7 @@ public class RecordAccumulatorTests
             partitionCount: 1);
 
         await Assert.That(appended).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var readyBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? readyBatch)).IsTrue();
         await Assert.That(readyBatch!.RecordBatch.GetEncodedSize()).IsEqualTo(batchSize);
 
         readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.FromUnixTimeMilliseconds(timestamp));
@@ -2303,9 +2303,9 @@ public class RecordAccumulatorTests
 
         await using var accumulator = new RecordAccumulator(options);
         var topicPartition = new TopicPartition("test-topic", 0);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var appended = await accumulator.AppendFromSpansAsync(
+        bool appended = await accumulator.AppendFromSpansAsync(
             topicPartition.Topic,
             topicPartition.Partition,
             timestamp,
@@ -2321,9 +2321,9 @@ public class RecordAccumulatorTests
 
         await Assert.That(appended).IsTrue();
 
-        var currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
-        var arena = currentBatch.Arena!;
-        var remaining = arena.RemainingCapacity;
+        PartitionBatch currentBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+        BatchArena arena = currentBatch.Arena!;
+        int remaining = arena.RemainingCapacity;
         await Assert.That(remaining).IsGreaterThan(0);
         await Assert.That(arena.TryAllocate(remaining, out _, out _)).IsTrue();
         await Assert.That(currentBatch.EstimatedSize).IsLessThan(options.BatchSize);
@@ -2344,13 +2344,13 @@ public class RecordAccumulatorTests
 
         await Assert.That(appended).IsTrue();
 
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
         await Assert.That(firstBatch!.RecordBatch.Records[0].Value.Span[0]).IsEqualTo((byte)1);
 
-        var secondBatch = CompleteCurrentBatch(accumulator, topicPartition);
+        ReadyBatch secondBatch = CompleteCurrentBatch(accumulator, topicPartition);
         await Assert.That(secondBatch.RecordBatch.Records[0].Value.Span[0]).IsEqualTo((byte)2);
 
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         firstBatch.CompleteSend(baseOffset: 0, now);
         secondBatch.CompleteSend(baseOffset: 1, now);
     }
@@ -2358,11 +2358,11 @@ public class RecordAccumulatorTests
     [Test]
     public async Task PartitionBatch_TryAppendFromSpans_WhenHeaderEncodingThrows_RewindsArenaAllocation()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var batch = new PartitionBatch(new TopicPartition("test-topic", 0), options);
         var headerValue = new ThrowingReadOnlyMemoryManager(length: 8);
-        var headers = new[] { new Header("bad-header", headerValue.ReadOnlyMemory, isNull: false) };
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Header[] headers = new[] { new Header("bad-header", headerValue.ReadOnlyMemory, isNull: false) };
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await Assert.That(() => batch.TryAppendFromSpans(
                 timestamp,
@@ -2380,8 +2380,8 @@ public class RecordAccumulatorTests
         await Assert.That(batch.Arena!.Position).IsEqualTo(0);
         await Assert.That(batch.RecordCount).IsEqualTo(0);
 
-        var estimatedSize = PartitionBatch.EstimateRecordSize(0, 1, null, 0);
-        var result = batch.TryAppendFromSpans(
+        int estimatedSize = PartitionBatch.EstimateRecordSize(0, 1, null, 0);
+        RecordAppendResult result = batch.TryAppendFromSpans(
             timestamp + 1,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -2398,7 +2398,7 @@ public class RecordAccumulatorTests
         await Assert.That(batch.Arena!.Position).IsEqualTo(batch.EstimatedSize);
         await Assert.That(batch.ReservedSize).IsEqualTo(estimatedSize);
 
-        var readyBatch = batch.Complete();
+        ReadyBatch? readyBatch = batch.Complete();
         readyBatch!.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
     }
 
@@ -2415,12 +2415,12 @@ public class RecordAccumulatorTests
         };
 
         await using var accumulator = new RecordAccumulator(options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var callbackCount = 0;
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        int callbackCount = 0;
         RecordMetadata callbackMetadata = default;
         Exception? callbackError = null;
 
-        var firstValue = new byte[30];
+        byte[] firstValue = new byte[30];
         await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
@@ -2440,7 +2440,7 @@ public class RecordAccumulatorTests
             CancellationToken.None,
             partitionCount: 1);
 
-        var secondValue = new byte[30];
+        byte[] secondValue = new byte[30];
         await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
@@ -2455,9 +2455,9 @@ public class RecordAccumulatorTests
             CancellationToken.None,
             partitionCount: 1);
 
-        await Assert.That(accumulator.TryDrainBatch(out var sealedBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? sealedBatch)).IsTrue();
 
-        var completedAt = DateTimeOffset.UtcNow;
+        DateTimeOffset completedAt = DateTimeOffset.UtcNow;
         sealedBatch!.CompleteSend(baseOffset: 42, completedAt);
 
         await Assert.That(callbackCount).IsEqualTo(1);
@@ -2472,10 +2472,10 @@ public class RecordAccumulatorTests
     [NotInParallel]
     public async Task PartitionBatch_FirstSparseCallback_ClearsRentedPrefix()
     {
-        var staleCallbackCount = 0;
-        var callbackCount = 0;
-        var staleCallbacks = ProducerContainerPools.Callbacks.Rent(16);
-        for (var i = 0; i < 6; i++)
+        int staleCallbackCount = 0;
+        int callbackCount = 0;
+        Action<RecordMetadata, Exception?>?[] staleCallbacks = ProducerContainerPools.Callbacks.Rent(16);
+        for (int i = 0; i < 6; i++)
         {
             staleCallbacks[i] = (_, _) => staleCallbackCount++;
         }
@@ -2489,11 +2489,11 @@ public class RecordAccumulatorTests
             InitialBatchRecordCapacity = 16
         };
         var batch = new PartitionBatch(new TopicPartition("test-topic", 0), options);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var result = batch.TryAppendFromSpans(
+            RecordAppendResult result = batch.TryAppendFromSpans(
                 timestamp + i,
                 ReadOnlySpan<byte>.Empty,
                 keyIsNull: true,
@@ -2507,7 +2507,7 @@ public class RecordAccumulatorTests
             await Assert.That(result.Success).IsTrue();
         }
 
-        var callbackResult = batch.TryAppendFromSpans(
+        RecordAppendResult callbackResult = batch.TryAppendFromSpans(
             timestamp + 5,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -2520,7 +2520,7 @@ public class RecordAccumulatorTests
             estimatedSize: 5);
         await Assert.That(callbackResult.Success).IsTrue();
 
-        var readyBatch = batch.Complete();
+        ReadyBatch? readyBatch = batch.Complete();
         readyBatch!.CompleteSend(0, DateTimeOffset.UtcNow);
 
         await Assert.That(staleCallbackCount).IsEqualTo(0);
@@ -2533,7 +2533,7 @@ public class RecordAccumulatorTests
         // This test verifies that calling Complete() multiple times on the same PartitionBatch
         // returns the same ReadyBatch instance, preventing double-cleanup of resources.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -2542,11 +2542,11 @@ public class RecordAccumulatorTests
         try
         {
             // Append a record to create a non-empty batch
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            var result = accumulator.TryAppendWithCompletion(
+            bool result = accumulator.TryAppendWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2559,30 +2559,30 @@ public class RecordAccumulatorTests
             await Assert.That(result).IsTrue();
 
             // Use reflection to access the internal PartitionBatch
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
             // Get TryGetValue method
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
-            var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
+            bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
             await Assert.That(found).IsTrue();
 
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
 
             // Get the Complete method via reflection
-            var completeMethod = partitionBatch!.GetType().GetMethod("Complete");
+            MethodInfo? completeMethod = partitionBatch!.GetType().GetMethod("Complete");
             await Assert.That(completeMethod).IsNotNull();
 
             // Call Complete() the first time
-            var readyBatch1 = completeMethod!.Invoke(partitionBatch, null);
+            object? readyBatch1 = completeMethod!.Invoke(partitionBatch, null);
             await Assert.That(readyBatch1).IsNotNull();
 
             // Call Complete() the second time - should return the SAME instance (idempotent)
-            var readyBatch2 = completeMethod.Invoke(partitionBatch, null);
+            object? readyBatch2 = completeMethod.Invoke(partitionBatch, null);
             await Assert.That(readyBatch2).IsNotNull();
 
             // Must return the exact same instance to prevent duplicate resource tracking
@@ -2598,7 +2598,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task TryAppendFromSpansWithCompletion_UsesArenaAndCompletesSource()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -2606,12 +2606,12 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
-            var key = "key"u8.ToArray();
-            var value = "value"u8.ToArray();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
+            byte[] key = "key"u8.ToArray();
+            byte[] value = "value"u8.ToArray();
 
-            var result = accumulator.TryAppendFromSpansWithCompletion(
+            bool result = accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2625,16 +2625,16 @@ public class RecordAccumulatorTests
 
             await Assert.That(result).IsTrue();
 
-            var readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
-            var record = readyBatch.RecordBatch.Records[0];
+            ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, topicPartition);
+            Record record = readyBatch.RecordBatch.Records[0];
 
             await Assert.That(readyBatch.CompletionSourcesCount).IsEqualTo(1);
             await Assert.That(record.Key.ToArray()).IsEquivalentTo(key);
             await Assert.That(record.Value.ToArray()).IsEquivalentTo(value);
 
-            var timestamp = DateTimeOffset.UtcNow;
+            DateTimeOffset timestamp = DateTimeOffset.UtcNow;
             readyBatch.CompleteSend(baseOffset: 12, timestamp);
-            var metadata = await completionTask;
+            RecordMetadata metadata = await completionTask;
 
             await Assert.That(metadata.Topic).IsEqualTo(topicPartition.Topic);
             await Assert.That(metadata.Partition).IsEqualTo(topicPartition.Partition);
@@ -2651,7 +2651,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task TryAppendFromSpansWithCompletion_MultipleAwaitedRecords_CountsPendingBatchOnce()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -2660,12 +2660,12 @@ public class RecordAccumulatorTests
 
         try
         {
-            var firstCompletion = pool.Rent();
-            var secondCompletion = pool.Rent();
-            var firstCompletionTask = firstCompletion.Task;
-            var secondCompletionTask = secondCompletion.Task;
+            PooledValueTaskSource<RecordMetadata> firstCompletion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
+            ValueTask<RecordMetadata> firstCompletionTask = firstCompletion.Task;
+            ValueTask<RecordMetadata> secondCompletionTask = secondCompletion.Task;
 
-            var firstResult = accumulator.TryAppendFromSpansWithCompletion(
+            bool firstResult = accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2677,7 +2677,7 @@ public class RecordAccumulatorTests
                 headerCount: 0,
                 firstCompletion);
 
-            var secondResult = accumulator.TryAppendFromSpansWithCompletion(
+            bool secondResult = accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2693,7 +2693,7 @@ public class RecordAccumulatorTests
             await Assert.That(secondResult).IsTrue();
             await Assert.That(GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount")).IsEqualTo(1);
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
 
             await Assert.That(accumulator.TryDrainBatch(out drainedBatch)).IsTrue();
             drainedBatch!.CompleteSend(baseOffset: 20, DateTimeOffset.UtcNow);
@@ -2705,8 +2705,8 @@ public class RecordAccumulatorTests
             await Assert.That(drainedBatch).IsNotNull();
             await Assert.That(drainedBatch!.CompletionSourcesCount).IsEqualTo(2);
 
-            var firstMetadata = await firstCompletionTask;
-            var secondMetadata = await secondCompletionTask;
+            RecordMetadata firstMetadata = await firstCompletionTask;
+            RecordMetadata secondMetadata = await secondCompletionTask;
 
             await Assert.That(firstMetadata.Offset).IsEqualTo(20L);
             await Assert.That(secondMetadata.Offset).IsEqualTo(21L);
@@ -2739,9 +2739,9 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
 
-            var result = accumulator.TryAppendFromSpansWithCompletion(
+            bool result = accumulator.TryAppendFromSpansWithCompletion(
                 "test-topic",
                 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2769,16 +2769,16 @@ public class RecordAccumulatorTests
     [Test]
     public async Task TryAppendFromSpansWithCompletion_DisposedAccumulator_ReturnsFalseWithoutPendingCount()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
 
         await accumulator.DisposeAsync();
 
         try
         {
-            var result = accumulator.TryAppendFromSpansWithCompletion(
+            bool result = accumulator.TryAppendFromSpansWithCompletion(
                 "test-topic",
                 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2819,13 +2819,13 @@ public class RecordAccumulatorTests
 
         try
         {
-            var firstCompletion = pool.Rent();
-            var secondCompletion = pool.Rent();
-            var firstCompletionTask = firstCompletion.Task;
-            var secondCompletionTask = secondCompletion.Task;
-            var value = new byte[16];
+            PooledValueTaskSource<RecordMetadata> firstCompletion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
+            ValueTask<RecordMetadata> firstCompletionTask = firstCompletion.Task;
+            ValueTask<RecordMetadata> secondCompletionTask = secondCompletion.Task;
+            byte[] value = new byte[16];
 
-            var firstResult = accumulator.TryAppendFromSpansWithCompletion(
+            bool firstResult = accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2837,7 +2837,7 @@ public class RecordAccumulatorTests
                 headerCount: 0,
                 firstCompletion);
 
-            var secondResult = accumulator.TryAppendFromSpansWithCompletion(
+            bool secondResult = accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -2851,13 +2851,13 @@ public class RecordAccumulatorTests
 
             await Assert.That(firstResult).IsTrue();
             await Assert.That(secondResult).IsTrue();
-            await Assert.That(accumulator.TryDrainBatch(out var sealedBatch)).IsTrue();
+            await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? sealedBatch)).IsTrue();
             await Assert.That(sealedBatch!.CompletionSourcesCount).IsEqualTo(1);
 
-            var currentBatch = CompleteCurrentBatch(accumulator, topicPartition);
+            ReadyBatch currentBatch = CompleteCurrentBatch(accumulator, topicPartition);
             await Assert.That(currentBatch.CompletionSourcesCount).IsEqualTo(1);
 
-            var timestamp = DateTimeOffset.UtcNow;
+            DateTimeOffset timestamp = DateTimeOffset.UtcNow;
             sealedBatch.CompleteSend(baseOffset: 10, timestamp);
             currentBatch.CompleteSend(baseOffset: 11, timestamp);
             _ = await firstCompletionTask;
@@ -2889,11 +2889,11 @@ public class RecordAccumulatorTests
 
         try
         {
-            var firstCompletion = pool.Rent();
-            var secondCompletion = pool.Rent();
-            var firstCompletionTask = firstCompletion.Task;
-            var secondCompletionTask = secondCompletion.Task;
-            var value = new byte[16];
+            PooledValueTaskSource<RecordMetadata> firstCompletion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
+            ValueTask<RecordMetadata> firstCompletionTask = firstCompletion.Task;
+            ValueTask<RecordMetadata> secondCompletionTask = secondCompletion.Task;
+            byte[] value = new byte[16];
 
             await Assert.That(accumulator.TryAppendFromSpansWithCompletion(
                 topicPartition.Topic,
@@ -2921,7 +2921,7 @@ public class RecordAccumulatorTests
 
             await Assert.That(accumulator.TryDrainBatch(out sealedBatch)).IsTrue();
 
-            var flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
+            Task flushTask = accumulator.FlushAsync(CancellationToken.None).AsTask();
 
             await Assert.That(flushTask.IsCompleted).IsFalse();
             await Assert.That(accumulator.TryDrainBatch(out _)).IsFalse()
@@ -2970,7 +2970,7 @@ public class RecordAccumulatorTests
         // This test verifies that Cleanup() uses an interlocked guard to ensure
         // it only executes once, even if called multiple times.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -2979,7 +2979,7 @@ public class RecordAccumulatorTests
         try
         {
             // Append a record
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
@@ -2994,42 +2994,42 @@ public class RecordAccumulatorTests
                 completion);
 
             // Get the PartitionBatch and call Complete()
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
 
-            var completeMethod = partitionBatch!.GetType().GetMethod("Complete");
-            var readyBatch = completeMethod!.Invoke(partitionBatch, null);
+            MethodInfo? completeMethod = partitionBatch!.GetType().GetMethod("Complete");
+            object? readyBatch = completeMethod!.Invoke(partitionBatch, null);
 
             // Get the _cleanedUp field to verify guard
-            var cleanedUpField = readyBatch!.GetType().GetField("_cleanedUp",
+            FieldInfo? cleanedUpField = readyBatch!.GetType().GetField("_cleanedUp",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             await Assert.That(cleanedUpField).IsNotNull();
 
-            var initialValue = (int)cleanedUpField!.GetValue(readyBatch)!;
+            int initialValue = (int)cleanedUpField!.GetValue(readyBatch)!;
             await Assert.That(initialValue).IsEqualTo(0);
 
             // Call Cleanup via reflection
-            var cleanupMethod = readyBatch.GetType().GetMethod("Cleanup",
+            MethodInfo? cleanupMethod = readyBatch.GetType().GetMethod("Cleanup",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             cleanupMethod!.Invoke(readyBatch, null);
 
             // Check that guard was set
-            var afterFirstCleanup = (int)cleanedUpField.GetValue(readyBatch)!;
+            int afterFirstCleanup = (int)cleanedUpField.GetValue(readyBatch)!;
             await Assert.That(afterFirstCleanup).IsEqualTo(1);
 
             // Call Cleanup again - should be no-op due to guard
             cleanupMethod.Invoke(readyBatch, null);
 
             // Guard should still be 1 (not incremented)
-            var afterSecondCleanup = (int)cleanedUpField.GetValue(readyBatch)!;
+            int afterSecondCleanup = (int)cleanedUpField.GetValue(readyBatch)!;
             await Assert.That(afterSecondCleanup).IsEqualTo(1);
         }
         finally
@@ -3044,7 +3044,7 @@ public class RecordAccumulatorTests
     {
         // This test verifies that calling Complete() followed by Fail() only triggers cleanup once.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -3053,7 +3053,7 @@ public class RecordAccumulatorTests
         try
         {
             // Create a batch
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
@@ -3068,18 +3068,18 @@ public class RecordAccumulatorTests
                 completion);
 
             // Get ReadyBatch
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
 
-            var completeMethod = partitionBatch!.GetType().GetMethod("Complete");
+            MethodInfo? completeMethod = partitionBatch!.GetType().GetMethod("Complete");
             var readyBatch = (ReadyBatch)completeMethod!.Invoke(partitionBatch, null)!;
 
             // Call CompleteDelivery first (phase 1), then CompleteSend (phase 2 - triggers cleanup)
@@ -3087,16 +3087,16 @@ public class RecordAccumulatorTests
             readyBatch.CompleteSend(0, DateTimeOffset.UtcNow);
 
             // Verify cleanup happened
-            var cleanedUpField = readyBatch.GetType().GetField("_cleanedUp",
+            FieldInfo? cleanedUpField = readyBatch.GetType().GetField("_cleanedUp",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var afterComplete = (int)cleanedUpField!.GetValue(readyBatch)!;
+            int afterComplete = (int)cleanedUpField!.GetValue(readyBatch)!;
             await Assert.That(afterComplete).IsEqualTo(1);
 
             // Call Fail (should NOT cleanup again due to guard)
             readyBatch.Fail(new InvalidOperationException("Test exception"));
 
             // Cleanup flag should still be 1
-            var afterFail = (int)cleanedUpField.GetValue(readyBatch)!;
+            int afterFail = (int)cleanedUpField.GetValue(readyBatch)!;
             await Assert.That(afterFail).IsEqualTo(1);
         }
         finally
@@ -3112,7 +3112,7 @@ public class RecordAccumulatorTests
         // This test verifies thread-safety when multiple threads append to the same partition concurrently.
         // It ensures that the per-partition lock in PartitionBatch correctly serializes appends.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var topicPartition = new TopicPartition("test-topic", 0);
@@ -3126,16 +3126,16 @@ public class RecordAccumulatorTests
             // Launch multiple threads that all append to the same partition
             for (int i = 0; i < threadCount; i++)
             {
-                var task = Task.Run(async () =>
+                Task<List<bool>> task = Task.Run(async () =>
                 {
                     var results = new List<bool>();
                     for (int j = 0; j < recordsPerThread; j++)
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         var pooledKey = new PooledMemory(null, 0, isNull: true);
                         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-                        var result = accumulator.TryAppendWithCompletion(
+                        bool result = accumulator.TryAppendWithCompletion(
                             topicPartition.Topic,
                             topicPartition.Partition,
                             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3154,28 +3154,28 @@ public class RecordAccumulatorTests
             }
 
             // Wait for all threads to complete
-            var allResults = await Task.WhenAll(tasks);
+            List<bool>[] allResults = await Task.WhenAll(tasks);
 
             // Verify all appends succeeded (or correctly failed when batch was full)
-            var totalSuccess = allResults.SelectMany(r => r).Count(r => r);
+            int totalSuccess = allResults.SelectMany(r => r).Count(r => r);
             await Assert.That(totalSuccess).IsGreaterThan(0);
 
             // Get the batch and verify it has the expected number of records
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
-            var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
+            bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
 
             if (found)
             {
-                var partitionDeque = parameters[1];
-                var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-                var partitionBatch = currentBatchField!.GetValue(partitionDeque);
-                var recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
-                var recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
+                object partitionDeque = parameters[1];
+                FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+                object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
+                PropertyInfo? recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
+                int recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
 
                 // Verify that all successful appends are reflected in the batch
                 await Assert.That(recordCount).IsGreaterThan(0);
@@ -3195,7 +3195,7 @@ public class RecordAccumulatorTests
         // This test verifies that concurrent appends to different partitions don't block each other.
         // Each partition should have its own PartitionBatch with its own lock, ensuring no cross-partition contention.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -3208,18 +3208,18 @@ public class RecordAccumulatorTests
             // Launch multiple threads, each appending to a different partition
             for (int partition = 0; partition < partitionCount; partition++)
             {
-                var partitionId = partition; // Capture for closure
+                int partitionId = partition; // Capture for closure
                 var task = Task.Run(async () =>
                 {
                     var topicPartition = new TopicPartition("test-topic", partitionId);
 
                     for (int j = 0; j < recordsPerPartition; j++)
                     {
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         var pooledKey = new PooledMemory(null, 0, isNull: true);
                         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-                        var result = accumulator.TryAppendWithCompletion(
+                        bool result = accumulator.TryAppendWithCompletion(
                             topicPartition.Topic,
                             topicPartition.Partition,
                             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3239,12 +3239,12 @@ public class RecordAccumulatorTests
             await Task.WhenAll(tasks);
 
             // Verify each partition has its own batch with the correct number of records
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
-            var countProperty = deques.GetType().GetProperty("Count");
-            var batchCount = (int)countProperty!.GetValue(deques)!;
+            PropertyInfo? countProperty = deques.GetType().GetProperty("Count");
+            int batchCount = (int)countProperty!.GetValue(deques)!;
 
             // Should have one batch per partition
             await Assert.That(batchCount).IsEqualTo(partitionCount);
@@ -3262,7 +3262,7 @@ public class RecordAccumulatorTests
         // Stress test: Multiple threads appending to multiple partitions concurrently.
         // This verifies that under high contention, no exceptions occur and all operations complete successfully.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -3276,22 +3276,22 @@ public class RecordAccumulatorTests
             // Launch many threads appending to random partitions
             for (int i = 0; i < threadCount; i++)
             {
-                var threadId = i;
-                var task = Task.Run(async () =>
+                int threadId = i;
+                Task<int> task = Task.Run(async () =>
                 {
-                    var successCount = 0;
+                    int successCount = 0;
                     var threadRandom = new Random(threadId); // Per-thread random to avoid contention
 
                     for (int j = 0; j < recordsPerThread; j++)
                     {
-                        var partition = threadRandom.Next(0, partitionCount);
+                        int partition = threadRandom.Next(0, partitionCount);
                         var topicPartition = new TopicPartition("test-topic", partition);
 
-                        var completion = pool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                         var pooledKey = new PooledMemory(null, 0, isNull: true);
                         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-                        var result = accumulator.TryAppendWithCompletion(
+                        bool result = accumulator.TryAppendWithCompletion(
                             topicPartition.Topic,
                             topicPartition.Partition,
                             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3314,8 +3314,8 @@ public class RecordAccumulatorTests
 
             // Wait for all threads to complete - if there's any corruption or race condition,
             // this will either hang, throw an exception, or return corrupted data
-            var results = await Task.WhenAll(tasks);
-            var totalSuccess = results.Sum();
+            int[] results = await Task.WhenAll(tasks);
+            int totalSuccess = results.Sum();
 
             // Verify that we got a reasonable number of successful appends
             // (some may fail due to batch being full, which is expected)
@@ -3340,7 +3340,7 @@ public class RecordAccumulatorTests
         // This test verifies that TryAppendFireAndForget appends a record
         // without requiring or storing a completion source.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -3349,7 +3349,7 @@ public class RecordAccumulatorTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fire-and-forget append - no completion source needed
-            var result = await accumulator.AppendAsync(
+            bool result = await accumulator.AppendAsync(
                 "test-topic",
                 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3361,26 +3361,26 @@ public class RecordAccumulatorTests
             await Assert.That(result).IsTrue();
 
             // Verify a batch was created with a record
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
-            var countProperty = deques.GetType().GetProperty("Count");
-            var batchCount = (int)countProperty!.GetValue(deques)!;
+            PropertyInfo? countProperty = deques.GetType().GetProperty("Count");
+            int batchCount = (int)countProperty!.GetValue(deques)!;
             await Assert.That(batchCount).IsEqualTo(1);
 
             // Get the partition batch and verify it has a record
             var topicPartition = new TopicPartition("test-topic", 0);
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
-            var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
+            bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
             await Assert.That(found).IsTrue();
 
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
-            var recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
-            var recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            PropertyInfo? recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
+            int recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
             await Assert.That(recordCount).IsEqualTo(1);
         }
         finally
@@ -3408,14 +3408,14 @@ public class RecordAccumulatorTests
         try
         {
             const int appendCount = 100;
-            var successCount = 0;
+            int successCount = 0;
 
             for (int i = 0; i < appendCount; i++)
             {
                 var pooledKey = new PooledMemory(null, 0, isNull: true);
                 var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-                var result = await accumulator.AppendAsync(
+                bool result = await accumulator.AppendAsync(
                     "test-topic",
                     0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3433,20 +3433,20 @@ public class RecordAccumulatorTests
             await Assert.That(successCount).IsEqualTo(appendCount);
 
             // Verify the batch has all records
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
             var topicPartition = new TopicPartition("test-topic", 0);
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
 
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
-            var recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
-            var recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            PropertyInfo? recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
+            int recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
             await Assert.That(recordCount).IsEqualTo(appendCount);
         }
         finally
@@ -3462,23 +3462,23 @@ public class RecordAccumulatorTests
         // time and return the raw arrays immediately, so the sealed batch must carry copies
         // of the data (not references to the returned arrays).
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         try
         {
             // Create pooled memory with actual arrays
-            var keyArray = ArrayPool<byte>.Shared.Rent(10);
-            var valueArray = ArrayPool<byte>.Shared.Rent(20);
-            var keyData = new byte[] { 1, 2, 3, 4, 5 };
-            var valueData = new byte[] { 6, 7, 8, 9, 10 };
+            byte[] keyArray = ArrayPool<byte>.Shared.Rent(10);
+            byte[] valueArray = ArrayPool<byte>.Shared.Rent(20);
+            byte[] keyData = new byte[] { 1, 2, 3, 4, 5 };
+            byte[] valueData = new byte[] { 6, 7, 8, 9, 10 };
             keyData.CopyTo(keyArray, 0);
             valueData.CopyTo(valueArray, 0);
 
             var pooledKey = new PooledMemory(keyArray, keyData.Length);
             var pooledValue = new PooledMemory(valueArray, valueData.Length);
 
-            var result = await accumulator.AppendAsync(
+            bool result = await accumulator.AppendAsync(
                 "test-topic",
                 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3494,9 +3494,9 @@ public class RecordAccumulatorTests
             keyArray.AsSpan().Clear();
             valueArray.AsSpan().Clear();
 
-            var readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
+            ReadyBatch readyBatch = CompleteCurrentBatch(accumulator, new TopicPartition("test-topic", 0));
             await Assert.That(readyBatch.RecordBatch.HasPreEncodedRecords).IsTrue();
-            var record = readyBatch.RecordBatch.Records[0];
+            Record record = readyBatch.RecordBatch.Records[0];
             await Assert.That(record.Key.ToArray()).IsEquivalentTo(keyData);
             await Assert.That(record.Value.ToArray()).IsEquivalentTo(valueData);
 
@@ -3513,7 +3513,7 @@ public class RecordAccumulatorTests
     {
         // Verify that fire-and-forget returns false when accumulator is disposed.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         // Dispose the accumulator
@@ -3522,7 +3522,7 @@ public class RecordAccumulatorTests
         var pooledKey = new PooledMemory(null, 0, isNull: true);
         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-        var result = await accumulator.AppendAsync(
+        bool result = await accumulator.AppendAsync(
             "test-topic",
             0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3539,7 +3539,7 @@ public class RecordAccumulatorTests
     {
         // Stress test fire-and-forget with concurrent appends.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -3550,9 +3550,9 @@ public class RecordAccumulatorTests
 
             for (int t = 0; t < threadCount; t++)
             {
-                var task = Task.Run(async () =>
+                Task<int> task = Task.Run(async () =>
                 {
-                    var successCount = 0;
+                    int successCount = 0;
                     for (int i = 0; i < appendsPerThread; i++)
                     {
                         var pooledKey = new PooledMemory(null, 0, isNull: true);
@@ -3576,18 +3576,18 @@ public class RecordAccumulatorTests
                 tasks.Add(task);
             }
 
-            var results = await Task.WhenAll(tasks);
-            var totalSuccess = results.Sum();
+            int[] results = await Task.WhenAll(tasks);
+            int totalSuccess = results.Sum();
 
             // All appends should succeed (batch size is large enough)
             await Assert.That(totalSuccess).IsGreaterThan(0);
 
             // Verify we didn't corrupt any data structures
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
-            var countProperty = deques.GetType().GetProperty("Count");
-            var batchCount = (int)countProperty!.GetValue(deques)!;
+            object deques = dequesField!.GetValue(accumulator)!;
+            PropertyInfo? countProperty = deques.GetType().GetProperty("Count");
+            int batchCount = (int)countProperty!.GetValue(deques)!;
 
             // Should have batches for the 3 partitions we used
             await Assert.That(batchCount).IsGreaterThanOrEqualTo(1);
@@ -3616,14 +3616,14 @@ public class RecordAccumulatorTests
 
         try
         {
-            var successCount = 0;
+            int successCount = 0;
 
             // Append many records to fill batches
             for (int i = 0; i < 50; i++)
             {
                 // Create records with actual data to fill the batch
-                var keyArray = ArrayPool<byte>.Shared.Rent(10);
-                var valueArray = ArrayPool<byte>.Shared.Rent(10);
+                byte[] keyArray = ArrayPool<byte>.Shared.Rent(10);
+                byte[] valueArray = ArrayPool<byte>.Shared.Rent(10);
 
                 var pooledKey = new PooledMemory(keyArray, 10);
                 var pooledValue = new PooledMemory(valueArray, 10);
@@ -3656,33 +3656,33 @@ public class RecordAccumulatorTests
         // Verify that TryAppend with null completionSource and null callback does NOT increment
         // the completion source count.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var topicPartition = new TopicPartition("test-topic", 0);
 
         // Create a PartitionBatch directly using reflection
-        var partitionBatchType = typeof(RecordAccumulator).Assembly.GetType("Dekaf.Producer.PartitionBatch");
-        var constructor = partitionBatchType!.GetConstructor(
+        Type? partitionBatchType = typeof(RecordAccumulator).Assembly.GetType("Dekaf.Producer.PartitionBatch");
+        ConstructorInfo? constructor = partitionBatchType!.GetConstructor(
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public,
             new[] { typeof(TopicPartition), typeof(ProducerOptions) });
 
-        var partitionBatch = constructor!.Invoke(new object[] { topicPartition, options });
+        object partitionBatch = constructor!.Invoke(new object[] { topicPartition, options });
 
         // Get the completion source count field
-        var completionSourceCountField = partitionBatchType.GetField("_completionSourceCount",
+        FieldInfo? completionSourceCountField = partitionBatchType.GetField("_completionSourceCount",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
 
         // Initial count should be 0
-        var initialCount = (int)completionSourceCountField!.GetValue(partitionBatch)!;
+        int initialCount = (int)completionSourceCountField!.GetValue(partitionBatch)!;
         await Assert.That(initialCount).IsEqualTo(0);
 
         // Call TryAppend with null completionSource and null callback (fire-and-forget)
-        var tryAppendMethod = partitionBatchType.GetMethods()
+        MethodInfo tryAppendMethod = partitionBatchType.GetMethods()
             .Single(m => m.Name == "TryAppend" && m.GetParameters().Length == 8);
         var pooledKey = new PooledMemory(null, 0, isNull: true);
         var pooledValue = new PooledMemory(null, 0, isNull: true);
-        var estimatedSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
+        int estimatedSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
 
-        var result = tryAppendMethod.Invoke(partitionBatch, new object?[]
+        object? result = tryAppendMethod.Invoke(partitionBatch, new object?[]
         {
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             pooledKey,
@@ -3695,17 +3695,17 @@ public class RecordAccumulatorTests
         });
 
         // Verify append succeeded
-        var successProperty = result!.GetType().GetProperty("Success");
-        var success = (bool)successProperty!.GetValue(result)!;
+        PropertyInfo? successProperty = result!.GetType().GetProperty("Success");
+        bool success = (bool)successProperty!.GetValue(result)!;
         await Assert.That(success).IsTrue();
 
         // Verify completion source count is still 0 (fire-and-forget doesn't track completions)
-        var afterCount = (int)completionSourceCountField.GetValue(partitionBatch)!;
+        int afterCount = (int)completionSourceCountField.GetValue(partitionBatch)!;
         await Assert.That(afterCount).IsEqualTo(0);
 
         // But record count should be 1
-        var recordCountProperty = partitionBatchType.GetProperty("RecordCount");
-        var recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
+        PropertyInfo? recordCountProperty = partitionBatchType.GetProperty("RecordCount");
+        int recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
         await Assert.That(recordCount).IsEqualTo(1);
     }
 
@@ -3728,7 +3728,7 @@ public class RecordAccumulatorTests
 
         try
         {
-            var result = await accumulator.AppendAsync(
+            bool result = await accumulator.AppendAsync(
                 "test-topic", 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 new PooledMemory(null, 0, isNull: true),
@@ -3738,10 +3738,10 @@ public class RecordAccumulatorTests
             await Assert.That(result).IsTrue();
 
             // Verify batch was created
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
-            var countProperty = deques.GetType().GetProperty("Count");
+            object deques = dequesField!.GetValue(accumulator)!;
+            PropertyInfo? countProperty = deques.GetType().GetProperty("Count");
             await Assert.That((int)countProperty!.GetValue(deques)!).IsEqualTo(1);
         }
         finally
@@ -3766,11 +3766,11 @@ public class RecordAccumulatorTests
         try
         {
             const int itemCount = 100;
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
             for (int i = 0; i < itemCount; i++)
             {
-                var result = await accumulator.AppendAsync(
+                bool result = await accumulator.AppendAsync(
                     "test-topic", 0, timestamp,
                     new PooledMemory(null, 0, isNull: true),
                     new PooledMemory(null, 0, isNull: true),
@@ -3779,20 +3779,20 @@ public class RecordAccumulatorTests
             }
 
             // Verify all records were added
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
+            object deques = dequesField!.GetValue(accumulator)!;
 
             var topicPartition = new TopicPartition("test-topic", 0);
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
 
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
-            var recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
-            var recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            PropertyInfo? recordCountProperty = partitionBatch!.GetType().GetProperty("RecordCount");
+            int recordCount = (int)recordCountProperty!.GetValue(partitionBatch)!;
             await Assert.That(recordCount).IsEqualTo(itemCount);
         }
         finally
@@ -3804,11 +3804,11 @@ public class RecordAccumulatorTests
     [Test]
     public async Task Append_FireAndForget_DisposedAccumulator_ReturnsFalse()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         await accumulator.DisposeAsync();
 
-        var result = await accumulator.AppendAsync(
+        bool result = await accumulator.AppendAsync(
             "test-topic", 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             new PooledMemory(null, 0, isNull: true),
@@ -3830,7 +3830,7 @@ public class RecordAccumulatorTests
         // the orphaned completion sources are failed with InvalidOperationException
         // instead of leaving ProduceAsync callers waiting forever.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -3839,12 +3839,12 @@ public class RecordAccumulatorTests
         try
         {
             // Append a record to create a batch with a completion source
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            var result = accumulator.TryAppendWithCompletion(
+            bool result = accumulator.TryAppendWithCompletion(
                 topicPartition.Topic,
                 topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -3857,17 +3857,17 @@ public class RecordAccumulatorTests
             await Assert.That(result).IsTrue();
 
             // Get the ReadyBatch via reflection
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            object deques = dequesField!.GetValue(accumulator)!;
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
 
-            var completeMethod = partitionBatch!.GetType().GetMethod("Complete");
+            MethodInfo? completeMethod = partitionBatch!.GetType().GetMethod("Complete");
             var readyBatch = (ReadyBatch)completeMethod!.Invoke(partitionBatch, null)!;
 
             // Intentionally skip CompleteSend/Fail — simulating the orphan scenario.
@@ -3891,7 +3891,7 @@ public class RecordAccumulatorTests
         // Verifies that the safety net in Reset() is a no-op when CompleteSend
         // has already completed the sources — TrySetException returns false.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
@@ -3899,8 +3899,8 @@ public class RecordAccumulatorTests
 
         try
         {
-            var completion = pool.Rent();
-            var completionTask = completion.Task;
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            ValueTask<RecordMetadata> completionTask = completion.Task;
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
@@ -3915,17 +3915,17 @@ public class RecordAccumulatorTests
                 completion);
 
             // Get ReadyBatch
-            var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+            FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var deques = dequesField!.GetValue(accumulator)!;
-            var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-            var parameters = new object[] { topicPartition, null! };
+            object deques = dequesField!.GetValue(accumulator)!;
+            MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+            object[] parameters = new object[] { topicPartition, null! };
             tryGetValueMethod!.Invoke(deques, parameters);
-            var partitionDeque = parameters[1];
-            var currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
-            var partitionBatch = currentBatchField!.GetValue(partitionDeque);
+            object partitionDeque = parameters[1];
+            FieldInfo? currentBatchField = partitionDeque!.GetType().GetField("CurrentBatch");
+            object? partitionBatch = currentBatchField!.GetValue(partitionDeque);
 
-            var completeMethod = partitionBatch!.GetType().GetMethod("Complete");
+            MethodInfo? completeMethod = partitionBatch!.GetType().GetMethod("Complete");
             var readyBatch = (ReadyBatch)completeMethod!.Invoke(partitionBatch, null)!;
 
             // Normal path: CompleteDelivery + CompleteSend
@@ -3936,7 +3936,7 @@ public class RecordAccumulatorTests
             readyBatch.Reset();
 
             // The completion source should have succeeded (not thrown)
-            var metadata = await completionTask;
+            RecordMetadata metadata = await completionTask;
             await Assert.That(metadata.Offset).IsEqualTo(0);
         }
         finally
@@ -3963,8 +3963,8 @@ public class RecordAccumulatorTests
 
         // Rent from ArrayPool to match production code — Cleanup() returns these arrays
         // to ArrayPool, so using 'new' would cause "buffer not associated with this pool".
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(messageCount);
-        for (var i = 0; i < messageCount; i++)
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(messageCount);
+        for (int i = 0; i < messageCount; i++)
         {
             sources[i] = pool.Rent();
         }
@@ -3987,10 +3987,10 @@ public class RecordAccumulatorTests
     /// </summary>
     private static void InvokeOnBatchEntersPipeline(RecordAccumulator accumulator, ReadyBatch batch)
     {
-        var pdType = typeof(RecordAccumulator).GetNestedType("PartitionDeque",
+        Type pdType = typeof(RecordAccumulator).GetNestedType("PartitionDeque",
             System.Reflection.BindingFlags.NonPublic)!;
-        var pd = Activator.CreateInstance(pdType, batch.TopicPartition, accumulator)!;
-        var method = typeof(RecordAccumulator).GetMethod("OnBatchEntersPipeline",
+        object pd = Activator.CreateInstance(pdType, batch.TopicPartition, accumulator)!;
+        MethodInfo? method = typeof(RecordAccumulator).GetMethod("OnBatchEntersPipeline",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         method!.Invoke(accumulator, [pd, batch, null]);
     }
@@ -4003,28 +4003,28 @@ public class RecordAccumulatorTests
         // OnBatchExitsPipeline must return false on the second call and NOT decrement
         // _inFlightBatchCount again, which would make it negative and hang FlushAsync.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var tp = new TopicPartition("test-topic", 0);
 
         try
         {
-            var batch = CreateTestReadyBatch(pool, tp);
+            ReadyBatch batch = CreateTestReadyBatch(pool, tp);
             InvokeOnBatchEntersPipeline(accumulator, batch);
 
             // First exit — should succeed
-            var firstResult = accumulator.OnBatchExitsPipeline(batch);
+            bool firstResult = accumulator.OnBatchExitsPipeline(batch);
             await Assert.That(firstResult).IsTrue();
 
             // Second exit — should return false (already removed)
-            var secondResult = accumulator.OnBatchExitsPipeline(batch);
+            bool secondResult = accumulator.OnBatchExitsPipeline(batch);
             await Assert.That(secondResult).IsFalse();
 
             // In-flight count should be 0, not -1
-            var countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
+            FieldInfo? countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var count = (long)countField!.GetValue(accumulator)!;
+            long count = (long)countField!.GetValue(accumulator)!;
             await Assert.That(count).IsEqualTo(0);
         }
         finally
@@ -4067,7 +4067,7 @@ public class RecordAccumulatorTests
 
         try
         {
-            var batch = CreateTestReadyBatch(pool, tp, messageCount: 1);
+            ReadyBatch batch = CreateTestReadyBatch(pool, tp, messageCount: 1);
 
             // Normal lifecycle → Cleanup sets _cleanedUp=1
             completeFirstLifecycle(batch);
@@ -4098,19 +4098,19 @@ public class RecordAccumulatorTests
 
         try
         {
-            var batch = CreateTestReadyBatch(pool, tp, messageCount: 1);
+            ReadyBatch batch = CreateTestReadyBatch(pool, tp, messageCount: 1);
 
             // First lifecycle
             batch.CompleteSend(0, DateTimeOffset.UtcNow);
             batch.Reset();
 
-            var cleanedUpField = typeof(ReadyBatch).GetField("_cleanedUp",
+            FieldInfo? cleanedUpField = typeof(ReadyBatch).GetField("_cleanedUp",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             await Assert.That((int)cleanedUpField!.GetValue(batch)!).IsEqualTo(1);
 
             // Re-initialize for second lifecycle — guards should reset
-            var newSource = pool.Rent();
-            var newSources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+            PooledValueTaskSource<RecordMetadata> newSource = pool.Rent();
+            PooledValueTaskSource<RecordMetadata>[] newSources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
             newSources[0] = newSource;
             batch.Initialize(
                 new TopicPartition("test-topic-2", 1),
@@ -4127,7 +4127,7 @@ public class RecordAccumulatorTests
             await Assert.That((int)cleanedUpField.GetValue(batch)!).IsEqualTo(1);
 
             // Verify completion source got the right metadata (from second lifecycle, not first)
-            var metadata = await newSource.Task;
+            RecordMetadata metadata = await newSource.Task;
             await Assert.That(metadata.Topic).IsEqualTo("test-topic-2");
             await Assert.That(metadata.Partition).IsEqualTo(1);
             await Assert.That(metadata.Offset).IsEqualTo(100);
@@ -4146,21 +4146,21 @@ public class RecordAccumulatorTests
         // must not go negative, which would hang FlushAsync forever.
         // Runs 50 iterations inside one test to avoid per-test overhead on CI (1-2 cores).
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var tp = new TopicPartition("test-topic", 0);
-        var countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
+        FieldInfo countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 
         try
         {
             using var barrier = new Barrier(2);
-            for (var iteration = 0; iteration < 50; iteration++)
+            for (int iteration = 0; iteration < 50; iteration++)
             {
                 var accumulator = new RecordAccumulator(options);
                 try
                 {
-                    var batch = CreateTestReadyBatch(pool, tp, messageCount: 3);
+                    ReadyBatch batch = CreateTestReadyBatch(pool, tp, messageCount: 3);
                     InvokeOnBatchEntersPipeline(accumulator, batch);
 
                     // Simulate the race: two threads both call Fail + OnBatchExitsPipeline
@@ -4180,7 +4180,7 @@ public class RecordAccumulatorTests
                     await Task.WhenAll(task1, task2);
 
                     // Count must be exactly 0, never -1
-                    var finalCount = (long)countField.GetValue(accumulator)!;
+                    long finalCount = (long)countField.GetValue(accumulator)!;
                     await Assert.That(finalCount).IsEqualTo(0);
                 }
                 finally
@@ -4204,14 +4204,14 @@ public class RecordAccumulatorTests
         // same ReadyBatch object — silent data corruption.
         // ReturnReadyBatch uses _returnedToPool as an atomic guard.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var tp = new TopicPartition("test-topic", 0);
 
         try
         {
-            var batch = CreateTestReadyBatch(pool, tp);
+            ReadyBatch batch = CreateTestReadyBatch(pool, tp);
             batch.CompleteSend(0, DateTimeOffset.UtcNow);
 
             // First return — should succeed
@@ -4236,7 +4236,7 @@ public class RecordAccumulatorTests
         // and ForceFailAllInFlightBatches both try to return the same batch.
         // Only one thread should win; the other should be a no-op.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var tp = new TopicPartition("test-topic", 0);
@@ -4244,9 +4244,9 @@ public class RecordAccumulatorTests
         try
         {
             const int iterations = 1000;
-            for (var iter = 0; iter < iterations; iter++)
+            for (int iter = 0; iter < iterations; iter++)
             {
-                var batch = CreateTestReadyBatch(pool, tp);
+                ReadyBatch batch = CreateTestReadyBatch(pool, tp);
                 batch.CompleteSend(0, DateTimeOffset.UtcNow);
 
                 var barrier = new Barrier(2);
@@ -4284,9 +4284,9 @@ public class RecordAccumulatorTests
 
         try
         {
-            var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+            PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
             sources[0] = pool.Rent();
-            var completionTask = sources[0].Task;
+            ValueTask<RecordMetadata> completionTask = sources[0].Task;
             var reports = new List<(long ProducerId, short Epoch, ErrorCode ErrorCode, bool Completed)>();
             accumulator.OnTransactionalBatchFailed = (producerId, epoch, errorCode, _) =>
             {
@@ -4337,10 +4337,10 @@ public class RecordAccumulatorTests
 
         try
         {
-            var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+            PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
             sources[0] = pool.Rent();
-            var completionTask = sources[0].Task;
-            var reports = 0;
+            ValueTask<RecordMetadata> completionTask = sources[0].Task;
+            int reports = 0;
             accumulator.OnTransactionalBatchFailed = (_, _, _, _) =>
             {
                 reports++;
@@ -4369,7 +4369,7 @@ public class RecordAccumulatorTests
             await Assert.That(accumulator.SweepExpiredInFlightBatches()).IsEqualTo(1);
 
             await Assert.That(reports).IsEqualTo(0);
-            var metadata = await completionTask;
+            RecordMetadata metadata = await completionTask;
             await Assert.That(metadata.Offset).IsEqualTo(7L);
         }
         finally
@@ -4387,20 +4387,20 @@ public class RecordAccumulatorTests
         // should succeed (return true); the second should return false.
         // The counter must only be decremented once.
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
             const int iterations = 1000;
-            for (var iter = 0; iter < iterations; iter++)
+            for (int iter = 0; iter < iterations; iter++)
             {
                 var tp = new TopicPartition("test-topic", iter % 10);
-                var batch = CreateTestReadyBatch(pool, tp);
+                ReadyBatch batch = CreateTestReadyBatch(pool, tp);
                 InvokeOnBatchEntersPipeline(accumulator, batch);
 
-                var trueCount = 0;
+                int trueCount = 0;
                 var barrier = new Barrier(2);
                 var task1 = Task.Run(() =>
                 {
@@ -4426,9 +4426,9 @@ public class RecordAccumulatorTests
             }
 
             // Final check: counter should be 0 (all enters matched by exactly one exit)
-            var countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
+            FieldInfo? countField = typeof(RecordAccumulator).GetField("_inFlightBatchCount",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            var count = (long)countField!.GetValue(accumulator)!;
+            long count = (long)countField!.GetValue(accumulator)!;
             await Assert.That(count).IsEqualTo(0);
         }
         finally
@@ -4454,7 +4454,7 @@ public class RecordAccumulatorTests
         };
 
         // A host with plenty of memory: the memory bound must not shrink the default pool.
-        var computed = RecordAccumulator.ComputePoolSize(defaultOptions, availableMemoryBytes: 16L << 30);
+        int computed = RecordAccumulator.ComputePoolSize(defaultOptions, availableMemoryBytes: 16L << 30);
 
         await Assert.That(computed).IsEqualTo(BatchArena.DefaultPoolSize);
     }
@@ -4475,7 +4475,7 @@ public class RecordAccumulatorTests
             BatchSize = batchSize
         };
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64L << 30);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64L << 30);
 
         await Assert.That(poolSize).IsEqualTo(expectedPoolSize);
     }
@@ -4496,7 +4496,7 @@ public class RecordAccumulatorTests
         int limit,
         int expectedSize)
     {
-        var size = BatchArena.ComputeRatchetPoolSize(currentSize, missesSinceLastRatchet, limit);
+        int size = BatchArena.ComputeRatchetPoolSize(currentSize, missesSinceLastRatchet, limit);
 
         await Assert.That(size).IsEqualTo(expectedSize);
     }
@@ -4504,7 +4504,7 @@ public class RecordAccumulatorTests
     [Test]
     public async Task BatchArena_OversizedReturn_IncrementsDropCounter()
     {
-        var dropsBefore = BatchArena.Drops;
+        long dropsBefore = BatchArena.Drops;
         var arena = new BatchArena(capacity: 128, maxPooledCapacity: 64);
 
         BatchArena.ReturnToPool(arena);
@@ -4523,7 +4523,7 @@ public class RecordAccumulatorTests
     /// </summary>
     private static async Task FillBufferViaHotPath(RecordAccumulator accumulator, int messageCount)
     {
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             await accumulator.AppendFromSpansAsync(
                 "test-topic", 0,
@@ -4560,7 +4560,7 @@ public class RecordAccumulatorTests
             using var cts = new CancellationTokenSource();
             cts.Cancel();
 
-            var largeValue = new byte[1024];
+            byte[] largeValue = new byte[1024];
 
             await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await accumulator.AppendFromSpansAsync(
@@ -4592,10 +4592,10 @@ public class RecordAccumulatorTests
         // Fill most of the buffer with small messages (hot path)
         await FillBufferViaHotPath(accumulator, 100);
 
-        var largeValue = new byte[1024];
+        byte[] largeValue = new byte[1024];
 
         // Queue a record that fits BufferMemory but not the remaining space.
-        var appendTask = accumulator.AppendFromSpansAsync(
+        Task<bool> appendTask = accumulator.AppendFromSpansAsync(
             "test-topic", 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ReadOnlySpan<byte>.Empty, keyIsNull: true,
@@ -4609,7 +4609,7 @@ public class RecordAccumulatorTests
         // The blocked append should throw ObjectDisposedException (or return false)
         try
         {
-            var result = await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
+            bool result = await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
             // If it didn't throw, it should have returned false (disposed fast path)
             await Assert.That(result).IsFalse();
         }
@@ -4638,10 +4638,10 @@ public class RecordAccumulatorTests
             // Fill most of the buffer with small messages (hot path)
             await FillBufferViaHotPath(accumulator, 100);
 
-            var largeValue = new byte[1024];
+            byte[] largeValue = new byte[1024];
 
             // This should timeout after ~100ms since no one is draining
-            var ex = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            KafkaTimeoutException? ex = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
                 await accumulator.AppendFromSpansAsync(
                     "test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -4662,7 +4662,7 @@ public class RecordAccumulatorTests
     {
         await using var accumulator = new RecordAccumulator(CreatePendingAppendTestOptions());
         var pool = new PendingAppendPool(1);
-        var op = CreatePendingAppend(accumulator, pool);
+        PendingAppend op = CreatePendingAppend(accumulator, pool);
 
         await Assert.That(op.TryClaim(op.Generation)).IsTrue();
         op.CompleteResult(true);
@@ -4678,7 +4678,7 @@ public class RecordAccumulatorTests
     {
         await using var accumulator = new RecordAccumulator(CreatePendingAppendTestOptions());
         var pool = new PendingAppendPool(1);
-        var op = CreatePendingAppend(accumulator, pool);
+        PendingAppend op = CreatePendingAppend(accumulator, pool);
 
         try
         {
@@ -4701,12 +4701,12 @@ public class RecordAccumulatorTests
     {
         await using var accumulator = new RecordAccumulator(CreatePendingAppendTestOptions());
         var pool = new PendingAppendPool(1);
-        var op = CreatePendingAppend(accumulator, pool);
-        var queue = GetPrivateField<ConcurrentQueue<RecordAccumulator.QueuedPendingAppend>>(accumulator, "_pendingAppends");
+        PendingAppend op = CreatePendingAppend(accumulator, pool);
+        ConcurrentQueue<RecordAccumulator.QueuedPendingAppend> queue = GetPrivateField<ConcurrentQueue<RecordAccumulator.QueuedPendingAppend>>(accumulator, "_pendingAppends");
 
         queue.Enqueue(new RecordAccumulator.QueuedPendingAppend(op, op.Generation));
         SetPrivateField(accumulator, "_draining", 1);
-        var requestVersion = GetPrivateField<long>(accumulator, "_pendingAppendDrainRequestVersion");
+        long requestVersion = GetPrivateField<long>(accumulator, "_pendingAppendDrainRequestVersion");
 
         try
         {
@@ -4730,7 +4730,7 @@ public class RecordAccumulatorTests
     {
         await using var accumulator = new RecordAccumulator(CreatePendingAppendTestOptions());
         SetPrivateField(accumulator, "_draining", 1);
-        var requestVersion = GetPrivateField<long>(accumulator, "_pendingAppendDrainRequestVersion");
+        long requestVersion = GetPrivateField<long>(accumulator, "_pendingAppendDrainRequestVersion");
 
         try
         {
@@ -4752,7 +4752,7 @@ public class RecordAccumulatorTests
         RecordAccumulator? accumulator = null;
         ConcurrentQueue<RecordAccumulator.QueuedPendingAppend>? queue = null;
         Task<bool>? pendingResult = null;
-        var resolverCalls = 0;
+        int resolverCalls = 0;
 
         int ResolveLeaderId(string _, int partition)
         {
@@ -4761,7 +4761,7 @@ public class RecordAccumulatorTests
                 return 1;
             }
 
-            var pending = CreatePendingAppend(accumulator!, pool, partition);
+            PendingAppend pending = CreatePendingAppend(accumulator!, pool, partition);
             pendingResult = new ValueTask<bool>(
                 (IValueTaskSource<bool>)pending,
                 pending.Version).AsTask();
@@ -4776,7 +4776,7 @@ public class RecordAccumulatorTests
 
         try
         {
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await AppendNullRecordAsync(accumulator));
 
             await Assert.That(exception!.Message).IsEqualTo("leader resolution failed");
@@ -4807,12 +4807,12 @@ public class RecordAccumulatorTests
 
         await Assert.That(await AppendNullRecordAsync(accumulator)).IsTrue();
 
-        var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-        var admissionField = partitionDeque.GetType().GetField("AdmissionInProgress")!;
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        FieldInfo admissionField = partitionDeque.GetType().GetField("AdmissionInProgress")!;
         admissionField.SetValue(partitionDeque, 1);
         try
         {
-            var appendTask = Task.Run(() => AppendNullRecordAsync(accumulator).AsTask());
+            Task<bool> appendTask = Task.Run(() => AppendNullRecordAsync(accumulator).AsTask());
 
             await Assert.That(await appendTask.WaitAsync(TimeSpan.FromSeconds(5))).IsTrue();
         }
@@ -4827,7 +4827,7 @@ public class RecordAccumulatorTests
     {
         using var secondPartitionResolverEntered = new ManualResetEventSlim();
         using var continueSecondPartitionResolver = new ManualResetEventSlim();
-        var secondPartitionResolverCalls = 0;
+        int secondPartitionResolverCalls = 0;
 
         int ResolveLeaderId(string _, int partition)
         {
@@ -4843,25 +4843,25 @@ public class RecordAccumulatorTests
             return partition;
         }
 
-        var options = CreatePendingAppendTestOptions(unackedByteBudgetCapOverride: 1);
+        ProducerOptions options = CreatePendingAppendTestOptions(unackedByteBudgetCapOverride: 1);
         await using var accumulator = new RecordAccumulator(options, resolveLeaderId: ResolveLeaderId);
         var pool = new PendingAppendPool(2);
-        var first = CreatePendingAppend(accumulator, pool, partition: 0, partitionCount: 2);
-        var second = CreatePendingAppend(accumulator, pool, partition: 1, partitionCount: 2);
-        var firstResult = new ValueTask<bool>((IValueTaskSource<bool>)first, first.Version).AsTask();
-        var queue = GetPrivateField<ConcurrentQueue<RecordAccumulator.QueuedPendingAppend>>(accumulator, "_pendingAppends");
-        var firstBudget = accumulator.GetBrokerUnackedBudget(0)!;
-        var secondBudget = accumulator.GetBrokerUnackedBudget(1)!;
+        PendingAppend first = CreatePendingAppend(accumulator, pool, partition: 0, partitionCount: 2);
+        PendingAppend second = CreatePendingAppend(accumulator, pool, partition: 1, partitionCount: 2);
+        Task<bool> firstResult = new ValueTask<bool>((IValueTaskSource<bool>)first, first.Version).AsTask();
+        ConcurrentQueue<RecordAccumulator.QueuedPendingAppend> queue = GetPrivateField<ConcurrentQueue<RecordAccumulator.QueuedPendingAppend>>(accumulator, "_pendingAppends");
+        BrokerUnackedByteBudget firstBudget = accumulator.GetBrokerUnackedBudget(0)!;
+        BrokerUnackedByteBudget secondBudget = accumulator.GetBrokerUnackedBudget(1)!;
         // Oversized records may make one bounded admission while occupancy is within the
         // window. Charge one byte beyond it so this test isolates competing drain wakeups.
-        var firstCharge = firstBudget.BudgetBytes + 1;
-        var secondCharge = secondBudget.BudgetBytes + 1;
+        long firstCharge = firstBudget.BudgetBytes + 1;
+        long secondCharge = secondBudget.BudgetBytes + 1;
         firstBudget.Charge(firstCharge);
         secondBudget.Charge(secondCharge);
         queue.Enqueue(new RecordAccumulator.QueuedPendingAppend(first, first.Generation));
         queue.Enqueue(new RecordAccumulator.QueuedPendingAppend(second, second.Generation));
 
-        var ownerDrain = Task.Run(accumulator.DrainPendingAppends);
+        Task<bool> ownerDrain = Task.Run(accumulator.DrainPendingAppends);
         try
         {
             await Assert.That(secondPartitionResolverEntered.Wait(TimeSpan.FromSeconds(5))).IsTrue();
@@ -4899,8 +4899,8 @@ public class RecordAccumulatorTests
             MaxBlockMs = 5000
         };
         var accumulator = new RecordAccumulator(options);
-        var syntheticReservation = 4096;
-        var remainingSyntheticReservation = syntheticReservation;
+        int syntheticReservation = 4096;
+        int remainingSyntheticReservation = syntheticReservation;
 
         try
         {
@@ -4908,11 +4908,11 @@ public class RecordAccumulatorTests
             // PendingAppend drain behavior instead of disposal of synthetic hot-path batches.
             await Assert.That(accumulator.TryReserveMemoryForTest(syntheticReservation)).IsTrue();
 
-            var largeValue = new byte[2048];
-            var recordSize = PartitionBatch.EstimateRecordSize(0, largeValue.Length, null, 0);
+            byte[] largeValue = new byte[2048];
+            int recordSize = PartitionBatch.EstimateRecordSize(0, largeValue.Length, null, 0);
 
             // Start an append that will block in the slow path
-            var appendTask = Task.Run(async () =>
+            Task<bool> appendTask = Task.Run(async () =>
                 await accumulator.AppendFromSpansAsync(
                     "test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -4938,7 +4938,7 @@ public class RecordAccumulatorTests
             remainingSyntheticReservation -= recordSize;
 
             // The append should complete successfully
-            var result = await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
+            bool result = await appendTask.WaitAsync(TimeSpan.FromSeconds(5));
             await Assert.That(result).IsTrue();
         }
         finally
@@ -4959,7 +4959,7 @@ public class RecordAccumulatorTests
         var tasks = new Task<bool>[32];
 
         await Assert.That(accumulator.TryReserveMemoryForTest(4096)).IsTrue();
-        for (var i = 0; i < tasks.Length; i++)
+        for (int i = 0; i < tasks.Length; i++)
         {
             tasks[i] = accumulator.AppendFromSpansAsync(
                 "test-topic", 0,
@@ -4988,13 +4988,13 @@ public class RecordAccumulatorTests
     public async Task AppendFromSpansAsync_CancellationStormRescansOnlyAtHead()
     {
         await using var accumulator = new RecordAccumulator(CreatePendingAppendTestOptions());
-        var cancellationSources = Enumerable.Range(0, 32)
+        CancellationTokenSource[] cancellationSources = Enumerable.Range(0, 32)
             .Select(_ => new CancellationTokenSource())
             .ToArray();
         var tasks = new Task<bool>[cancellationSources.Length];
 
         await Assert.That(accumulator.TryReserveMemoryForTest(4096)).IsTrue();
-        for (var i = 0; i < tasks.Length; i++)
+        for (int i = 0; i < tasks.Length; i++)
         {
             tasks[i] = accumulator.AppendFromSpansAsync(
                 "test-topic", 0,
@@ -5004,7 +5004,7 @@ public class RecordAccumulatorTests
                 null, 0, null, cancellationSources[i].Token).AsTask();
         }
 
-        for (var i = cancellationSources.Length - 1; i > 0; i--)
+        for (int i = cancellationSources.Length - 1; i > 0; i--)
         {
             cancellationSources[i].Cancel();
         }
@@ -5027,7 +5027,7 @@ public class RecordAccumulatorTests
             // Expected: every deliberately blocked append was cancelled.
         }
 
-        foreach (var cancellationSource in cancellationSources)
+        foreach (CancellationTokenSource cancellationSource in cancellationSources)
         {
             cancellationSource.Dispose();
         }
@@ -5050,7 +5050,7 @@ public class RecordAccumulatorTests
 
         try
         {
-            var seedResult = await accumulator.AppendFromSpansAsync(
+            bool seedResult = await accumulator.AppendFromSpansAsync(
                 topicPartition.Topic, topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 ReadOnlySpan<byte>.Empty, keyIsNull: true,
@@ -5061,11 +5061,11 @@ public class RecordAccumulatorTests
 
             EnableThreadOwnerTrackingForPartitionLock(accumulator, topicPartition);
 
-            var fillSize = checked((int)options.BufferMemory - (int)accumulator.BufferedBytes);
+            int fillSize = checked((int)options.BufferMemory - (int)accumulator.BufferedBytes);
             await Assert.That(accumulator.TryReserveMemoryForTest(fillSize)).IsTrue();
 
-            var pendingValue = new byte[128];
-            var pendingAppendTask = accumulator.AppendFromSpansAsync(
+            byte[] pendingValue = new byte[128];
+            Task<bool> pendingAppendTask = accumulator.AppendFromSpansAsync(
                 topicPartition.Topic, topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 ReadOnlySpan<byte>.Empty, keyIsNull: true,
@@ -5082,7 +5082,7 @@ public class RecordAccumulatorTests
             // operation that the wake just served.
             accumulator.ReleaseMemory(fillSize);
 
-            var hotResult = await accumulator.AppendFromSpansAsync(
+            bool hotResult = await accumulator.AppendFromSpansAsync(
                 topicPartition.Topic, topicPartition.Partition,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 ReadOnlySpan<byte>.Empty, keyIsNull: true,
@@ -5097,7 +5097,7 @@ public class RecordAccumulatorTests
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         batch.CompleteDelivery();
                         accumulator.OnBatchExitsPipeline(batch);
@@ -5115,7 +5115,7 @@ public class RecordAccumulatorTests
         }
         finally
         {
-            var currentBatch = GetCurrentPartitionBatchOrDefault(accumulator, topicPartition);
+            PartitionBatch? currentBatch = GetCurrentPartitionBatchOrDefault(accumulator, topicPartition);
             SetBufferedBytesForTest(accumulator, currentBatch?.ReservedSize ?? 0);
             await accumulator.DisposeAsync();
         }
@@ -5125,14 +5125,14 @@ public class RecordAccumulatorTests
 
     private static ReadyBatch CompleteCurrentBatch(RecordAccumulator accumulator, TopicPartition topicPartition)
     {
-        var partitionBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
-        var completeMethod = partitionBatch.GetType().GetMethod("Complete");
+        PartitionBatch partitionBatch = GetCurrentPartitionBatch(accumulator, topicPartition);
+        MethodInfo? completeMethod = partitionBatch.GetType().GetMethod("Complete");
         return (ReadyBatch)completeMethod!.Invoke(partitionBatch, null)!;
     }
 
     private static int EncodedRecordSize(long timestampDelta, int offsetDelta, int valueLength)
     {
-        var bodySize = Record.ComputeBodySize(
+        int bodySize = Record.ComputeBodySize(
             timestampDelta,
             offsetDelta,
             isKeyNull: true,
@@ -5159,20 +5159,20 @@ public class RecordAccumulatorTests
         RecordAccumulator accumulator,
         TopicPartition topicPartition)
     {
-        var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-        var currentBatchField = partitionDeque.GetType().GetField("CurrentBatch");
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        FieldInfo? currentBatchField = partitionDeque.GetType().GetField("CurrentBatch");
         return (PartitionBatch?)currentBatchField!.GetValue(partitionDeque);
     }
 
     private static object GetPartitionDeque(RecordAccumulator accumulator, TopicPartition topicPartition)
     {
-        var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+        FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
             BindingFlags.NonPublic | BindingFlags.Instance);
-        var deques = dequesField!.GetValue(accumulator)!;
+        object deques = dequesField!.GetValue(accumulator)!;
 
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
-        var found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
+        bool found = (bool)tryGetValueMethod!.Invoke(deques, parameters)!;
         if (!found)
         {
             throw new InvalidOperationException("Partition deque was not found.");
@@ -5183,15 +5183,15 @@ public class RecordAccumulatorTests
 
     private static bool IsAppendInProgress(RecordAccumulator accumulator, TopicPartition topicPartition)
     {
-        var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-        var appendInProgressField = partitionDeque.GetType().GetField("AppendInProgress");
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        FieldInfo? appendInProgressField = partitionDeque.GetType().GetField("AppendInProgress");
         return (bool)appendInProgressField!.GetValue(partitionDeque)!;
     }
 
     private static bool IsAdmissionInProgress(RecordAccumulator accumulator, TopicPartition topicPartition)
     {
-        var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-        var admissionInProgressField = partitionDeque.GetType().GetField("AdmissionInProgress");
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        FieldInfo? admissionInProgressField = partitionDeque.GetType().GetField("AdmissionInProgress");
         return (int)admissionInProgressField!.GetValue(partitionDeque)! != 0;
     }
 
@@ -5199,8 +5199,8 @@ public class RecordAccumulatorTests
         RecordAccumulator accumulator,
         TopicPartition topicPartition)
     {
-        var partitionDeque = GetPartitionDeque(accumulator, topicPartition);
-        var lockField = partitionDeque.GetType().GetField("Lock");
+        object partitionDeque = GetPartitionDeque(accumulator, topicPartition);
+        FieldInfo? lockField = partitionDeque.GetType().GetField("Lock");
         lockField!.SetValue(partitionDeque, Activator.CreateInstance(lockField.FieldType, [true]));
     }
 
@@ -5210,8 +5210,8 @@ public class RecordAccumulatorTests
         int partition = 0,
         int partitionCount = 1)
     {
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
-        var op = pool.Rent();
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
+        PendingAppend op = pool.Rent();
         op.Initialize(
             "test-topic",
             partition,
@@ -5238,7 +5238,7 @@ public class RecordAccumulatorTests
         TopicPartition topicPartition,
         BrokerUnackedByteBudget budget)
     {
-        var method = typeof(RecordAccumulator).GetMethod(
+        MethodInfo method = typeof(RecordAccumulator).GetMethod(
             "RequestAdmissionFlush",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
         method.Invoke(
@@ -5256,7 +5256,7 @@ public class RecordAccumulatorTests
         ReadyBatch batch)
     {
         batch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
-        var exited = accumulator.OnBatchExitsPipeline(batch);
+        bool exited = accumulator.OnBatchExitsPipeline(batch);
         accumulator.ReturnReadyBatch(batch);
         return exited;
     }
@@ -5302,13 +5302,13 @@ public class RecordAccumulatorTests
 
     private static void InvokePendingAppendTimeout(PendingAppend op)
     {
-        var method = typeof(PendingAppend).GetMethod("OnTimeout", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo method = typeof(PendingAppend).GetMethod("OnTimeout", BindingFlags.NonPublic | BindingFlags.Instance)!;
         method.Invoke(op, null);
     }
 
     private static void SetBufferedBytesForTest(RecordAccumulator accumulator, long value)
     {
-        var bufferedBytesField = typeof(RecordAccumulator).GetField("_bufferedBytes",
+        FieldInfo? bufferedBytesField = typeof(RecordAccumulator).GetField("_bufferedBytes",
             BindingFlags.NonPublic | BindingFlags.Instance);
         bufferedBytesField!.SetValue(accumulator, value);
     }
@@ -5328,13 +5328,13 @@ public class RecordAccumulatorTests
 
     private static void SetPrivateField<T>(object instance, string fieldName, T value)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
         field!.SetValue(instance, value);
     }
 
     private static T GetPrivateField<T>(object instance, string fieldName)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
         return (T)field!.GetValue(instance)!;
     }
 
@@ -5396,7 +5396,7 @@ public class RecordAccumulatorTests
 
         public override Span<byte> GetSpan()
         {
-            var partitionLock = _lockField.GetValue(partitionDeque)!;
+            object partitionLock = _lockField.GetValue(partitionDeque)!;
             if (IsHeldByCurrentThread(partitionLock))
             {
                 throw new InvalidOperationException("Record encode touched header value while holding the partition lock.");
@@ -5413,7 +5413,7 @@ public class RecordAccumulatorTests
                 return spinLock.IsHeldByCurrentThread;
             }
 
-            var property = partitionLock.GetType().GetProperty("IsHeldByCurrentThread");
+            PropertyInfo? property = partitionLock.GetType().GetProperty("IsHeldByCurrentThread");
             return property != null && (bool)property.GetValue(partitionLock)!;
         }
 

@@ -17,7 +17,7 @@ public class NoneCompressionCodecTests
     public async Task NoneCompressionCodec_Compress_PreservesDataExactly()
     {
         var codec = new NoneCompressionCodec();
-        var data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        byte[] data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
@@ -29,7 +29,7 @@ public class NoneCompressionCodecTests
     public async Task NoneCompressionCodec_Decompress_PreservesDataExactly()
     {
         var codec = new NoneCompressionCodec();
-        var data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        byte[] data = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(data), decompressedBuffer);
@@ -41,7 +41,7 @@ public class NoneCompressionCodecTests
     public async Task NoneCompressionCodec_RoundTrip_EmptyData()
     {
         var codec = new NoneCompressionCodec();
-        var data = Array.Empty<byte>();
+        byte[] data = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
@@ -53,7 +53,7 @@ public class NoneCompressionCodecTests
     public async Task NoneCompressionCodec_RoundTrip_LargeData()
     {
         var codec = new NoneCompressionCodec();
-        var data = new byte[100_000];
+        byte[] data = new byte[100_000];
         Random.Shared.NextBytes(data);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -67,20 +67,20 @@ public class NoneCompressionCodecTests
     {
         var codec = new NoneCompressionCodec();
 
-        var segment1 = new byte[] { 1, 2, 3 };
-        var segment2 = new byte[] { 4, 5, 6 };
-        var segment3 = new byte[] { 7, 8, 9 };
+        byte[] segment1 = new byte[] { 1, 2, 3 };
+        byte[] segment2 = new byte[] { 4, 5, 6 };
+        byte[] segment3 = new byte[] { 7, 8, 9 };
 
         var firstSegment = new TestMemorySegment(segment1);
-        var secondSegment = firstSegment.Append(segment2);
-        var thirdSegment = secondSegment.Append(segment3);
+        TestMemorySegment secondSegment = firstSegment.Append(segment2);
+        TestMemorySegment thirdSegment = secondSegment.Append(segment3);
 
         var sequence = new ReadOnlySequence<byte>(firstSegment, 0, thirdSegment, segment3.Length);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(sequence, compressedBuffer);
 
-        var expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
+        byte[] expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
         await Assert.That(compressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 

@@ -15,7 +15,7 @@ public sealed class InMemoryConsumerLagTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Partition.Topic);
         var producer = new InMemoryProducer<string, string>(cluster);
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -52,11 +52,11 @@ public sealed class InMemoryConsumerLagTests
         };
         await using var first = new InMemoryConsumer<string, string>(cluster, options);
         first.Subscribe(Partition.Topic);
-        var initiallyOwned = first.Assignment;
+        IReadOnlySet<TopicPartition> initiallyOwned = first.Assignment;
         await using var second = new InMemoryConsumer<string, string>(cluster, options);
         second.Subscribe(Partition.Topic);
-        var currentlyOwned = first.Assignment;
-        var lostPartition = initiallyOwned.Except(currentlyOwned).Single();
+        IReadOnlySet<TopicPartition> currentlyOwned = first.Assignment;
+        TopicPartition lostPartition = initiallyOwned.Except(currentlyOwned).Single();
 
         await Assert.That(first.GetCurrentLag(lostPartition)).IsNull();
         await Assert.That(await first.QueryCurrentLagAsync(lostPartition)).IsNull();
@@ -127,7 +127,7 @@ public sealed class InMemoryConsumerLagTests
         cluster.CreateTopic(Partition.Topic);
         await using var transactionalProducer = new InMemoryProducer<string, string>(cluster);
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
         _ = await transaction.ProduceAsync(Partition.Topic, "key", "pending");
         await using var ordinaryProducer = new InMemoryProducer<string, string>(cluster);
         _ = await ordinaryProducer.ProduceAsync(Partition.Topic, "key", "following");
@@ -160,7 +160,7 @@ public sealed class InMemoryConsumerLagTests
         cluster.CreateTopic(Partition.Topic);
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using (var transaction = producer.BeginTransaction())
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
         {
             _ = await transaction.ProduceAsync(Partition.Topic, "key", "aborted");
             await transaction.AbortAsync();
@@ -176,7 +176,7 @@ public sealed class InMemoryConsumerLagTests
         await Assert.That(consumer.GetCurrentLag(Partition)).IsEqualTo(2);
 
         using var cancellation = new CancellationTokenSource();
-        var pendingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> pendingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token).AsTask();
         await Assert.That(consumer.GetCurrentLag(Partition)).IsEqualTo(0);
         cancellation.Cancel();
         await Assert.That(async () => await pendingConsume).Throws<OperationCanceledException>();

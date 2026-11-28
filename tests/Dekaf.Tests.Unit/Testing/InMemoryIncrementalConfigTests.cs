@@ -18,13 +18,13 @@ public sealed class InMemoryIncrementalConfigTests
     [Arguments(true, true)]
     public async Task SetAndDelete_PreserveUnrelatedOverrides(bool detailed, bool validateOnly)
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         await MutateAsync(admin, detailed, Changes(Orders,
             ConfigAlter.Set("retention.ms", "2000"), ConfigAlter.Delete("segment.ms"),
             ConfigAlter.Set("max.message.bytes", "4096"), ConfigAlter.Delete("absent")), validateOnly);
 
-        var configs = ReadConfigs(cluster);
+        Dictionary<string, string> configs = ReadConfigs(cluster);
         await Assert.That(configs["retention.ms"]).IsEqualTo(validateOnly ? "1000" : "2000");
         await Assert.That(configs["cleanup.policy"]).IsEqualTo("delete");
         await Assert.That(configs.ContainsKey("segment.ms")).IsEqualTo(validateOnly);
@@ -63,7 +63,7 @@ public sealed class InMemoryIncrementalConfigTests
     [Arguments(true, true, ConfigAlterOperation.Subtract)]
     public async Task UnsupportedListOperation_RejectsWholeResource(bool detailed, bool validateOnly, ConfigAlterOperation operation)
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         await AssertRejectedAsync(admin, detailed, Changes(Orders,
             ConfigAlter.Set("retention.ms", "2000"),
@@ -78,7 +78,7 @@ public sealed class InMemoryIncrementalConfigTests
     [Arguments(true, true)]
     public async Task NullSet_IsRejectedWithoutPartialMutation(bool detailed, bool validateOnly)
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         await AssertRejectedAsync(admin, detailed, Changes(Orders,
             ConfigAlter.Delete("segment.ms"), ConfigAlter.Set("retention.ms", null)), validateOnly, ErrorCode.InvalidConfig);
@@ -90,20 +90,20 @@ public sealed class InMemoryIncrementalConfigTests
     [Arguments(true)]
     public async Task MissingResource_DoesNotPreventValidSiblingMutation(bool detailed)
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         await using var admin = new InMemoryAdminClient(cluster);
         var missing = ConfigResource.Topic("missing");
-        var changes = Changes(missing, ConfigAlter.Set("retention.ms", "2000"));
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> changes = Changes(missing, ConfigAlter.Set("retention.ms", "2000"));
         changes.Add(Orders, [ConfigAlter.Set("retention.ms", "3000")]);
         if (detailed)
         {
-            var results = await admin.IncrementalAlterConfigsDetailedAsync(changes);
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes);
             await Assert.That(results[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
             await Assert.That(results[Orders].IsSuccess).IsTrue();
         }
         else
         {
-            var error = await Assert.ThrowsAsync<KafkaException>(() => admin.IncrementalAlterConfigsAsync(changes).AsTask());
+            KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() => admin.IncrementalAlterConfigsAsync(changes).AsTask());
             await Assert.That(error!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         }
 
@@ -113,15 +113,15 @@ public sealed class InMemoryIncrementalConfigTests
     [Test]
     public async Task DetailedResourceFault_RejectsOnlyTargetAndPreservesStoredOverrides()
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         cluster.CreateTopic("other");
         await using var admin = new InMemoryAdminClient(cluster);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: Orders.Name),
             new KafkaException(ErrorCode.TopicAuthorizationFailed, "denied"));
         var other = ConfigResource.Topic("other");
-        var changes = Changes(Orders, ConfigAlter.Set("retention.ms", "2000"));
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> changes = Changes(Orders, ConfigAlter.Set("retention.ms", "2000"));
         changes.Add(other, [ConfigAlter.Set("retention.ms", "3000")]);
-        var results = await admin.IncrementalAlterConfigsDetailedAsync(changes);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes);
         await Assert.That(results[Orders].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await Assert.That(results[Orders].ErrorMessage).IsEqualTo("denied");
         await Assert.That(results[other].IsSuccess).IsTrue();
@@ -134,22 +134,22 @@ public sealed class InMemoryIncrementalConfigTests
     [Arguments(true)]
     public async Task CancelledPausedResource_PreservesEarlierMutation(bool detailed)
     {
-        var cluster = CreateCluster();
+        InMemoryKafkaCluster cluster = CreateCluster();
         cluster.CreateTopic("paused");
         await using var admin = new InMemoryAdminClient(cluster);
         using var cancellation = new CancellationTokenSource();
         var paused = ConfigResource.Topic("paused");
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: paused.Name));
-        var changes = Changes(Orders, ConfigAlter.Set("retention.ms", "2000"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: paused.Name));
+        Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>> changes = Changes(Orders, ConfigAlter.Set("retention.ms", "2000"));
         changes.Add(paused, [ConfigAlter.Set("retention.ms", "3000")]);
-        var pending = detailed
+        Task<IReadOnlyDictionary<ConfigResource, AdminMutationResult>> pending = detailed
             ? admin.IncrementalAlterConfigsDetailedAsync(changes, cancellationToken: cancellation.Token).AsTask()
             : CancelSimpleAsync();
         try
         {
             await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
             cancellation.Cancel();
-            var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
             if (detailed)
             {
                 await Assert.That(results[Orders].IsSuccess).IsTrue();
@@ -190,14 +190,14 @@ public sealed class InMemoryIncrementalConfigTests
     {
         var topics = (IDictionary)typeof(InMemoryKafkaCluster)
             .GetField("_topics", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cluster)!;
-        var state = topics[topic]!;
+        object state = topics[topic]!;
         var configs = (Dictionary<string, string>)state.GetType().GetProperty("Configs")!.GetValue(state)!;
         return new(configs, StringComparer.Ordinal);
     }
 
     private static async Task AssertOriginalConfigsAsync(InMemoryKafkaCluster cluster)
     {
-        var configs = ReadConfigs(cluster);
+        Dictionary<string, string> configs = ReadConfigs(cluster);
         await Assert.That(configs.Count).IsEqualTo(3);
         await Assert.That(configs["retention.ms"]).IsEqualTo("1000");
         await Assert.That(configs["segment.ms"]).IsEqualTo("500");
@@ -214,8 +214,8 @@ public sealed class InMemoryIncrementalConfigTests
     {
         if (detailed)
         {
-            var results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
-            foreach (var result in results.Values)
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            foreach (AdminMutationResult result in results.Values)
             {
                 await Assert.That(result.IsSuccess).IsTrue();
             }
@@ -231,12 +231,12 @@ public sealed class InMemoryIncrementalConfigTests
     {
         if (detailed)
         {
-            var results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.IncrementalAlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
             await Assert.That(results[Orders].ErrorCode).IsEqualTo(expected);
         }
         else
         {
-            var error = await Assert.ThrowsAsync<KafkaException>(() =>
+            KafkaException? error = await Assert.ThrowsAsync<KafkaException>(() =>
                 admin.IncrementalAlterConfigsAsync(changes, new() { ValidateOnly = validateOnly }).AsTask());
             await Assert.That(error!.ErrorCode).IsEqualTo(expected);
         }

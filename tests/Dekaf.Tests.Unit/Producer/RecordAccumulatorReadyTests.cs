@@ -47,7 +47,7 @@ public class RecordAccumulatorReadyTests
         var manager = new MetadataManager(connectionPool: null!, bootstrapServers: ["localhost:9092"]);
 
         var partitions = new List<PartitionMetadata>();
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             partitions.Add(new PartitionMetadata
             {
@@ -81,10 +81,10 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_AfterSealingBatch_ReturnsReadyNode()
     {
         // Arrange: Create an accumulator with a small batch size so we can seal by filling it
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -92,9 +92,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill the first batch until seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -102,7 +102,7 @@ public class RecordAccumulatorReadyTests
 
             // Act: Call Ready()
             var readyNodes = new HashSet<int>();
-            var (nextCheckDelayMs, unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
+            (int nextCheckDelayMs, bool unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
 
             // Assert: Node 1 should be ready (partition 0's leader)
             await Assert.That(readyNodes).Contains(1);
@@ -119,19 +119,19 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_SealedCompressedBatch_DoesNotCompressOnSenderCoordinator()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
 
         var codec = new CountingCompressionCodec(CompressionType.Gzip);
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(codec);
 
         var accumulator = new RecordAccumulator(options, compressionCodecs);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
         ReadyBatch? batch = null;
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -148,10 +148,10 @@ public class RecordAccumulatorReadyTests
             await TestWait.UntilAsync(
                 () => codec.CompressCount > 0,
                 TimeSpan.FromSeconds(5));
-            var compressCountBeforeReady = codec.CompressCount;
+            int compressCountBeforeReady = codec.CompressCount;
 
             var readyNodes = new HashSet<int>();
-            var unknownLeadersExist = false;
+            bool unknownLeadersExist = false;
             await TestWait.UntilAsync(
                 () =>
                 {
@@ -185,14 +185,14 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Append_SealedCompressedBatch_DoesNotWaitForCompressionWorker()
     {
-        var options = CreateTestOptions(batchSize: 50, compressionType: CompressionType.Gzip);
+        ProducerOptions options = CreateTestOptions(batchSize: 50, compressionType: CompressionType.Gzip);
         var codec = new BlockingCompressionCodec(CompressionType.Gzip);
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(codec);
 
         var accumulator = new RecordAccumulator(options, compressionCodecs);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -201,9 +201,9 @@ public class RecordAccumulatorReadyTests
 
             var fillTask = Task.Run(() =>
             {
-                for (var i = 0; i < 10; i++)
+                for (int i = 0; i < 10; i++)
                 {
-                    var completion = pool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     accumulator.TryAppendWithCompletion("test-topic", 0,
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         pooledKey, pooledValue, null, 0, completion);
@@ -213,7 +213,7 @@ public class RecordAccumulatorReadyTests
             await codec.CompressStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await fillTask.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var appendWhileCompressionBlocked = accumulator.AppendFromSpansAsync(
+            Task<bool> appendWhileCompressionBlocked = accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -230,7 +230,7 @@ public class RecordAccumulatorReadyTests
 
             var readyNodesWhileBlocked = new HashSet<int>();
             var topicPartition = new TopicPartition("test-topic", 0);
-            var readyQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_readyPartitions");
+            ConcurrentQueue<TopicPartition> readyQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_readyPartitions");
             readyQueue.Enqueue(topicPartition);
 
             accumulator.Ready(metadataManager, readyNodesWhileBlocked);
@@ -265,17 +265,17 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Drain_UnpreSerializedTrackedPartition_ReenqueuesNotification()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
         var codec = new BlockingCompressionCodec(CompressionType.Gzip);
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(codec);
 
         var accumulator = new RecordAccumulator(options, compressionCodecs);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -292,7 +292,7 @@ public class RecordAccumulatorReadyTests
             await codec.CompressStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             var topicPartition = new TopicPartition("test-topic", 0);
-            var trackedPartitions = GetPrivateField<Dictionary<int, List<TopicPartition>>>(
+            Dictionary<int, List<TopicPartition>> trackedPartitions = GetPrivateField<Dictionary<int, List<TopicPartition>>>(
                 accumulator,
                 "_readyPartitionsPerNode");
             trackedPartitions[1] = [topicPartition];
@@ -300,7 +300,7 @@ public class RecordAccumulatorReadyTests
             var readyNodes = new HashSet<int> { 1 };
             var drainResult = new Dictionary<int, List<ReadyBatch>>();
             var batchListPool = new Stack<List<ReadyBatch>>();
-            var readyQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_readyPartitions");
+            ConcurrentQueue<TopicPartition> readyQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_readyPartitions");
 
             accumulator.Drain(metadataManager, readyNodes, int.MaxValue, drainResult, batchListPool);
 
@@ -319,13 +319,13 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_NoSealedBatches_ReturnsEmpty()
     {
         // Arrange: Large batch size and long linger so appending one fire-and-forget record won't seal.
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -343,7 +343,7 @@ public class RecordAccumulatorReadyTests
 
             // Act: Call Ready()
             var readyNodes = new HashSet<int>();
-            var (_, unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
+            (int _, bool unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
 
             // Assert: No nodes should be ready (batch not sealed yet)
             await Assert.That(readyNodes).IsEmpty();
@@ -358,25 +358,25 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_LingerMs0_AwaitedAppend_SealsInline()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
 
-            var appended = accumulator.TryAppendWithCompletion("test-topic", 0,
+            bool appended = accumulator.TryAppendWithCompletion("test-topic", 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, completion);
 
             await Assert.That(appended).IsTrue();
 
             var readyNodes = new HashSet<int>();
-            var (_, unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
+            (int _, bool unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
 
             await Assert.That(readyNodes).Contains(1);
             await Assert.That(unknownLeadersExist).IsFalse();
@@ -404,9 +404,9 @@ public class RecordAccumulatorReadyTests
         };
         var codecs = new CompressionCodecRegistry();
         await using var accumulator = new RecordAccumulator(options, codecs);
-        await using var metadataManager = CreateMetadataManager(topic, 1, nodeId: 1);
-        var estimator = GetPrivateField<CompressionRatioEstimator>(accumulator, "_compressionRatioEstimator");
-        for (var i = 0; i < 200; i++)
+        await using MetadataManager metadataManager = CreateMetadataManager(topic, 1, nodeId: 1);
+        CompressionRatioEstimator estimator = GetPrivateField<CompressionRatioEstimator>(accumulator, "_compressionRatioEstimator");
+        for (int i = 0; i < 200; i++)
         {
             estimator.Update(topic, CompressionType.Gzip, observedRatio: 0.1);
         }
@@ -414,7 +414,7 @@ public class RecordAccumulatorReadyTests
         ReadyBatch? batch = null;
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 topic, partition: 0, timestamp: 0, keyData: default, keyIsNull: true,
                 valueData: new byte[5 * 1024 * 1024], valueIsNull: false,
                 headers: null, headerCount: 0, callback: null,
@@ -433,18 +433,18 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_LingerMs0_CompressedAwaitedAppend_StartsPreSerialization()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
         var codec = new CountingCompressionCodec(CompressionType.Gzip);
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(codec);
 
         var accumulator = new RecordAccumulator(options, compressionCodecs);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
         ReadyBatch? batch = null;
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -476,13 +476,13 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_LingerMs0_FireAndForgetSpanAppend_SealsInline()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -499,7 +499,7 @@ public class RecordAccumulatorReadyTests
             await Assert.That(appended).IsTrue();
 
             var readyNodes = new HashSet<int>();
-            var (_, unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
+            (int _, bool unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
 
             await Assert.That(readyNodes).Contains(1);
             await Assert.That(unknownLeadersExist).IsFalse();
@@ -514,18 +514,18 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task Ready_LingerMs0_CompressedSpanAppend_StartsPreSerialization()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
         var codec = new CountingCompressionCodec(CompressionType.Gzip);
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(codec);
 
         var accumulator = new RecordAccumulator(options, compressionCodecs);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
         ReadyBatch? batch = null;
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -559,10 +559,10 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_MutedPartition_SkipsNotification()
     {
         // Arrange
-        var options = CreateTestOptions(batchSize: 50, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 50, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -570,9 +570,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -600,7 +600,7 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_UnknownLeader_SetsUnknownLeadersExist()
     {
         // Arrange: Create metadata WITHOUT partition info so leader is unknown
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
         var metadataManager = new MetadataManager(connectionPool: null!, bootstrapServers: ["localhost:9092"]);
@@ -611,9 +611,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -621,7 +621,7 @@ public class RecordAccumulatorReadyTests
 
             // Act: Ready() with no metadata
             var readyNodes = new HashSet<int>();
-            var (_, unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
+            (int _, bool unknownLeadersExist) = accumulator.Ready(metadataManager, readyNodes);
 
             // Assert: No nodes ready, but unknownLeadersExist should be true
             await Assert.That(readyNodes).IsEmpty();
@@ -640,10 +640,10 @@ public class RecordAccumulatorReadyTests
     {
         // Verifies that draining the notification queue means subsequent Ready() calls
         // don't re-process already-drained partitions.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -651,9 +651,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -681,10 +681,10 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_UnmutePartition_ReNotifiesReadyPartition()
     {
         // Verifies that unmuting a partition with sealed batches triggers a new notification.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -692,9 +692,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -729,10 +729,10 @@ public class RecordAccumulatorReadyTests
         // Overlapping mute holders (independent BrokerSenders, crash-recovery barriers) must
         // each release before Ready() may drain the partition again. Muting a partition that
         // has never been appended to must be honored once appends arrive.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
         var tp = new TopicPartition("test-topic", 0);
 
         try
@@ -743,7 +743,7 @@ public class RecordAccumulatorReadyTests
             accumulator.MutePartition(tp);
             await Assert.That(accumulator.IsMuted(tp)).IsTrue();
 
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
                 AccumulatorTestHelpers.AppendAwaitedNullRecord(accumulator, pool, "test-topic");
             }
@@ -777,10 +777,10 @@ public class RecordAccumulatorReadyTests
     public async Task Ready_MultiplePartitions_OnlyReportsReadyOnes()
     {
         // Verifies that with many partitions, only the ones with sealed batches are reported.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 10, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 10, nodeId: 1);
 
         try
         {
@@ -788,16 +788,16 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Only fill partition 3 enough to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 3,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
             }
 
             // Append one record to partition 7 (not enough to seal)
-            var completion2 = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion2 = pool.Rent();
             accumulator.TryAppendWithCompletion("test-topic", 7,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, completion2);
@@ -823,10 +823,10 @@ public class RecordAccumulatorReadyTests
     {
         // Arrange: Create, seal, drain a batch, then reenqueue it with a far-future backoff.
         // Verify that Ready() does not report the node while backoff is active.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -834,9 +834,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -852,7 +852,7 @@ public class RecordAccumulatorReadyTests
             accumulator.Drain(metadataManager, readyNodes, int.MaxValue, drainResult, batchListPool);
             await Assert.That(drainResult).ContainsKey(1);
 
-            var batch = drainResult[1][0];
+            ReadyBatch batch = drainResult[1][0];
 
             // Set backoff far in the future (10 seconds) and reenqueue
             batch.RetryNotBefore = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * 10);
@@ -881,10 +881,10 @@ public class RecordAccumulatorReadyTests
     {
         // Arrange: Create, seal, drain a batch, then reenqueue it with an already-expired backoff.
         // Verify that Ready() reports the node immediately when backoff is in the past.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
@@ -892,9 +892,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Fill to seal
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -910,7 +910,7 @@ public class RecordAccumulatorReadyTests
             accumulator.Drain(metadataManager, readyNodes, int.MaxValue, drainResult, batchListPool);
             await Assert.That(drainResult).ContainsKey(1);
 
-            var batch = drainResult[1][0];
+            ReadyBatch batch = drainResult[1][0];
 
             // Set backoff in the past (already expired) and reenqueue
             batch.RetryNotBefore = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
@@ -934,13 +934,13 @@ public class RecordAccumulatorReadyTests
     {
         // Tests that sealing via linger/flush also pushes to the notification queue.
         // Use large batch size so only linger (not size) triggers seal.
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -956,12 +956,12 @@ public class RecordAccumulatorReadyTests
 
             await Assert.That(appended).IsTrue();
 
-            var lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
+            ConcurrentQueue<TopicPartition> lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
             await Assert.That(lingerQueue.Count).IsEqualTo(1);
 
-            var partitionDeque = GetPartitionDeque(accumulator, "test-topic", 0);
-            var currentBatch = partitionDeque.GetType().GetField("CurrentBatch")!.GetValue(partitionDeque)!;
-            var expiredCreatedTicks = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 20;
+            object partitionDeque = GetPartitionDeque(accumulator, "test-topic", 0);
+            object currentBatch = partitionDeque.GetType().GetField("CurrentBatch")!.GetValue(partitionDeque)!;
+            long expiredCreatedTicks = Stopwatch.GetTimestamp() - Stopwatch.Frequency * 20;
             SetInstanceField(currentBatch, "_createdStopwatchTimestamp", expiredCreatedTicks);
             SetPrivateField(accumulator, "_oldestBatchCreatedTicks", expiredCreatedTicks);
 
@@ -986,15 +986,15 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task ExpireLingerAsync_MutedPartition_KeepsBatchOpenUntilUnmuted()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0);
         var accumulator = new RecordAccumulator(options);
-        var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
         var topicPartition = new TopicPartition("test-topic", 0);
         accumulator.MutePartition(topicPartition);
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1017,7 +1017,7 @@ public class RecordAccumulatorReadyTests
             await Assert.That(GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions").IsEmpty).IsTrue();
             await Assert.That(accumulator.GetMillisUntilEarliestLingerDeadline(5_000)).IsEqualTo(5_000);
 
-            var lingerWakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
+            Task<bool> lingerWakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
             accumulator.UnmutePartition(topicPartition);
             await Assert.That(await lingerWakeup).IsTrue();
             await accumulator.ExpireLingerAsync(CancellationToken.None);
@@ -1038,14 +1038,14 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task ZeroLinger_SerializedPartition_KeepsNextBatchOpenWhilePreviousQueued()
     {
-        var options = CreateTestOptions(
+        ProducerOptions options = CreateTestOptions(
             batchSize: 100_000,
             lingerMs: 0,
             enableIdempotence: false,
             maxInFlight: 1);
         await using var accumulator = new RecordAccumulator(options);
 
-        var firstAppended = await accumulator.AppendFromSpansAsync(
+        bool firstAppended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1063,7 +1063,7 @@ public class RecordAccumulatorReadyTests
         await Assert.That(accumulator.TryGetBatch("test-topic", 0, out _)).IsFalse();
         await Assert.That(accumulator.GetPartitionQueueBytes("test-topic", 0)).IsGreaterThan(0);
 
-        var secondAppended = await accumulator.AppendFromSpansAsync(
+        bool secondAppended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1087,14 +1087,14 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task ZeroLinger_NonIdempotentPipeline_FillsWhilePreviousBatchQueued()
     {
-        var options = CreateTestOptions(
+        ProducerOptions options = CreateTestOptions(
             batchSize: 100_000,
             lingerMs: 0,
             enableIdempotence: false,
             maxInFlight: 2);
         await using var accumulator = new RecordAccumulator(options);
 
-        var firstAppended = await accumulator.AppendFromSpansAsync(
+        bool firstAppended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1109,9 +1109,9 @@ public class RecordAccumulatorReadyTests
             partitionCount: 1);
 
         await Assert.That(firstAppended).IsTrue();
-        await Assert.That(accumulator.TryDrainBatch(out var firstBatch)).IsTrue();
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? firstBatch)).IsTrue();
 
-        var secondAppended = await accumulator.AppendFromSpansAsync(
+        bool secondAppended = await accumulator.AppendFromSpansAsync(
             "test-topic",
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1137,7 +1137,7 @@ public class RecordAccumulatorReadyTests
         {
         }
 
-        var lingerWakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
+        Task<bool> lingerWakeup = accumulator.WaitForLingerWakeupAsync(5_000).AsTask();
 
         firstBatch!.CompleteSend(baseOffset: 0, timestamp: DateTimeOffset.UtcNow);
         accumulator.OnBatchExitsPipeline(firstBatch);
@@ -1145,7 +1145,7 @@ public class RecordAccumulatorReadyTests
         accumulator.ReturnReadyBatch(firstBatch);
 
         await accumulator.ExpireLingerAsync(CancellationToken.None);
-        await Assert.That(accumulator.TryDrainBatch(out var secondBatch)).IsTrue()
+        await Assert.That(accumulator.TryDrainBatch(out ReadyBatch? secondBatch)).IsTrue()
             .Because("the partial batch should seal after its predecessor exits");
 
         secondBatch!.CompleteSend(baseOffset: 1, timestamp: DateTimeOffset.UtcNow);
@@ -1161,16 +1161,16 @@ public class RecordAccumulatorReadyTests
         var accumulator = new RecordAccumulator(CreateTestOptions(batchSize: 256, lingerMs: 60_000));
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var drained = 0;
+        int drained = 0;
         try
         {
             // Full batches rotate independently of the linger sweep. Leaving their
             // notification queued must not enqueue another copy for each new batch.
-            for (var i = 0; i < 512; i++)
+            for (int i = 0; i < 512; i++)
             {
                 if (appendFromSpans)
                 {
-                    var appended = await accumulator.AppendFromSpansAsync("test-topic", 0,
+                    bool appended = await accumulator.AppendFromSpansAsync("test-topic", 0,
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         ReadOnlySpan<byte>.Empty, true, ReadOnlySpan<byte>.Empty, true,
                         null, 0, null, CancellationToken.None);
@@ -1183,7 +1183,7 @@ public class RecordAccumulatorReadyTests
                         PooledMemory.Null, PooledMemory.Null, null, 0, pool.Rent());
                 }
 
-                while (accumulator.TryDrainBatch(out var batch))
+                while (accumulator.TryDrainBatch(out ReadyBatch? batch))
                 {
                     batch!.CompleteSend(baseOffset: drained++, timestamp: DateTimeOffset.UtcNow);
                     accumulator.OnBatchExitsPipeline(batch);
@@ -1192,7 +1192,7 @@ public class RecordAccumulatorReadyTests
             }
 
             await Assert.That(drained).IsGreaterThan(10);
-            var queue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
+            ConcurrentQueue<TopicPartition> queue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
             await Assert.That(queue.Count).IsEqualTo(1);
         }
         finally
@@ -1204,7 +1204,7 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task LingerPartitionsQueue_SameCurrentBatch_QueuesOnce()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -1213,15 +1213,15 @@ public class RecordAccumulatorReadyTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
             }
 
-            var lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
+            ConcurrentQueue<TopicPartition> lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
             await Assert.That(lingerQueue.Count).IsEqualTo(1);
         }
         finally
@@ -1234,13 +1234,13 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task LingerPartitionsQueue_AwaitedAppendRequeuesWhenFlagCleared()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
-            var appended = await accumulator.AppendFromSpansAsync(
+            bool appended = await accumulator.AppendFromSpansAsync(
                 "test-topic",
                 partition: 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1256,15 +1256,15 @@ public class RecordAccumulatorReadyTests
 
             await Assert.That(appended).IsTrue();
 
-            var lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
+            ConcurrentQueue<TopicPartition> lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
             await Assert.That(lingerQueue.TryDequeue(out _)).IsTrue();
 
-            var partitionDeque = GetPartitionDeque(accumulator, "test-topic", 0);
+            object partitionDeque = GetPartitionDeque(accumulator, "test-topic", 0);
             SetInstanceField(partitionDeque, "LingerQueued", 0);
-            var currentBatch = partitionDeque.GetType().GetField("CurrentBatch")!.GetValue(partitionDeque)!;
+            object currentBatch = partitionDeque.GetType().GetField("CurrentBatch")!.GetValue(partitionDeque)!;
             SetInstanceField(currentBatch, "_createdStopwatchTimestamp", Stopwatch.GetTimestamp() + Stopwatch.Frequency * 20);
 
-            var secondCompletion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> secondCompletion = pool.Rent();
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
             accumulator.TryAppendWithCompletion("test-topic", 0,
@@ -1283,7 +1283,7 @@ public class RecordAccumulatorReadyTests
     [Test]
     public async Task ExpireLingerAsync_RaisesStaleOldestBatchHintToSurvivingBatch()
     {
-        var options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 10_000);
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -1291,16 +1291,16 @@ public class RecordAccumulatorReadyTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
             await Assert.That(appended).IsTrue();
 
-            var createdTicks = GetPrivateField<long>(accumulator, "_oldestBatchCreatedTicks");
-            var staleHint = Math.Max(0, createdTicks - Stopwatch.Frequency * 20);
+            long createdTicks = GetPrivateField<long>(accumulator, "_oldestBatchCreatedTicks");
+            long staleHint = Math.Max(0, createdTicks - Stopwatch.Frequency * 20);
             SetPrivateField(accumulator, "_oldestBatchCreatedTicks", staleHint);
-            var lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
+            ConcurrentQueue<TopicPartition> lingerQueue = GetPrivateField<ConcurrentQueue<TopicPartition>>(accumulator, "_lingerPartitions");
 
             await accumulator.ExpireLingerAsync(CancellationToken.None);
 
@@ -1323,21 +1323,21 @@ public class RecordAccumulatorReadyTests
         // Regression test: when DrainBatchesForOneNode hits maxRequestSize and breaks,
         // the skipped partitions' notifications were lost — their batches stayed in the deque
         // forever because Ready() had already consumed the notifications.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         await using var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         // All 3 partitions on the same node
-        await using var metadataManager = CreateMetadataManager("test-topic", 3, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", 3, nodeId: 1);
 
         var pooledKey = new PooledMemory(null, 0, isNull: true);
         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
         // Seal batches on all 3 partitions
-        for (var p = 0; p < 3; p++)
+        for (int p = 0; p < 3; p++)
         {
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", p,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -1351,8 +1351,8 @@ public class RecordAccumulatorReadyTests
 
         // Budget exactly one framed batch so the other 2 partitions are skipped.
         // This should re-enqueue notifications for both skipped partitions.
-        var firstBatch = PeekFirstReadyBatch(accumulator, "test-topic", partition: 0);
-        var maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
+        ReadyBatch firstBatch = PeekFirstReadyBatch(accumulator, "test-topic", partition: 0);
+        int maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             "test-topic",
             firstBatch.EncodedSize);
@@ -1375,17 +1375,17 @@ public class RecordAccumulatorReadyTests
     public async Task Drain_MaxRequestSizeBudgetIncludesProduceRequestFraming()
     {
         const string topic = "test-topic";
-        var options = CreateTestOptions(batchSize: 50, lingerMs: 10_000);
+        ProducerOptions options = CreateTestOptions(batchSize: 50, lingerMs: 10_000);
         await using var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using var metadataManager = CreateMetadataManager(topic, partitionCount: 2, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 2, nodeId: 1);
         var nullMemory = new PooledMemory(null, 0, isNull: true);
 
-        for (var partition = 0; partition < 2; partition++)
+        for (int partition = 0; partition < 2; partition++)
         {
-            for (var record = 0; record < 2; record++)
+            for (int record = 0; record < 2; record++)
             {
-                var appended = accumulator.TryAppendWithCompletion(
+                bool appended = accumulator.TryAppendWithCompletion(
                     topic,
                     partition,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1398,9 +1398,9 @@ public class RecordAccumulatorReadyTests
             }
         }
 
-        var firstBatch = PeekFirstReadyBatch(accumulator, topic, partition: 0);
-        var secondBatch = PeekFirstReadyBatch(accumulator, topic, partition: 1);
-        var encodedBatchesOnlyBudget = firstBatch.EncodedSize + secondBatch.EncodedSize;
+        ReadyBatch firstBatch = PeekFirstReadyBatch(accumulator, topic, partition: 0);
+        ReadyBatch secondBatch = PeekFirstReadyBatch(accumulator, topic, partition: 1);
+        int encodedBatchesOnlyBudget = firstBatch.EncodedSize + secondBatch.EncodedSize;
         await Assert.That(ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             topic,
@@ -1442,11 +1442,11 @@ public class RecordAccumulatorReadyTests
 
         await using var accumulator = new RecordAccumulator(options, compressionCodecs);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using var metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
-        var completion = pool.Rent();
-        var completionTask = completion.Task;
+        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+        ValueTask<RecordMetadata> completionTask = completion.Task;
 
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1479,7 +1479,7 @@ public class RecordAccumulatorReadyTests
             batchListPool);
 
         await Assert.That(drainResult).DoesNotContainKey(1);
-        var exception = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
+        ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Topic).IsEqualTo(topic);
         await Assert.That(exception.Partition).IsEqualTo(0);
@@ -1517,9 +1517,9 @@ public class RecordAccumulatorReadyTests
         accumulator.ProducerId = 42;
         accumulator.ProducerEpoch = 5;
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using var metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
-        var completion = pool.Rent();
-        var completionTask = completion.Task;
+        await using MetadataManager metadataManager = CreateMetadataManager(topic, partitionCount: 1, nodeId: 1);
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+        ValueTask<RecordMetadata> completionTask = completion.Task;
         var reports = new ConcurrentQueue<(long ProducerId, short Epoch, ErrorCode ErrorCode, bool Completed)>();
         accumulator.OnTransactionalBatchFailed = (producerId, epoch, errorCode, _) =>
         {
@@ -1527,7 +1527,7 @@ public class RecordAccumulatorReadyTests
             return true;
         };
 
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1557,7 +1557,7 @@ public class RecordAccumulatorReadyTests
             new Dictionary<int, List<ReadyBatch>>(),
             new Stack<List<ReadyBatch>>());
 
-        var exception = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
+        ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () => await completionTask);
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(reports.ToArray()).IsEquivalentTo(
             [(42L, (short)5, ErrorCode.MessageTooLarge, false)]);
@@ -1584,8 +1584,8 @@ public class RecordAccumulatorReadyTests
         accumulator.ProducerId = 42;
         accumulator.ProducerEpoch = 5;
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = pool.Rent();
-        var completionTask = completion.Task;
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+        ValueTask<RecordMetadata> completionTask = completion.Task;
         var reports = new ConcurrentQueue<(long ProducerId, short Epoch, ErrorCode ErrorCode, bool Completed)>();
         accumulator.OnTransactionalBatchFailed = (producerId, epoch, errorCode, _) =>
         {
@@ -1593,7 +1593,7 @@ public class RecordAccumulatorReadyTests
             return true;
         };
 
-        var appended = await accumulator.AppendAsync(
+        bool appended = await accumulator.AppendAsync(
             topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -1618,18 +1618,18 @@ public class RecordAccumulatorReadyTests
         // Regression test: when PollFirst drains one batch from a partition that has
         // multiple sealed batches, the remaining batches must get a re-notification.
         // Without this, the sender sleeps with batches stuck in the deque.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         await using var accumulator = new RecordAccumulator(options);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        await using var metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        await using MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
 
         var pooledKey = new PooledMemory(null, 0, isNull: true);
         var pooledValue = new PooledMemory(null, 0, isNull: true);
 
         // Seal multiple batches on partition 0 (each batch seals when full)
-        for (var i = 0; i < 30; i++)
+        for (int i = 0; i < 30; i++)
         {
-            var completion = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
             accumulator.TryAppendWithCompletion("test-topic", 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, completion);
@@ -1659,12 +1659,12 @@ public class RecordAccumulatorReadyTests
         // Verifies that when GetPartitionsForNode returns empty (leader migrated between
         // Ready() and Drain()), only the specific partitions Ready() consumed for that node
         // are re-enqueued — not all partition deques (the O(n) scan from #577).
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         // Setup: 2 brokers, 4 partitions — partitions 0,1 on node 1; partitions 2,3 on node 2
-        var metadataManager = CreateMultiBrokerMetadataManager("test-topic",
+        MetadataManager metadataManager = CreateMultiBrokerMetadataManager("test-topic",
             [(0, 1), (1, 1), (2, 2), (3, 2)]);
 
         try
@@ -1673,11 +1673,11 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Seal batches on partition 0 (node 1) and partition 2 (node 2)
-            for (var p = 0; p <= 2; p += 2) // partitions 0 and 2
+            for (int p = 0; p <= 2; p += 2) // partitions 0 and 2
             {
-                for (var i = 0; i < 10; i++)
+                for (int i = 0; i < 10; i++)
                 {
-                    var completion = pool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                     accumulator.TryAppendWithCompletion("test-topic", p,
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         pooledKey, pooledValue, null, 0, completion);
@@ -1692,7 +1692,7 @@ public class RecordAccumulatorReadyTests
 
             // Simulate leader migration: update metadata so node 1 owns no partitions.
             // Partition 0 moves to node 2. Node 1 now returns empty from GetPartitionsForNode.
-            var migratedManager = CreateMultiBrokerMetadataManager("test-topic",
+            MetadataManager migratedManager = CreateMultiBrokerMetadataManager("test-topic",
                 [(0, 2), (1, 2), (2, 2), (3, 2)]);
 
             // Drain with migrated metadata — node 1's partitions should be re-enqueued,
@@ -1728,12 +1728,12 @@ public class RecordAccumulatorReadyTests
     {
         // Verifies that leader migration for node 1 does NOT cause partition 2 (on node 2)
         // to be re-enqueued — only partition 0 (which Ready() consumed for node 1) is affected.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         // Partition 0 on node 1, partition 1 on node 2
-        var metadataManager = CreateMultiBrokerMetadataManager("test-topic",
+        MetadataManager metadataManager = CreateMultiBrokerMetadataManager("test-topic",
             [(0, 1), (1, 2)]);
 
         try
@@ -1742,16 +1742,16 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Seal batch only on partition 0 (node 1)
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
             }
 
             // Also put an unsealed record on partition 1 (node 2)
-            var comp2 = pool.Rent();
+            PooledValueTaskSource<RecordMetadata> comp2 = pool.Rent();
             accumulator.TryAppendWithCompletion("test-topic", 1,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, comp2);
@@ -1763,7 +1763,7 @@ public class RecordAccumulatorReadyTests
             await Assert.That(readyNodes).Contains(1);
 
             // Migrate node 1 away — all partitions now on node 2
-            var migratedManager = CreateMultiBrokerMetadataManager("test-topic",
+            MetadataManager migratedManager = CreateMultiBrokerMetadataManager("test-topic",
                 [(0, 2), (1, 2)]);
 
             // Drain — node 1 migration causes re-enqueue of partition 0 only
@@ -1800,11 +1800,11 @@ public class RecordAccumulatorReadyTests
     {
         // Node 1 still owns another partition after migration, so the old full-node scan
         // would not take the empty-node re-enqueue path and would orphan partition 0.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
-        var metadataManager = CreateMultiBrokerMetadataManager("test-topic",
+        MetadataManager metadataManager = CreateMultiBrokerMetadataManager("test-topic",
             [(0, 1), (1, 1), (2, 2)]);
 
         try
@@ -1812,9 +1812,9 @@ public class RecordAccumulatorReadyTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -1824,7 +1824,7 @@ public class RecordAccumulatorReadyTests
             accumulator.Ready(metadataManager, readyNodes);
             await Assert.That(readyNodes).Contains(1);
 
-            var migratedManager = CreateMultiBrokerMetadataManager("test-topic",
+            MetadataManager migratedManager = CreateMultiBrokerMetadataManager("test-topic",
                 [(0, 2), (1, 1), (2, 2)]);
 
             var drainResult = new Dictionary<int, List<ReadyBatch>>();
@@ -1856,11 +1856,11 @@ public class RecordAccumulatorReadyTests
     public async Task Drain_LeaderMigration_MultipleCycles_NoPartitionLoss()
     {
         // Verifies that repeated leader migration cycles don't lose partition notifications.
-        var options = CreateTestOptions(batchSize: 50);
+        ProducerOptions options = CreateTestOptions(batchSize: 50);
         var accumulator = new RecordAccumulator(options);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
-        var metadataManager = CreateMultiBrokerMetadataManager("test-topic",
+        MetadataManager metadataManager = CreateMultiBrokerMetadataManager("test-topic",
             [(0, 1)]);
 
         try
@@ -1869,9 +1869,9 @@ public class RecordAccumulatorReadyTests
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
             // Seal a batch on partition 0
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var completion = pool.Rent();
+                PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
                 accumulator.TryAppendWithCompletion("test-topic", 0,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, completion);
@@ -1956,7 +1956,7 @@ public class RecordAccumulatorReadyTests
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
             Interlocked.Increment(ref _compressCount);
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -1964,7 +1964,7 @@ public class RecordAccumulatorReadyTests
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -1999,14 +1999,14 @@ public class RecordAccumulatorReadyTests
 
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            var output = destination.GetSpan(compressedSize)[..compressedSize];
+            Span<byte> output = destination.GetSpan(compressedSize)[..compressedSize];
             output.Clear();
             destination.Advance(compressedSize);
         }
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -2036,7 +2036,7 @@ public class RecordAccumulatorReadyTests
         {
             CompressStarted.TrySetResult();
             AllowCompression.Task.GetAwaiter().GetResult();
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -2044,7 +2044,7 @@ public class RecordAccumulatorReadyTests
 
         public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
-            foreach (var segment in source)
+            foreach (ReadOnlyMemory<byte> segment in source)
             {
                 destination.Write(segment.Span);
             }
@@ -2062,7 +2062,7 @@ public class RecordAccumulatorReadyTests
         var brokerIds = new HashSet<int>();
         var partitions = new List<PartitionMetadata>();
 
-        foreach (var (partitionIndex, leaderId) in assignments)
+        foreach ((int partitionIndex, int leaderId) in assignments)
         {
             brokerIds.Add(leaderId);
             partitions.Add(new PartitionMetadata
@@ -2076,7 +2076,7 @@ public class RecordAccumulatorReadyTests
         }
 
         var brokers = new List<BrokerMetadata>();
-        foreach (var nodeId in brokerIds)
+        foreach (int nodeId in brokerIds)
         {
             brokers.Add(new BrokerMetadata { NodeId = nodeId, Host = "localhost", Port = 9090 + nodeId });
         }
@@ -2101,19 +2101,19 @@ public class RecordAccumulatorReadyTests
 
     private static T GetPrivateField<T>(object instance, string fieldName)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
         return (T)field!.GetValue(instance)!;
     }
 
     private static void SetPrivateField<T>(object instance, string fieldName, T value)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance);
         field!.SetValue(instance, value);
     }
 
     private static object GetPartitionDeque(RecordAccumulator accumulator, string topic, int partition)
     {
-        var method = typeof(RecordAccumulator).GetMethod(
+        MethodInfo? method = typeof(RecordAccumulator).GetMethod(
             "GetOrCreateDeque",
             BindingFlags.NonPublic | BindingFlags.Instance,
             [typeof(string), typeof(int)]);
@@ -2125,8 +2125,8 @@ public class RecordAccumulatorReadyTests
         string topic,
         int partition)
     {
-        var partitionDeque = GetPartitionDeque(accumulator, topic, partition);
-        var method = partitionDeque.GetType().GetMethod(
+        object partitionDeque = GetPartitionDeque(accumulator, topic, partition);
+        MethodInfo? method = partitionDeque.GetType().GetMethod(
             "PeekFirst",
             BindingFlags.Public | BindingFlags.Instance);
         return (ReadyBatch)method!.Invoke(partitionDeque, null)!;
@@ -2134,7 +2134,7 @@ public class RecordAccumulatorReadyTests
 
     private static void SetInstanceField<T>(object instance, string fieldName, T value)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+        FieldInfo? field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
         field!.SetValue(instance, value);
     }
 }

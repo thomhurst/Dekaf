@@ -120,11 +120,11 @@ public sealed class ReleasedKafkaApiVersionTests
     [MethodDataSource(nameof(MessageTypeNames))]
     public async Task HighestSupportedVersion_DoesNotExceedReleasedKafkaMaximum(string messageType)
     {
-        var type = MessageTypes.Single(type => type.Name == messageType);
-        var apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
-        var highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
+        Type type = MessageTypes.Single(type => type.Name == messageType);
+        ApiKey apiKey = GetStaticProperty<ApiKey>(type, "ApiKey");
+        short highestVersion = GetStaticProperty<short>(type, "HighestSupportedVersion");
 
-        await Assert.That(ReleasedHighestVersions.TryGetValue(apiKey, out var releasedHighestVersion))
+        await Assert.That(ReleasedHighestVersions.TryGetValue(apiKey, out short releasedHighestVersion))
             .IsTrue()
             .Because($"{apiKey} needs a released Kafka maximum in {nameof(ReleasedHighestVersions)}");
         await Assert.That(highestVersion).IsLessThanOrEqualTo(releasedHighestVersion)

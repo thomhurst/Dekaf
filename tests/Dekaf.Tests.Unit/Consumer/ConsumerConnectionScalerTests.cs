@@ -8,7 +8,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_PipelineSaturated_ScalesUpAfterSustainedPeriod()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
@@ -33,7 +33,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_LowUtilization_ScalesDownAfterSustainedPeriod()
     {
-        var scaleDownCount = 0;
+        int scaleDownCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
@@ -59,7 +59,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_RespectsMaxConnectionCount()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 3,
@@ -86,7 +86,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_RespectsMinConnectionCount()
     {
-        var scaleDownCount = 0;
+        int scaleDownCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
@@ -107,7 +107,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_CooldownPreventsRapidScaling()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
@@ -142,7 +142,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_SaturationReset_WhenPipelineNotFull()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 4,
@@ -166,7 +166,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task Scaler_DisabledWhenMaxEqualsInitial()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var scaler = new ConsumerConnectionScaler(
             initialConnectionCount: 2,
             maxConnectionCount: 2, // Same as initial = effectively disabled
@@ -226,7 +226,7 @@ public sealed class ConsumerConnectionScalerTests
     [Test]
     public async Task MaybeScale_StopBeforeOperationLock_DoesNotChangeCountOrDispatch()
     {
-        var scaleUpCount = 0;
+        int scaleUpCount = 0;
         var beforeOperationLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var continueScale = new ManualResetEventSlim();
         var scaler = new ConsumerConnectionScaler(
@@ -305,7 +305,7 @@ public sealed class ConsumerConnectionScalerTests
         scaler.TestAdvanceTime(TimeSpan.FromSeconds(6));
         scaler.MaybeScale();
 
-        var drainTask = scaler.StopAndDrainAsync().AsTask();
+        Task drainTask = scaler.StopAndDrainAsync().AsTask();
         await Assert.That(drainTask.IsCompleted).IsFalse();
 
         scaleCompletion.SetResult();
@@ -353,7 +353,7 @@ public sealed class ConsumerConnectionScalerTests
             maxConnectionCount: 4,
             scaleUpAsync: _ => ValueTask.CompletedTask,
             scaleDownAsync: _ => ValueTask.CompletedTask);
-        var field = typeof(ConsumerConnectionScaler).GetField(
+        FieldInfo field = typeof(ConsumerConnectionScaler).GetField(
             "_operationCancellationSource",
             BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Cancellation source field not found");
@@ -402,7 +402,7 @@ public sealed class ConsumerConnectionScalerTests
     public async Task SplitPartitions_SingleConnection_ReturnsSingleGroup()
     {
         var groups = new (int StartIndex, int Count)[1];
-        var count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(6, 1, groups);
+        int count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(6, 1, groups);
 
         await Assert.That(count).IsEqualTo(1);
         await Assert.That(groups[0].StartIndex).IsEqualTo(0);
@@ -413,7 +413,7 @@ public sealed class ConsumerConnectionScalerTests
     public async Task SplitPartitions_EvenSplit_DistributesEqually()
     {
         var groups = new (int StartIndex, int Count)[3];
-        var count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(6, 3, groups);
+        int count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(6, 3, groups);
 
         await Assert.That(count).IsEqualTo(3);
         await Assert.That(groups[0]).IsEqualTo((0, 2));
@@ -425,7 +425,7 @@ public sealed class ConsumerConnectionScalerTests
     public async Task SplitPartitions_UnevenSplit_DistributesRemainderToFirstGroups()
     {
         var groups = new (int StartIndex, int Count)[3];
-        var count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(7, 3, groups);
+        int count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(7, 3, groups);
 
         await Assert.That(count).IsEqualTo(3);
         // 7 / 3 = 2 base + 1 remainder => first group gets 3, others get 2
@@ -438,7 +438,7 @@ public sealed class ConsumerConnectionScalerTests
     public async Task SplitPartitions_MoreConnectionsThanPartitions_LimitsToPartitionCount()
     {
         var groups = new (int StartIndex, int Count)[5];
-        var count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(2, 5, groups);
+        int count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(2, 5, groups);
 
         await Assert.That(count).IsEqualTo(2);
         await Assert.That(groups[0]).IsEqualTo((0, 1));
@@ -449,7 +449,7 @@ public sealed class ConsumerConnectionScalerTests
     public async Task SplitPartitions_SinglePartition_ReturnsSingleGroup()
     {
         var groups = new (int StartIndex, int Count)[3];
-        var count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(1, 3, groups);
+        int count = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(1, 3, groups);
 
         await Assert.That(count).IsEqualTo(1);
         await Assert.That(groups[0]).IsEqualTo((0, 1));
@@ -460,15 +460,15 @@ public sealed class ConsumerConnectionScalerTests
     {
         // Verify that all partitions are accounted for with various splits
         var groups = new (int StartIndex, int Count)[8];
-        for (var partitions = 1; partitions <= 20; partitions++)
+        for (int partitions = 1; partitions <= 20; partitions++)
         {
-            for (var connections = 1; connections <= 5; connections++)
+            for (int connections = 1; connections <= 5; connections++)
             {
-                var groupCount = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(
+                int groupCount = ConsumerConnectionScaler.SplitPartitionsAcrossConnections(
                     partitions, connections, groups);
 
-                var totalPartitions = 0;
-                for (var i = 0; i < groupCount; i++)
+                int totalPartitions = 0;
+                for (int i = 0; i < groupCount; i++)
                 {
                     totalPartitions += groups[i].Count;
                 }

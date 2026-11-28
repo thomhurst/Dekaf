@@ -76,14 +76,14 @@ public sealed class ProduceRequestTests
     [Test]
     public async Task PartitionData_Write_EncodesRecordBatchesWithoutChangingBytes()
     {
-        var batches = new[]
+        RecordBatch[] batches = new[]
         {
             CreateBatch(baseOffset: 0, offsetDelta: 0, value: "one"u8.ToArray()),
             CreateBatch(baseOffset: 1, offsetDelta: 1, value: "two"u8.ToArray())
         };
 
         var expectedRecords = new ArrayBufferWriter<byte>();
-        foreach (var batch in batches)
+        foreach (RecordBatch batch in batches)
         {
             batch.Write(expectedRecords);
         }
@@ -127,7 +127,7 @@ public sealed class ProduceRequestTests
     [Test]
     public async Task PartitionData_Write_WithInlineCompression_ReturnsTemporaryPrecompressedBuffer()
     {
-        var batch = CreateBatch(baseOffset: 0, offsetDelta: 0, value: "compressed-value"u8.ToArray());
+        RecordBatch batch = CreateBatch(baseOffset: 0, offsetDelta: 0, value: "compressed-value"u8.ToArray());
         var partitionData = new ProduceRequestPartitionData
         {
             Index = 0,
@@ -148,7 +148,7 @@ public sealed class ProduceRequestTests
 
             var reader = new KafkaProtocolReader(buffer.WrittenMemory);
             index = reader.ReadInt32();
-            var recordsLength = reader.ReadUnsignedVarInt() - 1;
+            int recordsLength = reader.ReadUnsignedVarInt() - 1;
             recordsBytes = reader.ReadRawBytes(recordsLength);
             taggedFields = reader.ReadUnsignedVarInt();
             readerEnd = reader.End;
@@ -241,7 +241,7 @@ public sealed class ProduceRequestTests
     [Test]
     public async Task PartitionData_Write_WithCachedBodySize_EncodesRecordBatchesWithoutChangingBytes()
     {
-        var batch = CreateBatchWithCachedBodySize(baseOffset: 0, offsetDelta: 0, value: "cached-value"u8.ToArray());
+        RecordBatch batch = CreateBatchWithCachedBodySize(baseOffset: 0, offsetDelta: 0, value: "cached-value"u8.ToArray());
         var expectedRecords = new ArrayBufferWriter<byte>();
         batch.Write(expectedRecords);
 
@@ -319,8 +319,8 @@ public sealed class ProduceRequestTests
             ]
         };
 
-        var scratchPartitions = new[] { partition0, partition1, partition2 };
-        var scratchTopics = new[]
+        ProduceRequestPartitionData[] scratchPartitions = new[] { partition0, partition1, partition2 };
+        ProduceRequestTopicData[] scratchTopics = new[]
         {
             new ProduceRequestTopicData { Name = "topic-a" },
             new ProduceRequestTopicData { Name = "topic-b" }
@@ -372,9 +372,9 @@ public sealed class ProduceRequestTests
 
     private static RecordBatch CreateBatchWithCachedBodySize(long baseOffset, int offsetDelta, byte[] value)
     {
-        var key = "cached-key"u8.ToArray();
-        var headers = new[] { new Header("trace-id", "abc123"u8.ToArray()) };
-        var cachedBodySize = Record.ComputeBodySize(
+        byte[] key = "cached-key"u8.ToArray();
+        Header[] headers = new[] { new Header("trace-id", "abc123"u8.ToArray()) };
+        int cachedBodySize = Record.ComputeBodySize(
             offsetDelta,
             offsetDelta,
             isKeyNull: false,

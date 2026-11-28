@@ -18,10 +18,10 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_CancellationDuringEmptyResultsPreventsSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
-        var partitions = Substitute.For<IReadOnlyList<TopicPartition>>();
+        IReadOnlyList<TopicPartition> partitions = Substitute.For<IReadOnlyList<TopicPartition>>();
         partitions.Count.Returns(_ =>
         {
             cancellation.Cancel();
@@ -29,7 +29,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
         });
         var requests = new Dictionary<string, IReadOnlyList<TopicPartition>?> { ["empty"] = partitions };
         // Inject cancellation after the public input snapshot, while the core materializes results.
-        var method = typeof(AdminClient).GetMethod("ListShareGroupOffsetsCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo method = typeof(AdminClient).GetMethod("ListShareGroupOffsetsCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var query = (ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>>)method.Invoke(
             admin, [requests, cancellation.Token])!;
 
@@ -44,7 +44,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     {
         await using IAdminClient admin = inMemory ? new InMemoryAdminClient(new InMemoryKafkaCluster()) : CreateAdmin().Admin;
         using var cancellation = new CancellationTokenSource();
-        var specs = Substitute.For<IReadOnlyDictionary<string, ListShareGroupOffsetsSpec>>();
+        IReadOnlyDictionary<string, ListShareGroupOffsetsSpec> specs = Substitute.For<IReadOnlyDictionary<string, ListShareGroupOffsetsSpec>>();
         specs.GetEnumerator().Returns(_ =>
         {
             cancellation.Cancel();
@@ -59,9 +59,9 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Arguments(30000)]
     public async Task Query_EmptyInputCompletesWithoutDeadlineWork(int timeoutMs)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var query = admin.ListShareGroupOffsetsAsync(Specs(), new() { TimeoutMs = timeoutMs });
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        ValueTask<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> query = admin.ListShareGroupOffsetsAsync(Specs(), new() { TimeoutMs = timeoutMs });
         await Assert.That(query.IsCompletedSuccessfully).IsTrue();
         await Assert.That(await query).IsEmpty();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -76,8 +76,8 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_ZeroDeadlinePreventsBrokerWork()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(Specs("group"), new() { TimeoutMs = 0 }))
             .Throws<KafkaTimeoutException>();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -88,17 +88,17 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Arguments((short)1)]
     public async Task Query_BatchesGroupsAndPreservesPartitionDetails(short version)
     {
-        var (admin, connection) = CreateAdmin(version);
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(version);
+        await using AdminClient owned = admin;
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), version, Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(new DescribeShareGroupOffsetsResponse
             {
                 Groups = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups.Select(group => Group(group.GroupId)).ToArray()
             }));
         IAdminClient client = admin;
-        var results = await client.ListShareGroupOffsetsAsync(Specs("first", "second"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await client.ListShareGroupOffsetsAsync(Specs("first", "second"));
         await Assert.That(results.Keys).IsEquivalentTo(["first", "second"]);
-        var offset = results["first"].Offsets[Partition];
+        ShareGroupOffsetDescription offset = results["first"].Offsets[Partition];
         await Assert.That(offset.StartOffset).IsEqualTo(42);
         await Assert.That(offset.LeaderEpoch).IsEqualTo(7);
         await Assert.That(offset.Lag).IsEqualTo(version == 0 ? -1 : 9);
@@ -111,15 +111,15 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_RetriesOnlyAffectedGroupAfterCoordinatorMoves()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         var calls = new List<string[]>();
-        var secondLookups = 0;
+        int secondLookups = 0;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var key = call.ArgAt<FindCoordinatorRequest>(0).Key;
-                var node = key == "second" && ++secondLookups > 1 ? 2 : 1;
+                string key = call.ArgAt<FindCoordinatorRequest>(0).Key;
+                int node = key == "second" && ++secondLookups > 1 ? 2 : 1;
                 return ValueTask.FromResult(new FindCoordinatorResponse { Coordinators = [new Coordinator { Key = key, NodeId = node, Host = "localhost", Port = 9092 }] });
             });
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -132,7 +132,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                     ? [Group("first"), Group("second", ErrorCode.NotCoordinator)] : [Group("second")]
                 });
             });
-        var results = await admin.ListShareGroupOffsetsAsync(Specs("first", "second"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(Specs("first", "second"));
         await Assert.That(calls.Count).IsEqualTo(2);
         await Assert.That(calls[1]).IsEquivalentTo(["second"]);
         await Assert.That(secondLookups).IsEqualTo(2);
@@ -144,14 +144,14 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Arguments(true)]
     public async Task Query_PreservesOtherGroupsWhenDiscoveryOrResponseFails(bool discovery)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         if (discovery)
         {
             connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
-                    var key = call.ArgAt<FindCoordinatorRequest>(0).Key;
+                    string key = call.ArgAt<FindCoordinatorRequest>(0).Key;
                     return ValueTask.FromResult(new FindCoordinatorResponse
                     {
                         Coordinators = [new Coordinator
@@ -162,7 +162,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
 
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group("ok"), Group("denied", ErrorCode.GroupAuthorizationFailed)] }));
-        var results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "denied"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "denied"));
         await Assert.That(results["ok"].Offsets[Partition].StartOffset).IsEqualTo(42);
         await Assert.That(results["denied"].ErrorCode).IsEqualTo(ErrorCode.GroupAuthorizationFailed);
     }
@@ -170,13 +170,13 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_ExhaustedRetriesRetainSuccessAndBrokerErrorMessage()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
-        var completedRequests = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
+        int completedRequests = 0;
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var groups = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups;
+                IReadOnlyList<DescribeShareGroupOffsetsRequestGroup> groups = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups;
                 completedRequests += groups.Count(group => group.GroupId == "ok");
                 return ValueTask.FromResult(new DescribeShareGroupOffsetsResponse
                 {
@@ -184,7 +184,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                     Group(group.GroupId, group.GroupId == "ok" ? ErrorCode.None : ErrorCode.CoordinatorLoadInProgress)).ToArray()
                 });
             });
-        var result = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
         await Assert.That(completedRequests).IsEqualTo(1);
         await Assert.That(result["retry"].ErrorCode).IsEqualTo(ErrorCode.CoordinatorLoadInProgress);
         await Assert.That(result["retry"].ErrorMessage).IsEqualTo("group error");
@@ -193,13 +193,13 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_MissingDuplicateAndUnrequestedOutcomesCannotBecomeSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group("duplicate"), Group("duplicate"), Group("selected"), Group("unrequested")] }));
-        var specs = Specs("missing", "duplicate", "selected");
+        Dictionary<string, ListShareGroupOffsetsSpec> specs = Specs("missing", "duplicate", "selected");
         specs["selected"] = new() { TopicPartitions = [Partition, new("input", 2)] };
-        var result = await admin.ListShareGroupOffsetsAsync(specs);
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(specs);
         await Assert.That(result.Count).IsEqualTo(3);
         await Assert.That(result["missing"].ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
         await Assert.That(result["duplicate"].ErrorCode).IsEqualTo(ErrorCode.UnknownServerError);
@@ -210,12 +210,12 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_EmptySelectionAndInputDoNotSendRequests()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         await Assert.That(await admin.ListShareGroupOffsetsAsync(Specs())).IsEmpty();
-        var specs = Specs("none");
+        Dictionary<string, ListShareGroupOffsetsSpec> specs = Specs("none");
         specs["none"] = new() { TopicPartitions = [] };
-        var result = await admin.ListShareGroupOffsetsAsync(specs);
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> result = await admin.ListShareGroupOffsetsAsync(specs);
         await Assert.That(result["none"].Offsets).IsEmpty();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
     }
@@ -225,8 +225,8 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Arguments(true)]
     public async Task Query_CancellationAndDeadlineIncludeSuspendedDiscovery(bool deadline)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -240,7 +240,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
             return new FindCoordinatorResponse { Coordinators = [] };
         }
 
-        var pending = admin.ListShareGroupOffsetsAsync(Specs("wait"), new() { TimeoutMs = 30000 }, cancellation.Token).AsTask();
+        Task<IReadOnlyDictionary<string, ShareGroupOffsetsResult>> pending = admin.ListShareGroupOffsetsAsync(Specs("wait"), new() { TimeoutMs = 30000 }, cancellation.Token).AsTask();
         if (await Task.WhenAny(entered.Task, pending) == pending)
         {
             await pending;
@@ -265,13 +265,13 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_ValidatesBeforeSendingAndPreservesCustomClientCompatibility()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(null!)).Throws<ArgumentNullException>();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { [" "] = new() })).Throws<ArgumentException>();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["g"] = null! })).Throws<ArgumentNullException>();
         await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(Specs("g"), new() { TimeoutMs = -1 })).Throws<ArgumentOutOfRangeException>();
-        foreach (var partitions in new TopicPartition[][] { [Partition, Partition], [new("input", -1)], [new("", 0)] })
+        foreach (TopicPartition[] partitions in new TopicPartition[][] { [Partition, Partition], [new("input", -1)], [new("", 0)] })
         {
             await Assert.That(async () => await admin.ListShareGroupOffsetsAsync(new Dictionary<string, ListShareGroupOffsetsSpec> { ["g"] = new() { TopicPartitions = partitions } })).Throws<ArgumentException>();
         }
@@ -286,9 +286,9 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_UnsupportedDestinationReturnsGroupOutcomes()
     {
-        var (admin, connection) = CreateAdmin(supported: false);
-        await using var owned = admin;
-        var results = await admin.ListShareGroupOffsetsAsync(Specs("first", "second"));
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(supported: false);
+        await using AdminClient owned = admin;
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(Specs("first", "second"));
         await Assert.That(results.Values.All(group => group.ErrorCode == ErrorCode.UnsupportedVersion)).IsTrue();
         await connection.DidNotReceive().SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(
             Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>());
@@ -297,12 +297,12 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Test]
     public async Task Query_TransportFailureOnOtherCoordinatorKeepsCompletedGroup()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(Arg.Any<FindCoordinatorRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var key = call.ArgAt<FindCoordinatorRequest>(0).Key;
+                string key = call.ArgAt<FindCoordinatorRequest>(0).Key;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -310,11 +310,11 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
                 });
             });
         var requests = new List<string>();
-        var failed = false;
+        bool failed = false;
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var group = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups.Single().GroupId;
+                string group = call.ArgAt<DescribeShareGroupOffsetsRequest>(0).Groups.Single().GroupId;
                 requests.Add(group);
                 if (group == "retry" && !failed)
                 {
@@ -324,7 +324,7 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
 
                 return ValueTask.FromResult(new DescribeShareGroupOffsetsResponse { Groups = [Group(group)] });
             });
-        var results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
+        IReadOnlyDictionary<string, ShareGroupOffsetsResult> results = await admin.ListShareGroupOffsetsAsync(Specs("ok", "retry"));
         await Assert.That(requests).IsEquivalentTo(["ok", "retry", "retry"]);
         await Assert.That(results.Values.All(group => group.ErrorCode == ErrorCode.None)).IsTrue();
     }
@@ -334,8 +334,8 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
     [Arguments(true)]
     public async Task Query_CancellationRacingResponseDoesNotMaskInvariantFailure(bool invariant)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var owned = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient owned = admin;
         using var cancellation = new CancellationTokenSource();
         connection.SendAsync<DescribeShareGroupOffsetsRequest, DescribeShareGroupOffsetsResponse>(Arg.Any<DescribeShareGroupOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -378,12 +378,12 @@ public sealed class AdminClientShareGroupOffsetQueriesTests
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdmin(short version = 1, bool supported = true)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         var versions = new List<ApiVersion> { new(ApiKey.Metadata, 9, 13), new(ApiKey.FindCoordinator, 4, 6) };

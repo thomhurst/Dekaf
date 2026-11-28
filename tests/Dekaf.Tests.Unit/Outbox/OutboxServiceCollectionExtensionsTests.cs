@@ -12,7 +12,7 @@ public class OutboxServiceCollectionExtensionsTests
         // A delegate that tries to disable every guarantee the outbox depends on: durable
         // acks, per-partition sequencing, key-respecting partitioning, and non-transactional
         // operation (the relay never drives transactions).
-        var builder = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
+        ProducerBuilder<byte[]?, byte[]?> builder = OutboxServiceCollectionExtensions.CreateRelayProducerBuilder(
             producer => producer
                 .WithBootstrapServers("localhost:1")
                 .WithAcks(Acks.Leader)
@@ -40,7 +40,7 @@ public class OutboxServiceCollectionExtensionsTests
 
     private static T ReadField<T>(object instance, string fieldName)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException(
                 $"Field '{fieldName}' not found on {instance.GetType().Name}; update this test to match the builder.");
         return (T)field.GetValue(instance)!;

@@ -17,7 +17,7 @@ public class ProtobufSchemaRegistryRoundTripTests
     public async Task RoundTrip_PreservesMessageData()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(42));
         schemaRegistry.GetSchemaAsync(42, Arg.Any<CancellationToken>())
@@ -39,11 +39,11 @@ public class ProtobufSchemaRegistryRoundTripTests
 
         // Act - serialize
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
         serializer.Serialize(originalMessage, ref buffer, context);
 
         // Act - deserialize
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        TestMessage result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(originalMessage.Id);
@@ -55,7 +55,7 @@ public class ProtobufSchemaRegistryRoundTripTests
     public async Task RoundTrip_WithEmptyStrings()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(1));
         schemaRegistry.GetSchemaAsync(1, Arg.Any<CancellationToken>())
@@ -77,9 +77,9 @@ public class ProtobufSchemaRegistryRoundTripTests
 
         // Act
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         serializer.Serialize(originalMessage, ref buffer, context);
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        TestMessage result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         // Assert - defaults for proto3
         await Assert.That(result.Id).IsEqualTo(0);
@@ -91,7 +91,7 @@ public class ProtobufSchemaRegistryRoundTripTests
     public async Task RoundTrip_WithNegativeNumbers()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(1));
         schemaRegistry.GetSchemaAsync(1, Arg.Any<CancellationToken>())
@@ -113,9 +113,9 @@ public class ProtobufSchemaRegistryRoundTripTests
 
         // Act
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         serializer.Serialize(originalMessage, ref buffer, context);
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        TestMessage result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(-42);
@@ -127,7 +127,7 @@ public class ProtobufSchemaRegistryRoundTripTests
     public async Task RoundTrip_WithSpecialCharacters()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(1));
         schemaRegistry.GetSchemaAsync(1, Arg.Any<CancellationToken>())
@@ -149,9 +149,9 @@ public class ProtobufSchemaRegistryRoundTripTests
 
         // Act
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         serializer.Serialize(originalMessage, ref buffer, context);
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        TestMessage result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         // Assert
         await Assert.That(result.Id).IsEqualTo(1);
@@ -163,7 +163,7 @@ public class ProtobufSchemaRegistryRoundTripTests
     public async Task RoundTrip_MultipleMessages()
     {
         // Arrange
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(Arg.Any<string>(), Arg.Any<Schema>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(1));
         schemaRegistry.GetSchemaAsync(1, Arg.Any<CancellationToken>())
@@ -180,14 +180,14 @@ public class ProtobufSchemaRegistryRoundTripTests
             .Select(i => new TestMessage { Id = i, Name = $"Message {i}", Value = i * 1.5 })
             .ToList();
 
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act & Assert
-        foreach (var original in messages)
+        foreach (TestMessage original in messages)
         {
             var buffer = new ArrayBufferWriter<byte>();
             serializer.Serialize(original, ref buffer, context);
-            var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+            TestMessage result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
             await Assert.That(result.Id).IsEqualTo(original.Id);
             await Assert.That(result.Name).IsEqualTo(original.Name);

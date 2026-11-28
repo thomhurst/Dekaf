@@ -39,7 +39,7 @@ public class ApiImprovementsTests
             new("key3", "value3")
         };
 
-        var headers = Headers.Create().AddRange(kvps);
+        Headers headers = Headers.Create().AddRange(kvps);
 
         await Assert.That(headers.Count).IsEqualTo(3);
         await Assert.That(headers.GetFirstAsString("key1")).IsEqualTo("value1");
@@ -50,7 +50,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task Headers_AddIf_AddsHeaderWhenConditionTrue()
     {
-        var headers = Headers.Create()
+        Headers headers = Headers.Create()
             .AddIf(true, "included", "yes")
             .AddIf(false, "excluded", "no");
 
@@ -65,7 +65,7 @@ public class ApiImprovementsTests
         string? nonNullValue = "value";
         string? nullValue = null;
 
-        var headers = Headers.Create()
+        Headers headers = Headers.Create()
             .AddIfNotNull("non-null", nonNullValue)
             .AddIfNotNull("null", nullValue);
 
@@ -77,7 +77,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task Headers_AddIfNotNullOrEmpty_SkipsEmptyStrings()
     {
-        var headers = Headers.Create()
+        Headers headers = Headers.Create()
             .AddIfNotNullOrEmpty("has-value", "value")
             .AddIfNotNullOrEmpty("empty", "")
             .AddIfNotNullOrEmpty("null", null);
@@ -89,11 +89,11 @@ public class ApiImprovementsTests
     [Test]
     public async Task Headers_FluentChaining_Works()
     {
-        var correlationId = "corr-123";
-        var userId = "user-456";
-        var isRetry = true;
+        string correlationId = "corr-123";
+        string userId = "user-456";
+        bool isRetry = true;
 
-        var headers = Headers.Create()
+        Headers headers = Headers.Create()
             .Add("correlation-id", correlationId)
             .AddIfNotNull("user-id", userId)
             .AddIf(isRetry, "is-retry", "true");
@@ -110,7 +110,7 @@ public class ApiImprovementsTests
     {
         // We can't easily test the builder output without mocking,
         // but we can verify the enum exists and the builder method compiles
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .WithOffsetCommitMode(OffsetCommitMode.Auto);
@@ -121,7 +121,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerBuilder_WithOffsetCommitMode_Manual_SetsCorrectOptions()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .WithOffsetCommitMode(OffsetCommitMode.Manual);
@@ -136,7 +136,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ProducerBuilder_ForHighThroughput_ReturnsBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput();
 
@@ -146,7 +146,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ProducerBuilder_ForLowLatency_ReturnsBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForLowLatency();
 
@@ -156,7 +156,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ProducerBuilder_ForReliability_ReturnsBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForReliability();
 
@@ -167,7 +167,7 @@ public class ApiImprovementsTests
     public async Task ProducerBuilder_PresetsAreChainable_OverridesWork()
     {
         // Verify we can call presets and then override values
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .WithAcks(Acks.All);  // Override the Leader acks from preset
@@ -178,7 +178,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerBuilder_ForHighThroughput_ReturnsBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .ForHighThroughput();
@@ -189,7 +189,7 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerBuilder_ForLowLatency_ReturnsBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("test-group")
             .ForLowLatency();
@@ -204,13 +204,13 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_Where_FiltersResults()
     {
-        var source = CreateTestAsyncEnumerable(10);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(10);
 
-        var filtered = source.Where(r => r.Offset % 2 == 0);
-        var results = await ConsumeAllAsync(filtered);
+        IAsyncEnumerable<ConsumeResult<string, string>> filtered = source.Where(r => r.Offset % 2 == 0);
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(filtered);
 
         await Assert.That(results.Count).IsEqualTo(5);
-        foreach (var result in results)
+        foreach (ConsumeResult<string, string> result in results)
         {
             await Assert.That(result.Offset % 2).IsEqualTo(0);
         }
@@ -219,10 +219,10 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_Select_ProjectsResults()
     {
-        var source = CreateTestAsyncEnumerable(5);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(5);
 
-        var projected = source.Select(r => r.Offset * 2);
-        var results = await ConsumeAllProjectedAsync(projected);
+        IAsyncEnumerable<long> projected = source.Select(r => r.Offset * 2);
+        List<long> results = await ConsumeAllProjectedAsync(projected);
 
         await Assert.That(results).IsEquivalentTo(new List<long> { 0, 2, 4, 6, 8 });
     }
@@ -230,10 +230,10 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_Take_LimitsResults()
     {
-        var source = CreateTestAsyncEnumerable(100);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(100);
 
-        var taken = source.Take(5);
-        var results = await ConsumeAllAsync(taken);
+        IAsyncEnumerable<ConsumeResult<string, string>> taken = source.Take(5);
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(taken);
 
         await Assert.That(results.Count).IsEqualTo(5);
     }
@@ -241,10 +241,10 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_Take_ZeroReturnsEmpty()
     {
-        var source = CreateTestAsyncEnumerable(10);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(10);
 
-        var taken = source.Take(0);
-        var results = await ConsumeAllAsync(taken);
+        IAsyncEnumerable<ConsumeResult<string, string>> taken = source.Take(0);
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(taken);
 
         await Assert.That(results.Count).IsEqualTo(0);
     }
@@ -252,12 +252,12 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_Batch_GroupsResults()
     {
-        var source = CreateTestAsyncEnumerable(10);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(10);
 
-        var batches = source.Batch(3);
+        IAsyncEnumerable<IReadOnlyList<ConsumeResult<string, string>>> batches = source.Batch(3);
         var batchList = new List<IReadOnlyList<ConsumeResult<string, string>>>();
 
-        await foreach (var batch in batches)
+        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in batches)
         {
             batchList.Add(batch);
         }
@@ -272,10 +272,10 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_TakeWhile_StopsWhenPredicateFalse()
     {
-        var source = CreateTestAsyncEnumerable(10);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(10);
 
-        var taken = source.TakeWhile(r => r.Offset < 5);
-        var results = await ConsumeAllAsync(taken);
+        IAsyncEnumerable<ConsumeResult<string, string>> taken = source.TakeWhile(r => r.Offset < 5);
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(taken);
 
         await Assert.That(results.Count).IsEqualTo(5);
     }
@@ -283,10 +283,10 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_SkipWhile_SkipsUntilPredicateFalse()
     {
-        var source = CreateTestAsyncEnumerable(10);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(10);
 
-        var skipped = source.SkipWhile(r => r.Offset < 5);
-        var results = await ConsumeAllAsync(skipped);
+        IAsyncEnumerable<ConsumeResult<string, string>> skipped = source.SkipWhile(r => r.Offset < 5);
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(skipped);
 
         await Assert.That(results.Count).IsEqualTo(5);
         await Assert.That(results[0].Offset).IsEqualTo(5);
@@ -295,16 +295,16 @@ public class ApiImprovementsTests
     [Test]
     public async Task ConsumerExtensions_ChainingWorks()
     {
-        var source = CreateTestAsyncEnumerable(100);
+        IAsyncEnumerable<ConsumeResult<string, string>> source = CreateTestAsyncEnumerable(100);
 
-        var results = await ConsumeAllAsync(
+        List<ConsumeResult<string, string>> results = await ConsumeAllAsync(
             source
                 .Where(r => r.Offset % 2 == 0)
                 .Take(10)
         );
 
         await Assert.That(results.Count).IsEqualTo(10);
-        foreach (var result in results)
+        foreach (ConsumeResult<string, string> result in results)
         {
             await Assert.That(result.Offset % 2).IsEqualTo(0);
         }
@@ -316,7 +316,7 @@ public class ApiImprovementsTests
 
     private static async IAsyncEnumerable<ConsumeResult<string, string>> CreateTestAsyncEnumerable(int count)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             yield return new ConsumeResult<string, string>(
                 topic: "test-topic",
@@ -342,7 +342,7 @@ public class ApiImprovementsTests
         IAsyncEnumerable<ConsumeResult<TKey, TValue>> source)
     {
         var results = new List<ConsumeResult<TKey, TValue>>();
-        await foreach (var item in source)
+        await foreach (ConsumeResult<TKey, TValue> item in source)
         {
             results.Add(item);
         }
@@ -353,7 +353,7 @@ public class ApiImprovementsTests
     private static async Task<List<T>> ConsumeAllProjectedAsync<T>(IAsyncEnumerable<T> source)
     {
         var results = new List<T>();
-        await foreach (var item in source)
+        await foreach (T item in source)
         {
             results.Add(item);
         }

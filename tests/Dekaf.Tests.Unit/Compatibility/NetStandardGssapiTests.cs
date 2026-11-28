@@ -11,14 +11,14 @@ public sealed class NetStandardGssapiTests
         var loadContext = new AssemblyLoadContext("netstandard-gssapi", isCollectible: true);
         try
         {
-            var assembly = loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
+            Assembly assembly = loadContext.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
                 "compatibility", "netstandard2.0", "Dekaf.dll"));
-            var configType = assembly.GetType("Dekaf.Security.Sasl.GssapiConfig", throwOnError: true)!;
-            var authenticatorType = assembly.GetType("Dekaf.Security.Sasl.GssapiAuthenticator", throwOnError: true)!;
+            Type configType = assembly.GetType("Dekaf.Security.Sasl.GssapiConfig", throwOnError: true)!;
+            Type authenticatorType = assembly.GetType("Dekaf.Security.Sasl.GssapiAuthenticator", throwOnError: true)!;
             using var authenticator = (IDisposable)Activator.CreateInstance(authenticatorType,
                 Activator.CreateInstance(configType), "broker.example.com")!;
-            var method = authenticatorType.GetMethod("GetInitialResponse")!;
-            var exception = await Assert.That(() => method.Invoke(authenticator, null))
+            MethodInfo method = authenticatorType.GetMethod("GetInitialResponse")!;
+            TargetInvocationException? exception = await Assert.That(() => method.Invoke(authenticator, null))
                 .Throws<TargetInvocationException>();
             await Assert.That(exception!.InnerException).IsTypeOf<PlatformNotSupportedException>();
         }

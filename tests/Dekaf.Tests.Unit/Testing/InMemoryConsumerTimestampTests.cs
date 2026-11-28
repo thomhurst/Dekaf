@@ -20,22 +20,22 @@ public sealed class InMemoryConsumerTimestampTests
     {
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             await producer.ProduceAsync(Message(1000 + i));
         }
 
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
-        for (var i = 0; i < 5; i++)
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
+        for (int i = 0; i < 5; i++)
         {
             await transaction.ProduceAsync(Message(2000 + i));
         }
         // Even non-transactional records after the first unstable offset remain hidden.
         await using var otherProducer = new InMemoryProducer<string, string>(cluster);
         await otherProducer.ProduceAsync(Message(3000));
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
-        var readCommitted = isolationLevel == IsolationLevel.ReadCommitted;
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
+        bool readCommitted = isolationLevel == IsolationLevel.ReadCommitted;
 
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Earliest)).IsEqualTo(0L);
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Latest)).IsEqualTo(readCommitted ? 10L : 16L);
@@ -68,12 +68,12 @@ public sealed class InMemoryConsumerTimestampTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Partition.Topic);
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
         var missing = new TopicPartition("missing", 0);
         var outOfRange = new TopicPartition(Partition.Topic, 1);
-        foreach (var timestamp in new[] { TopicPartitionTimestamp.Earliest, TopicPartitionTimestamp.Latest, 1000L })
+        foreach (long timestamp in new[] { TopicPartitionTimestamp.Earliest, TopicPartitionTimestamp.Latest, 1000L })
         {
-            var offsets = await consumer.GetOffsetsForTimesAsync([
+            IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([
                 new TopicPartitionTimestamp(Partition, timestamp),
                 new TopicPartitionTimestamp(missing, timestamp),
                 new TopicPartitionTimestamp(outOfRange, timestamp)
@@ -94,11 +94,11 @@ public sealed class InMemoryConsumerTimestampTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Message(1000));
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(Message(2000));
         await transaction.ProduceAsync(Message(3000));
         cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [Partition] = 2L });
-        await using var consumer = CreateConsumer(cluster, isolationLevel);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, isolationLevel);
 
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Earliest)).IsEqualTo(2L);
         await Assert.That(await QueryOffsetAsync(consumer, TopicPartitionTimestamp.Latest))
@@ -116,7 +116,7 @@ public sealed class InMemoryConsumerTimestampTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Message(1000));
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(Message(2000));
         await transaction.ProduceAsync(Message(DateTimeOffset.UtcNow.AddYears(10).ToUnixTimeMilliseconds()));
         await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions
@@ -139,13 +139,13 @@ public sealed class InMemoryConsumerTimestampTests
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Message(1000));
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync(Message(2000));
         await using var admin = new InMemoryAdminClient(cluster);
 
-        foreach (var spec in new[] { OffsetSpec.Latest, OffsetSpec.Timestamp })
+        foreach (OffsetSpec spec in new[] { OffsetSpec.Latest, OffsetSpec.Timestamp })
         {
-            var offsets = await admin.ListOffsetsAsync([
+            IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync([
                 new TopicPartitionOffsetSpec { TopicPartition = Partition, Spec = spec, Timestamp = 2000 }
             ]);
             await Assert.That(offsets[Partition].Offset).IsEqualTo(spec == OffsetSpec.Latest ? 2L : 1L);
@@ -161,7 +161,7 @@ public sealed class InMemoryConsumerTimestampTests
 
     private static async Task<long> QueryOffsetAsync(InMemoryConsumer<string, string> consumer, long timestamp)
     {
-        var offsets = await consumer.GetOffsetsForTimesAsync([new TopicPartitionTimestamp(Partition, timestamp)]);
+        IReadOnlyDictionary<TopicPartition, long> offsets = await consumer.GetOffsetsForTimesAsync([new TopicPartitionTimestamp(Partition, timestamp)]);
         return offsets[Partition];
     }
 

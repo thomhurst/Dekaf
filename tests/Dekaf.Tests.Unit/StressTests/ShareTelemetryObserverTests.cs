@@ -24,7 +24,7 @@ public sealed class ShareTelemetryObserverTests
             RetainedPayloads = 4,
             Workers = ShareTelemetryObserver.Inspect(Complete(), Clients, Identities, true)!.Workers
         };
-        var restored = JsonSerializer.Deserialize<ShareTelemetrySnapshot>(JsonSerializer.Serialize(snapshot))!;
+        ShareTelemetrySnapshot restored = JsonSerializer.Deserialize<ShareTelemetrySnapshot>(JsonSerializer.Serialize(snapshot))!;
         await Assert.That(restored.PushIntervalMilliseconds).IsEqualTo(2000);
         await Assert.That(restored.MaximumRetainedPayloads).IsEqualTo(32);
         await Assert.That(restored.MaximumPayloadBytes).IsEqualTo(8192);
@@ -35,10 +35,10 @@ public sealed class ShareTelemetryObserverTests
     [Test]
     public async Task CompleteExports_ConfirmBothWorkersAndRetainedCounts()
     {
-        var result = ShareTelemetryObserver.Inspect(Complete(), Clients, Identities, true)!;
+        ShareTelemetrySnapshot result = ShareTelemetryObserver.Inspect(Complete(), Clients, Identities, true)!;
         await Assert.That(result.RetainedPayloads).IsEqualTo(4);
         await Assert.That(result.Workers.Length).IsEqualTo(2);
-        foreach (var worker in result.Workers)
+        foreach (ShareTelemetryWorkerSnapshot worker in result.Workers)
         {
             await Assert.That(worker.PeriodicPayloads).IsEqualTo(1);
             await Assert.That(worker.TerminatingPayloads).IsEqualTo(1);
@@ -50,7 +50,7 @@ public sealed class ShareTelemetryObserverTests
     [Test]
     public async Task PeriodicExports_CannotProveTermination()
     {
-        var periodic = Row(0, false) + Row(1, false);
+        string periodic = Row(0, false) + Row(1, false);
         await Assert.That(ShareTelemetryObserver.Inspect(periodic, Clients, Identities, false)).IsNotNull();
         await Assert.That(ShareTelemetryObserver.Inspect(periodic, Clients, Identities, true)).IsNull();
     }
@@ -69,7 +69,7 @@ public sealed class ShareTelemetryObserverTests
     [Arguments(ShareTelemetryObserver.AcknowledgementsMetric)]
     public async Task NoPeriodicProgress_CannotPass(string metric)
     {
-        var raw = Row(0, false, metrics => metrics.Single(item => item.Name == metric).Sum.DataPoints[0].AsInt = 0)
+        string raw = Row(0, false, metrics => metrics.Single(item => item.Name == metric).Sum.DataPoints[0].AsInt = 0)
             + Row(1, false) + Row(0, true) + Row(1, true);
         await Assert.That(ShareTelemetryObserver.Inspect(raw, Clients, Identities, true)).IsNull();
     }
@@ -88,7 +88,7 @@ public sealed class ShareTelemetryObserverTests
     [Arguments("malformed-row")]
     public async Task CorruptEvidence_IsRejected(string mutation)
     {
-        var raw = mutation switch
+        string raw = mutation switch
         {
             "identity" => Complete().Replace(Identities[0].ToString(), Guid.Empty.ToString()),
             "client" => Complete().Replace(Encode(Clients[0]), Encode("unexpected")),

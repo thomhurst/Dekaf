@@ -15,7 +15,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
 
-        var result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
+        GenericRecord result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
 
         await Assert.That(result).IsNull();
         await AssertNoRegistryAccess(registry);
@@ -27,7 +27,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry);
 
-        var result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
+        TestMessage result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
 
         await Assert.That(result).IsNull();
         await AssertNoRegistryAccess(registry);
@@ -39,7 +39,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(registry);
 
-        var result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
+        string result = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isNull: true));
 
         await Assert.That(result).IsNull();
         await AssertNoRegistryAccess(registry);
@@ -56,7 +56,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(new byte[payloadLength], CreateContext())));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -73,7 +73,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(new byte[payloadLength], CreateContext())));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -90,7 +90,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(new byte[payloadLength], CreateContext())));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -102,7 +102,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isKey: true, isNull: true))));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -114,7 +114,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isKey: true, isNull: true))));
 
         await Assert.That(exception!.Message).Contains("too short");
@@ -126,7 +126,7 @@ public sealed class SchemaRegistryTombstoneDeserializerTests
         using var registry = new MockSchemaRegistryClient();
         await using var deserializer = new JsonSchemaRegistryDeserializer<string>(registry);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.FromResult(deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, CreateContext(isKey: true, isNull: true))));
 
         await Assert.That(exception!.Message).Contains("too short");

@@ -37,8 +37,8 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
     public async Task ArrayReturnGuard_ConcurrentClaims_ExactlyOneWins()
     {
         var guard = new BrokerSender.ArrayReturnGuard();
-        var winners = 0;
-        var tasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+        int winners = 0;
+        IEnumerable<Task> tasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
         {
             if (guard.TryClaim())
             {
@@ -68,10 +68,10 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
             dataBytes: 0,
             requestStartTime: 0,
             default);
-        var copy = pending;
+        BrokerSender.PendingResponse copy = pending;
 
-        var first = pending.TryReturnArrays();
-        var second = copy.TryReturnArrays();
+        bool first = pending.TryReturnArrays();
+        bool second = copy.TryReturnArrays();
 
         await Assert.That(first).IsTrue();
         await Assert.That(second).IsFalse();
@@ -128,9 +128,9 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
         // released, so all subsequent appends starved for the full max.block.ms.
         const int waves = 20;
         const int dataSize = 100;
-        var topic = "test-topic";
+        string topic = "test-topic";
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        for (var i = 0; i < waves; i++)
+        for (int i = 0; i < waves; i++)
         {
             var response = new TaskCompletionSource<ProduceResponse>();
             response.SetResult(CreateSuccessResponse(topic, partition: 0, baseOffset: i));
@@ -138,9 +138,9 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
         }
 
         var connection = new TestKafkaConnection();
-        var scripted = RegisterScript(responseQueue);
+        ScriptedProduceResponses scripted = RegisterScript(responseQueue);
         connection.SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(scripted.Dequeue());
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
 
@@ -155,21 +155,21 @@ public sealed class PendingResponseArrayOwnershipTests : ScriptedProduceResponse
         };
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var acked = 0;
-        var sender = CreateSender(pool, options, accumulator,
+        int acked = 0;
+        BrokerSender sender = CreateSender(pool, options, accumulator,
             (_, _, _, _, _) => Interlocked.Increment(ref acked));
-        var guarded = GuardUnscriptedSends(cancellationToken);
+        CancellationToken guarded = GuardUnscriptedSends(cancellationToken);
 
         try
         {
-            for (var wave = 0; wave < waves; wave++)
+            for (int wave = 0; wave < waves; wave++)
             {
                 await Assert.That(accumulator.TryReserveMemory(dataSize)).IsTrue();
                 sender.Enqueue(CreateTestBatch(
                     valueTaskSourcePool, topic, partition: 0,
                     markMemoryReleased: false, dataSize: dataSize));
 
-                var expectedAcks = wave + 1;
+                int expectedAcks = wave + 1;
                 await TestWait.UntilAsync(
                     () => Volatile.Read(ref acked) == expectedAcks
                         && accumulator.BufferedBytes == 0,

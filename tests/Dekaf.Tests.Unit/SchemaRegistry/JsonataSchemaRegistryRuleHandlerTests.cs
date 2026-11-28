@@ -26,7 +26,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
         string property,
         string expectedJson)
     {
-        var payload = Apply(
+        ReadOnlyMemory<byte> payload = Apply(
             expression,
             """
             {
@@ -42,7 +42,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
 
         using var actual = JsonDocument.Parse(payload);
         using var expected = JsonDocument.Parse(expectedJson);
-        var actualValue = string.IsNullOrEmpty(property)
+        JsonElement actualValue = string.IsNullOrEmpty(property)
             ? actual.RootElement
             : actual.RootElement.GetProperty(property);
 
@@ -52,7 +52,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     [Test]
     public async Task TransformDeserializedPayload_ReadRule_TransformsJson()
     {
-        var payload = Apply(
+        ReadOnlyMemory<byte> payload = Apply(
             "$merge([$, {'read': true}])",
             """{"id":7}"""u8.ToArray(),
             SchemaRegistryRuleDirection.Read);
@@ -66,15 +66,15 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task TransformDeserializedPayload_ChainedEqualLengthOutputs_ReportChanged()
     {
         var handler = new JsonataSchemaRegistryRuleHandler();
-        var firstContext = CreateHandlerContext("{'old': 1}");
-        var secondContext = CreateHandlerContext("{'new': old}");
+        SchemaRegistryRuleHandlerContext firstContext = CreateHandlerContext("{'old': 1}");
+        SchemaRegistryRuleHandlerContext secondContext = CreateHandlerContext("{'new': old}");
 
         // Consume both outputs synchronously: JSONata reuses thread-static storage.
-        var input = handler.TransformDeserializedPayload("{}"u8.ToArray(), firstContext);
-        var before = Encoding.UTF8.GetString(input.Span);
-        var output = handler.TransformDeserializedPayload(input, secondContext, out var payloadChanged);
-        var after = Encoding.UTF8.GetString(output.Span);
-        var aliasesInput = input.Equals(output);
+        ReadOnlyMemory<byte> input = handler.TransformDeserializedPayload("{}"u8.ToArray(), firstContext);
+        string before = Encoding.UTF8.GetString(input.Span);
+        ReadOnlyMemory<byte> output = handler.TransformDeserializedPayload(input, secondContext, out bool payloadChanged);
+        string after = Encoding.UTF8.GetString(output.Span);
+        bool aliasesInput = input.Equals(output);
 
         await Assert.That(before).IsEqualTo("{\"old\":1}");
         await Assert.That(after).IsEqualTo("{\"new\":1}");
@@ -89,9 +89,9 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
         string expression, SchemaRuleKind kind)
     {
         var handler = new JsonataSchemaRegistryRuleHandler();
-        var input = "{ \"id\": 7 }"u8.ToArray();
-        var output = handler.TransformDeserializedPayload(
-            input, CreateHandlerContext(expression, kind), out var payloadChanged);
+        byte[] input = "{ \"id\": 7 }"u8.ToArray();
+        ReadOnlyMemory<byte> output = handler.TransformDeserializedPayload(
+            input, CreateHandlerContext(expression, kind), out bool payloadChanged);
 
         await Assert.That(payloadChanged).IsFalse();
         await Assert.That(output.Equals(input.AsMemory())).IsTrue();
@@ -100,8 +100,8 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     [Test]
     public async Task ConditionRule_RequiresTrueBoolean()
     {
-        var payload = """{"total":12}"""u8.ToArray();
-        var passing = Apply(
+        byte[] payload = """{"total":12}"""u8.ToArray();
+        ReadOnlyMemory<byte> passing = Apply(
             "total >= 10",
             payload,
             SchemaRegistryRuleDirection.Write,
@@ -139,16 +139,16 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task InvalidExpression_MalformedPayload_AndBinaryFormat_FailWithoutPayloadLeak()
     {
         const string secret = "do-not-leak-this-payload";
-        var malformed = Encoding.UTF8.GetBytes("{\"secret\":\"" + secret + "\"");
+        byte[] malformed = Encoding.UTF8.GetBytes("{\"secret\":\"" + secret + "\"");
 
-        var invalidExpression = await Assert.That(() => Apply(
+        SchemaRegistryRuleException? invalidExpression = await Assert.That(() => Apply(
                 "foo[",
                 "{}"u8.ToArray(),
                 SchemaRegistryRuleDirection.Write))
             .Throws<SchemaRegistryRuleException>();
         await Assert.That(invalidExpression!.Message).Contains("expression is invalid");
 
-        var invalidPayload = await Assert.That(() => Apply(
+        SchemaRegistryRuleException? invalidPayload = await Assert.That(() => Apply(
                 "$",
                 malformed,
                 SchemaRegistryRuleDirection.Write))
@@ -156,7 +156,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
         await Assert.That(invalidPayload!.Message).Contains("payload is not valid JSON");
         await Assert.That(invalidPayload.Message).DoesNotContain(secret);
 
-        var unsupported = await Assert.That(() => Apply(
+        SchemaRegistryRuleException? unsupported = await Assert.That(() => Apply(
                 "$",
                 "{}"u8.ToArray(),
                 SchemaRegistryRuleDirection.Write,
@@ -169,11 +169,11 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task TransformRule_OversizedOutputBuffer_IsNotRetained()
     {
         const int maxRetainedOutputBufferSize = 1024 * 1024;
-        var value = new string('x', maxRetainedOutputBufferSize + 1);
-        var payload = Encoding.UTF8.GetBytes($$"""{"value":"{{value}}"}""");
+        string value = new string('x', maxRetainedOutputBufferSize + 1);
+        byte[] payload = Encoding.UTF8.GetBytes($$"""{"value":"{{value}}"}""");
 
-        var output = Apply("$", payload, SchemaRegistryRuleDirection.Write);
-        var retained = (byte[]?)typeof(JsonataSchemaRegistryRuleHandler)
+        ReadOnlyMemory<byte> output = Apply("$", payload, SchemaRegistryRuleDirection.Write);
+        byte[]? retained = (byte[]?)typeof(JsonataSchemaRegistryRuleHandler)
             .GetField("t_outputBuffer", BindingFlags.Static | BindingFlags.NonPublic)!
             .GetValue(null);
 
@@ -185,15 +185,15 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task Handler_ConcurrentEvaluation_ReusesCompiledQuerySafely()
     {
         var handler = new JsonataSchemaRegistryRuleHandler();
-        var schema = CreateSchema("$merge([$, {'double': value * 2}])");
+        Schema schema = CreateSchema("$merge([$, {'double': value * 2}])");
         var executor = new SchemaRegistryRuleExecutor([handler]);
         var failures = new System.Collections.Concurrent.ConcurrentQueue<int>();
 
         Parallel.For(0, 128, value =>
         {
-            var context = CreateContext(schema);
-            var input = Encoding.UTF8.GetBytes($"{{\"value\":{value.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
-            var output = executor.TransformSerializedPayload(input, context);
+            SchemaRegistryRuleContext context = CreateContext(schema);
+            byte[] input = Encoding.UTF8.GetBytes($"{{\"value\":{value.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
+            ReadOnlyMemory<byte> output = executor.TransformSerializedPayload(input, context);
             using var document = JsonDocument.Parse(output);
             if (document.RootElement.GetProperty("double").GetInt32() != value * 2)
             {
@@ -208,7 +208,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task MigrationRunner_JsonataUpgrade_TransformsBeforeReaderDeserialization()
     {
         var v1 = new Schema { SchemaType = SchemaType.Json, SchemaString = "v1" };
-        var v2 = CreateSchema(
+        Schema v2 = CreateSchema(
             "$merge([$, {'fullName': first & ' ' & last}])",
             SchemaRuleMode.Upgrade,
             migration: true);
@@ -216,7 +216,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
         var executor = new SchemaRegistryRuleExecutor([new JsonataSchemaRegistryRuleHandler()]);
         var runner = new SchemaRegistryMigrationRunner(registry, executor, TimeSpan.FromSeconds(1));
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             """{"first":"Ada","last":"Lovelace"}"""u8.ToArray(),
             schemaId: 1,
             "orders-value",
@@ -233,13 +233,13 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     public async Task MigrationRunner_LatestReaderJsonataIdentity_KeepsWriterPayloadSchemaAndMemory()
     {
         var v1 = new Schema { SchemaType = SchemaType.Json, SchemaString = "v1" };
-        var v2 = CreateSchema("$", SchemaRuleMode.Read);
+        Schema v2 = CreateSchema("$", SchemaRuleMode.Read);
         var registry = new MigrationRegistryClient(v1, v2);
         var executor = new SchemaRegistryRuleExecutor([new JsonataSchemaRegistryRuleHandler()]);
         var runner = new SchemaRegistryMigrationRunner(registry, executor, TimeSpan.FromSeconds(1));
-        var payload = """{"id":7}"""u8.ToArray();
+        byte[] payload = """{"id":7}"""u8.ToArray();
 
-        var result = runner.Transform(
+        SchemaRegistryMigrationRunner.MigrationResult result = runner.Transform(
             payload,
             schemaId: 1,
             "orders-value",
@@ -255,7 +255,7 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
     private static SchemaRegistryRuleHandlerContext CreateHandlerContext(
         string expression, SchemaRuleKind kind = SchemaRuleKind.Transform)
     {
-        var schema = CreateSchema(expression, kind: kind);
+        Schema schema = CreateSchema(expression, kind: kind);
         return new SchemaRegistryRuleHandlerContext
         {
             PayloadContext = CreateContext(schema),
@@ -271,9 +271,9 @@ public sealed class JsonataSchemaRegistryRuleHandlerTests
         SchemaRuleKind kind = SchemaRuleKind.Transform,
         SchemaRegistryPayloadFormat payloadFormat = SchemaRegistryPayloadFormat.Json)
     {
-        var schema = CreateSchema(expression, kind: kind);
+        Schema schema = CreateSchema(expression, kind: kind);
         var executor = new SchemaRegistryRuleExecutor([new JsonataSchemaRegistryRuleHandler()]);
-        var context = CreateContext(schema, payloadFormat);
+        SchemaRegistryRuleContext context = CreateContext(schema, payloadFormat);
         return direction == SchemaRegistryRuleDirection.Write
             ? executor.TransformSerializedPayload(payload, context)
             : executor.TransformDeserializedPayload(payload, context);

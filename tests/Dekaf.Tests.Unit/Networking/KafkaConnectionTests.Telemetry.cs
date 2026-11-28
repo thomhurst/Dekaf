@@ -19,20 +19,20 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
         var firstCollector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
         var secondCollector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
-        var writes = 0;
+        int writes = 0;
         Action writeStarted = () => Interlocked.Increment(ref writes);
         Task<ApiVersionsResponse> first;
         Task<ApiVersionsResponse> second;
         if (pipelined)
         {
-            var pending = await connection.SendPipelinedWithTelemetryAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+            PipelinedResponse<ApiVersionsResponse> pending = await connection.SendPipelinedWithTelemetryAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 TelemetryControlRequest(), 3, firstCollector, writeStarted, cancellationToken);
             first = pending.AsValueTask().AsTask();
             // The first observation's pooled state is now reusable, while its response is pending.
@@ -48,10 +48,10 @@ public sealed partial class KafkaConnectionTests
                 TelemetryControlRequest(), 3, secondCollector, writeStarted, cancellationToken).AsTask();
         }
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
-            var frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
-            var correlationId = BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4, 4));
+            byte[] frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+            int correlationId = BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4, 4));
             await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(correlationId), cancellationToken);
         }
 
@@ -61,9 +61,9 @@ public sealed partial class KafkaConnectionTests
 
         var subscription = new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 1024,
             true, [ClientTelemetryMetricNames.ProducerNodeRequestLatencyAvg]);
-        foreach (var collector in new[] { firstCollector, secondCollector })
+        foreach (ClientTelemetryMetricCollector collector in new[] { firstCollector, secondCollector })
         {
-            var metrics = collector.Collect(subscription).Metrics;
+            IReadOnlyList<ClientTelemetryMetric> metrics = collector.Collect(subscription).Metrics;
             await Assert.That(metrics.Count).IsEqualTo(1);
             await Assert.That(metrics[0].Attributes.Single(attribute => attribute.Name == "node_id").Value).IsEqualTo("1");
             await Assert.That(collector.Collect(subscription).Metrics.Count).IsEqualTo(0);
@@ -83,17 +83,17 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
         using var caller = new CancellationTokenSource();
         var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
-        var writes = 0;
+        int writes = 0;
         Action writeStarted = () => Interlocked.Increment(ref writes);
         SemaphoreSlim? held = null;
-        var heldCount = 0;
+        int heldCount = 0;
         try
         {
             if (wait == "broker throttle")
@@ -117,7 +117,7 @@ public sealed partial class KafkaConnectionTests
                     TelemetryControlRequest(), 3, collector, writeStarted, caller.Token).AsTask();
             await Assert.That(send.IsCompleted).IsFalse();
             await caller.CancelAsync();
-            var exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await send);
+            OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(async () => await send);
             await Assert.That(exception!.CancellationToken.IsCancellationRequested).IsTrue();
             await Assert.That(writes).IsEqualTo(0);
             await Assert.That(client.GetStream().DataAvailable).IsFalse();
@@ -139,19 +139,19 @@ public sealed partial class KafkaConnectionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
         await using var connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port);
         await connection.ConnectAsync(cancellationToken);
-        using var client = await accept;
+        using TcpClient client = await accept;
         var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
         using var responseCancellation = new CancellationTokenSource();
 
         // Answered: the shared collector records the request's latency.
         var answeredContext = new KafkaRequestWriteContext(responseCancellation.Token);
-        var answered = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        Task<ApiVersionsResponse> answered = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
             TelemetryControlRequest(), 3, collector, answeredContext, cancellationToken).AsTask();
-        var frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        byte[] frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
         await client.GetStream().WriteAsync(
             BuildApiVersionsV3ResponseFrame(BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4, 4))),
             cancellationToken);
@@ -163,7 +163,7 @@ public sealed partial class KafkaConnectionTests
 
         // Unanswered: once written, the response token (not the send token) ends the wait.
         var unansweredContext = new KafkaRequestWriteContext(responseCancellation.Token);
-        var unanswered = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        Task<ApiVersionsResponse> unanswered = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
             TelemetryControlRequest(), 3, collector, unansweredContext, cancellationToken).AsTask();
         await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
         await Assert.That(unansweredContext.WriteStarted).IsTrue();
@@ -173,7 +173,7 @@ public sealed partial class KafkaConnectionTests
 
         // Already cancelled response token: the frame is still written in full, then the wait ends.
         var cancelledContext = new KafkaRequestWriteContext(responseCancellation.Token);
-        var cancelled = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        Task<ApiVersionsResponse> cancelled = connection.SendWithResponseCancellationAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
             TelemetryControlRequest(), 3, collector, cancelledContext, cancellationToken).AsTask();
         await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await cancelled);

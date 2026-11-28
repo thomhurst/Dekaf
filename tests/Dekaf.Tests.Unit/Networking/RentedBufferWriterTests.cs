@@ -11,13 +11,13 @@ public class RentedBufferWriterTests
         using var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: offset);
 
         // Write some data after the reserved prefix
-        var span = writer.GetSpan(3);
+        Span<byte> span = writer.GetSpan(3);
         span[0] = 0xAA;
         span[1] = 0xBB;
         span[2] = 0xCC;
         writer.Advance(3);
 
-        var (array, length) = writer.DetachBuffer();
+        (byte[] array, int length) = writer.DetachBuffer();
 
         try
         {
@@ -45,7 +45,7 @@ public class RentedBufferWriterTests
 
         // Write the prefix area manually via GetSpan at construction time isn't possible,
         // so write a known pattern into the data area, force a grow, then verify.
-        var span1 = writer.GetSpan(4);
+        Span<byte> span1 = writer.GetSpan(4);
         span1[0] = 0x01;
         span1[1] = 0x02;
         span1[2] = 0x03;
@@ -54,11 +54,11 @@ public class RentedBufferWriterTests
 
         // This should trigger Grow because initial capacity (8) + offset (4) = 12 byte rental;
         // we've written 4 bytes at offset 4 so _written = 8. Requesting 16 more bytes exceeds capacity.
-        var span2 = writer.GetSpan(16);
+        Span<byte> span2 = writer.GetSpan(16);
         span2[0] = 0x05;
         writer.Advance(1);
 
-        var (array, length) = writer.DetachBuffer();
+        (byte[] array, int length) = writer.DetachBuffer();
 
         try
         {
@@ -82,12 +82,12 @@ public class RentedBufferWriterTests
     {
         // Verifying pool return isn't directly observable, but we verify no exception is thrown.
         var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: 0);
-        var span = writer.GetSpan(4);
+        Span<byte> span = writer.GetSpan(4);
         span[0] = 0xFF;
         writer.Advance(4);
 
         // Should not throw - buffer returned to pool
-        var action = () => writer.Dispose();
+        Action action = () => writer.Dispose();
         await Assert.That(action).ThrowsNothing();
     }
 
@@ -99,7 +99,7 @@ public class RentedBufferWriterTests
         writer.Dispose();
 
         using var reused = RentedBufferWriter.Rent(initialCapacity: 64, offset: 4);
-        var (array, length) = reused.DetachBuffer();
+        (byte[] array, int length) = reused.DetachBuffer();
         try
         {
             await Assert.That(length).IsEqualTo(4);
@@ -114,11 +114,11 @@ public class RentedBufferWriterTests
     public async Task Dispose_AfterDetach_DoesNotReturnDetachedBuffer()
     {
         var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: 0);
-        var span = writer.GetSpan(1);
+        Span<byte> span = writer.GetSpan(1);
         span[0] = 0x42;
         writer.Advance(1);
 
-        var (array, _) = writer.DetachBuffer();
+        (byte[] array, int _) = writer.DetachBuffer();
 
         // Dispose after DetachBuffer should be a no-op (no double-return)
         writer.Dispose();
@@ -139,7 +139,7 @@ public class RentedBufferWriterTests
     {
         using var writer = RentedBufferWriter.Rent(initialCapacity: 64, offset: 0);
 
-        var action = () => writer.Advance(-1);
+        Action action = () => writer.Advance(-1);
 
         await Assert.That(action).ThrowsException()
             .WithMessageMatching("*count*");
@@ -153,7 +153,7 @@ public class RentedBufferWriterTests
         // ArrayPool may return a larger buffer than requested, so get actual capacity
         // by requesting 0 span and checking how much we can advance.
         // We'll just try to advance far beyond any reasonable rental.
-        var action = () => writer.Advance(int.MaxValue);
+        Action action = () => writer.Advance(int.MaxValue);
 
         await Assert.That(action).ThrowsException()
             .WithMessageMatching("*count*");

@@ -13,12 +13,12 @@ public sealed class AdminClientConsumerGroupDescribeTests
     [Test]
     public async Task DescribeConsumerGroupsAsync_FindCoordinatorTransportFailureTriesNextBroker()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(2);
         connection.Host.Returns("broker-2");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Is(1), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<IKafkaConnection>(
                 new SocketException((int)SocketError.ConnectionRefused)));
@@ -81,7 +81,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
             pool,
             metadataManager);
 
-        var descriptions = await admin.DescribeConsumerGroupsAsync(["consumer-group"]);
+        IReadOnlyDictionary<string, GroupDescription> descriptions = await admin.DescribeConsumerGroupsAsync(["consumer-group"]);
 
         await Assert.That(descriptions["consumer-group"].CoordinatorId).IsEqualTo(2);
         await pool.Received().GetConnectionAsync(Arg.Is(2), Arg.Any<CancellationToken>());
@@ -90,7 +90,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
     [Test]
     public async Task DescribeConsumerGroupsAsync_FallsBackPerGroupWhenApi69ReportsClassicGroup()
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
 
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -98,7 +98,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -121,7 +121,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<ConsumerGroupDescribeRequest>()!;
+                ConsumerGroupDescribeRequest request = callInfo.Arg<ConsumerGroupDescribeRequest>()!;
                 return ValueTask.FromResult(new ConsumerGroupDescribeResponse
                 {
                     Groups = request.GroupIds.Select(groupId => groupId == "classic-group"
@@ -156,7 +156,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<DescribeGroupsRequest>()!;
+                DescribeGroupsRequest request = callInfo.Arg<DescribeGroupsRequest>()!;
                 return ValueTask.FromResult(new DescribeGroupsResponse
                 {
                     Groups = request.Groups.Select(groupId => new DescribeGroupsResponseGroup
@@ -172,7 +172,7 @@ public sealed class AdminClientConsumerGroupDescribeTests
                 });
             });
 
-        var descriptions = await admin.DescribeConsumerGroupsAsync(["consumer-group", "classic-group"]);
+        IReadOnlyDictionary<string, GroupDescription> descriptions = await admin.DescribeConsumerGroupsAsync(["consumer-group", "classic-group"]);
 
         await Assert.That(descriptions).ContainsKey("consumer-group");
         await Assert.That(descriptions).ContainsKey("classic-group");
@@ -200,9 +200,9 @@ public sealed class AdminClientConsumerGroupDescribeTests
     [Arguments(true, (short)0, short.MaxValue)]
     public async Task ClassicFallback_RequiresCompleteAssignmentFields(bool complete, short topicLength, short version)
     {
-        var (admin, connection) = CreateAdminWithMockConnection();
-        await using var disposal = admin;
-        var assignment = AdminClientClassicGroupDescriptionTests.AssignmentBytes(version);
+        (AdminClient admin, IKafkaConnection connection) = CreateAdminWithMockConnection();
+        await using AdminClient disposal = admin;
+        byte[] assignment = AdminClientClassicGroupDescriptionTests.AssignmentBytes(version);
         if (topicLength < 0)
         {
             assignment = AdminClientClassicGroupDescriptionTests.NegativeTopicNameAssignmentBytes(topicLength);
@@ -247,8 +247,8 @@ public sealed class AdminClientConsumerGroupDescribeTests
                 }]
             }));
 
-        var description = (await admin.DescribeConsumerGroupsAsync(["classic-group"]))["classic-group"];
-        var member = description.Members.Single();
+        GroupDescription description = (await admin.DescribeConsumerGroupsAsync(["classic-group"]))["classic-group"];
+        MemberDescription member = description.Members.Single();
         if (complete && topicLength >= 0 && version >= 0)
         {
             await Assert.That(member.Assignment!).IsEquivalentTo([new TopicPartition("topic", 2)]);
@@ -266,13 +266,13 @@ public sealed class AdminClientConsumerGroupDescribeTests
 
     private static (AdminClient Admin, IKafkaConnection Connection) CreateAdminWithMockConnection()
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 

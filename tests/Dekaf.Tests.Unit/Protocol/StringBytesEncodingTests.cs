@@ -58,7 +58,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task String_SpanOverload_Utf8_EncodedCorrectly()
     {
-        var bytes = WriteStringSpan("日本語");
+        byte[] bytes = WriteStringSpan("日本語");
 
         var reader = new KafkaProtocolReader(bytes);
         await Assert.That(reader.ReadString()).IsEqualTo("日本語");
@@ -67,8 +67,8 @@ public class StringBytesEncodingTests
     [Test]
     public async Task String_SpanOverload_LongUtf8_RoundTrips()
     {
-        var value = string.Concat(Enumerable.Repeat("日本語", 50));
-        var bytes = WriteStringSpan(value);
+        string value = string.Concat(Enumerable.Repeat("日本語", 50));
+        byte[] bytes = WriteStringSpan(value);
 
         var reader = new KafkaProtocolReader(bytes);
         await Assert.That(reader.ReadString()).IsEqualTo(value);
@@ -126,7 +126,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task CompactString_SpanOverload_Utf8_EncodedCorrectly()
     {
-        var bytes = WriteCompactStringSpan("日本語");
+        byte[] bytes = WriteCompactStringSpan("日本語");
 
         var reader = new KafkaProtocolReader(bytes);
         await Assert.That(reader.ReadCompactString()).IsEqualTo("日本語");
@@ -135,8 +135,8 @@ public class StringBytesEncodingTests
     [Test]
     public async Task CompactString_SpanOverload_LongUtf8_RoundTrips()
     {
-        var value = string.Concat(Enumerable.Repeat("日本語", 50));
-        var bytes = WriteCompactStringSpan(value);
+        string value = string.Concat(Enumerable.Repeat("日本語", 50));
+        byte[] bytes = WriteCompactStringSpan(value);
 
         var reader = new KafkaProtocolReader(bytes);
         await Assert.That(reader.ReadCompactString()).IsEqualTo(value);
@@ -168,7 +168,7 @@ public class StringBytesEncodingTests
     public async Task CompactString_LongString_MultiByteLength()
     {
         // String longer than 126 chars requires multi-byte length encoding
-        var longString = new string('a', 200);
+        string longString = new string('a', 200);
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteCompactString(longString);
@@ -218,7 +218,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task NullableBytes_Null_RoundTrip()
     {
-        var data = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF };
+        byte[] data = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF };
         var reader = new KafkaProtocolReader(data);
         await Assert.That(reader.ReadBytes()).IsNull();
     }
@@ -226,7 +226,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task Bytes_RoundTrip()
     {
-        var originalData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
+        byte[] originalData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteBytes(originalData);
@@ -276,7 +276,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task CompactBytes_Null_RoundTrip()
     {
-        var data = new byte[] { 0x00 };
+        byte[] data = new byte[] { 0x00 };
         var reader = new KafkaProtocolReader(data);
         await Assert.That(reader.ReadCompactBytes()).IsNull();
     }
@@ -284,7 +284,7 @@ public class StringBytesEncodingTests
     [Test]
     public async Task CompactBytes_RoundTrip()
     {
-        var originalData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
+        byte[] originalData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteCompactBytes(originalData);

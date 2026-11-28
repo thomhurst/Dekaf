@@ -15,12 +15,12 @@ public class SerializerTests
     [Test]
     public async Task StringSerializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.String;
+        ISerde<string> serializer = Serializers.String;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize("hello world", ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        string result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo("hello world");
     }
@@ -31,10 +31,10 @@ public class SerializerTests
     [Arguments("caf\u00e9 \u2603 \ud83d\ude80")]
     public async Task StringSerializer_Serialize_PreservesUtf8Bytes(string value)
     {
-        var serializer = Serializers.String;
+        ISerde<string> serializer = Serializers.String;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var expected = Encoding.UTF8.GetBytes(value);
+        SerializationContext context = CreateContext();
+        byte[] expected = Encoding.UTF8.GetBytes(value);
 
         serializer.Serialize(value, ref buffer, context);
 
@@ -44,10 +44,10 @@ public class SerializerTests
     [Test]
     public async Task StringSerializer_Serialize_ReservesWorstCaseAndAdvancesActualBytes()
     {
-        var serializer = Serializers.String;
-        var context = CreateContext();
-        var value = "A\u0800\ud83d\ude80";
-        var expected = Encoding.UTF8.GetBytes(value);
+        ISerde<string> serializer = Serializers.String;
+        SerializationContext context = CreateContext();
+        string value = "A\u0800\ud83d\ude80";
+        byte[] expected = Encoding.UTF8.GetBytes(value);
         var buffer = new TrackingBufferWriter(value.Length * 3);
 
         serializer.Serialize(value, ref buffer, context);
@@ -61,12 +61,12 @@ public class SerializerTests
     [Test]
     public async Task Int32Serializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.Int32;
+        ISerde<int> serializer = Serializers.Int32;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(42, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        int result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(42);
     }
@@ -74,12 +74,12 @@ public class SerializerTests
     [Test]
     public async Task Int64Serializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.Int64;
+        ISerde<long> serializer = Serializers.Int64;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(9876543210L, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        long result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(9876543210L);
     }
@@ -87,13 +87,13 @@ public class SerializerTests
     [Test]
     public async Task GuidSerializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.Guid;
+        ISerde<Guid> serializer = Serializers.Guid;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var guid = Guid.NewGuid();
 
         serializer.Serialize(guid, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        Guid result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(guid);
     }
@@ -101,13 +101,13 @@ public class SerializerTests
     [Test]
     public async Task ByteArraySerializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.ByteArray;
+        ISerde<byte[]> serializer = Serializers.ByteArray;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var data = new byte[] { 1, 2, 3, 4, 5 };
+        SerializationContext context = CreateContext();
+        byte[] data = new byte[] { 1, 2, 3, 4, 5 };
 
         serializer.Serialize(data, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        byte[] result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEquivalentTo(data);
     }
@@ -115,7 +115,7 @@ public class SerializerTests
     [Test]
     public async Task ByteArraySerializer_NullRecord_ReturnsNull()
     {
-        var serializer = Serializers.ByteArray;
+        ISerde<byte[]> serializer = Serializers.ByteArray;
         var context = new SerializationContext
         {
             Topic = "test",
@@ -123,7 +123,7 @@ public class SerializerTests
             IsNull = true
         };
 
-        var result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        byte[] result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsNull();
     }
@@ -131,12 +131,12 @@ public class SerializerTests
     [Test]
     public async Task DoubleSerializer_SerializesAndDeserializes()
     {
-        var serializer = Serializers.Double;
+        ISerde<double> serializer = Serializers.Double;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(3.14159, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        double result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(3.14159);
     }
@@ -146,12 +146,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_Zero()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(0f, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(0f);
     }
@@ -159,12 +159,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_PositiveValue()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(1.5f, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(1.5f);
     }
@@ -172,12 +172,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_NegativeValue()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(-1.5f, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(-1.5f);
     }
@@ -185,12 +185,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_MinValue()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(float.MinValue, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(float.MinValue);
     }
@@ -198,12 +198,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_MaxValue()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(float.MaxValue, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(float.MaxValue);
     }
@@ -211,12 +211,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_NaN()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(float.NaN, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(float.IsNaN(result)).IsTrue();
     }
@@ -224,12 +224,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_PositiveInfinity()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(float.PositiveInfinity, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(float.PositiveInfinity);
     }
@@ -237,12 +237,12 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_NegativeInfinity()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(float.NegativeInfinity, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(float.NegativeInfinity);
     }
@@ -250,13 +250,13 @@ public class SerializerTests
     [Test]
     public async Task FloatSerializer_RoundTrip_NegativeZero()
     {
-        var serializer = Serializers.Float;
+        ISerde<float> serializer = Serializers.Float;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = -0f;
+        SerializationContext context = CreateContext();
+        float value = -0f;
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        float result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         // -0f == 0f per IEEE 754 equality, but the sign bit must be preserved
         await Assert.That(float.IsNegative(result)).IsTrue();
@@ -270,13 +270,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_MinValue()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = DateTime.MinValue.ToUniversalTime();
+        SerializationContext context = CreateContext();
+        DateTime value = DateTime.MinValue.ToUniversalTime();
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -285,13 +285,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_MaxValue()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = DateTime.MaxValue.ToUniversalTime();
+        SerializationContext context = CreateContext();
+        DateTime value = DateTime.MaxValue.ToUniversalTime();
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -300,13 +300,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_UtcNow()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = DateTime.UtcNow;
+        SerializationContext context = CreateContext();
+        DateTime value = DateTime.UtcNow;
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -315,13 +315,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_SpecificDate()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var value = new DateTime(2024, 6, 15, 14, 30, 45, DateTimeKind.Utc);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -330,13 +330,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_LocalKind_NormalizesToUtc()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var localDateTime = new DateTime(2024, 6, 15, 14, 30, 45, DateTimeKind.Local);
 
         serializer.Serialize(localDateTime, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         // Result must always be UTC regardless of input kind
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -347,13 +347,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeSerializer_RoundTrip_UnspecifiedKind_NormalizesToUtc()
     {
-        var serializer = Serializers.DateTime;
+        ISerde<DateTime> serializer = Serializers.DateTime;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var unspecifiedDateTime = new DateTime(2024, 6, 15, 14, 30, 45, DateTimeKind.Unspecified);
 
         serializer.Serialize(unspecifiedDateTime, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTime result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         // Result must always be UTC regardless of input kind
         await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -368,13 +368,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_UtcOffset()
     {
-        var serializer = Serializers.DateTimeOffset;
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var value = new DateTimeOffset(2024, 6, 15, 14, 30, 45, TimeSpan.Zero);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTimeOffset result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Offset).IsEqualTo(TimeSpan.Zero);
@@ -383,14 +383,14 @@ public class SerializerTests
     [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_PositiveOffset()
     {
-        var serializer = Serializers.DateTimeOffset;
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var offset = new TimeSpan(5, 30, 0);
         var value = new DateTimeOffset(2024, 6, 15, 14, 30, 45, offset);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTimeOffset result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Offset).IsEqualTo(offset);
@@ -399,14 +399,14 @@ public class SerializerTests
     [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_NegativeOffset()
     {
-        var serializer = Serializers.DateTimeOffset;
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var offset = new TimeSpan(-8, 0, 0);
         var value = new DateTimeOffset(2024, 6, 15, 14, 30, 45, offset);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTimeOffset result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Offset).IsEqualTo(offset);
@@ -415,13 +415,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_MinValue()
     {
-        var serializer = Serializers.DateTimeOffset;
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = DateTimeOffset.MinValue;
+        SerializationContext context = CreateContext();
+        DateTimeOffset value = DateTimeOffset.MinValue;
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTimeOffset result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Offset).IsEqualTo(value.Offset);
@@ -430,13 +430,13 @@ public class SerializerTests
     [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_MaxValue()
     {
-        var serializer = Serializers.DateTimeOffset;
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var value = DateTimeOffset.MaxValue;
+        SerializationContext context = CreateContext();
+        DateTimeOffset value = DateTimeOffset.MaxValue;
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        DateTimeOffset result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
         await Assert.That(result.Offset).IsEqualTo(value.Offset);
@@ -449,12 +449,12 @@ public class SerializerTests
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_Zero()
     {
-        var serializer = Serializers.TimeSpan;
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(TimeSpan.Zero, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TimeSpan result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(TimeSpan.Zero);
     }
@@ -462,13 +462,13 @@ public class SerializerTests
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_OneHour()
     {
-        var serializer = Serializers.TimeSpan;
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var value = TimeSpan.FromHours(1);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TimeSpan result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
     }
@@ -476,12 +476,12 @@ public class SerializerTests
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_MinValue()
     {
-        var serializer = Serializers.TimeSpan;
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(TimeSpan.MinValue, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TimeSpan result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(TimeSpan.MinValue);
     }
@@ -489,12 +489,12 @@ public class SerializerTests
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_MaxValue()
     {
-        var serializer = Serializers.TimeSpan;
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(TimeSpan.MaxValue, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TimeSpan result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(TimeSpan.MaxValue);
     }
@@ -502,13 +502,13 @@ public class SerializerTests
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_NegativeValue()
     {
-        var serializer = Serializers.TimeSpan;
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
         var value = TimeSpan.FromMinutes(-90);
 
         serializer.Serialize(value, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        TimeSpan result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo(value);
     }
@@ -520,13 +520,13 @@ public class SerializerTests
     [Test]
     public async Task NullableStringSerializer_NonNull_SerializesAndDeserializes()
     {
-        var serializer = Serializers.NullableString;
+        ISerde<string?> serializer = Serializers.NullableString;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize("test value", ref buffer, context);
 
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        string? result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result).IsEqualTo("test value");
     }
@@ -534,7 +534,7 @@ public class SerializerTests
     [Test]
     public async Task NullableStringSerializer_Null_ReturnsNull()
     {
-        var serializer = Serializers.NullableString;
+        ISerde<string?> serializer = Serializers.NullableString;
         var context = new SerializationContext
         {
             Topic = "test",
@@ -542,7 +542,7 @@ public class SerializerTests
             IsNull = true
         };
 
-        var result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        string? result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(result).IsNull();
     }
@@ -550,9 +550,9 @@ public class SerializerTests
     [Test]
     public async Task NullableStringSerializer_Null_WritesNoBytes()
     {
-        var serializer = Serializers.NullableString;
+        ISerde<string?> serializer = Serializers.NullableString;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(null, ref buffer, context);
 
@@ -566,13 +566,13 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_SingleSegment_SerializesAndDeserializes()
     {
-        var serializer = Serializers.RawBytes;
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var data = new byte[] { 1, 2, 3, 4, 5 };
+        SerializationContext context = CreateContext();
+        byte[] data = new byte[] { 1, 2, 3, 4, 5 };
 
         serializer.Serialize(data, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.ToArray()).IsEquivalentTo(data);
     }
@@ -580,17 +580,17 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_Deserialize_IsZeroCopy_SameUnderlyingArray()
     {
-        var serializer = Serializers.RawBytes;
-        var context = CreateContext();
-        var originalData = new byte[] { 10, 20, 30, 40, 50 };
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
+        SerializationContext context = CreateContext();
+        byte[] originalData = new byte[] { 10, 20, 30, 40, 50 };
 
-        var result = serializer.Deserialize((ReadOnlyMemory<byte>)originalData, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize((ReadOnlyMemory<byte>)originalData, context);
 
         // Verify value equality
         await Assert.That(result.ToArray()).IsEquivalentTo(originalData);
 
         // Verify zero-copy: the returned memory must share the same underlying array
-        var gotSegment = MemoryMarshal.TryGetArray(result, out var segment);
+        bool gotSegment = MemoryMarshal.TryGetArray(result, out ArraySegment<byte> segment);
         await Assert.That(gotSegment).IsTrue();
         await Assert.That(ReferenceEquals(segment.Array, originalData)).IsTrue();
     }
@@ -598,12 +598,12 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_EmptyData_ReturnsEmptyMemory()
     {
-        var serializer = Serializers.RawBytes;
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(ReadOnlyMemory<byte>.Empty, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Length).IsEqualTo(0);
         await Assert.That(result.IsEmpty).IsTrue();
@@ -612,14 +612,14 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_LargePayload_1KB_SerializesAndDeserializes()
     {
-        var serializer = Serializers.RawBytes;
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var data = new byte[1024];
+        SerializationContext context = CreateContext();
+        byte[] data = new byte[1024];
         Random.Shared.NextBytes(data);
 
         serializer.Serialize(data, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Length).IsEqualTo(1024);
         await Assert.That(result.ToArray().SequenceEqual(data)).IsTrue();
@@ -628,14 +628,14 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_LargePayload_1MB_SerializesAndDeserializes()
     {
-        var serializer = Serializers.RawBytes;
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var data = new byte[1024 * 1024]; // 1MB
+        SerializationContext context = CreateContext();
+        byte[] data = new byte[1024 * 1024]; // 1MB
         Random.Shared.NextBytes(data);
 
         serializer.Serialize(data, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.Length).IsEqualTo(1024 * 1024);
         await Assert.That(result.ToArray().SequenceEqual(data)).IsTrue();
@@ -644,16 +644,16 @@ public class SerializerTests
     [Test]
     public async Task RawBytesSerializer_SerializeFromMemory_PreservesData()
     {
-        var serializer = Serializers.RawBytes;
+        ISerde<ReadOnlyMemory<byte>> serializer = Serializers.RawBytes;
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Serialize from a ReadOnlyMemory slice (not starting at 0)
-        var fullArray = new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        byte[] fullArray = new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
         var slice = new ReadOnlyMemory<byte>(fullArray, 3, 4); // [3, 4, 5, 6]
 
         serializer.Serialize(slice, ref buffer, context);
-        var result = serializer.Deserialize(buffer.WrittenMemory, context);
+        ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(result.ToArray()).IsEquivalentTo(new byte[] { 3, 4, 5, 6 });
     }

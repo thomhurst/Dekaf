@@ -8,9 +8,9 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task SteadyState_KeepsEveryOwnedLease_AndWritesNothingElse()
     {
-        var leases = Leases(8, ("a", 0, 3), ("b", 4, 7));
+        DynamoDbLeaseState[] leases = Leases(8, ("a", 0, 3), ("b", 4, 7));
 
-        var plan = Plan(8, ["a", "b"], "a", leases);
+        DynamoDbLeasePlan plan = Plan(8, ["a", "b"], "a", leases);
 
         await Assert.That(Join(plan.Keep)).IsEqualTo("0,1,2,3");
         await Assert.That(plan.Release).IsEmpty();
@@ -20,10 +20,10 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task OverShare_HandsBackWhatLiesOutsideTheAssignedRange()
     {
-        var leases = Leases(8, ("m", 0, 7));
+        DynamoDbLeaseState[] leases = Leases(8, ("m", 0, 7));
 
         // "b" ranks before "m", so "m" is now assigned the upper half.
-        var plan = Plan(8, ["m", "b"], "m", leases);
+        DynamoDbLeasePlan plan = Plan(8, ["m", "b"], "m", leases);
 
         await Assert.That(Join(plan.Keep)).IsEqualTo("4,5,6,7");
         await Assert.That(Join(plan.Release)).IsEqualTo("0,1,2,3");
@@ -34,10 +34,10 @@ public sealed class DynamoDbLeasePlannerTests
     public async Task HeldBucketOutsideTheRange_IsKept_RatherThanSwappedForAFreeOneInside()
     {
         // "a" is assigned 0-3 but still publishes bucket 7 from an earlier membership.
-        var leases = Leases(8, ("a", 0, 2), ("b", 4, 6));
+        DynamoDbLeaseState[] leases = Leases(8, ("a", 0, 2), ("b", 4, 6));
         leases[7] = new DynamoDbLeaseState("a", Expired: false);
 
-        var plan = Plan(8, ["a", "b"], "a", leases);
+        DynamoDbLeasePlan plan = Plan(8, ["a", "b"], "a", leases);
 
         await Assert.That(Join(plan.Keep)).IsEqualTo("0,1,2,7");
         await Assert.That(plan.Release).IsEmpty();
@@ -47,9 +47,9 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task UnderShare_ClaimsItsOwnRangeFirst()
     {
-        var leases = Leases(8, ("a", 0, 3));
+        DynamoDbLeaseState[] leases = Leases(8, ("a", 0, 3));
 
-        var plan = Plan(8, ["a", "b"], "b", leases);
+        DynamoDbLeasePlan plan = Plan(8, ["a", "b"], "b", leases);
 
         await Assert.That(plan.Keep).IsEmpty();
         await Assert.That(Join(plan.Claim)).IsEqualTo("4,5,6,7");
@@ -60,12 +60,12 @@ public sealed class DynamoDbLeasePlannerTests
     {
         // "b" left buckets 4-7 of 16 behind and all three survivors are short. Probing the
         // lowest free bucket first would send every one of them to bucket 4.
-        var leases = Leases(16, ("a", 0, 3), ("c", 8, 11), ("d", 12, 15));
+        DynamoDbLeaseState[] leases = Leases(16, ("a", 0, 3), ("c", 8, 11), ("d", 12, 15));
         List<string> relays = ["a", "c", "d"];
 
-        var a = Plan(16, relays, "a", leases);
-        var c = Plan(16, relays, "c", leases);
-        var d = Plan(16, relays, "d", leases);
+        DynamoDbLeasePlan a = Plan(16, relays, "a", leases);
+        DynamoDbLeasePlan c = Plan(16, relays, "c", leases);
+        DynamoDbLeasePlan d = Plan(16, relays, "d", leases);
 
         await Assert.That(Join(a.Claim)).IsEqualTo("4,5");
         await Assert.That(Join(c.Claim)).IsEqualTo("6");
@@ -75,11 +75,11 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task OwnExpiredLease_IsKept_AndAPeersExpiredLeaseIsFree()
     {
-        var leases = Leases(4, ("a", 0, 1), ("b", 2, 3));
+        DynamoDbLeaseState[] leases = Leases(4, ("a", 0, 1), ("b", 2, 3));
         leases[1] = new DynamoDbLeaseState("a", Expired: true);
         leases[3] = new DynamoDbLeaseState("dead", Expired: true);
 
-        var plan = Plan(4, ["a", "b"], "a", leases);
+        DynamoDbLeasePlan plan = Plan(4, ["a", "b"], "a", leases);
 
         // Bucket 3 belongs to the range of "b": "a" is at its share and takes nothing.
         await Assert.That(Join(plan.Keep)).IsEqualTo("0,1");
@@ -90,9 +90,9 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task LiveLeaseOfARelayWithoutAHeartbeat_IsNotFree()
     {
-        var leases = Leases(4, ("gone", 0, 3));
+        DynamoDbLeaseState[] leases = Leases(4, ("gone", 0, 3));
 
-        var plan = Plan(4, ["a"], "a", leases);
+        DynamoDbLeasePlan plan = Plan(4, ["a"], "a", leases);
 
         await Assert.That(plan.Claim).IsEmpty();
     }
@@ -100,10 +100,10 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task MoreRelaysThanBuckets_TheIncumbentKeepsOneBucket_AndHandsBackTheRest()
     {
-        var leases = Leases(2, ("c", 0, 1));
+        DynamoDbLeaseState[] leases = Leases(2, ("c", 0, 1));
         List<string> relays = ["a", "b", "c"];
 
-        var plan = Plan(2, relays, "c", leases);
+        DynamoDbLeasePlan plan = Plan(2, relays, "c", leases);
 
         // "c" ranks last, but it is the one publishing: it keeps a bucket, and the other goes
         // to the first relay that holds nothing.
@@ -121,18 +121,18 @@ public sealed class DynamoDbLeasePlannerTests
     {
         // Pod names decide the rank, and a new ReplicaSet can sort before the old one. The
         // joiner must not push an incumbent out of a split that was already fair.
-        var leases = Leases(4, ("pod-m", 0, 0), ("pod-n", 1, 1), ("pod-o", 2, 2), ("pod-p", 3, 3));
+        DynamoDbLeaseState[] leases = Leases(4, ("pod-m", 0, 0), ("pod-n", 1, 1), ("pod-o", 2, 2), ("pod-p", 3, 3));
         List<string> relays = ["pod-m", "pod-n", "pod-o", "pod-p", "pod-q", "pod-a"];
 
-        foreach (var incumbent in new[] { "pod-m", "pod-n", "pod-o", "pod-p" })
+        foreach (string incumbent in new[] { "pod-m", "pod-n", "pod-o", "pod-p" })
         {
-            var plan = Plan(4, relays, incumbent, leases);
+            DynamoDbLeasePlan plan = Plan(4, relays, incumbent, leases);
             await Assert.That(plan.Keep.Count).IsEqualTo(1);
             await Assert.That(plan.Release.Count + plan.Claim.Count).IsEqualTo(0);
             await Assert.That(plan.StandbyRank).IsEqualTo(-1);
         }
 
-        var joiner = Plan(4, relays, "pod-a", leases);
+        DynamoDbLeasePlan joiner = Plan(4, relays, "pod-a", leases);
         await Assert.That(joiner.Keep.Count + joiner.Release.Count + joiner.Claim.Count).IsEqualTo(0);
         await Assert.That(joiner.StandbyRank).IsEqualTo(0);
         await Assert.That(Plan(4, relays, "pod-q", leases).StandbyRank).IsEqualTo(1);
@@ -141,11 +141,11 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task FreedBucket_GoesToTheFirstStandby_AndToNobodyElse()
     {
-        var leases = Leases(4, ("pod-m", 0, 0), ("pod-n", 1, 1), ("pod-p", 3, 3));
+        DynamoDbLeaseState[] leases = Leases(4, ("pod-m", 0, 0), ("pod-n", 1, 1), ("pod-p", 3, 3));
         List<string> relays = ["pod-m", "pod-n", "pod-p", "pod-q", "pod-a"];
 
         await Assert.That(Join(Plan(4, relays, "pod-a", leases).Claim)).IsEqualTo("2");
-        foreach (var relay in new[] { "pod-m", "pod-n", "pod-p", "pod-q" })
+        foreach (string relay in new[] { "pod-m", "pod-n", "pod-p", "pod-q" })
         {
             await Assert.That(Plan(4, relays, relay, leases).Claim).IsEmpty();
         }
@@ -157,11 +157,11 @@ public sealed class DynamoDbLeasePlannerTests
         // Eight buckets over five relays are 2,2,2,1,1. With a sixth they are 2,2,1,1,1,1:
         // one bucket has to move. Ranking by id alone would move two, because the joiner
         // sorts first and would be given one of the remaining pairs.
-        var leases = Leases(8, ("b", 0, 1), ("c", 2, 3), ("d", 4, 5), ("e", 6, 6), ("f", 7, 7));
+        DynamoDbLeaseState[] leases = Leases(8, ("b", 0, 1), ("c", 2, 3), ("d", 4, 5), ("e", 6, 6), ("f", 7, 7));
         List<string> relays = ["a", "b", "c", "d", "e", "f"];
 
-        var released = 0;
-        foreach (var relay in relays)
+        int released = 0;
+        foreach (string relay in relays)
         {
             released += Plan(8, relays, relay, leases).Release.Count;
         }
@@ -173,7 +173,7 @@ public sealed class DynamoDbLeasePlannerTests
     [Test]
     public async Task RequestingRelay_IsCountedEvenBeforeItsHeartbeatIsVisible()
     {
-        var plan = Plan(8, ["a"], "b", Leases(8, ("a", 0, 3)));
+        DynamoDbLeasePlan plan = Plan(8, ["a"], "b", Leases(8, ("a", 0, 3)));
 
         await Assert.That(Join(plan.Claim)).IsEqualTo("4,5,6,7");
     }
@@ -189,37 +189,37 @@ public sealed class DynamoDbLeasePlannerTests
     public async Task RelaysThatReadTheSameState_NeverPlanTheSameWrite()
     {
         var random = new Random(20260918);
-        for (var iteration = 0; iteration < 2_000; iteration++)
+        for (int iteration = 0; iteration < 2_000; iteration++)
         {
-            var bucketCount = random.Next(1, 40);
+            int bucketCount = random.Next(1, 40);
             var relays = Enumerable.Range(0, random.Next(1, 9)).Select(index => $"relay-{index}").ToList();
             var leases = new DynamoDbLeaseState[bucketCount];
-            for (var bucket = 0; bucket < bucketCount; bucket++)
+            for (int bucket = 0; bucket < bucketCount; bucket++)
             {
                 // Owners include relays without a heartbeat, and any lease may have lapsed.
-                var owner = random.Next(0, relays.Count + 3);
+                int owner = random.Next(0, relays.Count + 3);
                 leases[bucket] = owner >= relays.Count + 1
                     ? default
                     : new DynamoDbLeaseState(owner == relays.Count ? "relay-gone" : relays[owner], random.Next(4) == 0);
             }
 
             var claimed = new Dictionary<int, string>();
-            foreach (var relay in relays)
+            foreach (string relay in relays)
             {
-                var plan = Plan(bucketCount, relays, relay, leases);
+                DynamoDbLeasePlan plan = Plan(bucketCount, relays, relay, leases);
                 // What the relay sees held: a lapsed lease is free unless it is its own.
                 var held = leases
                     .Where(lease => lease.Owner is not null && (!lease.Expired || lease.Owner == relay))
                     .GroupBy(lease => lease.Owner!)
                     .ToDictionary(group => group.Key, group => group.Count());
-                var share = OutboxFairShare.Compute(bucketCount, [.. relays], relay, held);
+                int share = OutboxFairShare.Compute(bucketCount, [.. relays], relay, held);
 
                 await Assert.That(plan.Keep.Count + plan.Claim.Count).IsLessThanOrEqualTo(share);
                 await Assert.That(plan.Keep.Concat(plan.Release).Order()
                     .SequenceEqual(Enumerable.Range(0, bucketCount).Where(bucket => leases[bucket].Owner == relay))).IsTrue();
-                foreach (var bucket in plan.Claim)
+                foreach (int bucket in plan.Claim)
                 {
-                    var lease = leases[bucket];
+                    DynamoDbLeaseState lease = leases[bucket];
                     await Assert.That(lease.Owner is null || (lease.Expired && lease.Owner != relay)).IsTrue();
                     await Assert.That(claimed.TryAdd(bucket, relay)).IsTrue();
                 }
@@ -231,21 +231,21 @@ public sealed class DynamoDbLeasePlannerTests
     public async Task ChurningFleet_AlwaysSettlesOnAFairSplit_WithoutMovingAKeptBucket()
     {
         var random = new Random(3356);
-        for (var iteration = 0; iteration < 200; iteration++)
+        for (int iteration = 0; iteration < 200; iteration++)
         {
-            var bucketCount = random.Next(1, 33);
+            int bucketCount = random.Next(1, 33);
             var leases = new DynamoDbLeaseState[bucketCount];
             var relays = new List<string>();
-            var nextRelay = 0;
+            int nextRelay = 0;
 
-            for (var change = 0; change < 6; change++)
+            for (int change = 0; change < 6; change++)
             {
                 // Relays join, or leave gracefully, a few at a time.
                 if (relays.Count > 1 && random.Next(3) == 0)
                 {
-                    var leaving = relays[random.Next(relays.Count)];
+                    string leaving = relays[random.Next(relays.Count)];
                     relays.Remove(leaving);
-                    for (var bucket = 0; bucket < bucketCount; bucket++)
+                    for (int bucket = 0; bucket < bucketCount; bucket++)
                     {
                         if (leases[bucket].Owner == leaving)
                         {
@@ -258,19 +258,19 @@ public sealed class DynamoDbLeasePlannerTests
                     relays.Add($"relay-{random.Next(100):D2}-{nextRelay++}");
                 }
 
-                for (var round = 0; round < 3; round++)
+                for (int round = 0; round < 3; round++)
                 {
                     // Each relay acquires in turn, in a different order every round.
-                    foreach (var relay in relays.OrderBy(_ => random.Next()).ToArray())
+                    foreach (string relay in relays.OrderBy(_ => random.Next()).ToArray())
                     {
-                        var before = Owned(leases, relay);
-                        var plan = Plan(bucketCount, relays, relay, leases);
-                        foreach (var bucket in plan.Release)
+                        List<int> before = Owned(leases, relay);
+                        DynamoDbLeasePlan plan = Plan(bucketCount, relays, relay, leases);
+                        foreach (int bucket in plan.Release)
                         {
                             leases[bucket] = default;
                         }
 
-                        foreach (var bucket in plan.Claim)
+                        foreach (int bucket in plan.Claim)
                         {
                             leases[bucket] = new DynamoDbLeaseState(relay, Expired: false);
                         }
@@ -280,14 +280,14 @@ public sealed class DynamoDbLeasePlannerTests
                     }
                 }
 
-                var counts = relays.Select(relay => Owned(leases, relay).Count).ToArray();
+                int[] counts = relays.Select(relay => Owned(leases, relay).Count).ToArray();
                 await Assert.That(counts.Sum()).IsEqualTo(bucketCount);
                 await Assert.That(counts.Max() - counts.Min()).IsLessThanOrEqualTo(1);
 
                 // Settled means settled: another round writes no release and no claim.
-                foreach (var relay in relays)
+                foreach (string relay in relays)
                 {
-                    var plan = Plan(bucketCount, relays, relay, leases);
+                    DynamoDbLeasePlan plan = Plan(bucketCount, relays, relay, leases);
                     await Assert.That(plan.Release.Count + plan.Claim.Count).IsEqualTo(0);
                 }
             }
@@ -311,11 +311,11 @@ public sealed class DynamoDbLeasePlannerTests
 
         // While a membership change is becoming visible, every relay plans from the
         // heartbeats it happens to see, and from a read that peers' writes may have overtaken.
-        for (var step = 0; step < 80; step++)
+        for (int step = 0; step < 80; step++)
         {
-            var relay = relays[random.Next(relays.Count)];
+            string relay = relays[random.Next(relays.Count)];
             var seen = relays.Where(peer => peer == relay || random.Next(2) == 0).ToList();
-            var read = earlierReads.Remove(relay, out var earlier) && random.Next(2) == 0 ? earlier : table.Read();
+            ConditionalLeaseTable.Snapshot read = earlierReads.Remove(relay, out ConditionalLeaseTable.Snapshot? earlier) && random.Next(2) == 0 ? earlier : table.Read();
             believed[relay] = table.Apply(relay, Plan(bucketCount, seen, relay, read.Leases), read);
 
             // A peer reads now and writes some steps later.
@@ -330,14 +330,14 @@ public sealed class DynamoDbLeasePlannerTests
 
         // The membership has settled: everybody sees everybody and reads before writing.
         table.Refused = 0;
-        var settledAfter = -1;
-        for (var round = 1; round <= 4 && settledAfter < 0; round++)
+        int settledAfter = -1;
+        for (int round = 1; round <= 4 && settledAfter < 0; round++)
         {
-            var writes = 0;
-            foreach (var relay in relays.OrderBy(_ => random.Next()).ToArray())
+            int writes = 0;
+            foreach (string relay in relays.OrderBy(_ => random.Next()).ToArray())
             {
-                var read = table.Read();
-                var plan = Plan(bucketCount, relays, relay, read.Leases);
+                ConditionalLeaseTable.Snapshot read = table.Read();
+                DynamoDbLeasePlan plan = Plan(bucketCount, relays, relay, read.Leases);
                 writes += plan.Release.Count + plan.Claim.Count;
                 believed[relay] = table.Apply(relay, plan, read);
             }
@@ -350,7 +350,7 @@ public sealed class DynamoDbLeasePlannerTests
 
         await Assert.That(settledAfter).IsGreaterThan(0);
         await Assert.That(table.Refused).IsEqualTo(0);
-        var counts = relays.Select(relay => believed[relay].Count).ToArray();
+        int[] counts = relays.Select(relay => believed[relay].Count).ToArray();
         await Assert.That(counts.Sum()).IsEqualTo(bucketCount);
         await Assert.That(counts.Max() - counts.Min()).IsLessThanOrEqualTo(1);
     }
@@ -384,7 +384,7 @@ public sealed class DynamoDbLeasePlannerTests
         public HashSet<int> Apply(string relay, DynamoDbLeasePlan plan, Snapshot read)
         {
             var owned = new HashSet<int>();
-            foreach (var bucket in plan.Keep)
+            foreach (int bucket in plan.Keep)
             {
                 if (Write(bucket, _owners[bucket] == relay && _versions[bucket] == read.Versions[bucket], relay))
                 {
@@ -392,12 +392,12 @@ public sealed class DynamoDbLeasePlannerTests
                 }
             }
 
-            foreach (var bucket in plan.Release)
+            foreach (int bucket in plan.Release)
             {
                 Write(bucket, _owners[bucket] == relay && _versions[bucket] == read.Versions[bucket], owner: null);
             }
 
-            foreach (var bucket in plan.Claim)
+            foreach (int bucket in plan.Claim)
             {
                 if (Write(bucket, _owners[bucket] is null, relay))
                 {
@@ -434,9 +434,9 @@ public sealed class DynamoDbLeasePlannerTests
     private static DynamoDbLeaseState[] Leases(int bucketCount, params (string Owner, int First, int Last)[] ranges)
     {
         var leases = new DynamoDbLeaseState[bucketCount];
-        foreach (var (owner, first, last) in ranges)
+        foreach ((string owner, int first, int last) in ranges)
         {
-            for (var bucket = first; bucket <= last; bucket++)
+            for (int bucket = first; bucket <= last; bucket++)
             {
                 leases[bucket] = new DynamoDbLeaseState(owner, Expired: false);
             }

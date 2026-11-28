@@ -16,7 +16,7 @@ public sealed class ProtobufSchemaReferenceTests
     public async Task Serialize_RegistersDescriptorGraphWithExactVersionsAndFidelity()
     {
         var registrations = new List<Registration>();
-        var schemaRegistry = CreateRegistry(registrations);
+        ISchemaRegistryClient schemaRegistry = CreateRegistry(registrations);
         await using var serializer = new ProtobufSchemaRegistrySerializer<ReferenceGraphMessage>(schemaRegistry);
         var destination = new ArrayBufferWriter<byte>();
 
@@ -54,7 +54,7 @@ public sealed class ProtobufSchemaReferenceTests
         await Assert.That(registrations.Any(static registration =>
             registration.Subject == TimestampReflection.Descriptor.Name)).IsFalse();
 
-        var rootRegistration = registrations[^1];
+        Registration rootRegistration = registrations[^1];
         await Assert.That(rootRegistration.Schema.SchemaString)
             .IsEqualTo(ReferenceGraphMessage.Descriptor.File.SerializedData.ToBase64());
         await Assert.That(rootRegistration.Schema.References!.Select(static reference => reference.Name).SequenceEqual([
@@ -65,14 +65,14 @@ public sealed class ProtobufSchemaReferenceTests
                 "google/type/company_event.proto"
             ])).IsTrue();
 
-        var left = registrations.Single(static registration => registration.Subject == "deps/left.proto");
+        Registration left = registrations.Single(static registration => registration.Subject == "deps/left.proto");
         await Assert.That(left.Schema.References!.Single().Version).IsEqualTo(3);
-        var right = registrations.Single(static registration => registration.Subject == "deps/right.proto");
+        Registration right = registrations.Single(static registration => registration.Subject == "deps/right.proto");
         await Assert.That(right.Schema.References!.Single().Version).IsEqualTo(3);
 
-        var root = FileDescriptorProto.Parser.ParseFrom(
+        FileDescriptorProto root = FileDescriptorProto.Parser.ParseFrom(
             Convert.FromBase64String(rootRegistration.Schema.SchemaString));
-        var message = root.MessageType.Single(static descriptor => descriptor.Name == "ReferenceGraphMessage");
+        DescriptorProto message = root.MessageType.Single(static descriptor => descriptor.Name == "ReferenceGraphMessage");
         await Assert.That(root.Syntax).IsEqualTo("proto3");
         await Assert.That(root.Options.JavaPackage).IsEqualTo("com.dekaf.graph");
         await Assert.That(root.Service.Single().Name).IsEqualTo("GraphService");
@@ -86,8 +86,8 @@ public sealed class ProtobufSchemaReferenceTests
         await Assert.That(message.ReservedRange.Single().Start).IsEqualTo(10);
         await Assert.That(message.ReservedName).Contains("retired_field");
 
-        var sharedRegistration = registrations.Single(static registration => registration.Subject == "shared/base.proto");
-        var shared = FileDescriptorProto.Parser.ParseFrom(
+        Registration sharedRegistration = registrations.Single(static registration => registration.Subject == "shared/base.proto");
+        FileDescriptorProto shared = FileDescriptorProto.Parser.ParseFrom(
             Convert.FromBase64String(sharedRegistration.Schema.SchemaString));
         await Assert.That(shared.Syntax).IsEqualTo("proto2");
         await Assert.That(shared.MessageType[0].Field[0].DefaultValue).IsEqualTo("legacy");
@@ -97,7 +97,7 @@ public sealed class ProtobufSchemaReferenceTests
     public async Task Serialize_QualifiedReferenceStrategy_TransformsImportPaths()
     {
         var registrations = new List<Registration>();
-        var schemaRegistry = CreateRegistry(registrations);
+        ISchemaRegistryClient schemaRegistry = CreateRegistry(registrations);
         var config = new ProtobufSerializerConfig
         {
             ReferenceSubjectNameStrategy = ReferenceSubjectNameStrategy.Qualified
@@ -124,7 +124,7 @@ public sealed class ProtobufSchemaReferenceTests
     public async Task Serialize_CustomReferenceStrategy_ReceivesTopicReferenceAndComponent()
     {
         var registrations = new List<Registration>();
-        var schemaRegistry = CreateRegistry(registrations);
+        ISchemaRegistryClient schemaRegistry = CreateRegistry(registrations);
         var strategy = new RecordingReferenceStrategy();
         var config = new ProtobufSerializerConfig
         {
@@ -149,7 +149,7 @@ public sealed class ProtobufSchemaReferenceTests
     public async Task Serialize_RecordNameStrategy_ReusesResolvedReferenceGraphAcrossTopics()
     {
         var registrations = new List<Registration>();
-        var schemaRegistry = CreateRegistry(registrations);
+        ISchemaRegistryClient schemaRegistry = CreateRegistry(registrations);
         var config = new ProtobufSerializerConfig { SubjectNameStrategy = SubjectNameStrategy.RecordName };
         await using var serializer = new ProtobufSchemaRegistrySerializer<ReferenceGraphMessage>(
             schemaRegistry,
@@ -175,7 +175,7 @@ public sealed class ProtobufSchemaReferenceTests
     public async Task Serialize_CustomReferenceStrategy_DoesNotReuseGraphAcrossTopics()
     {
         var registrations = new List<Registration>();
-        var schemaRegistry = CreateRegistry(registrations);
+        ISchemaRegistryClient schemaRegistry = CreateRegistry(registrations);
         var strategy = new RecordingReferenceStrategy();
         var config = new ProtobufSerializerConfig
         {
@@ -216,18 +216,18 @@ public sealed class ProtobufSchemaReferenceTests
     [Test]
     public async Task PrepareAsync_ConcurrentTopics_CoalescesSharedReferenceResolution()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         var sharedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sharedRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var registrationCounts = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
-        var nextId = 10;
+        int nextId = 10;
         schemaRegistry.RegisterSchemaAsync(
                 Arg.Any<string>(),
                 Arg.Any<Schema>(),
                 Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
-                var subject = call.ArgAt<string>(0);
+                string subject = call.ArgAt<string>(0);
                 registrationCounts.AddOrUpdate(subject, 1, static (_, count) => count + 1);
                 if (subject == "shared/base.proto")
                 {
@@ -257,9 +257,9 @@ public sealed class ProtobufSchemaReferenceTests
             .Returns(_ => Task.FromResult(Interlocked.Increment(ref nextId)));
         await using var serializer = new ProtobufSchemaRegistrySerializer<ReferenceGraphMessage>(schemaRegistry);
 
-        var first = serializer.PrepareAsync("graph-a", new ReferenceGraphMessage());
+        ValueTask<ResolvedSchemaContext> first = serializer.PrepareAsync("graph-a", new ReferenceGraphMessage());
         await sharedEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        var second = serializer.PrepareAsync("graph-b", new ReferenceGraphMessage());
+        ValueTask<ResolvedSchemaContext> second = serializer.PrepareAsync("graph-b", new ReferenceGraphMessage());
 
         sharedRelease.TrySetResult();
         await Task.WhenAll(first.AsTask(), second.AsTask());
@@ -269,8 +269,8 @@ public sealed class ProtobufSchemaReferenceTests
 
     private static ISchemaRegistryClient CreateRegistry(List<Registration> registrations)
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
-        var nextId = 10;
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        int nextId = 10;
 
         schemaRegistry.RegisterSchemaAsync(
                 Arg.Any<string>(),
@@ -278,8 +278,8 @@ public sealed class ProtobufSchemaReferenceTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var subject = call.ArgAt<string>(0);
-                var schema = call.ArgAt<Schema>(1);
+                string subject = call.ArgAt<string>(0);
+                Schema schema = call.ArgAt<Schema>(1);
                 registrations.Add(new Registration(subject, schema));
                 return Task.FromResult(nextId++);
             });
@@ -291,8 +291,8 @@ public sealed class ProtobufSchemaReferenceTests
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var subject = call.ArgAt<string>(0);
-                var schema = call.ArgAt<Schema>(1);
+                string subject = call.ArgAt<string>(0);
+                Schema schema = call.ArgAt<Schema>(1);
                 return Task.FromResult(new RegisteredSchema
                 {
                     Id = nextId,
@@ -339,16 +339,16 @@ public sealed class ReferenceGraphMessage : IMessage<ReferenceGraphMessage>, IBu
 
     static ReferenceGraphMessage()
     {
-        var shared = CreateSharedDescriptor();
-        var left = CreateImportDescriptor("deps/left.proto", "graph.left", "Left", shared.Name);
-        var right = CreateImportDescriptor("deps/right.proto", "graph.right", "Right", shared.Name);
-        var vendor = CreateCommonDescriptor("vendor.proto/common/user.proto", "graph.vendor", "VendorCommon");
-        var beta = CreateCommonDescriptor("beta/common.proto", "graph.beta", "BetaCommon");
-        var googleUser = CreateCommonDescriptor(
+        FileDescriptorProto shared = CreateSharedDescriptor();
+        FileDescriptorProto left = CreateImportDescriptor("deps/left.proto", "graph.left", "Left", shared.Name);
+        FileDescriptorProto right = CreateImportDescriptor("deps/right.proto", "graph.right", "Right", shared.Name);
+        FileDescriptorProto vendor = CreateCommonDescriptor("vendor.proto/common/user.proto", "graph.vendor", "VendorCommon");
+        FileDescriptorProto beta = CreateCommonDescriptor("beta/common.proto", "graph.beta", "BetaCommon");
+        FileDescriptorProto googleUser = CreateCommonDescriptor(
             "google/type/company_event.proto",
             "google.type.company",
             "CompanyEvent");
-        var root = CreateRootDescriptor(left.Name, right.Name, vendor.Name, beta.Name, googleUser.Name);
+        FileDescriptorProto root = CreateRootDescriptor(left.Name, right.Name, vendor.Name, beta.Name, googleUser.Name);
         var descriptorBytes = new List<ByteString>
         {
             shared.ToByteString(),
@@ -361,7 +361,7 @@ public sealed class ReferenceGraphMessage : IMessage<ReferenceGraphMessage>, IBu
             root.ToByteString()
         };
 
-        var descriptors = FileDescriptor.BuildFromByteStrings(descriptorBytes);
+        IReadOnlyList<FileDescriptor> descriptors = FileDescriptor.BuildFromByteStrings(descriptorBytes);
         Descriptor = descriptors.Single(static file => file.Name == "graph/root.proto").MessageTypes[0];
     }
 

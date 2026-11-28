@@ -18,10 +18,10 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_SingleCompleteFrame_ReturnsCorrelationIdAndPayload()
     {
-        var frame = BuildFrame(correlationId: 42, payloadSize: 100);
-        using var reader = CreateReader(out _, frame);
+        byte[] frame = BuildFrame(correlationId: 42, payloadSize: 100);
+        using ResponseFrameReader reader = CreateReader(out _, frame);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.IsEndOfStream).IsFalse();
         await Assert.That(result.CorrelationId).IsEqualTo(42);
@@ -31,15 +31,15 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_MultipleFramesInOneChunk_ReadsSequentially()
     {
-        var chunk = Concat(
+        byte[] chunk = Concat(
             BuildFrame(correlationId: 1, payloadSize: 20),
             BuildFrame(correlationId: 2, payloadSize: 30),
             BuildFrame(correlationId: 3, payloadSize: 40));
-        using var reader = CreateReader(out _, chunk);
+        using ResponseFrameReader reader = CreateReader(out _, chunk);
 
-        foreach (var (expectedId, expectedSize) in new[] { (1, 20), (2, 30), (3, 40) })
+        foreach ((int expectedId, int expectedSize) in new[] { (1, 20), (2, 30), (3, 40) })
         {
-            var result = await reader.ReadFrameAsync();
+            ResponseFrame result = await reader.ReadFrameAsync();
             await Assert.That(result.IsEndOfStream).IsFalse();
             await Assert.That(result.CorrelationId).IsEqualTo(expectedId);
             await AssertPayloadAsync(result, expectedSize);
@@ -50,26 +50,26 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadFrameAsync_FetchAdmissionsBoundExactAggregateFrameMemory()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var chunk = Concat(
+        byte[] chunk = Concat(
             BuildFrame(correlationId: 1, payloadSize: 60),
             BuildFrame(correlationId: 2, payloadSize: 50));
         using var stream = new ScriptedReadStream([chunk]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
         ResponseFrameAdmission GetAdmission(int _)
         {
             return new(pool, Discard: false);
         }
 
-        var first = await reader.ReadBoundedFrameAsync(GetAdmission);
+        BoundedResponseFrame first = await reader.ReadBoundedFrameAsync(GetAdmission);
         await Assert.That(pool.UsedBytes).IsEqualTo(60);
 
-        var secondRead = reader.ReadBoundedFrameAsync(GetAdmission).AsTask();
+        Task<BoundedResponseFrame> secondRead = reader.ReadBoundedFrameAsync(GetAdmission).AsTask();
         await Assert.That(secondRead.IsCompleted).IsFalse();
 
         first.Buffer.Dispose();
         first.Reservation?.Dispose();
-        var second = await secondRead.WaitAsync(TimeSpan.FromSeconds(5));
+        BoundedResponseFrame second = await secondRead.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(pool.UsedBytes).IsEqualTo(50);
 
         second.Buffer.Dispose();
@@ -81,12 +81,12 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadBoundedFrameAsync_AbortCancelsMemoryAdmissionWait()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        using var existing = await pool.ReserveAsync(100, CancellationToken.None);
-        var frame = BuildFrame(correlationId: 1, payloadSize: 60);
+        using Dekaf.Protocol.IResponseMemoryReservation existing = await pool.ReserveAsync(100, CancellationToken.None);
+        byte[] frame = BuildFrame(correlationId: 1, payloadSize: 60);
         using var stream = new ScriptedReadStream([frame]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        var read = reader.ReadBoundedFrameAsync(
+        Task<BoundedResponseFrame> read = reader.ReadBoundedFrameAsync(
             _ => new ResponseFrameAdmission(pool, Discard: false)).AsTask();
         await Assert.That(read.IsCompleted).IsFalse();
 
@@ -100,28 +100,28 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadBoundedFrameAsync_ReportsEveryAdmissionEndAndOnlyWaitsThatBlock()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var chunk = Concat(
+        byte[] chunk = Concat(
             BuildFrame(correlationId: 1, payloadSize: 60),
             BuildFrame(correlationId: 2, payloadSize: 50));
         using var stream = new ScriptedReadStream([chunk]);
         var waits = new List<bool>();
-        using var reader = CreateAdmissionReader(stream, waits);
+        using ResponseFrameReader reader = CreateAdmissionReader(stream, waits);
 
         ResponseFrameAdmission GetAdmission(int _)
         {
             return new(pool, Discard: false);
         }
 
-        var first = await reader.ReadBoundedFrameAsync(GetAdmission);
+        BoundedResponseFrame first = await reader.ReadBoundedFrameAsync(GetAdmission);
         await Assert.That(string.Join(",", waits)).IsEqualTo("False");
 
-        var secondRead = reader.ReadBoundedFrameAsync(GetAdmission).AsTask();
+        Task<BoundedResponseFrame> secondRead = reader.ReadBoundedFrameAsync(GetAdmission).AsTask();
         await Assert.That(secondRead.IsCompleted).IsFalse();
         await Assert.That(string.Join(",", waits)).IsEqualTo("False,True");
 
         first.Buffer.Dispose();
         first.Reservation?.Dispose();
-        var second = await secondRead.WaitAsync(TimeSpan.FromSeconds(5));
+        BoundedResponseFrame second = await secondRead.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(string.Join(",", waits)).IsEqualTo("False,True,False");
 
         second.Buffer.Dispose();
@@ -132,12 +132,12 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadBoundedFrameAsync_AbortedAdmissionWaitReportsEnd()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        using var existing = await pool.ReserveAsync(100, CancellationToken.None);
+        using Dekaf.Protocol.IResponseMemoryReservation existing = await pool.ReserveAsync(100, CancellationToken.None);
         using var stream = new ScriptedReadStream([BuildFrame(correlationId: 1, payloadSize: 60)]);
         var waits = new List<bool>();
-        using var reader = CreateAdmissionReader(stream, waits);
+        using ResponseFrameReader reader = CreateAdmissionReader(stream, waits);
 
-        var read = reader.ReadBoundedFrameAsync(
+        Task<BoundedResponseFrame> read = reader.ReadBoundedFrameAsync(
             _ => new ResponseFrameAdmission(pool, Discard: false)).AsTask();
         reader.Abort();
 
@@ -160,11 +160,11 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadFrameAsync_OversizedFetchProgressesOnlyAsSoleReservation()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var frame = BuildFrame(correlationId: 1, payloadSize: 150);
+        byte[] frame = BuildFrame(correlationId: 1, payloadSize: 150);
         using var stream = new ScriptedReadStream([frame]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        var result = await reader.ReadBoundedFrameAsync(
+        BoundedResponseFrame result = await reader.ReadBoundedFrameAsync(
             _ => new ResponseFrameAdmission(pool, Discard: false));
 
         await Assert.That(pool.UsedBytes).IsEqualTo(150);
@@ -177,13 +177,13 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadFrameAsync_TransferredFetchBufferHoldsReservationUntilOwnerDisposal()
     {
         using var pool = new FetchBufferMemoryPool(100);
-        var frame = BuildFrame(correlationId: 1, payloadSize: 60);
+        byte[] frame = BuildFrame(correlationId: 1, payloadSize: 60);
         using var stream = new ScriptedReadStream([frame]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        var result = await reader.ReadBoundedFrameAsync(
+        BoundedResponseFrame result = await reader.ReadBoundedFrameAsync(
             _ => new ResponseFrameAdmission(pool, Discard: false));
-        var owner = result.Buffer.TransferOwnership(result.Reservation);
+        PooledResponseMemory owner = result.Buffer.TransferOwnership(result.Reservation);
 
         await Assert.That(pool.UsedBytes).IsEqualTo(60);
         owner.Dispose();
@@ -193,11 +193,11 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_DiscardedFrameUsesNoResponseBufferAndPreservesNextFrame()
     {
-        var chunk = Concat(
+        byte[] chunk = Concat(
             BuildFrame(correlationId: 1, payloadSize: 100),
             BuildFrame(correlationId: 2, payloadSize: 20));
         using var stream = new ScriptedReadStream([chunk]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
         ResponseFrameAdmission GetAdmission(int correlationId)
         {
@@ -206,8 +206,8 @@ public sealed class ResponseFrameReaderTests
                 : ResponseFrameAdmission.Unrestricted;
         }
 
-        var discarded = await reader.ReadBoundedFrameAsync(GetAdmission);
-        var next = await reader.ReadBoundedFrameAsync(GetAdmission);
+        BoundedResponseFrame discarded = await reader.ReadBoundedFrameAsync(GetAdmission);
+        BoundedResponseFrame next = await reader.ReadBoundedFrameAsync(GetAdmission);
 
         await Assert.That(discarded.IsDiscarded).IsTrue();
         await Assert.That(discarded.CorrelationId).IsEqualTo(1);
@@ -218,10 +218,10 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_SizePrefixSplitAcrossReads_AssemblesFrame()
     {
-        var frame = BuildFrame(correlationId: 7, payloadSize: 50);
-        using var reader = CreateReader(out _, frame[..2], frame[2..6], frame[6..]);
+        byte[] frame = BuildFrame(correlationId: 7, payloadSize: 50);
+        using ResponseFrameReader reader = CreateReader(out _, frame[..2], frame[2..6], frame[6..]);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.CorrelationId).IsEqualTo(7);
         await AssertPayloadAsync(result, payloadSize: 50);
@@ -230,16 +230,16 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_BodyDeliveredInManyChunks_AssemblesFrame()
     {
-        var frame = BuildFrame(correlationId: 9, payloadSize: 1000);
+        byte[] frame = BuildFrame(correlationId: 9, payloadSize: 1000);
         var chunks = new List<byte[]>();
-        for (var offset = 0; offset < frame.Length; offset += 100)
+        for (int offset = 0; offset < frame.Length; offset += 100)
         {
             chunks.Add(frame[offset..Math.Min(offset + 100, frame.Length)]);
         }
 
-        using var reader = CreateReader(out _, chunks.ToArray());
+        using ResponseFrameReader reader = CreateReader(out _, chunks.ToArray());
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.CorrelationId).IsEqualTo(9);
         await AssertPayloadAsync(result, payloadSize: 1000);
@@ -250,10 +250,10 @@ public sealed class ResponseFrameReaderTests
     {
         // A 16-byte receive buffer forces the bulk of the payload through the
         // direct-into-pooled-array path.
-        var frame = BuildFrame(correlationId: 11, payloadSize: 5000);
-        using var reader = CreateReader(out _, receiveBufferSize: 16, chunks: [frame]);
+        byte[] frame = BuildFrame(correlationId: 11, payloadSize: 5000);
+        using ResponseFrameReader reader = CreateReader(out _, receiveBufferSize: 16, chunks: [frame]);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.CorrelationId).IsEqualTo(11);
         await AssertPayloadAsync(result, payloadSize: 5000);
@@ -262,10 +262,10 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_LargeStreamFrame_UsesNativePooledMemory()
     {
-        var frame = BuildFrame(correlationId: 12, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
-        using var reader = CreateReader(out _, receiveBufferSize: 4096, chunks: [frame]);
+        byte[] frame = BuildFrame(correlationId: 12, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
+        using ResponseFrameReader reader = CreateReader(out _, receiveBufferSize: 4096, chunks: [frame]);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.Buffer.UsesNativeMemory).IsTrue();
         await Assert.That(result.CorrelationId).IsEqualTo(12);
@@ -281,9 +281,9 @@ public sealed class ResponseFrameReaderTests
         listener.Start();
         var endpoint = (IPEndPoint)listener.LocalEndpoint;
         using var client = new TcpClient();
-        var acceptTask = listener.AcceptTcpClientAsync(cancellationToken);
+        ValueTask<TcpClient> acceptTask = listener.AcceptTcpClientAsync(cancellationToken);
         await client.ConnectAsync(endpoint.Address, endpoint.Port, cancellationToken);
-        using var server = await acceptTask;
+        using TcpClient server = await acceptTask;
         using var memoryPool = new PipeMemoryPool();
         using var reader = new ResponseFrameReader(
             client.Client,
@@ -291,10 +291,10 @@ public sealed class ResponseFrameReaderTests
             receiveBufferSize: 4096,
             ResponseBufferPool.Default,
             memoryPool);
-        var frame = BuildFrame(correlationId: 13, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
+        byte[] frame = BuildFrame(correlationId: 13, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
 
         await server.GetStream().WriteAsync(frame, cancellationToken);
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.Buffer.UsesNativeMemory).IsTrue();
         await Assert.That(result.CorrelationId).IsEqualTo(13);
@@ -304,13 +304,13 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_TrailingPartialFrame_CompletesOnNextChunk()
     {
-        var first = BuildFrame(correlationId: 1, payloadSize: 20);
-        var second = BuildFrame(correlationId: 2, payloadSize: 20);
+        byte[] first = BuildFrame(correlationId: 1, payloadSize: 20);
+        byte[] second = BuildFrame(correlationId: 2, payloadSize: 20);
         // First chunk: complete first frame + 2 bytes of the second frame's size prefix.
-        using var reader = CreateReader(out _, Concat(first, second[..2]), second[2..]);
+        using ResponseFrameReader reader = CreateReader(out _, Concat(first, second[..2]), second[2..]);
 
-        var resultOne = await reader.ReadFrameAsync();
-        var resultTwo = await reader.ReadFrameAsync();
+        ResponseFrame resultOne = await reader.ReadFrameAsync();
+        ResponseFrame resultTwo = await reader.ReadFrameAsync();
 
         await Assert.That(resultOne.CorrelationId).IsEqualTo(1);
         await Assert.That(resultTwo.CorrelationId).IsEqualTo(2);
@@ -320,9 +320,9 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_EofBeforeAnyData_ReturnsEndOfStream()
     {
-        using var reader = CreateReader(out _);
+        using ResponseFrameReader reader = CreateReader(out _);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.IsEndOfStream).IsTrue();
     }
@@ -330,9 +330,9 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_EofWithPartialSizePrefix_ReturnsEndOfStream()
     {
-        using var reader = CreateReader(out _, new byte[] { 0, 0 });
+        using ResponseFrameReader reader = CreateReader(out _, new byte[] { 0, 0 });
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.IsEndOfStream).IsTrue();
     }
@@ -340,10 +340,10 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_EofMidFrameBody_ReturnsEndOfStream()
     {
-        var frame = BuildFrame(correlationId: 5, payloadSize: 1000);
-        using var reader = CreateReader(out _, frame[..200]);
+        byte[] frame = BuildFrame(correlationId: 5, payloadSize: 1000);
+        using ResponseFrameReader reader = CreateReader(out _, frame[..200]);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.IsEndOfStream).IsTrue();
     }
@@ -352,17 +352,17 @@ public sealed class ResponseFrameReaderTests
     public async Task ReadFrameAsync_EofMidNativeFrame_ReturnsBufferToPool()
     {
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        var seeded = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
-        var address = seeded.Address;
+        NativeResponseBuffer seeded = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        nint address = seeded.Address;
         seeded.Return();
-        var frame = BuildFrame(correlationId: 5, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
+        byte[] frame = BuildFrame(correlationId: 5, payloadSize: ResponseBufferPool.NativeMemoryThresholdBytes);
         using var stream = new ScriptedReadStream([frame[..200]]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream, responseBufferPool: pool);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream, responseBufferPool: pool);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.IsEndOfStream).IsTrue();
-        var reused = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
+        NativeResponseBuffer reused = pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes);
         await Assert.That(reused.Address).IsEqualTo(address);
         reused.Return();
     }
@@ -370,11 +370,11 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_NegativeFrameSize_ThrowsKafkaException()
     {
-        var invalid = new byte[8];
+        byte[] invalid = new byte[8];
         BinaryPrimitives.WriteInt32BigEndian(invalid, -1);
-        using var reader = CreateReader(out _, invalid);
+        using ResponseFrameReader reader = CreateReader(out _, invalid);
 
-        var thrown = await Assert.ThrowsAsync<KafkaException>(async () => await reader.ReadFrameAsync());
+        KafkaException? thrown = await Assert.ThrowsAsync<KafkaException>(async () => await reader.ReadFrameAsync());
 
         await Assert.That(thrown!.Message).Contains("Invalid response frame size -1");
     }
@@ -382,12 +382,12 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_FrameSizeAbovePoolLimit_ThrowsKafkaException()
     {
-        var frame = BuildFrame(correlationId: 1, payloadSize: 17);
+        byte[] frame = BuildFrame(correlationId: 1, payloadSize: 17);
         using var stream = new ScriptedReadStream([frame]);
-        using var reader = ResponseFrameTestHelpers.CreateReader(
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(
             stream, responseBufferPool: new ResponseBufferPool(maxArrayLength: 16));
 
-        var thrown = await Assert.ThrowsAsync<KafkaException>(async () => await reader.ReadFrameAsync());
+        KafkaException? thrown = await Assert.ThrowsAsync<KafkaException>(async () => await reader.ReadFrameAsync());
 
         await Assert.That(thrown!.Message).Contains("Invalid response frame size 17");
     }
@@ -395,10 +395,10 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_MaxCorrelationId_Preserved()
     {
-        var frame = BuildFrame(int.MaxValue, payloadSize: 10);
-        using var reader = CreateReader(out _, frame);
+        byte[] frame = BuildFrame(int.MaxValue, payloadSize: 10);
+        using ResponseFrameReader reader = CreateReader(out _, frame);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.CorrelationId).IsEqualTo(int.MaxValue);
     }
@@ -406,12 +406,12 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ReadFrameAsync_InvokesBytesReceivedCallbackPerRead()
     {
-        var frame = BuildFrame(correlationId: 3, payloadSize: 300);
+        byte[] frame = BuildFrame(correlationId: 3, payloadSize: 300);
         using var stream = new ScriptedReadStream([frame[..100], frame[100..]]);
         var observed = new List<int>();
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream, onBytesReceived: observed.Add);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream, onBytesReceived: observed.Add);
 
-        var result = await reader.ReadFrameAsync();
+        ResponseFrame result = await reader.ReadFrameAsync();
 
         await Assert.That(result.CorrelationId).IsEqualTo(3);
         await Assert.That(observed.Sum()).IsEqualTo(frame.Length);
@@ -421,9 +421,9 @@ public sealed class ResponseFrameReaderTests
     public async Task Abort_WithPendingRead_FaultsTheRead()
     {
         using var stream = new ScriptedReadStream([], blockAfterChunks: true);
-        using var reader = ResponseFrameTestHelpers.CreateReader(stream);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
 
-        var readTask = reader.ReadFrameAsync().AsTask();
+        Task<ResponseFrame> readTask = reader.ReadFrameAsync().AsTask();
         await stream.ReadStarted.WaitAsync(TimeSpan.FromSeconds(5));
 
         reader.Abort();
@@ -435,7 +435,7 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public void Dispose_IsIdempotent()
     {
-        var reader = CreateReader(out _, BuildFrame(1, 10));
+        ResponseFrameReader reader = CreateReader(out _, BuildFrame(1, 10));
 
         reader.Dispose();
         reader.Dispose();
@@ -444,7 +444,7 @@ public sealed class ResponseFrameReaderTests
     [Test]
     public async Task ValidateResponseFrameSize_RejectsInvalidSizes()
     {
-        foreach (var size in new[] { int.MinValue, -1, 0, 3, 17, int.MaxValue })
+        foreach (int size in new[] { int.MinValue, -1, 0, 3, 17, int.MaxValue })
         {
             await Assert.That(() => ConnectionHelper.ValidateResponseFrameSize(size, maxFrameSize: 16))
                 .Throws<KafkaException>();
@@ -492,15 +492,15 @@ public sealed class ResponseFrameReaderTests
 
     private static async Task AssertPayloadAsync(PooledResponseBuffer buffer, int payloadSize)
     {
-        var payload = buffer.Data;
+        ReadOnlyMemory<byte> payload = buffer.Data;
         await Assert.That(payload.Length).IsEqualTo(payloadSize);
 
         // Skip the correlation id; the remaining bytes carry BuildFrame's pattern
         // (offset by the 4-byte size prefix that is not part of the payload).
-        for (var i = 4; i < payloadSize; i++)
+        for (int i = 4; i < payloadSize; i++)
         {
-            var expected = (byte)((i + 4) % 251);
-            var actual = payload.Span[i];
+            byte expected = (byte)((i + 4) % 251);
+            byte actual = payload.Span[i];
             if (actual != expected)
             {
                 throw new InvalidOperationException(
@@ -513,9 +513,9 @@ public sealed class ResponseFrameReaderTests
 
     private static byte[] Concat(params byte[][] chunks)
     {
-        var combined = new byte[chunks.Sum(static c => c.Length)];
-        var offset = 0;
-        foreach (var chunk in chunks)
+        byte[] combined = new byte[chunks.Sum(static c => c.Length)];
+        int offset = 0;
+        foreach (byte[] chunk in chunks)
         {
             chunk.CopyTo(combined, offset);
             offset += chunk.Length;
@@ -554,10 +554,10 @@ internal static class ResponseFrameTestHelpers
     /// </summary>
     public static byte[] BuildFrame(int correlationId, int payloadSize)
     {
-        var frame = new byte[4 + payloadSize];
+        byte[] frame = new byte[4 + payloadSize];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(frame, payloadSize);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(4), correlationId);
-        for (var i = 8; i < frame.Length; i++)
+        for (int i = 8; i < frame.Length; i++)
         {
             frame[i] = (byte)(i % 251);
         }
@@ -626,7 +626,7 @@ internal sealed class ScriptedReadStream(
             _currentOffset = 0;
         }
 
-        var count = Math.Min(buffer.Length, _current.Length - _currentOffset);
+        int count = Math.Min(buffer.Length, _current.Length - _currentOffset);
         _current.AsMemory(_currentOffset, count).CopyTo(buffer);
         _currentOffset += count;
         return count;

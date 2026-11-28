@@ -34,10 +34,10 @@ public class PendingAppendDrainLivelockTests
 
         // Fill the buffer until an append queues as a PendingAppend (pending ValueTask).
         ValueTask<bool> blockedAppend = default;
-        var blocked = false;
-        for (var i = 0; i < 200 && !blocked; i++)
+        bool blocked = false;
+        for (int i = 0; i < 200 && !blocked; i++)
         {
-            var append = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
+            ValueTask<bool> append = AccumulatorTestHelpers.AppendNullRecordAsync(accumulator, Topic);
             if (append.IsCompleted)
             {
                 await Assert.That(await append).IsTrue();
@@ -54,9 +54,9 @@ public class PendingAppendDrainLivelockTests
         // Pre-fix: the drain owner's own reserve failures re-request the drain and it
         // never exits (test times out here). Post-fix: no progress + no external request
         // ends the scan after very few passes.
-        var passesBefore = accumulator.PendingAppendDrainPassCountForTest;
+        long passesBefore = accumulator.PendingAppendDrainPassCountForTest;
         _ = accumulator.DrainPendingAppends();
-        var passes = accumulator.PendingAppendDrainPassCountForTest - passesBefore;
+        long passes = accumulator.PendingAppendDrainPassCountForTest - passesBefore;
 
         await Assert.That(passes).IsGreaterThanOrEqualTo(1);
         await Assert.That(passes).IsLessThanOrEqualTo(4);

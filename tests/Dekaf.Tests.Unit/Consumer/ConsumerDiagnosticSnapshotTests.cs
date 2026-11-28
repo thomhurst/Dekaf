@@ -55,7 +55,7 @@ public sealed class ConsumerDiagnosticSnapshotTests
             partition.Partition,
             Array.Empty<RecordBatch>()));
 
-        var snapshot = consumer.CaptureDiagnosticSnapshot();
+        ConsumerDiagnosticSnapshot snapshot = consumer.CaptureDiagnosticSnapshot();
 
         await Assert.That(snapshot.Assignment).HasSingleItem();
         await Assert.That(snapshot.FetchPositions).Contains(item =>
@@ -113,7 +113,7 @@ public sealed class ConsumerDiagnosticSnapshotTests
         int connectionIndex,
         long idleDurationMs)
     {
-        var pool = GetField<IConnectionPool>(consumer, "_connectionPool");
+        IConnectionPool pool = GetField<IConnectionPool>(consumer, "_connectionPool");
         (pool.GetType().GetMethod(
             "RecordConnectionReapDiagnostic",
             BindingFlags.Instance | BindingFlags.NonPublic)

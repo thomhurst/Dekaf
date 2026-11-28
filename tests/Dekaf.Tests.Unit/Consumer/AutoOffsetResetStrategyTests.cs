@@ -10,7 +10,7 @@ public class AutoOffsetResetStrategyTests
     {
         var now = DateTimeOffset.Parse("2026-07-02T12:00:00Z");
 
-        var timestamp = AutoOffsetResetStrategy.GetByDurationTimestamp(TimeSpan.FromHours(2), now);
+        long timestamp = AutoOffsetResetStrategy.GetByDurationTimestamp(TimeSpan.FromHours(2), now);
 
         await Assert.That(timestamp).IsEqualTo(now.AddHours(-2).ToUnixTimeMilliseconds());
     }
@@ -65,10 +65,10 @@ public class AutoOffsetResetStrategyTests
             AutoOffsetResetNewPartitions = AutoOffsetReset.Earliest
         };
 
-        var existingTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long existingTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             options,
             DateTimeOffset.Parse("2026-07-02T12:00:00Z"));
-        var newTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long newTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             options,
             DateTimeOffset.Parse("2026-07-02T12:00:00Z"),
             isNewPartition: true);
@@ -91,8 +91,8 @@ public class AutoOffsetResetStrategyTests
             AutoOffsetResetNewPartitionsDuration = TimeSpan.FromMinutes(5)
         };
 
-        var existingTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(options, now);
-        var newTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long existingTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(options, now);
+        long newTimestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             options,
             now,
             isNewPartition: true);
@@ -111,7 +111,7 @@ public class AutoOffsetResetStrategyTests
             AutoOffsetReset = AutoOffsetReset.Latest
         };
 
-        var timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             options,
             DateTimeOffset.Parse("2026-07-02T12:00:00Z"),
             isNewPartition: true);
@@ -130,7 +130,7 @@ public class AutoOffsetResetStrategyTests
             AutoOffsetResetNewPartitions = AutoOffsetReset.Earliest
         };
 
-        var timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        long timestamp = AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             options,
             DateTimeOffset.Parse("2026-07-02T12:00:00Z"),
             isNewPartition: true);

@@ -38,8 +38,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
             await Task.Delay(Timeout.Infinite, token);
             throw new UnreachableException();
         };
-        await using var consumer = harness.CreateConsumer();
-        var reservedBudget = false;
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        bool reservedBudget = false;
         consumer.CloseCommitBudgetReservedForTest = () => reservedBudget = true;
         Harness.JoinGroup(consumer);
         consumer.StoreOffset(CreateConsumeResult(offset: 41));
@@ -64,14 +64,14 @@ public sealed class ConsumerCloseLeaveBudgetTests
             commitFailed.TrySetResult();
             return ValueTask.FromResult(CreateCommitResponse(request, ErrorCode.InvalidCommitOffsetSize));
         };
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
         var partition = new TopicPartition(Topic, 0);
         consumer.Assign(partition);
         consumer.StoreOffset(CreateConsumeResult(offset: 41));
 
         var stopwatch = Stopwatch.StartNew();
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
 
         // The first attempt failed, so close is now in its 30 s backoff before the second one.
         await commitFailed.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -93,8 +93,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
     {
         // Without a leave to reserve time for, a slow commit may use the whole budget.
         var harness = new Harness(defaultApiTimeoutMs: 30_000);
-        await using var consumer = harness.CreateConsumer();
-        var reservedBudget = false;
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        bool reservedBudget = false;
         consumer.CloseCommitBudgetReservedForTest = () => reservedBudget = true;
         Harness.JoinGroup(consumer);
         consumer.StoreOffset(CreateConsumeResult(offset: 41));
@@ -118,7 +118,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         {
             OnGetConnection = closeCancellation.Cancel
         };
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
 
         var stopwatch = Stopwatch.StartNew();
@@ -139,15 +139,15 @@ public sealed class ConsumerCloseLeaveBudgetTests
         // cancelled. Close is cancelled while step 2 delivers it.
         using var closeCancellation = new CancellationTokenSource();
         var harness = new Harness(defaultApiTimeoutMs: 60_000);
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
-        var coordinator = Harness.KnowCoordinator(consumer);
+        ConsumerCoordinator coordinator = Harness.KnowCoordinator(consumer);
         var listener = new BlockingLostListener();
-        using var registration = coordinator.RegisterRuntimeRebalanceListener(listener);
+        using IDisposable registration = coordinator.RegisterRuntimeRebalanceListener(listener);
         Harness.QueueLostCallback(coordinator, new TopicPartition(Topic, 0));
 
         var stopwatch = Stopwatch.StartNew();
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
         await listener.FirstCallStarted.WaitAsync(cancellationToken);
         await closeCancellation.CancelAsync();
 
@@ -171,14 +171,14 @@ public sealed class ConsumerCloseLeaveBudgetTests
         // step 2 delivers it.
         using var closeCancellation = new CancellationTokenSource();
         var harness = new Harness(defaultApiTimeoutMs: 60_000);
-        await using var consumer = harness.CreateConsumer();
-        var coordinator = Harness.KnowCoordinator(consumer);
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        ConsumerCoordinator coordinator = Harness.KnowCoordinator(consumer);
         var listener = new BlockingLostListener();
-        using var registration = coordinator.RegisterRuntimeRebalanceListener(listener);
+        using IDisposable registration = coordinator.RegisterRuntimeRebalanceListener(listener);
         Harness.QueueLostCallback(coordinator, new TopicPartition(Topic, 0));
 
         var stopwatch = Stopwatch.StartNew();
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
         await listener.FirstCallStarted.WaitAsync(cancellationToken);
         await closeCancellation.CancelAsync();
 
@@ -200,7 +200,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
     {
         using var closeCancellation = new CancellationTokenSource();
         var harness = new Harness(defaultApiTimeoutMs: 60_000);
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
         // A leader refresh that never finishes, so close waits in step 3.
         var refresh = new TaskCompletionSource();
@@ -209,7 +209,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             .GetValue(consumer)!;
         refreshTasks[Topic] = refresh.Task;
 
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
         await Task.Delay(200, cancellationToken);
         await closeCancellation.CancelAsync();
 
@@ -227,7 +227,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         // EnsureActiveGroup holds it across its network retries) and close is cancelled.
         using var closeCancellation = new CancellationTokenSource();
         SemaphoreSlim? coordinatorLock = null;
-        var lockTaken = 0;
+        int lockTaken = 0;
         var logs = new CapturingLoggerFactory();
         var harness = new Harness(defaultApiTimeoutMs: 60_000)
         {
@@ -242,9 +242,9 @@ public sealed class ConsumerCloseLeaveBudgetTests
                 closeCancellation.Cancel();
             }
         };
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
-        var coordinator = Harness.KnowCoordinator(consumer);
+        ConsumerCoordinator coordinator = Harness.KnowCoordinator(consumer);
         coordinatorLock = (SemaphoreSlim)typeof(ConsumerCoordinator)
             .GetField("_lock", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(coordinator)!;
@@ -279,8 +279,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
         // A group consumer with manual assignment has no membership, so no leave is sent and the
         // commit keeps the whole budget.
         var harness = new Harness(defaultApiTimeoutMs: 30_000);
-        await using var consumer = harness.CreateConsumer();
-        var reservedBudget = false;
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
+        bool reservedBudget = false;
         consumer.CloseCommitBudgetReservedForTest = () => reservedBudget = true;
         Harness.KnowCoordinator(consumer);
         consumer.Assign(new TopicPartition(Topic, 0));
@@ -301,7 +301,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
     {
         // A real connection, so the leave takes the path where close's token only bounds the
         // wait for the response once the frame is written.
-        await using var broker = await LoopbackCoordinator.StartAsync(cancellationToken);
+        await using LoopbackCoordinator broker = await LoopbackCoordinator.StartAsync(cancellationToken);
         using var closeCancellation = new CancellationTokenSource();
         var logs = new CapturingLoggerFactory();
         var harness = new Harness(defaultApiTimeoutMs: 60_000)
@@ -309,13 +309,13 @@ public sealed class ConsumerCloseLeaveBudgetTests
             Connection = broker.Connection,
             LoggerFactory = logs
         };
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
 
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
 
         // The coordinator received the whole leave and never answers it.
-        var leave = await broker.ReadRequestAsync(cancellationToken);
+        ApiKey leave = await broker.ReadRequestAsync(cancellationToken);
         await Assert.That(leave).IsEqualTo(ApiKey.ConsumerGroupHeartbeat);
         var stopwatch = Stopwatch.StartNew();
         await closeCancellation.CancelAsync();
@@ -336,8 +336,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
     public async Task CloseAsync_CancelledWhileTheLeaveIsBeingWritten_WaitsForTheWriteWithinTheGrace(
         CancellationToken cancellationToken)
     {
-        await using var broker = await LoopbackCoordinator.StartAsync(cancellationToken);
-        var stalledWrite = broker.StallNextWrite();
+        await using LoopbackCoordinator broker = await LoopbackCoordinator.StartAsync(cancellationToken);
+        StalledWrite stalledWrite = broker.StallNextWrite();
         using var closeCancellation = new CancellationTokenSource();
         var logs = new CapturingLoggerFactory();
         var harness = new Harness(defaultApiTimeoutMs: 60_000)
@@ -345,10 +345,10 @@ public sealed class ConsumerCloseLeaveBudgetTests
             Connection = broker.Connection,
             LoggerFactory = logs
         };
-        await using var consumer = harness.CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = harness.CreateConsumer();
         Harness.JoinGroup(consumer);
 
-        var close = consumer.CloseAsync(closeCancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(closeCancellation.Token).AsTask();
 
         // The leave's frame write has started and is held in the socket write when close's
         // deadline passes.
@@ -360,7 +360,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         await Assert.That(close.IsCompleted).IsFalse();
 
         stalledWrite.Release();
-        var leave = await broker.ReadRequestAsync(cancellationToken);
+        ApiKey leave = await broker.ReadRequestAsync(cancellationToken);
         await Assert.That(leave).IsEqualTo(ApiKey.ConsumerGroupHeartbeat);
 
         await Assert.That(async () => await close).Throws<OperationCanceledException>();
@@ -451,8 +451,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         public KafkaConsumer<string, string> CreateConsumer()
         {
-            var connectionPool = Substitute.For<IConnectionPool>();
-            var connection = Connection ?? Substitute.For<IKafkaConnection>();
+            IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+            IKafkaConnection connection = Connection ?? Substitute.For<IKafkaConnection>();
             connectionPool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
@@ -545,7 +545,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         /// <summary>Makes the coordinator a joined member of coordinator 0, so close sends a leave.</summary>
         public static void JoinGroup(KafkaConsumer<string, string> consumer)
         {
-            var coordinator = KnowCoordinator(consumer);
+            ConsumerCoordinator coordinator = KnowCoordinator(consumer);
             typeof(ConsumerCoordinator)
                 .GetField("_memberId", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .SetValue(coordinator, "member-1");
@@ -566,8 +566,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
         /// <summary>Queues an OnPartitionsLost notification, as a fence the heartbeat saw would.</summary>
         public static void QueueLostCallback(ConsumerCoordinator coordinator, TopicPartition partition)
         {
-            var pendingType = typeof(ConsumerCoordinator).GetNestedType("PendingRebalanceCallback", BindingFlags.NonPublic)!;
-            var pending = Activator.CreateInstance(pendingType, nonPublic: true)!;
+            Type pendingType = typeof(ConsumerCoordinator).GetNestedType("PendingRebalanceCallback", BindingFlags.NonPublic)!;
+            object pending = Activator.CreateInstance(pendingType, nonPublic: true)!;
             pendingType.GetProperty("Lost")!.SetValue(pending, new[] { partition });
             pendingType.GetProperty("Assignment")!.SetValue(pending, new HashSet<TopicPartition> { partition });
             typeof(ConsumerCoordinator)
@@ -579,7 +579,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             OffsetCommitRequest request,
             CancellationToken cancellationToken)
         {
-            var response = OnOffsetCommit is null
+            OffsetCommitResponse response = OnOffsetCommit is null
                 ? CreateCommitResponse(request, ErrorCode.None)
                 : await OnOffsetCommit(request, cancellationToken);
             Interlocked.Increment(ref _completedOffsetCommits);
@@ -619,8 +619,8 @@ public sealed class ConsumerCloseLeaveBudgetTests
             KafkaConnection? connection = null;
             try
             {
-                var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                var accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
                 connection = new KafkaConnection(0, IPAddress.Loopback.ToString(), port);
                 await connection.ConnectAsync(cancellationToken);
                 return new LoopbackCoordinator(listener, await accept, connection);
@@ -640,7 +640,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         /// <summary>Holds the connection's next frame write once it has started.</summary>
         public StalledWrite StallNextWrite()
         {
-            var field = typeof(KafkaConnection).GetField("_stream", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            FieldInfo field = typeof(KafkaConnection).GetField("_stream", BindingFlags.NonPublic | BindingFlags.Instance)!;
             var stream = new StallingWriteStream((Stream)field.GetValue(Connection)!);
             field.SetValue(Connection, stream);
             return stream.Stall;
@@ -649,7 +649,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
         /// <summary>Reads one whole request frame and returns its API key.</summary>
         public async Task<ApiKey> ReadRequestAsync(CancellationToken cancellationToken)
         {
-            var frame = await ReadFrameAsync(_client.GetStream(), cancellationToken);
+            byte[] frame = await ReadFrameAsync(_client.GetStream(), cancellationToken);
             return (ApiKey)BinaryPrimitives.ReadInt16BigEndian(frame);
         }
 
@@ -664,11 +664,11 @@ public sealed class ConsumerCloseLeaveBudgetTests
             TcpListener listener,
             CancellationToken cancellationToken)
         {
-            var client = await listener.AcceptTcpClientAsync(cancellationToken);
+            TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
             try
             {
-                var stream = client.GetStream();
-                var request = await ReadFrameAsync(stream, cancellationToken);
+                NetworkStream stream = client.GetStream();
+                byte[] request = await ReadFrameAsync(stream, cancellationToken);
                 if ((ApiKey)BinaryPrimitives.ReadInt16BigEndian(request) != ApiKey.ApiVersions)
                 {
                     throw new InvalidOperationException("Expected the ApiVersions handshake");
@@ -688,9 +688,9 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         private static async Task<byte[]> ReadFrameAsync(NetworkStream stream, CancellationToken cancellationToken)
         {
-            var lengthBuffer = new byte[4];
+            byte[] lengthBuffer = new byte[4];
             await stream.ReadExactlyAsync(lengthBuffer, cancellationToken);
-            var frame = new byte[BinaryPrimitives.ReadInt32BigEndian(lengthBuffer)];
+            byte[] frame = new byte[BinaryPrimitives.ReadInt32BigEndian(lengthBuffer)];
             await stream.ReadExactlyAsync(frame, cancellationToken);
             return frame;
         }
@@ -713,7 +713,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
             writer.WriteInt32(0);
             writer.WriteEmptyTaggedFields();
 
-            var frame = new byte[8 + body.WrittenCount];
+            byte[] frame = new byte[8 + body.WrittenCount];
             BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - 4);
             BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(4), correlationId);
             body.WrittenSpan.CopyTo(frame.AsSpan(8));
@@ -867,7 +867,7 @@ public sealed class ConsumerCloseLeaveBudgetTests
 
         public bool Contains(string text)
         {
-            foreach (var message in _messages)
+            foreach (string message in _messages)
             {
                 if (message.Contains(text, StringComparison.Ordinal))
                 {

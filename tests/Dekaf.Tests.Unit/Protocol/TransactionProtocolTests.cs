@@ -25,12 +25,12 @@ public sealed class TransactionProtocolTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // COMPACT_NULLABLE_STRING: TransactionalId
-        var txnId = reader.ReadCompactString();
+        string? txnId = reader.ReadCompactString();
         // INT32: TransactionTimeoutMs
-        var timeoutMs = reader.ReadInt32();
+        int timeoutMs = reader.ReadInt32();
         // Empty tagged fields
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(txnId).IsEqualTo("txn-2");
         await Assert.That(timeoutMs).IsEqualTo(30000);
@@ -54,12 +54,12 @@ public sealed class TransactionProtocolTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var txnId = reader.ReadCompactString();
-        var timeoutMs = reader.ReadInt32();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
+        string? txnId = reader.ReadCompactString();
+        int timeoutMs = reader.ReadInt32();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(txnId).IsEqualTo("txn-3");
         await Assert.That(timeoutMs).IsEqualTo(60000);
@@ -87,14 +87,14 @@ public sealed class TransactionProtocolTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var txnId = reader.ReadCompactString();
-        var timeoutMs = reader.ReadInt32();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var enableTwoPhaseCommit = reader.ReadBoolean();
-        var keepPreparedTransaction = reader.ReadBoolean();
+        string? txnId = reader.ReadCompactString();
+        int timeoutMs = reader.ReadInt32();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        bool enableTwoPhaseCommit = reader.ReadBoolean();
+        bool keepPreparedTransaction = reader.ReadBoolean();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(txnId).IsEqualTo("txn-2pc");
         await Assert.That(timeoutMs).IsEqualTo(60000);
@@ -177,18 +177,18 @@ public sealed class TransactionProtocolTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
         // v4: Transactions compact array (length + 1 = 2 for 1 element)
-        var txnArrayLen = reader.ReadUnsignedVarInt();
+        int txnArrayLen = reader.ReadUnsignedVarInt();
         // TransactionalId (compact string)
-        var txnId = reader.ReadCompactNonNullableString();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var verifyOnly = reader.ReadUInt8();
+        string txnId = reader.ReadCompactNonNullableString();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        byte verifyOnly = reader.ReadUInt8();
         // Topics compact array (length + 1 = 2 for 1 element)
-        var topicsArrayLen = reader.ReadUnsignedVarInt();
-        var topicName = reader.ReadCompactNonNullableString();
+        int topicsArrayLen = reader.ReadUnsignedVarInt();
+        string topicName = reader.ReadCompactNonNullableString();
         // Partitions compact array (length + 1 = 2 for 1 element)
-        var partitionsArrayLen = reader.ReadUnsignedVarInt();
-        var partition = reader.ReadInt32();
+        int partitionsArrayLen = reader.ReadUnsignedVarInt();
+        int partition = reader.ReadInt32();
 
         await Assert.That(txnArrayLen).IsEqualTo(2); // 1 element + 1
         await Assert.That(txnId).IsEqualTo("txn-v4");
@@ -262,12 +262,12 @@ public sealed class TransactionProtocolTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var txnId = reader.ReadCompactString();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var committed = reader.ReadInt8();
+        string? txnId = reader.ReadCompactString();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        sbyte committed = reader.ReadInt8();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(txnId).IsEqualTo("txn-flex");
         await Assert.That(producerId).IsEqualTo(500L);
@@ -389,21 +389,21 @@ public sealed class TransactionProtocolTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var txnId = reader.ReadCompactString();
-        var groupId = reader.ReadCompactString();
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var generationId = reader.ReadInt32();
-        var memberId = reader.ReadCompactString();
-        var groupInstanceId = reader.ReadCompactString();
+        string? txnId = reader.ReadCompactString();
+        string? groupId = reader.ReadCompactString();
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        int generationId = reader.ReadInt32();
+        string? memberId = reader.ReadCompactString();
+        string? groupInstanceId = reader.ReadCompactString();
         // Topics compact array
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
-        var topicName = reader.ReadCompactNonNullableString();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
+        string topicName = reader.ReadCompactNonNullableString();
         // Partitions compact array
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
-        var partitionIndex = reader.ReadInt32();
-        var committedOffset = reader.ReadInt64();
-        var committedLeaderEpoch = reader.ReadInt32();
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int partitionIndex = reader.ReadInt32();
+        long committedOffset = reader.ReadInt64();
+        int committedLeaderEpoch = reader.ReadInt32();
 
         await Assert.That(txnId).IsEqualTo("txn-flex");
         await Assert.That(groupId).IsEqualTo("group-flex");
@@ -451,19 +451,19 @@ public sealed class TransactionProtocolTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var markerCount = reader.ReadUnsignedVarInt() - 1;
-        var producerId = reader.ReadInt64();
-        var producerEpoch = reader.ReadInt16();
-        var transactionResult = reader.ReadBoolean();
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
-        var topicName = reader.ReadCompactNonNullableString();
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
-        var partitionIndex = reader.ReadInt32();
+        int markerCount = reader.ReadUnsignedVarInt() - 1;
+        long producerId = reader.ReadInt64();
+        short producerEpoch = reader.ReadInt16();
+        bool transactionResult = reader.ReadBoolean();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
+        string topicName = reader.ReadCompactNonNullableString();
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int partitionIndex = reader.ReadInt32();
         reader.SkipTaggedFields();
-        var coordinatorEpoch = reader.ReadInt32();
+        int coordinatorEpoch = reader.ReadInt32();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(markerCount).IsEqualTo(1);
         await Assert.That(producerId).IsEqualTo(42L);
@@ -519,10 +519,10 @@ public sealed class TransactionProtocolTests
         _ = reader.ReadInt32();
         reader.SkipTaggedFields();
         _ = reader.ReadInt32();
-        var transactionVersion = reader.ReadInt8();
+        sbyte transactionVersion = reader.ReadInt8();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
-        var end = reader.End;
+        bool end = reader.End;
 
         await Assert.That(transactionVersion).IsEqualTo((sbyte)2);
         await Assert.That(end).IsTrue();

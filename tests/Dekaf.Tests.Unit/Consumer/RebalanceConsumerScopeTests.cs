@@ -28,8 +28,8 @@ public sealed class RebalanceConsumerScopeTests
     public async Task AssignedSeek_IsStagedAndVisibleDuringCallback()
     {
         var partition = new TopicPartition("topic", 1);
-        var positions = Substitute.For<IConsumerPositions>();
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IConsumerPositions positions = Substitute.For<IConsumerPositions>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(positions);
         TopicPartitionOffset? staged = null;
         var scope = new RebalanceConsumerScope<byte[], byte[]>(
@@ -49,12 +49,12 @@ public sealed class RebalanceConsumerScopeTests
     [Test]
     public async Task Invalidate_RejectsRetainedViewOperations()
     {
-        var consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
+        IKafkaConsumer<byte[], byte[]> consumer = Substitute.For<IKafkaConsumer<byte[], byte[]>>();
         consumer.Positions.Returns(Substitute.For<IConsumerPositions>());
         var scope = new RebalanceConsumerScope<byte[], byte[]>(consumer, [], []);
         scope.Invalidate();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await scope.CommitAsync());
 
         await Assert.That(exception!.Message).Contains("callback has completed");

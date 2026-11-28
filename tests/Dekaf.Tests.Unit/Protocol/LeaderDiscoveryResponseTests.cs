@@ -45,7 +45,7 @@ public sealed class LeaderDiscoveryResponseTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ProduceResponse)ProduceResponse.Read(ref reader, version: 11);
 
-        var partition = response.Responses[0].PartitionResponses[0];
+        ProduceResponsePartitionData partition = response.Responses[0].PartitionResponses[0];
         await Assert.That(partition.CurrentLeader).IsNotNull();
         await Assert.That(partition.CurrentLeader!.LeaderId).IsEqualTo(2);
         await Assert.That(partition.CurrentLeader.LeaderEpoch).IsEqualTo(9);
@@ -100,7 +100,7 @@ public sealed class LeaderDiscoveryResponseTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 16);
 
-        var partition = response.Responses[0].Partitions[0];
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.CurrentLeader).IsNotNull();
         await Assert.That(partition.CurrentLeader!.LeaderId).IsEqualTo(3);
         await Assert.That(partition.CurrentLeader.LeaderEpoch).IsEqualTo(11);

@@ -20,7 +20,7 @@ public sealed class GroupProtocolConfigTests
     [Test]
     public async Task GroupRemoteAssignor_DefaultsTo_Null()
     {
-        var options = CreateOptions();
+        ConsumerOptions options = CreateOptions();
         await Assert.That(options.GroupRemoteAssignor).IsNull();
     }
 
@@ -57,15 +57,15 @@ public sealed class GroupProtocolConfigTests
     [Test]
     public async Task WithGroupRemoteAssignor_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithGroupRemoteAssignor("uniform");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithGroupRemoteAssignor("uniform");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithGroupRemoteAssignor_ThenBuild_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupRemoteAssignor("uniform")
             .Build();
@@ -76,9 +76,9 @@ public sealed class GroupProtocolConfigTests
     [Test]
     public async Task WithGroupRemoteAssignor_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithGroupRemoteAssignor(null!);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithGroupRemoteAssignor(null!);
 
         await Assert.That(act).Throws<ArgumentNullException>();
     }
@@ -90,7 +90,7 @@ public sealed class GroupProtocolConfigTests
     [Test]
     public async Task FullChain_WithRemoteAssignor_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("my-group")
             .WithGroupRemoteAssignor("uniform")
@@ -103,7 +103,7 @@ public sealed class GroupProtocolConfigTests
     [Test]
     public async Task FullChain_WithoutRemoteAssignor_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("my-group")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)

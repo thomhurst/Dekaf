@@ -32,7 +32,7 @@ public class BrotliCompressionCodecTests
         codec.Compress(new ReadOnlySequence<byte>("destination failure"u8.ToArray()), compressed);
         var expected = new InvalidOperationException("Cannot grow buffer: maximum size reached.");
 
-        var exception = await Assert.That(() => codec.Decompress(
+        InvalidOperationException? exception = await Assert.That(() => codec.Decompress(
                 new ReadOnlySequence<byte>(compressed.WrittenMemory),
                 new InvalidOperationBufferWriter(expected)))
             .ThrowsExactly<InvalidOperationException>();
@@ -43,7 +43,7 @@ public class BrotliCompressionCodecTests
     [Test]
     public async Task UseBrotliCompression_Build_ThrowsNotSupportedException()
     {
-        var builder = Kafka.CreateProducer<string, string>()
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .UseBrotliCompression();
 
@@ -65,7 +65,7 @@ public class BrotliCompressionCodecTests
     public async Task BrotliCompressionCodec_RoundTrip_PreservesData()
     {
         var codec = new BrotliCompressionCodec();
-        var originalData = "Hello, Kafka! This is a test message for Brotli compression."u8.ToArray();
+        byte[] originalData = "Hello, Kafka! This is a test message for Brotli compression."u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -80,7 +80,7 @@ public class BrotliCompressionCodecTests
     public async Task BrotliCompressionCodec_RoundTrip_EmptyData()
     {
         var codec = new BrotliCompressionCodec();
-        var originalData = Array.Empty<byte>();
+        byte[] originalData = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -95,7 +95,7 @@ public class BrotliCompressionCodecTests
     public async Task BrotliCompressionCodec_RoundTrip_LargeData()
     {
         var codec = new BrotliCompressionCodec();
-        var originalData = new byte[100_000];
+        byte[] originalData = new byte[100_000];
         Random.Shared.NextBytes(originalData);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -112,7 +112,7 @@ public class BrotliCompressionCodecTests
     {
         var codec = new BrotliCompressionCodec();
         // Highly compressible repeated data
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -131,7 +131,7 @@ public class BrotliCompressionCodecTests
         var fastCodec = new BrotliCompressionCodec(CompressionLevel.Fastest);
         var smallCodec = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
 
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var fastBuffer = new ArrayBufferWriter<byte>();
         fastCodec.Compress(new ReadOnlySequence<byte>(originalData), fastBuffer);
@@ -155,7 +155,7 @@ public class BrotliCompressionCodecTests
     public async Task BrotliCompressionCodec_NoCompression_RoundTripPreservesData()
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.NoCompression);
-        var originalData = "Test data for Brotli NoCompression"u8.ToArray();
+        byte[] originalData = "Test data for Brotli NoCompression"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -170,7 +170,7 @@ public class BrotliCompressionCodecTests
     public async Task BrotliCompressionCodec_SmallestSize_RoundTripPreservesData()
     {
         var codec = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
-        var originalData = "Test data for Brotli SmallestSize"u8.ToArray();
+        byte[] originalData = "Test data for Brotli SmallestSize"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -187,7 +187,7 @@ public class BrotliCompressionCodecTests
         var noCompressionCodec = new BrotliCompressionCodec(CompressionLevel.NoCompression);
         var smallestSizeCodec = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
 
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var noCompressionBuffer = new ArrayBufferWriter<byte>();
         noCompressionCodec.Compress(new ReadOnlySequence<byte>(originalData), noCompressionBuffer);
@@ -204,7 +204,7 @@ public class BrotliCompressionCodecTests
         var compressor = new BrotliCompressionCodec(CompressionLevel.SmallestSize);
         var decompressor = new BrotliCompressionCodec(); // default level
 
-        var originalData = "Cross-level Brotli decompression test"u8.ToArray();
+        byte[] originalData = "Cross-level Brotli decompression test"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         compressor.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -224,13 +224,13 @@ public class BrotliCompressionCodecTests
     {
         var codec = new BrotliCompressionCodec();
 
-        var segment1 = new byte[] { 1, 2, 3, 4, 5 };
-        var segment2 = new byte[] { 6, 7, 8, 9, 10 };
-        var segment3 = new byte[] { 11, 12, 13, 14, 15 };
+        byte[] segment1 = new byte[] { 1, 2, 3, 4, 5 };
+        byte[] segment2 = new byte[] { 6, 7, 8, 9, 10 };
+        byte[] segment3 = new byte[] { 11, 12, 13, 14, 15 };
 
         var firstSegment = new TestMemorySegment(segment1);
-        var secondSegment = firstSegment.Append(segment2);
-        var thirdSegment = secondSegment.Append(segment3);
+        TestMemorySegment secondSegment = firstSegment.Append(segment2);
+        TestMemorySegment thirdSegment = secondSegment.Append(segment3);
 
         var sequence = new ReadOnlySequence<byte>(firstSegment, 0, thirdSegment, segment3.Length);
 
@@ -240,7 +240,7 @@ public class BrotliCompressionCodecTests
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        var expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
+        byte[] expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 
@@ -256,7 +256,7 @@ public class BrotliCompressionCodecTests
 
         await Assert.That(registry.IsSupported(CompressionType.Brotli)).IsTrue();
 
-        var codec = registry.GetCodec(CompressionType.Brotli);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Brotli);
         await Assert.That(codec).IsTypeOf<BrotliCompressionCodec>();
     }
 
@@ -264,7 +264,7 @@ public class BrotliCompressionCodecTests
     public async Task AddBrotliExtension_ReturnsSameRegistry_ForFluentChaining()
     {
         var registry = new CompressionCodecRegistry();
-        var result = registry.AddBrotli();
+        CompressionCodecRegistry result = registry.AddBrotli();
 
         await Assert.That(result).IsSameReferenceAs(registry);
     }
@@ -278,8 +278,8 @@ public class BrotliCompressionCodecTests
         await Assert.That(registry.IsSupported(CompressionType.Brotli)).IsTrue();
 
         // Verify it works by compressing and decompressing
-        var codec = registry.GetCodec(CompressionType.Brotli);
-        var data = "test"u8.ToArray();
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Brotli);
+        byte[] data = "test"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);

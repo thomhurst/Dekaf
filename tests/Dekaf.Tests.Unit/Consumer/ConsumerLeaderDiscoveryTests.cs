@@ -20,9 +20,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task HandleLeaderEpochRefresh_WithInlineLeader_UpdatesMetadataWithoutRefresh()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
 
         SeedMetadata(metadataManager);
 
@@ -42,7 +42,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             partitionResponse,
             [new NodeEndpoint { NodeId = 2, Host = "broker-2", Port = 9094 }]);
 
-        var leader = metadataManager.Metadata.GetPartitionLeader(Topic, 0);
+        BrokerNode? leader = metadataManager.Metadata.GetPartitionLeader(Topic, 0);
 
         await Assert.That(leader).IsNotNull();
         await Assert.That(leader!.NodeId).IsEqualTo(2);
@@ -54,7 +54,7 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task HandleLeaderEpochRefresh_WithoutInlineLeader_DeduplicatesRefreshPerTopic()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var connectionRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseConnection = new TaskCompletionSource<IKafkaConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -65,8 +65,8 @@ public sealed class ConsumerLeaderDiscoveryTests
                 return new ValueTask<IKafkaConnection>(releaseConnection.Task);
             });
 
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
 
         var partitionResponse = new FetchResponsePartition
         {
@@ -90,8 +90,8 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task HandleLeaderEpochRefresh_WithoutInlineLeader_UsesDedicatedRefreshToken()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var refreshTokenCaptured = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshResponse = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -108,9 +108,9 @@ public sealed class ConsumerLeaderDiscoveryTests
                 return new ValueTask<MetadataResponse>(refreshResponse.Task);
             });
 
-        await using var metadataManager = CreateMetadataManager(pool);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
         SetMetadataApiVersion(metadataManager);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partitionResponse = new FetchResponsePartition
         {
             PartitionIndex = 0,
@@ -121,7 +121,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         // The background refresh signals refreshTokenCaptured when it calls SendAsync.
         // Await directly: a 5s cap raced that continuation under CI thread-pool starvation.
-        var refreshToken = await refreshTokenCaptured.Task;
+        CancellationToken refreshToken = await refreshTokenCaptured.Task;
         await Assert.That(refreshToken.IsCancellationRequested).IsFalse();
 
         refreshResponse.SetResult(CreateMetadataResponse());
@@ -131,8 +131,8 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task HandleLeaderEpochRefresh_WithoutInlineLeader_SchedulesRefreshWithoutFetchCycleToken()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var refreshTokenCaptured = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshResponse = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -149,9 +149,9 @@ public sealed class ConsumerLeaderDiscoveryTests
                 return new ValueTask<MetadataResponse>(refreshResponse.Task);
             });
 
-        await using var metadataManager = CreateMetadataManager(pool);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
         SetMetadataApiVersion(metadataManager);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partitionResponse = new FetchResponsePartition
         {
             PartitionIndex = 0,
@@ -162,7 +162,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         // The background refresh signals refreshTokenCaptured when it calls SendAsync.
         // Await directly: a 5s cap raced that continuation under CI thread-pool starvation.
-        var refreshToken = await refreshTokenCaptured.Task;
+        CancellationToken refreshToken = await refreshTokenCaptured.Task;
 
         await Assert.That(refreshToken.IsCancellationRequested).IsFalse();
 
@@ -173,12 +173,12 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_RefetchesFromCurrentPosition()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var partitionResponse = CreateDivergingEpochResponse();
+        FetchResponsePartition partitionResponse = CreateDivergingEpochResponse();
 
         InvokeResetToDivergingEpoch(consumer, partitionResponse);
 
@@ -190,15 +190,15 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task QueueDivergingEpochResets_StagesEveryPartitionBeforePublishingClear()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign(
         [
             new TopicPartitionOffset(Topic, 0, 10, leaderEpoch: 3),
             new TopicPartitionOffset(Topic, 1, 20, leaderEpoch: 4)
         ]);
-        var fetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int fetchBufferEpoch = GetFetchBufferEpoch(consumer);
 
         InvokeResetToDivergingEpoch(
             consumer,
@@ -223,8 +223,8 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task FetchResponse_WithDivergence_StillReturnsNormalPartitions()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
                 Arg.Any<short>(),
@@ -258,16 +258,16 @@ public sealed class ConsumerLeaderDiscoveryTests
         pool.GetConnectionByIndexAsync(1, 0, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(connection));
 
-        await using var metadataManager = CreateMetadataManager(pool);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
         metadataManager.SetApiVersion(ApiKey.Fetch, FetchRequest.LowestSupportedVersion, FetchRequest.HighestSupportedVersion);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign(
         [
             new TopicPartitionOffset(Topic, 0, 0),
             new TopicPartitionOffset(Topic, 1, 10)
         ]);
 
-        var pendingItems = await InvokeFetchFromBrokerAsync(
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(
             consumer,
             brokerId: 1,
             [new TopicPartition(Topic, 0), new TopicPartition(Topic, 1)],
@@ -290,15 +290,15 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task DivergingEpochReset_InvalidatesOnlyCorrectedPartition()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign(
         [
             new TopicPartitionOffset(Topic, 0, 0, leaderEpoch: 3),
             new TopicPartitionOffset(Topic, 1, 0, leaderEpoch: 4)
         ]);
-        var fetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int fetchBufferEpoch = GetFetchBufferEpoch(consumer);
 
         await Assert.That(InvokeResetToDivergingEpoch(
             consumer,
@@ -323,9 +323,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_ResumesAfterLastYieldedBufferedRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
         var pending = PendingFetchData.Create(Topic, 0, []);
@@ -341,13 +341,13 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_DoesNotPreserveFilteredNewEpochProgress()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partition = new TopicPartition(Topic, 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var pending = CreatePendingFetchData(leaderEpoch: 9, baseOffset: 43);
+        PendingFetchData pending = CreatePendingFetchData(leaderEpoch: 9, baseOffset: 43);
         while (pending.MoveNext())
         {
             // Exhaust the stale fetch without delivering any records.
@@ -366,9 +366,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_ClearsActiveAutoCommitSnapshot()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             pool,
             metadataManager,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -377,14 +377,14 @@ public sealed class ConsumerLeaderDiscoveryTests
         SetInitialized(consumer);
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData(leaderEpoch: 9));
 
-        await using var enumerator = consumer
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = consumer
             .ConsumeAsync(CancellationToken.None)
             .GetAsyncEnumerator();
 
         await Assert.That(await enumerator.MoveNextAsync()).IsTrue();
-        var activePosition = GetActiveConsumedPosition(consumer, partition);
+        (long Position, int LeaderEpoch)? activePosition = GetActiveConsumedPosition(consumer, partition);
         await Assert.That(activePosition.HasValue).IsTrue();
-        var activePositionValue = activePosition.GetValueOrDefault();
+        (long Position, int LeaderEpoch) activePositionValue = activePosition.GetValueOrDefault();
         await Assert.That(activePositionValue.Position).IsEqualTo(1);
         await Assert.That(activePositionValue.LeaderEpoch).IsEqualTo(9);
 
@@ -399,19 +399,19 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsDecodedBatchAtLastDeliveredRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var pending = CreatePendingFetchData();
+        PendingFetchData pending = CreatePendingFetchData();
         GetPendingFetches(consumer).Enqueue(pending);
         var batch = new ConsumeBatch<string, string>(
             pending,
             Serializers.String,
             Serializers.String,
             GetBatchIterationGuard(consumer));
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         InvokeResetToDivergingEpoch(consumer, CreateDivergingEpochResponse());
@@ -424,10 +424,10 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsDecodedBatchBeforeUndeliveredRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var keyDeserializer = Substitute.For<IDeserializer<string>>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IDeserializer<string> keyDeserializer = Substitute.For<IDeserializer<string>>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
         keyDeserializer.Deserialize(
@@ -439,14 +439,14 @@ public sealed class ConsumerLeaderDiscoveryTests
                 return Encoding.UTF8.GetString(callInfo.ArgAt<ReadOnlyMemory<byte>>(0).Span);
             });
 
-        var pending = CreatePendingFetchData();
+        PendingFetchData pending = CreatePendingFetchData();
         GetPendingFetches(consumer).Enqueue(pending);
         var batch = new ConsumeBatch<string, string>(
             pending,
             keyDeserializer,
             Serializers.String,
             GetBatchIterationGuard(consumer));
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsFalse();
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
@@ -456,11 +456,11 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsConsumeAsyncBeforeUndeliveredRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var keyDeserializer = Substitute.For<IDeserializer<string>>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IDeserializer<string> keyDeserializer = Substitute.For<IDeserializer<string>>();
         using var cancellationSource = new CancellationTokenSource();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         SetInitialized(consumer);
 
@@ -478,7 +478,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             });
 
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData());
-        await using var enumerator = consumer
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = consumer
             .ConsumeAsync(cancellationSource.Token)
             .GetAsyncEnumerator();
 
@@ -491,11 +491,11 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsConsumeOneAsyncBeforeUndeliveredRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var keyDeserializer = Substitute.For<IDeserializer<string>>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IDeserializer<string> keyDeserializer = Substitute.For<IDeserializer<string>>();
         using var cancellationSource = new CancellationTokenSource();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, keyDeserializer);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         SetInitialized(consumer);
 
@@ -514,7 +514,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData());
 
-        var result = await consumer.ConsumeOneAsync(
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(
             TimeSpan.FromSeconds(1),
             cancellationSource.Token);
 
@@ -527,11 +527,11 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsConsumeAsyncWhenInterceptorPublishesReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var interceptor = new CallbackConsumerInterceptor();
         using var cancellationSource = new CancellationTokenSource();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, interceptor: interceptor);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, interceptor: interceptor);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         SetInitialized(consumer);
 
@@ -545,7 +545,7 @@ public sealed class ConsumerLeaderDiscoveryTests
         };
 
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData());
-        await using var enumerator = consumer
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = consumer
             .ConsumeAsync(cancellationSource.Token)
             .GetAsyncEnumerator();
 
@@ -558,13 +558,13 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsConsumeOneAsyncWhenInterceptorPublishesReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var interceptor = new CallbackConsumerInterceptor();
         var interceptorInvoked = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellationSource = new CancellationTokenSource();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager, interceptor: interceptor);
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager, interceptor: interceptor);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         SetInitialized(consumer);
 
@@ -591,10 +591,10 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData());
 
-        var consumeTask = consumer
+        Task<ConsumeResult<string, string>?> consumeTask = consumer
             .ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellationSource.Token)
             .AsTask();
-        var interceptorWait = interceptorInvoked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task interceptorWait = interceptorInvoked.Task.WaitAsync(TimeSpan.FromSeconds(30));
         try
         {
             await interceptorWait;
@@ -604,7 +604,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             cancellationSource.Cancel();
             if (!interceptorWait.IsCompletedSuccessfully)
             {
-                var completedTask = await Task.WhenAny(
+                Task completedTask = await Task.WhenAny(
                     consumeTask,
                     Task.Delay(TimeSpan.FromSeconds(30)));
                 if (ReferenceEquals(completedTask, consumeTask))
@@ -614,7 +614,7 @@ public sealed class ConsumerLeaderDiscoveryTests
             }
         }
 
-        var result = await consumeTask.WaitAsync(TimeSpan.FromSeconds(30));
+        ConsumeResult<string, string>? result = await consumeTask.WaitAsync(TimeSpan.FromSeconds(30));
 
         await Assert.That(result).IsNull();
         InvokeCompleteDivergingEpochResets(consumer);
@@ -625,15 +625,15 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_StopsRawBatchAtLastDeliveredRecord()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var pending = CreatePendingFetchData();
+        PendingFetchData pending = CreatePendingFetchData();
         GetPendingFetches(consumer).Enqueue(pending);
         var batch = new ConsumeRawBatch(pending, GetBatchIterationGuard(consumer));
-        using var enumerator = batch.GetEnumerator();
+        using ConsumeRawBatch.Enumerator enumerator = batch.GetEnumerator();
 
         await Assert.That(enumerator.MoveNext()).IsTrue();
         InvokeResetToDivergingEpoch(consumer, CreateDivergingEpochResponse());
@@ -646,12 +646,12 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_CapsDeliveredPositionAtDivergence()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 43)]);
 
-        var partitionResponse = CreateDivergingEpochResponse();
+        FetchResponsePartition partitionResponse = CreateDivergingEpochResponse();
 
         InvokeResetToDivergingEpoch(consumer, partitionResponse);
 
@@ -663,9 +663,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_PreservesActiveNewEpochPositionBeyondBoundary()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partition = new TopicPartition(Topic, 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         PublishActiveConsumedPosition(consumer, partition, position: 26, leaderEpoch: 10);
@@ -682,9 +682,9 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_WithNoAutoReset_ThrowsLogTruncationException()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             pool,
             metadataManager,
             autoOffsetReset: AutoOffsetReset.None);
@@ -692,7 +692,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         InvokeResetToDivergingEpoch(consumer, CreateDivergingEpochResponse());
 
-        var exception = await Assert.That(() => ClearFetchBufferForPendingCoordinatorRevocations(consumer))
+        LogTruncationException? exception = await Assert.That(() => ClearFetchBufferForPendingCoordinatorRevocations(consumer))
             .Throws<LogTruncationException>();
         await Assert.That(exception!.TruncationOffsets).Contains(
             new TopicPartitionOffset(Topic, 0, 42, leaderEpoch: 7));
@@ -704,13 +704,13 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_ExplicitSeekSupersedesPendingReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partition = new TopicPartition(Topic, 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var partitionResponse = CreateDivergingEpochResponse();
+        FetchResponsePartition partitionResponse = CreateDivergingEpochResponse();
 
         InvokeResetToDivergingEpoch(consumer, partitionResponse);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 5));
@@ -722,13 +722,13 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_ReassignmentSupersedesPendingReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partition = new TopicPartition(Topic, 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var partitionResponse = CreateDivergingEpochResponse();
+        FetchResponsePartition partitionResponse = CreateDivergingEpochResponse();
 
         InvokeResetToDivergingEpoch(consumer, partitionResponse);
         consumer.IncrementalUnassign([partition]);
@@ -741,13 +741,13 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task ResetToDivergingEpoch_ManualAssignSupersedesPendingReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        await using var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateConsumer(pool, metadataManager);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         var partition = new TopicPartition(Topic, 0);
         consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
 
-        var partitionResponse = CreateDivergingEpochResponse();
+        FetchResponsePartition partitionResponse = CreateDivergingEpochResponse();
 
         InvokeResetToDivergingEpoch(consumer, partitionResponse);
         consumer.Assign(partition);
@@ -759,8 +759,8 @@ public sealed class ConsumerLeaderDiscoveryTests
     [Test]
     public async Task DisposeAsync_WithInFlightLeaderRefresh_WaitsBeforeDisposingDependencies()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshCancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshResponse = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -790,9 +790,9 @@ public sealed class ConsumerLeaderDiscoveryTests
                 return new ValueTask<MetadataResponse>(refreshResponse.Task);
             });
 
-        var metadataManager = CreateMetadataManager(pool);
+        MetadataManager metadataManager = CreateMetadataManager(pool);
         SetMetadataApiVersion(metadataManager);
-        var consumer = CreateConsumer(pool, metadataManager);
+        KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
         Task? disposeTask = null;
 
         try
@@ -903,7 +903,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static void SetMetadataApiVersion(MetadataManager metadataManager)
     {
-        var field = typeof(MetadataManager)
+        FieldInfo field = typeof(MetadataManager)
             .GetField("_metadataApiVersion", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_metadataApiVersion field not found");
 
@@ -912,12 +912,12 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static async Task WaitForLeaderRefreshToDrainAsync(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingLeaderRefreshTasks", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingLeaderRefreshTasks field not found");
 
         var pending = (ConcurrentDictionary<string, Task>)field.GetValue(consumer)!;
-        if (pending.TryGetValue(Topic, out var task))
+        if (pending.TryGetValue(Topic, out Task? task))
         {
             // Await the pending refresh directly. Every caller signals the mocked metadata
             // response (SetResult/SetException) before draining, so the task always completes.
@@ -946,7 +946,7 @@ public sealed class ConsumerLeaderDiscoveryTests
     private static PendingFetchData CreatePendingFetchData(int leaderEpoch = -1, long baseOffset = 0)
     {
         var records = new Record[3];
-        for (var i = 0; i < records.Length; i++)
+        for (int i = 0; i < records.Length; i++)
         {
             records[i] = new Record
             {
@@ -967,17 +967,17 @@ public sealed class ConsumerLeaderDiscoveryTests
     private static BatchIterationGuard GetBatchIterationGuard(
         KafkaConsumer<string, string> consumer)
     {
-        var consumerType = typeof(KafkaConsumer<string, string>);
-        var assignmentMethod = consumerType.GetMethod(
+        Type consumerType = typeof(KafkaConsumer<string, string>);
+        MethodInfo assignmentMethod = consumerType.GetMethod(
             "GetBatchIterationStatus",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("GetBatchIterationStatus method not found");
-        var epochField = consumerType.GetField(
+        FieldInfo epochField = consumerType.GetField(
             "_batchIterationEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_batchIterationEpoch field not found");
 
-        var getStatus = assignmentMethod.CreateDelegate<BatchIterationContinuation>(consumer);
+        BatchIterationContinuation getStatus = assignmentMethod.CreateDelegate<BatchIterationContinuation>(consumer);
         var epoch = (BatchIterationEpoch)epochField.GetValue(consumer)!;
         return new BatchIterationGuard(
             epoch,
@@ -990,11 +990,11 @@ public sealed class ConsumerLeaderDiscoveryTests
         FetchResponsePartition partitionResponse,
         IReadOnlyList<NodeEndpoint> nodeEndpoints)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("HandleLeaderEpochRefreshAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("HandleLeaderEpochRefreshAsync method not found");
 
-        var result = method.Invoke(consumer, [Topic, partitionResponse, nodeEndpoints]);
+        object? result = method.Invoke(consumer, [Topic, partitionResponse, nodeEndpoints]);
         if (result is not ValueTask valueTask)
         {
             throw new InvalidOperationException("HandleLeaderEpochRefreshAsync did not return ValueTask");
@@ -1009,12 +1009,12 @@ public sealed class ConsumerLeaderDiscoveryTests
         int? fetchBufferEpoch = null,
         bool startsBatch = true)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("ResetToDivergingEpoch", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ResetToDivergingEpoch method not found");
 
-        var epoch = fetchBufferEpoch ?? GetFetchBufferEpoch(consumer);
-        var staged = (bool)method.Invoke(consumer, [Topic, partitionResponse, epoch, startsBatch])!;
+        int epoch = fetchBufferEpoch ?? GetFetchBufferEpoch(consumer);
+        bool staged = (bool)method.Invoke(consumer, [Topic, partitionResponse, epoch, startsBatch])!;
 
         if (fetchBufferEpoch is null && staged)
         {
@@ -1030,11 +1030,11 @@ public sealed class ConsumerLeaderDiscoveryTests
         List<TopicPartition> partitions,
         int fetchBufferEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [brokerId, partitions, fetchBufferEpoch, CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
@@ -1054,7 +1054,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         try
         {
-            foreach (var pending in pendingItems)
+            foreach (PendingFetchData pending in pendingItems)
             {
                 pending.Dispose();
             }
@@ -1067,7 +1067,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static void InvokeCompleteDivergingEpochResets(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("CompleteDivergingEpochResets", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("CompleteDivergingEpochResets method not found");
 
@@ -1076,7 +1076,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static int GetFetchBufferEpoch(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchBufferEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchBufferEpoch field not found.");
@@ -1086,7 +1086,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_initialized",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found.");
@@ -1096,7 +1096,7 @@ public sealed class ConsumerLeaderDiscoveryTests
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_pendingFetches",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found.");
@@ -1108,7 +1108,7 @@ public sealed class ConsumerLeaderDiscoveryTests
         KafkaConsumer<string, string> consumer,
         int partition = 0)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "GetLastConsumedLeaderEpoch",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("GetLastConsumedLeaderEpoch method not found");
@@ -1120,7 +1120,7 @@ public sealed class ConsumerLeaderDiscoveryTests
         KafkaConsumer<string, string> consumer,
         TopicPartition partition)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("TryGetActiveConsumedPosition", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("TryGetActiveConsumedPosition method not found");
 
@@ -1139,7 +1139,7 @@ public sealed class ConsumerLeaderDiscoveryTests
         long position,
         int leaderEpoch)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PublishActiveConsumedPosition",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("PublishActiveConsumedPosition method not found");
@@ -1150,7 +1150,7 @@ public sealed class ConsumerLeaderDiscoveryTests
     private static bool ClearFetchBufferForPendingCoordinatorRevocations(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "ClearFetchBufferForPendingCoordinatorRevocations",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException(

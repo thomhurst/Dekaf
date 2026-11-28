@@ -26,7 +26,7 @@ public sealed class ShareFetchMessageTests
         partition.Write(ref writer, version);
 
         // Observing the public model must not alter its subsequent serialization.
-        var batches = partition.AcknowledgementBatches!;
+        IReadOnlyList<ShareFetchAcknowledgementBatch> batches = partition.AcknowledgementBatches!;
         await Assert.That(batches.Count).IsEqualTo(2);
         var inspected = new ArrayBufferWriter<byte>();
         writer = new KafkaProtocolWriter(inspected);
@@ -54,14 +54,14 @@ public sealed class ShareFetchMessageTests
             tracker.ReleaseUndeliveredRecords(topicPartition, 20, 22);
         }
 
-        var first = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<Dekaf.ShareConsumer.AcknowledgementBatchData>> first = tracker.FlushForPoll();
         var request = new ShareFetchRequestPartition { AcknowledgementData = first[topicPartition] };
         tracker.ReturnPollBatches(first);
         tracker.ReleaseUndeliveredRecords(topicPartition, 100, 200);
-        var second = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<Dekaf.ShareConsumer.AcknowledgementBatchData>> second = tracker.FlushForPoll();
         tracker.ReturnPollBatches(second);
 
-        var batches = request.AcknowledgementBatches!;
+        IReadOnlyList<ShareFetchAcknowledgementBatch> batches = request.AcknowledgementBatches!;
         await Assert.That(batches.Count).IsEqualTo(multipleRanges ? 2 : 1);
         await Assert.That(batches[0].FirstOffset).IsEqualTo(10);
         await Assert.That(batches[0].LastOffset).IsEqualTo(12);
@@ -684,7 +684,7 @@ public sealed class ShareFetchMessageTests
         await Assert.That(response.Responses[0].TopicId).IsEqualTo(topicId);
         await Assert.That(response.Responses[0].Partitions.Count).IsEqualTo(1);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareFetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.PartitionIndex).IsEqualTo(0);
         await Assert.That(partition.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(partition.AcknowledgeErrorCode).IsEqualTo(ErrorCode.None);
@@ -732,7 +732,7 @@ public sealed class ShareFetchMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareFetchResponse)ShareFetchResponse.Read(ref reader, version: 0);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareFetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.CurrentLeader).IsNotNull();
         await Assert.That(partition.CurrentLeader!.LeaderId).IsEqualTo(3);
         await Assert.That(partition.CurrentLeader.LeaderEpoch).IsEqualTo(7);
@@ -742,7 +742,7 @@ public sealed class ShareFetchMessageTests
     public async Task Response_Read_WithRecordBytes_ParsesCorrectly()
     {
         var topicId = Guid.NewGuid();
-        var recordData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
+        byte[] recordData = new byte[] { 0x01, 0x02, 0x03, 0x04, 0x05 };
 
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
@@ -775,7 +775,7 @@ public sealed class ShareFetchMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareFetchResponse)ShareFetchResponse.Read(ref reader, version: 0);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareFetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.RecordBytes.Length).IsEqualTo(5);
         await Assert.That(partition.RecordBytes.Span[0]).IsEqualTo((byte)0x01);
         await Assert.That(partition.RecordBytes.Span[4]).IsEqualTo((byte)0x05);
@@ -815,7 +815,7 @@ public sealed class ShareFetchMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareFetchResponse)ShareFetchResponse.Read(ref reader, version: 0);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareFetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.AcknowledgeErrorCode).IsEqualTo((ErrorCode)75);
         await Assert.That(partition.AcknowledgeErrorMessage).IsEqualTo("Invalid acknowledgement");
     }
@@ -910,7 +910,7 @@ public sealed class ShareFetchMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareFetchResponse)ShareFetchResponse.Read(ref reader, version: 0);
 
-        var records = response.Responses[0].Partitions[0].AcquiredRecords;
+        IReadOnlyList<ShareFetchAcquiredRecords> records = response.Responses[0].Partitions[0].AcquiredRecords;
         await Assert.That(records.Count).IsEqualTo(3);
         await Assert.That(records[0].FirstOffset).IsEqualTo(0L);
         await Assert.That(records[0].LastOffset).IsEqualTo(49L);
@@ -956,7 +956,7 @@ public sealed class ShareFetchMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (ShareFetchResponse)ShareFetchResponse.Read(ref reader, version: 0);
 
-        var partition = response.Responses[0].Partitions[0];
+        ShareFetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.ErrorCode).IsEqualTo((ErrorCode)6);
         await Assert.That(partition.ErrorMessage).IsEqualTo("Not the leader");
     }

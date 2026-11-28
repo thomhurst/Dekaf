@@ -16,9 +16,9 @@ public sealed class DynamoDbOutboxRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
         services.AddDekafDynamoDbOutboxStore(Options);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var store = provider.GetRequiredService<IOutboxStore>();
+        IOutboxStore store = provider.GetRequiredService<IOutboxStore>();
 
         await Assert.That(store).IsTypeOf<DynamoDbOutboxStore>();
         // The relay detects these capabilities on the registered store.
@@ -29,14 +29,14 @@ public sealed class DynamoDbOutboxRegistrationTests
     [Test]
     public async Task ClientFactory_ReplacesTheContainersClient_AndRunsOncePerContainer()
     {
-        var created = 0;
+        int created = 0;
         var services = new ServiceCollection();
         services.AddDekafDynamoDbOutboxStore(Options, _ =>
         {
             created++;
             return Substitute.For<IAmazonDynamoDB>();
         });
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IDynamoDbOutboxWriter>();
         provider.GetRequiredService<IOutboxStore>();
@@ -50,7 +50,7 @@ public sealed class DynamoDbOutboxRegistrationTests
     {
         var services = new ServiceCollection();
         services.AddDekafDynamoDbOutboxStore(Options);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => provider.GetRequiredService<IOutboxStore>()).Throws<InvalidOperationException>()
             .WithMessageContaining(nameof(IAmazonDynamoDB));
@@ -59,12 +59,12 @@ public sealed class DynamoDbOutboxRegistrationTests
     [Test]
     public async Task ExistingStoreRegistration_IsPreserved()
     {
-        var existing = Substitute.For<IOutboxStore>();
+        IOutboxStore existing = Substitute.For<IOutboxStore>();
         var services = new ServiceCollection();
         services.AddSingleton(existing);
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
         services.AddDekafDynamoDbOutboxStore(Options);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<IOutboxStore>()).IsSameReferenceAs(existing);
     }
@@ -81,12 +81,12 @@ public sealed class DynamoDbOutboxRegistrationTests
     [Test]
     public async Task WriterInAProcessWithARelay_WakesThatRelay()
     {
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var services = new ServiceCollection();
         services.AddSingleton<IOutboxNotifier>(notifier);
         services.AddSingleton(Substitute.For<IAmazonDynamoDB>());
         services.AddDekafDynamoDbOutboxStore(Options);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IDynamoDbOutboxWriter>().NotifyCommitted(new OutboxMessage
         {

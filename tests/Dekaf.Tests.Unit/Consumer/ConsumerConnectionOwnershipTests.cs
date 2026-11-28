@@ -16,15 +16,15 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task ScaleUp_DrainsOldRoutingBeforeApplyingNewWidth()
     {
-        var pool = CreatePool();
-        var metadataManager = CreateMetadataManager(pool);
-        await using var consumer = CreateStandaloneConsumer(pool, metadataManager);
-        var scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
+        IConnectionPool pool = CreatePool();
+        MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, metadataManager);
+        BrokerPrefetchScheduler scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
         var oldFetchCanComplete = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await oldFetchCanComplete.Task.ConfigureAwait(false));
 
-        var scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
+        ConsumerConnectionScaler scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
         TriggerScaleUp(scaler);
 
         await Assert.That(GetField<int>(consumer, "_appliedConnectionCount")).IsEqualTo(2);
@@ -43,17 +43,17 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task FailedScaleUp_RollsBackTargetAndRetries()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         pool.ScaleConnectionGroupAsync(1, 3, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(3));
         pool.ScaleConnectionGroupAsync(2, 3, Arg.Any<CancellationToken>())
             .Returns(
                 ValueTask.FromException<int>(new IOException("scale failed")),
                 ValueTask.FromResult(3));
-        await using var consumer = CreateStandaloneConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(
             pool,
             CreateMetadataManager(pool, includeSecondBroker: true));
-        var scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
+        ConsumerConnectionScaler scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
 
         TriggerScaleUp(scaler);
         await TestWait.UntilAsync(
@@ -72,7 +72,7 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task ScaleDown_DrainsOldRoutingBeforeApplyingNewWidth()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var shrinkStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var shrinkCanComplete = new TaskCompletionSource<IKafkaConnection?>(
@@ -83,8 +83,8 @@ public sealed class ConsumerConnectionOwnershipTests
                 shrinkStarted.TrySetResult();
                 return new ValueTask<IKafkaConnection?>(shrinkCanComplete.Task);
             });
-        await using var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
-        var scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        BrokerPrefetchScheduler scheduler = GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler");
         var oldFetchCanComplete = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         scheduler.TryStart((BrokerId: 1, ConnectionIndex: 0), async () => await oldFetchCanComplete.Task.ConfigureAwait(false));
@@ -117,12 +117,12 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task SharedConsumer_ScaleDown_DoesNotShrinkSiblingConnection()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var siblingConnection = new TrackedConnection(hasPendingRequest: true);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(siblingConnection));
-        var metadataManager = CreateMetadataManager(pool);
-        var consumer = CreateSharedConsumer(pool, metadataManager);
+        MetadataManager metadataManager = CreateMetadataManager(pool);
+        KafkaConsumer<string, string> consumer = CreateSharedConsumer(pool, metadataManager);
 
         try
         {
@@ -154,7 +154,7 @@ public sealed class ConsumerConnectionOwnershipTests
         int sessionConnectionIndex,
         bool expectsCloseRequest)
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var closeRequest = new TaskCompletionSource<(int SessionId, int SessionEpoch)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var connection = new TrackedConnection(
@@ -163,14 +163,14 @@ public sealed class ConsumerConnectionOwnershipTests
         pool.GetConnectionByIndexAsync(1, sessionConnectionIndex, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection>(connection));
 
-        var metadataManager = CreateMetadataManager(pool);
-        var consumer = ownsInfrastructure
+        MetadataManager metadataManager = CreateMetadataManager(pool);
+        KafkaConsumer<string, string> consumer = ownsInfrastructure
             ? CreateStandaloneConsumer(pool, metadataManager)
             : CreateSharedConsumer(pool, metadataManager);
 
         try
         {
-            var fetchSessions = GetField<ConcurrentDictionary<
+            ConcurrentDictionary<(int BrokerId, int ConnectionIndex), FetchSessionHandler> fetchSessions = GetField<ConcurrentDictionary<
                 (int BrokerId, int ConnectionIndex),
                 FetchSessionHandler>>(consumer, "_fetchSessions");
             var handler = new FetchSessionHandler();
@@ -182,7 +182,7 @@ public sealed class ConsumerConnectionOwnershipTests
             });
             fetchSessions[(1, sessionConnectionIndex)] = handler;
 
-            var dispatchMethod = typeof(KafkaConsumer<string, string>).GetMethod(
+            MethodInfo dispatchMethod = typeof(KafkaConsumer<string, string>).GetMethod(
                 "DispatchReadyBrokerPrefetchesAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("DispatchReadyBrokerPrefetchesAsync method not found");
@@ -190,10 +190,10 @@ public sealed class ConsumerConnectionOwnershipTests
                 consumer,
                 [CancellationToken.None])!;
 
-            var result = await dispatch;
+            (int Started, int TargetCount) result = await dispatch;
             if (expectsCloseRequest)
             {
-                var close = await closeRequest.Task.WaitAsync(TimeSpan.FromSeconds(1));
+                (int SessionId, int SessionEpoch) close = await closeRequest.Task.WaitAsync(TimeSpan.FromSeconds(1));
                 await Assert.That(result.Started).IsEqualTo(1);
                 await Assert.That(close.SessionId).IsEqualTo(42);
                 await Assert.That(close.SessionEpoch).IsEqualTo(-1);
@@ -223,11 +223,11 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_ScaleDown_DrainsAndDisposesRemovedConnectionOnce()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var removedConnection = new TrackedConnection(hasPendingRequest: true);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(removedConnection));
-        await using var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
 
         TriggerScaleDown(consumer);
 
@@ -246,13 +246,13 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_ScaleDown_WaitsForLeasedHolderBeforeDisposal()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var removedConnection = new TrackedConnection(
             hasPendingRequest: false,
             hasLease: true);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(removedConnection));
-        await using var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
 
         TriggerScaleDown(consumer);
 
@@ -272,20 +272,20 @@ public sealed class ConsumerConnectionOwnershipTests
     public async Task StandaloneConsumer_Dispose_WaitsForRetiredConnectionDisposal(
         CancellationToken cancellationToken)
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var removedConnection = new TrackedConnection(
             hasPendingRequest: false,
             hasLease: true);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(removedConnection));
-        var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
-        var leaseReleased = false;
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        bool leaseReleased = false;
 
         TriggerScaleDown(consumer);
         await GetField<Task>(consumer, "_connectionRoutingTransitionTask")
             .WaitAsync(cancellationToken);
         await removedConnection.RetirementLeaseObserved.WaitAsync(cancellationToken);
-        var disposeTask = consumer.DisposeAsync().AsTask();
+        Task disposeTask = consumer.DisposeAsync().AsTask();
 
         try
         {
@@ -314,13 +314,13 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_ScaleDown_WaitsForActiveOperationBeforeDisposal()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var removedConnection = new TrackedConnection(
             hasPendingRequest: false,
             activeOperationCount: 1);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(removedConnection));
-        await using var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        await using KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
 
         TriggerScaleDown(consumer);
 
@@ -335,7 +335,7 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_ScaleDown_DrainsBrokerConnectionsConcurrently()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var firstConnection = new TrackedConnection(
             hasPendingRequest: false,
             hasLease: true);
@@ -344,10 +344,10 @@ public sealed class ConsumerConnectionOwnershipTests
             .Returns(ValueTask.FromResult<IKafkaConnection?>(firstConnection));
         pool.ShrinkConnectionGroupAsync(2, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(secondConnection));
-        var consumer = CreateStandaloneConsumer(
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(
             pool,
             CreateMetadataManager(pool, includeSecondBroker: true));
-        var firstLeaseReleased = false;
+        bool firstLeaseReleased = false;
 
         try
         {
@@ -379,16 +379,16 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_Dispose_WaitsForLateShrinkAndDisposesReturnedConnection()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var shrinkCompletion = new TaskCompletionSource<IKafkaConnection?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var removedConnection = new TrackedConnection(hasPendingRequest: false);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection?>(shrinkCompletion.Task));
-        var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
 
         TriggerScaleDown(consumer);
-        var disposeTask = consumer.DisposeAsync().AsTask();
+        Task disposeTask = consumer.DisposeAsync().AsTask();
 
         try
         {
@@ -409,15 +409,15 @@ public sealed class ConsumerConnectionOwnershipTests
     [Test]
     public async Task StandaloneConsumer_Dispose_WaitsForFaultedShrinkBeforeDisposingPool()
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var shrinkCompletion = new TaskCompletionSource<IKafkaConnection?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IKafkaConnection?>(shrinkCompletion.Task));
-        var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
 
         TriggerScaleDown(consumer);
-        var disposeTask = consumer.DisposeAsync().AsTask();
+        Task disposeTask = consumer.DisposeAsync().AsTask();
 
         try
         {
@@ -439,17 +439,17 @@ public sealed class ConsumerConnectionOwnershipTests
     public async Task StandaloneConsumer_Dispose_KeepsPoolAliveUntilRetiredLeaseReleases(
         CancellationToken cancellationToken)
     {
-        var pool = CreatePool();
+        IConnectionPool pool = CreatePool();
         var removedConnection = new TrackedConnection(
             hasPendingRequest: false,
             hasLease: true);
         pool.ShrinkConnectionGroupAsync(1, 2, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<IKafkaConnection?>(removedConnection));
-        var consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
-        var leaseReleased = false;
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, CreateMetadataManager(pool));
+        bool leaseReleased = false;
 
         TriggerScaleDown(consumer);
-        var disposeTask = consumer.DisposeAsync().AsTask();
+        Task disposeTask = consumer.DisposeAsync().AsTask();
 
         try
         {
@@ -478,7 +478,7 @@ public sealed class ConsumerConnectionOwnershipTests
 
     private static IConnectionPool CreatePool()
     {
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.DisposeAsync().Returns(ValueTask.CompletedTask);
         return pool;
     }
@@ -548,7 +548,7 @@ public sealed class ConsumerConnectionOwnershipTests
 
     private static void TriggerScaleDown(KafkaConsumer<string, string> consumer)
     {
-        var scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
+        ConsumerConnectionScaler scaler = GetField<ConsumerConnectionScaler>(consumer, "_connectionScaler");
 
         scaler.TestSetConnectionCount(3);
         scaler.ReportPipelineUtilization(0, pipelineDepth: 3);
@@ -619,7 +619,7 @@ public sealed class ConsumerConnectionOwnershipTests
         {
             get
             {
-                var leaseCount = Volatile.Read(ref _leaseCount);
+                int leaseCount = Volatile.Read(ref _leaseCount);
                 if (leaseCount > 0)
                 {
                     _retirementLeaseObserved.TrySetResult();

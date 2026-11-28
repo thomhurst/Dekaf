@@ -8,16 +8,16 @@ public class AsyncAutoResetSignalTests
     public async Task InlineContinuations_ResumeOnSignalingThreadAndRearm()
     {
         using var signal = new AsyncAutoResetSignal(inlineContinuations: true);
-        for (var index = 0; index < 100; index++)
+        for (int index = 0; index < 100; index++)
         {
-            var awaiter = signal.WaitAsync(Timeout.Infinite).ConfigureAwait(false).GetAwaiter();
-            var resumedOn = -1;
+            System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable<bool>.ConfiguredValueTaskAwaiter awaiter = signal.WaitAsync(Timeout.Infinite).ConfigureAwait(false).GetAwaiter();
+            int resumedOn = -1;
             awaiter.UnsafeOnCompleted(() =>
             {
                 awaiter.GetResult();
                 resumedOn = Environment.CurrentManagedThreadId;
             });
-            var signalingThread = Environment.CurrentManagedThreadId;
+            int signalingThread = Environment.CurrentManagedThreadId;
             signal.Signal();
             await Assert.That(resumedOn).IsEqualTo(signalingThread);
         }
@@ -28,14 +28,14 @@ public class AsyncAutoResetSignalTests
     {
         using var signal = new AsyncAutoResetSignal(inlineTimeoutContinuations: true);
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             await Assert.That(await signal.WaitAsync(1)).IsFalse();
         }
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var wait = signal.WaitAsync(1_000);
+            ValueTask<bool> wait = signal.WaitAsync(1_000);
             signal.Signal();
             await Assert.That(await wait).IsTrue();
         }
@@ -48,7 +48,7 @@ public class AsyncAutoResetSignalTests
         using var cancellation = new CancellationTokenSource();
         signal.RegisterShutdownToken(cancellation.Token);
 
-        var wait = signal.WaitAsync(Timeout.Infinite).AsTask();
+        Task<bool> wait = signal.WaitAsync(Timeout.Infinite).AsTask();
         cancellation.Cancel();
 
         await Assert.That(async () => await wait.WaitAsync(TimeSpan.FromSeconds(1)))
@@ -87,7 +87,7 @@ public class AsyncAutoResetSignalTests
     public async Task Signal_WhenTimeoutCompletesObservedWaiterFirst_StoresSignalForNextWait()
     {
         Task<bool>? timedWait = null;
-        var observedWaiter = 0;
+        int observedWaiter = 0;
         using var signalObservedWaiter = new ManualResetEventSlim();
         using var signal = new AsyncAutoResetSignal(
             inlineTimeoutContinuations: false,
@@ -123,7 +123,7 @@ public class AsyncAutoResetSignalTests
         using var callbackEntered = new ManualResetEventSlim();
         using var releaseCallback = new ManualResetEventSlim();
         using var callbackFinished = new ManualResetEventSlim();
-        var held = 0;
+        int held = 0;
         using var signal = new AsyncAutoResetSignal(
             inlineTimeoutContinuations: false,
             inlineContinuations: false,
@@ -145,12 +145,12 @@ public class AsyncAutoResetSignalTests
                 }
             });
 
-        var first = signal.WaitAsync(1);
+        ValueTask<bool> first = signal.WaitAsync(1);
         await Assert.That(callbackEntered.Wait(TimeSpan.FromSeconds(10))).IsTrue();
         signal.Signal();
         await Assert.That(await first).IsTrue();
 
-        var later = signal.WaitAsync(laterTimeoutMs);
+        ValueTask<bool> later = signal.WaitAsync(laterTimeoutMs);
         releaseCallback.Set();
         await Assert.That(callbackFinished.Wait(TimeSpan.FromSeconds(10))).IsTrue();
 
@@ -164,7 +164,7 @@ public class AsyncAutoResetSignalTests
     {
         using var callbackEntered = new ManualResetEventSlim();
         using var releaseCallback = new ManualResetEventSlim();
-        var held = 0;
+        int held = 0;
         using var signal = new AsyncAutoResetSignal(
             inlineTimeoutContinuations: false,
             inlineContinuations: false,
@@ -179,12 +179,12 @@ public class AsyncAutoResetSignalTests
             },
             afterTimeoutCallbackForTesting: null);
 
-        var first = signal.WaitAsync(1);
+        ValueTask<bool> first = signal.WaitAsync(1);
         await Assert.That(callbackEntered.Wait(TimeSpan.FromSeconds(10))).IsTrue();
         signal.Signal();
         await Assert.That(await first).IsTrue();
 
-        var later = signal.WaitAsync(50).AsTask();
+        Task<bool> later = signal.WaitAsync(50).AsTask();
         releaseCallback.Set();
 
         await Assert.That(await later.WaitAsync(TimeSpan.FromSeconds(10))).IsFalse();

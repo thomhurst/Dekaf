@@ -10,7 +10,7 @@ public class GssapiAuthenticatorTests
     [Test]
     public async Task ModernRuntime_SelectsManagedGssapiAsset()
     {
-        var framework = typeof(GssapiAuthenticator).Assembly.GetCustomAttribute<TargetFrameworkAttribute>();
+        TargetFrameworkAttribute? framework = typeof(GssapiAuthenticator).Assembly.GetCustomAttribute<TargetFrameworkAttribute>();
         await Assert.That(framework!.FrameworkName).IsEqualTo($".NETCoreApp,Version=v{Environment.Version.Major}.0");
         await Assert.That(UsesNetStandardGssapiShim()).IsFalse();
     }
@@ -36,7 +36,7 @@ public class GssapiAuthenticatorTests
     [Test]
     public async Task Constructor_ThrowsOnNullConfig()
     {
-        var exception = await Assert.That(() => new GssapiAuthenticator(null!, "broker.example.com"))
+        ArgumentNullException? exception = await Assert.That(() => new GssapiAuthenticator(null!, "broker.example.com"))
             .Throws<ArgumentNullException>();
 
         await Assert.That(exception!.ParamName).IsEqualTo("config");
@@ -47,7 +47,7 @@ public class GssapiAuthenticatorTests
     {
         var config = new GssapiConfig();
 
-        var exception = await Assert.That(() => new GssapiAuthenticator(config, null!))
+        ArgumentNullException? exception = await Assert.That(() => new GssapiAuthenticator(config, null!))
             .Throws<ArgumentNullException>();
 
         await Assert.That(exception!.ParamName).IsEqualTo("targetHost");
@@ -79,7 +79,7 @@ public class GssapiAuthenticatorTests
         }
 
         // Second call should always throw InvalidOperationException
-        var exception = await Assert.That(() => authenticator.GetInitialResponse())
+        InvalidOperationException? exception = await Assert.That(() => authenticator.GetInitialResponse())
             .Throws<InvalidOperationException>();
 
         await Assert.That(exception!.Message).Contains("GetInitialResponse can only be called once");
@@ -98,7 +98,7 @@ public class GssapiAuthenticatorTests
             return;
         }
 
-        var exception = await Assert.That(() => authenticator.EvaluateChallenge([]))
+        InvalidOperationException? exception = await Assert.That(() => authenticator.EvaluateChallenge([]))
             .Throws<InvalidOperationException>();
 
         await Assert.That(exception!.Message).Contains("GetInitialResponse must be called before EvaluateChallenge");
@@ -230,7 +230,7 @@ public class GssapiConfigTests
     {
         var config = new GssapiConfig();
 
-        var options = config.CreateClientOptions("broker.example.com");
+        System.Net.Security.NegotiateAuthenticationClientOptions options = config.CreateClientOptions("broker.example.com");
 
         await Assert.That(options.Package).IsEqualTo("Kerberos");
         await Assert.That(options.TargetName).IsEqualTo("kafka/broker.example.com");
@@ -243,7 +243,7 @@ public class GssapiConfigTests
     {
         var config = new GssapiConfig { Principal = "user@REALM.COM" };
 
-        var options = config.CreateClientOptions("broker.example.com");
+        System.Net.Security.NegotiateAuthenticationClientOptions options = config.CreateClientOptions("broker.example.com");
 
         await Assert.That(options.Credential.UserName).IsEqualTo("user@REALM.COM");
         await Assert.That(options.Credential.Password).IsEqualTo(string.Empty);
@@ -259,7 +259,7 @@ public class GssapiConfigTests
             Realm = "REALM.COM"
         };
 
-        var options = config.CreateClientOptions("broker.example.com");
+        System.Net.Security.NegotiateAuthenticationClientOptions options = config.CreateClientOptions("broker.example.com");
 
         await Assert.That(options.Credential.UserName).IsEqualTo("user");
         await Assert.That(options.Credential.Domain).IsEqualTo("REALM.COM");
@@ -269,7 +269,7 @@ public class GssapiConfigTests
     [Test]
     public async Task ValidateForBuild_GssapiWithoutConfig_Throws()
     {
-        var exception = await Assert.That(() => GssapiConfig.ValidateForBuild(SaslMechanism.Gssapi, null))
+        InvalidOperationException? exception = await Assert.That(() => GssapiConfig.ValidateForBuild(SaslMechanism.Gssapi, null))
             .Throws<InvalidOperationException>();
 
         await Assert.That(exception!.Message).Contains("GSSAPI configuration must be provided");
@@ -278,18 +278,18 @@ public class GssapiConfigTests
     [Test]
     public async Task Validate_KeytabPath_FailsFastWhenCannotBeHonored()
     {
-        var keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-missing-{Guid.NewGuid():N}.keytab");
+        string keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-missing-{Guid.NewGuid():N}.keytab");
         var config = new GssapiConfig { KeytabPath = keytabPath };
 
         if (OperatingSystem.IsWindows())
         {
-            var exception = await Assert.That(() => config.Validate()).Throws<NotSupportedException>();
+            NotSupportedException? exception = await Assert.That(() => config.Validate()).Throws<NotSupportedException>();
 
             await Assert.That(exception!.Message).Contains("KeytabPath is not supported on Windows");
             return;
         }
 
-        var missing = await Assert.That(() => config.Validate()).Throws<FileNotFoundException>();
+        FileNotFoundException? missing = await Assert.That(() => config.Validate()).Throws<FileNotFoundException>();
 
         await Assert.That(missing!.FileName).IsEqualTo(keytabPath);
     }
@@ -297,8 +297,8 @@ public class GssapiConfigTests
     [Test]
     public async Task ProducerBuild_WithUnsupportedKeytab_FailsFast()
     {
-        var keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-missing-{Guid.NewGuid():N}.keytab");
-        var builder = Kafka.CreateProducer<string, string>()
+        string keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-missing-{Guid.NewGuid():N}.keytab");
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGssapi(new GssapiConfig { KeytabPath = keytabPath });
 
@@ -308,7 +308,7 @@ public class GssapiConfigTests
             return;
         }
 
-        var exception = await Assert.That(() => builder.Build()).Throws<FileNotFoundException>();
+        FileNotFoundException? exception = await Assert.That(() => builder.Build()).Throws<FileNotFoundException>();
 
         await Assert.That(exception!.FileName).IsEqualTo(keytabPath);
     }
@@ -321,7 +321,7 @@ public class GssapiConfigTests
             return;
         }
 
-        var keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-{Guid.NewGuid():N}.keytab");
+        string keytabPath = Path.Combine(Path.GetTempPath(), $"dekaf-{Guid.NewGuid():N}.keytab");
         try
         {
             await File.WriteAllBytesAsync(keytabPath, [0]);

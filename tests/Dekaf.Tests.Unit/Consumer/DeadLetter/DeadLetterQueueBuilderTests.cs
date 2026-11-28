@@ -8,7 +8,7 @@ public class DeadLetterQueueBuilderTests
     public async Task Build_WithDefaults_ReturnsDefaultOptions()
     {
         var builder = new DeadLetterQueueBuilder();
-        var options = builder.Build();
+        DeadLetterOptions options = builder.Build();
 
         await Assert.That(options.TopicSuffix).IsEqualTo(".DLQ");
         await Assert.That(options.MaxFailures).IsEqualTo(1);
@@ -19,7 +19,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithCustomSuffix_ReturnsCustomSuffix()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithTopicSuffix("-dead")
             .Build();
 
@@ -29,7 +29,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithMaxFailures_ReturnsConfiguredValue()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithMaxFailures(5)
             .Build();
 
@@ -39,7 +39,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithAwaitDelivery_SetsFlag()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .AwaitDelivery()
             .Build();
 
@@ -49,7 +49,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithFireAndForget_ClearsFlag()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .FireAndForget()
             .Build();
 
@@ -59,7 +59,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithRetryTopics_ReturnsRetryTopicOptions()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithRetryTopics(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30))
             .Build();
 
@@ -76,7 +76,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_WithRetryTopicSuffixFormat_UsesCustomFormat()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithRetryTopics(TimeSpan.FromMinutes(1))
             .WithRetryTopicSuffixFormat(".retry.{0}")
             .Build();
@@ -89,7 +89,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task Build_ExcludeExceptionInHeaders_ClearsFlag()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .ExcludeExceptionFromHeaders()
             .Build();
 
@@ -101,7 +101,7 @@ public class DeadLetterQueueBuilderTests
     {
         var builder = new DeadLetterQueueBuilder();
 
-        var result = builder
+        DeadLetterQueueBuilder result = builder
             .WithTopicSuffix(".DLQ")
             .WithMaxFailures(3)
             .AwaitDelivery()
@@ -139,7 +139,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task WithDefaultBootstrapServers_SetsWhenNotExplicitlyConfigured()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithDefaultBootstrapServers("inherited:9092")
             .Build();
 
@@ -149,7 +149,7 @@ public class DeadLetterQueueBuilderTests
     [Test]
     public async Task WithDefaultBootstrapServers_DoesNotOverrideExplicit()
     {
-        var options = new DeadLetterQueueBuilder()
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
             .WithBootstrapServers("explicit:9092")
             .WithDefaultBootstrapServers("inherited:9092")
             .Build();

@@ -20,11 +20,11 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     public async Task ConsumerProtocol_AssignmentTopicUnknownToMetadata_IsResolvedOnLaterHeartbeat()
     {
         var refreshResponse = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var heartbeats = SetupUnresolvedTopicCluster(
+        Func<int> heartbeats = SetupUnresolvedTopicCluster(
             count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
             // The refresh the join starts finds the new topic, once the test lets it answer.
             _ => new ValueTask<MetadataResponse>(refreshResponse.Task),
-            out var metadataRequests);
+            out Func<int> metadataRequests);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager);
 
@@ -165,7 +165,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
     {
         var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refreshResponse = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var heartbeats = SetupUnresolvedTopicCluster(
+        Func<int> heartbeats = SetupUnresolvedTopicCluster(
             count => count switch
             {
                 1 => LateTopicBeat(CreateAssignment(TestTopicId, 0, 1)),
@@ -178,7 +178,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 refreshStarted.TrySetResult();
                 return new ValueTask<MetadataResponse>(refreshResponse.Task);
             },
-            out var metadataRequests);
+            out Func<int> metadataRequests);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager);
         await coordinator.EnsureActiveGroupAsync(
@@ -214,7 +214,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         SetupUnresolvedTopicCluster(
             count => LateTopicBeat(count is 1 or 4 ? CreateLateAssignment() : null),
             _ => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: false)),
-            out var metadataRequests);
+            out Func<int> metadataRequests);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 60_000, retryBackoffMaxMs: 60_000),
             _connectionPool, _metadataManager);
@@ -255,7 +255,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                 refreshStarted.TrySetResult();
                 return new ValueTask<MetadataResponse>(firstRefresh.Task);
             },
-            out var metadataRequests);
+            out Func<int> metadataRequests);
         await using var coordinator = new ConsumerCoordinator(
             CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 60_000, retryBackoffMaxMs: 60_000),
             _connectionPool, _metadataManager);
@@ -333,8 +333,8 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         out Func<int> metadataRequests)
     {
         SetupFindCoordinator();
-        var heartbeatCount = 0;
-        var metadataCount = 0;
+        int heartbeatCount = 0;
+        int metadataCount = 0;
         _connection.SendAsync<ConsumerGroupHeartbeatRequest, ConsumerGroupHeartbeatResponse>(
                 Arg.Any<ConsumerGroupHeartbeatRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(_ => heartbeat(Interlocked.Increment(ref heartbeatCount)));

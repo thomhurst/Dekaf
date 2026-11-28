@@ -22,7 +22,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
             var provider = new AwsMskIamDefaultCredentialsProvider();
 
-            var credentials = await provider.GetCredentialsAsync();
+            AwsCredentials credentials = await provider.GetCredentialsAsync();
 
             await Assert.That(credentials.AccessKeyId).IsEqualTo("env-access");
             await Assert.That(credentials.SecretAccessKey).IsEqualTo("env-secret");
@@ -48,7 +48,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             "AWS_CONTAINER_CREDENTIALS_FULL_URI",
             "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
             "AWS_EC2_METADATA_DISABLED");
-        var credentialsFile = Path.GetTempFileName();
+        string credentialsFile = Path.GetTempFileName();
 
         try
         {
@@ -78,7 +78,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
             var provider = new AwsMskIamDefaultCredentialsProvider();
 
-            var credentials = await provider.GetCredentialsAsync();
+            AwsCredentials credentials = await provider.GetCredentialsAsync();
 
             await Assert.That(credentials.AccessKeyId).IsEqualTo("profile-access");
             await Assert.That(credentials.SecretAccessKey).IsEqualTo("profile-secret");
@@ -102,7 +102,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Arguments("ftp://localhost/credentials")]
     public async Task IsTrustedContainerCredentialsFullUri_RejectsUntrustedEndpoint(string uri)
     {
-        var trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
+        bool trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
 
         await Assert.That(trusted).IsFalse();
     }
@@ -110,7 +110,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Test]
     public async Task IsTrustedContainerCredentialsFullUri_AllowsHttpsNonMetadataHost()
     {
-        var trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(
+        bool trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(
             new Uri("https://example.com/credentials"));
 
         await Assert.That(trusted).IsTrue();
@@ -122,7 +122,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Test]
     public async Task IsTrustedContainerCredentialsFullUri_AllowsTrustedMetadataHosts(string uri)
     {
-        var trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
+        bool trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
 
         await Assert.That(trusted).IsTrue();
     }
@@ -136,7 +136,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Arguments("http://[::1]:8080/credentials")]
     public async Task IsTrustedContainerCredentialsFullUri_AllowsHttpLoopback(string uri)
     {
-        var trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
+        bool trusted = AwsMskIamDefaultCredentialsProvider.IsTrustedContainerCredentialsFullUri(new Uri(uri));
 
         await Assert.That(trusted).IsTrue();
     }
@@ -144,7 +144,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Test]
     public async Task BuildStsEndpoint_InvalidRegion_Throws()
     {
-        var exception = await Assert.That(() => AwsMskIamDefaultCredentialsProvider.BuildStsEndpoint("evil.com/"))
+        InvalidOperationException? exception = await Assert.That(() => AwsMskIamDefaultCredentialsProvider.BuildStsEndpoint("evil.com/"))
             .Throws<InvalidOperationException>();
 
         await Assert.That(exception!.Message).Contains("region");
@@ -153,7 +153,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
     [Test]
     public async Task BuildStsEndpoint_ChinaRegion_UsesChinaSuffix()
     {
-        var endpoint = AwsMskIamDefaultCredentialsProvider.BuildStsEndpoint("cn-north-1");
+        Uri endpoint = AwsMskIamDefaultCredentialsProvider.BuildStsEndpoint("cn-north-1");
 
         await Assert.That(endpoint).IsEqualTo(new Uri("https://sts.cn-north-1.amazonaws.com.cn/"));
     }
@@ -176,8 +176,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             "AWS_CONTAINER_CREDENTIALS_FULL_URI",
             "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
             "AWS_EC2_METADATA_DISABLED");
-        var tokenFile = Path.GetTempFileName();
-        var credentialsFile = Path.GetTempFileName();
+        string tokenFile = Path.GetTempFileName();
+        string credentialsFile = Path.GetTempFileName();
 
         try
         {
@@ -210,7 +210,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             using var httpClient = new HttpClient(handler);
             var provider = new AwsMskIamDefaultCredentialsProvider(httpClient);
 
-            var credentials = await provider.GetCredentialsAsync();
+            AwsCredentials credentials = await provider.GetCredentialsAsync();
 
             await Assert.That(credentials.AccessKeyId).IsEqualTo("profile-access");
             await Assert.That(credentials.SecretAccessKey).IsEqualTo("profile-secret");
@@ -242,8 +242,8 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
             "AWS_CONTAINER_CREDENTIALS_FULL_URI",
             "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
             "AWS_EC2_METADATA_DISABLED");
-        var credentialsFile = Path.GetTempFileName();
-        var configFile = Path.GetTempFileName();
+        string credentialsFile = Path.GetTempFileName();
+        string configFile = Path.GetTempFileName();
 
         try
         {
@@ -313,7 +313,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
         public static EnvironmentSnapshot Capture(params string[] names)
         {
             var values = new Dictionary<string, string?>(StringComparer.Ordinal);
-            foreach (var name in names)
+            foreach (string name in names)
             {
                 values[name] = Environment.GetEnvironmentVariable(name);
             }
@@ -323,7 +323,7 @@ public sealed partial class AwsMskIamDefaultCredentialsProviderTests
 
         public void Restore()
         {
-            foreach (var (name, value) in _values)
+            foreach ((string name, string? value) in _values)
             {
                 Environment.SetEnvironmentVariable(name, value);
             }

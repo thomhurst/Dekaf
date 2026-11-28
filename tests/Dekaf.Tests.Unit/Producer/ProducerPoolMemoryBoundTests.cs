@@ -26,9 +26,9 @@ public class ProducerPoolMemoryBoundTests
         // The reported deployment: 384Mi memory limit, so the GC heap limit is 75% = 288MiB,
         // and the auto-tuned BufferMemory is the 32MiB producer floor.
         const long heapLimit = 288 * MiB;
-        var options = CreateOptions(bufferMemory: 32 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 32 * MiB);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
 
         await Assert.That(poolSize).IsEqualTo(25);
         await Assert.That((long)poolSize * DefaultArenaCapacity)
@@ -40,9 +40,9 @@ public class ProducerPoolMemoryBoundTests
     {
         // WithBufferMemory(256MB) in a small pod must not restore the 128 × 1.1MB pool.
         const long heapLimit = 288 * MiB;
-        var options = CreateOptions(bufferMemory: 256 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 256 * MiB);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
 
         await Assert.That(poolSize).IsEqualTo(25);
     }
@@ -50,9 +50,9 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task ComputePoolSize_AmpleMemory_IsBoundedByBufferMemory()
     {
-        var options = CreateOptions(bufferMemory: 32 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 32 * MiB);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64 * GiB);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64 * GiB);
 
         // 32MiB / ~1.1MiB arenas.
         await Assert.That(poolSize).IsEqualTo(28);
@@ -67,9 +67,9 @@ public class ProducerPoolMemoryBoundTests
         long bufferMemory,
         int expectedPoolSize)
     {
-        var options = CreateOptions(bufferMemory);
+        ProducerOptions options = CreateOptions(bufferMemory);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 0);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 0);
 
         await Assert.That(poolSize).IsEqualTo(expectedPoolSize);
     }
@@ -80,9 +80,9 @@ public class ProducerPoolMemoryBoundTests
     [Arguments(1L, 1)]
     public async Task ComputePoolSize_TinyMemory_KeepsAtLeastOneArena(long availableMemoryBytes, int expectedPoolSize)
     {
-        var options = CreateOptions(bufferMemory: 256 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 256 * MiB);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes);
 
         await Assert.That(poolSize).IsEqualTo(expectedPoolSize);
     }
@@ -92,10 +92,10 @@ public class ProducerPoolMemoryBoundTests
     {
         // A 16MB batch in a 384Mi pod: the ~29MB budget holds one 18MB arena, not a floor of four.
         const long heapLimit = 288 * MiB;
-        var options = CreateOptions(bufferMemory: 256 * MiB, batchSize: 16 * 1024 * 1024);
-        var arena = ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, 0);
+        ProducerOptions options = CreateOptions(bufferMemory: 256 * MiB, batchSize: 16 * 1024 * 1024);
+        int arena = ProducerOptions.GetEffectiveArenaCapacity(options.BatchSize, 0);
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, heapLimit);
 
         await Assert.That(poolSize).IsEqualTo(1);
         await Assert.That((long)poolSize * arena)
@@ -113,7 +113,7 @@ public class ProducerPoolMemoryBoundTests
             BufferMemory = 64 * MiB,
         };
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64 * GiB);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 64 * GiB);
 
         await Assert.That(poolSize).IsEqualTo(16);
     }
@@ -139,7 +139,7 @@ public class ProducerPoolMemoryBoundTests
             BufferMemoryAllocationStrategy = strategy,
         };
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 288 * MiB);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 288 * MiB);
 
         await Assert.That(poolSize).IsEqualTo(expectedPoolSize);
     }
@@ -155,7 +155,7 @@ public class ProducerPoolMemoryBoundTests
             BufferMemory = 256 * MiB,
         };
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 4 * GiB);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 4 * GiB);
 
         await Assert.That(poolSize).IsEqualTo(BatchArena.MaxPoolSizeCap);
     }
@@ -168,11 +168,11 @@ public class ProducerPoolMemoryBoundTests
         int[] batchSizes = [1, 1024, 16_384, 262_144, DefaultBatchSize, 2_097_152, 16 * 1024 * 1024, 1 << 30];
         var violations = new List<string>();
 
-        foreach (var available in availableMemory)
+        foreach (long available in availableMemory)
         {
-            foreach (var buffer in bufferMemory)
+            foreach (long buffer in bufferMemory)
             {
-                foreach (var batchSize in batchSizes)
+                foreach (int batchSize in batchSizes)
                 {
                     var options = new ProducerOptions
                     {
@@ -180,13 +180,13 @@ public class ProducerPoolMemoryBoundTests
                         BatchSize = batchSize,
                         BufferMemory = (ulong)buffer,
                     };
-                    var arena = ProducerOptions.GetEffectiveArenaCapacity(batchSize, 0);
-                    var poolSize = RecordAccumulator.ComputePoolSize(options, available);
-                    var memoryBound = RecordAccumulator.ComputeMemoryBoundedPoolSize(options, available);
-                    var retainedBudget = Math.Max(
+                    int arena = ProducerOptions.GetEffectiveArenaCapacity(batchSize, 0);
+                    int poolSize = RecordAccumulator.ComputePoolSize(options, available);
+                    int memoryBound = RecordAccumulator.ComputeMemoryBoundedPoolSize(options, available);
+                    long retainedBudget = Math.Max(
                         available > 0 ? Math.Min(buffer, available / RecordAccumulator.RetainedMemoryDivisor) : buffer,
                         arena);
-                    var label = $"available={available} buffer={buffer} batch={batchSize} pool={poolSize}";
+                    string label = $"available={available} buffer={buffer} batch={batchSize} pool={poolSize}";
 
                     if (poolSize < RecordAccumulator.MinimumPoolSize || poolSize > BatchArena.MaxPoolSizeCap)
                     {
@@ -222,14 +222,14 @@ public class ProducerPoolMemoryBoundTests
         int[] batchSizes = [16_384, 262_144, DefaultBatchSize, 16 * 1024 * 1024];
         var violations = new List<string>();
 
-        foreach (var buffer in bufferMemory)
+        foreach (long buffer in bufferMemory)
         {
-            foreach (var batchSize in batchSizes)
+            foreach (int batchSize in batchSizes)
             {
-                var previous = 0;
-                foreach (var available in availableMemory)
+                int previous = 0;
+                foreach (long available in availableMemory)
                 {
-                    var poolSize = RecordAccumulator.ComputePoolSize(
+                    int poolSize = RecordAccumulator.ComputePoolSize(
                         CreateOptions(buffer, batchSize),
                         available);
                     if (poolSize < previous)
@@ -250,10 +250,10 @@ public class ProducerPoolMemoryBoundTests
     {
         // 8MiB of BufferMemory holds seven ~1.1MiB arenas; every test host has far more
         // than 80MiB available, so BufferMemory is the binding bound.
-        var options = CreateOptions(bufferMemory: 8 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 8 * MiB);
 
         await using var accumulator = new RecordAccumulator(options);
-        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
         // Arenas: seven fit 8MiB. A batch-pool slot keeps at most two 256KB completion arrays, so 16 fit.
         await Assert.That(accumulator.ArenaPoolRegistrationForTest!.Limit.PoolSize).IsEqualTo(7);
@@ -297,10 +297,10 @@ public class ProducerPoolMemoryBoundTests
         int batchSize,
         int expected)
     {
-        var options = CreateOptions(bufferMemory, batchSize);
+        ProducerOptions options = CreateOptions(bufferMemory, batchSize);
 
-        var batchPoolSize = RecordAccumulator.ComputeBatchPoolSize(options, (ulong)bufferMemory, availableMemoryBytes);
-        var arrayBytes = (long)ProducerContainerPools.MaxRecordArrayLength * IntPtr.Size;
+        int batchPoolSize = RecordAccumulator.ComputeBatchPoolSize(options, (ulong)bufferMemory, availableMemoryBytes);
+        long arrayBytes = (long)ProducerContainerPools.MaxRecordArrayLength * IntPtr.Size;
 
         await Assert.That(batchPoolSize).IsEqualTo(expected);
         await Assert.That(batchPoolSize).IsGreaterThanOrEqualTo(RecordAccumulator.ComputePoolSize(options, availableMemoryBytes));
@@ -321,9 +321,9 @@ public class ProducerPoolMemoryBoundTests
         const long budget = 29 * MiB;
         var retained = new RetainedByteBudget();
         retained.SetLimit(budget);
-        var accepted = 0;
+        int accepted = 0;
 
-        for (var i = 0; i < 512; i++)
+        for (int i = 0; i < 512; i++)
         {
             if (retained.TryReserve(DefaultArenaCapacity))
             {
@@ -331,7 +331,7 @@ public class ProducerPoolMemoryBoundTests
             }
         }
 
-        for (var i = 0; i < 512; i++)
+        for (int i = 0; i < 512; i++)
         {
             retained.TryReserve(18_432);
         }
@@ -345,7 +345,7 @@ public class ProducerPoolMemoryBoundTests
     {
         var retained = new RetainedByteBudget();
 
-        var accepted = retained.TryReserve(DefaultArenaCapacity) && retained.TryReserve(DefaultArenaCapacity);
+        bool accepted = retained.TryReserve(DefaultArenaCapacity) && retained.TryReserve(DefaultArenaCapacity);
 
         await Assert.That(accepted).IsTrue();
         await Assert.That(retained.Limit).IsEqualTo(0);
@@ -358,10 +358,10 @@ public class ProducerPoolMemoryBoundTests
         var retained = new RetainedByteBudget();
         retained.SetLimit(DefaultArenaCapacity);
 
-        var first = retained.TryReserve(DefaultArenaCapacity);
-        var whileFull = retained.TryReserve(DefaultArenaCapacity);
+        bool first = retained.TryReserve(DefaultArenaCapacity);
+        bool whileFull = retained.TryReserve(DefaultArenaCapacity);
         retained.Release(DefaultArenaCapacity);
-        var afterRelease = retained.TryReserve(DefaultArenaCapacity);
+        bool afterRelease = retained.TryReserve(DefaultArenaCapacity);
 
         await Assert.That(first).IsTrue();
         await Assert.That(whileFull).IsFalse();
@@ -376,17 +376,17 @@ public class ProducerPoolMemoryBoundTests
         // honor the smaller budget even though more bytes are still reserved.
         var retained = new RetainedByteBudget();
         retained.SetLimit(4L * DefaultArenaCapacity);
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             retained.TryReserve(DefaultArenaCapacity);
         }
 
         retained.SetLimit(2L * DefaultArenaCapacity);
-        var whileOver = retained.TryReserve(DefaultArenaCapacity);
+        bool whileOver = retained.TryReserve(DefaultArenaCapacity);
         retained.Release(DefaultArenaCapacity);
         retained.Release(DefaultArenaCapacity);
         retained.Release(DefaultArenaCapacity);
-        var afterReleases = retained.TryReserve(DefaultArenaCapacity);
+        bool afterReleases = retained.TryReserve(DefaultArenaCapacity);
 
         await Assert.That(retained.Limit).IsEqualTo(2L * DefaultArenaCapacity);
         await Assert.That(whileOver).IsFalse();
@@ -409,13 +409,13 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task ArenaPoolLimits_EffectiveLimit_IsTheLargestLiveRequest()
     {
-        var limits = CreateLimits();
+        ArenaPoolLimits limits = CreateLimits();
         var large = new ArenaPoolLimit(128, 512, 256 * MiB);
         var small = new ArenaPoolLimit(7, 7, 8 * MiB);
 
-        var beforeLarge = limits.Current;
+        ArenaPoolLimit beforeLarge = limits.Current;
         limits.Register(large);
-        var afterLarge = limits.Current;
+        ArenaPoolLimit afterLarge = limits.Current;
         limits.Register(small);
 
         await Assert.That(beforeLarge).IsEqualTo(IdleLimit);
@@ -428,14 +428,14 @@ public class ProducerPoolMemoryBoundTests
     {
         // The review scenario: a default producer, then an 8MiB one; disposing the default
         // producer must let the 8MiB bound take effect.
-        var limits = CreateLimits();
-        var large = limits.Register(new ArenaPoolLimit(128, 512, 256 * MiB));
+        ArenaPoolLimits limits = CreateLimits();
+        ArenaPoolLimits.Registration large = limits.Register(new ArenaPoolLimit(128, 512, 256 * MiB));
         var small = new ArenaPoolLimit(7, 7, 8 * MiB);
         limits.Register(small);
-        var previous = limits.Current;
+        ArenaPoolLimit previous = limits.Current;
 
-        var removed = limits.Unregister(large);
-        var current = limits.Current;
+        bool removed = limits.Unregister(large);
+        ArenaPoolLimit current = limits.Current;
 
         await Assert.That(removed).IsTrue();
         await Assert.That(previous.RetainedBytes).IsEqualTo(256 * MiB);
@@ -446,7 +446,7 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task ArenaPoolLimits_EachFieldTakesItsOwnMaximum()
     {
-        var limits = CreateLimits();
+        ArenaPoolLimits limits = CreateLimits();
         limits.Register(new ArenaPoolLimit(128, 128, 8 * MiB));
         limits.Register(new ArenaPoolLimit(16, 512, 64 * MiB));
 
@@ -456,14 +456,14 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task ArenaPoolLimits_LastUnregister_KeepsNoArenas()
     {
-        var limits = CreateLimits();
-        var registration = limits.Register(new ArenaPoolLimit(25, 25, 29 * MiB));
-        var previous = limits.Current;
+        ArenaPoolLimits limits = CreateLimits();
+        ArenaPoolLimits.Registration registration = limits.Register(new ArenaPoolLimit(25, 25, 29 * MiB));
+        ArenaPoolLimit previous = limits.Current;
 
-        var removed = limits.Unregister(registration);
-        var current = limits.Current;
-        var removedAgain = limits.Unregister(registration);
-        var afterSecond = limits.Current;
+        bool removed = limits.Unregister(registration);
+        ArenaPoolLimit current = limits.Current;
+        bool removedAgain = limits.Unregister(registration);
+        ArenaPoolLimit afterSecond = limits.Current;
 
         await Assert.That(removed).IsTrue();
         await Assert.That(previous.RetainedBytes).IsEqualTo(29 * MiB);
@@ -477,14 +477,14 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task ArenaPoolLimits_ConcurrentRegistrations_EndDrained(CancellationToken cancellationToken)
     {
-        var limits = CreateLimits();
+        ArenaPoolLimits limits = CreateLimits();
 
         await Task.WhenAll(Enumerable.Range(1, 32).Select(i => Task.Run(() =>
         {
-            for (var j = 0; j < 500; j++)
+            for (int j = 0; j < 500; j++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var registration = limits.Register(new ArenaPoolLimit(i, i, i * MiB));
+                ArenaPoolLimits.Registration registration = limits.Register(new ArenaPoolLimit(i, i, i * MiB));
                 if (limits.Current.RetainedBytes < i * MiB)
                 {
                     throw new InvalidOperationException("Effective limit fell below a live request.");
@@ -509,9 +509,9 @@ public class ProducerPoolMemoryBoundTests
         var retained = new RetainedByteBudget();
         retained.SetLimit(RetainedByteBudget.RetainNone);
 
-        var arena = retained.TryReserve(DefaultArenaCapacity);
-        var oneByte = retained.TryReserve(1);
-        var empty = retained.TryReserve(0);
+        bool arena = retained.TryReserve(DefaultArenaCapacity);
+        bool oneByte = retained.TryReserve(1);
+        bool empty = retained.TryReserve(0);
 
         await Assert.That(arena).IsFalse();
         await Assert.That(oneByte).IsFalse();
@@ -526,7 +526,7 @@ public class ProducerPoolMemoryBoundTests
         // out of memory) must not leave its allowance in the process-wide pool.
         var registration = new TrackingDisposable();
 
-        var thrown = await Assert.That(() => RecordAccumulator.RegisterThen(
+        InvalidOperationException? thrown = await Assert.That(() => RecordAccumulator.RegisterThen(
                 () => registration,
                 () => throw new InvalidOperationException("pre-warm")))
             .Throws<InvalidOperationException>();
@@ -539,9 +539,9 @@ public class ProducerPoolMemoryBoundTests
     public async Task RegisterThen_Success_KeepsTheRegistration()
     {
         var registration = new TrackingDisposable();
-        var ran = false;
+        bool ran = false;
 
-        var returned = RecordAccumulator.RegisterThen(() => registration, () => ran = true);
+        TrackingDisposable returned = RecordAccumulator.RegisterThen(() => registration, () => ran = true);
 
         await Assert.That(ran).IsTrue();
         await Assert.That(ReferenceEquals(returned, registration)).IsTrue();
@@ -595,7 +595,7 @@ public class ProducerPoolMemoryBoundTests
     public async Task RecordAccumulator_Dispose_ReleasesItsArenaPoolRegistration()
     {
         var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 8 * MiB));
-        var registration = accumulator.ArenaPoolRegistrationForTest;
+        BatchArena.ArenaPoolRegistration? registration = accumulator.ArenaPoolRegistrationForTest;
 
         await Assert.That(registration).IsNotNull();
         await Assert.That(registration!.IsDisposed).IsFalse();
@@ -640,14 +640,14 @@ public class ProducerPoolMemoryBoundTests
     {
         var retained = new RetainedByteBudget();
         retained.SetLimit(DefaultArenaCapacity);
-        var created = 0;
+        int created = 0;
 
-        var first = retained.ReserveThenCreate(DefaultArenaCapacity, bytes =>
+        object? first = retained.ReserveThenCreate(DefaultArenaCapacity, bytes =>
         {
             created++;
             return new object();
         });
-        var second = retained.ReserveThenCreate(DefaultArenaCapacity, bytes =>
+        object? second = retained.ReserveThenCreate(DefaultArenaCapacity, bytes =>
         {
             created++;
             return new object();
@@ -666,7 +666,7 @@ public class ProducerPoolMemoryBoundTests
         retained.SetLimit(1);
         retained.TryReserve(1);
 
-        var accepted = retained.TryReserve(0);
+        bool accepted = retained.TryReserve(0);
         retained.Release(0);
 
         await Assert.That(accepted).IsTrue();
@@ -685,22 +685,22 @@ public class ProducerPoolMemoryBoundTests
         long heldPeak = 0;
         long held = 0;
 
-        var workers = Enumerable.Range(0, threadCount).Select(seed => Task.Run(() =>
+        Task[] workers = Enumerable.Range(0, threadCount).Select(seed => Task.Run(() =>
         {
             var random = new Random(seed);
             var mine = new Stack<int>();
-            for (var i = 0; i < operationsPerThread; i++)
+            for (int i = 0; i < operationsPerThread; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (mine.Count > 0 && random.Next(2) == 0)
                 {
-                    var bytes = mine.Pop();
+                    int bytes = mine.Pop();
                     Interlocked.Add(ref held, -bytes);
                     retained.Release(bytes);
                     continue;
                 }
 
-                var size = random.Next(1, 4) * DefaultArenaCapacity / 3;
+                int size = random.Next(1, 4) * DefaultArenaCapacity / 3;
                 if (!retained.TryReserve(size))
                 {
                     continue;
@@ -712,7 +712,7 @@ public class ProducerPoolMemoryBoundTests
 
             while (mine.Count > 0)
             {
-                var bytes = mine.Pop();
+                int bytes = mine.Pop();
                 Interlocked.Add(ref held, -bytes);
                 retained.Release(bytes);
             }
@@ -744,13 +744,13 @@ public class ProducerPoolMemoryBoundTests
     {
         // A client budget small enough that the producer lands on the 32MiB BufferMemory
         // floor, like a producer in a small container. Its idle pool must fit that buffer.
-        await using var client = Kafka.Connect("localhost:9092", builder =>
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder =>
             builder.WithMemoryBudget(96UL * 1024 * 1024));
         await using var producer = (KafkaProducer<string, string>)client.CreateProducer<string, string>().Build();
 
-        var accumulator = producer.RecordAccumulator;
-        var limit = accumulator.ArenaPoolRegistrationForTest!.Limit;
-        var arrayBytes = (ulong)ProducerContainerPools.MaxRecordArrayLength * (ulong)IntPtr.Size;
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        ArenaPoolLimit limit = accumulator.ArenaPoolRegistrationForTest!.Limit;
+        ulong arrayBytes = (ulong)ProducerContainerPools.MaxRecordArrayLength * (ulong)IntPtr.Size;
 
         await Assert.That(accumulator.MaxBufferMemory).IsEqualTo(32UL * 1024 * 1024);
         await Assert.That((ulong)limit.RetainedBytes).IsLessThanOrEqualTo(accumulator.MaxBufferMemory);
@@ -764,7 +764,7 @@ public class ProducerPoolMemoryBoundTests
     {
         var options = new ProducerOptions { BootstrapServers = ["localhost:9092"] };
 
-        var poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 16 * GiB);
+        int poolSize = RecordAccumulator.ComputePoolSize(options, availableMemoryBytes: 16 * GiB);
 
         await Assert.That(poolSize).IsEqualTo(BatchArena.DefaultPoolSize);
     }
@@ -777,13 +777,13 @@ public class ProducerPoolMemoryBoundTests
     public async Task SetMaxBufferMemory_Downward_ShrinksBatchPoolAndReplacesArenaRegistration()
     {
         // An auto-tuned producer's BufferMemory falls when another client joins the budget.
-        var options = CreateOptions(bufferMemory: 64 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 64 * MiB);
         await using var accumulator = new RecordAccumulator(options);
-        var original = accumulator.ArenaPoolRegistrationForTest!;
+        BatchArena.ArenaPoolRegistration original = accumulator.ArenaPoolRegistrationForTest!;
 
         accumulator.SetMaxBufferMemory(8 * 1024 * 1024);
 
-        var replacement = accumulator.ArenaPoolRegistrationForTest!;
+        BatchArena.ArenaPoolRegistration replacement = accumulator.ArenaPoolRegistrationForTest!;
         await Assert.That(accumulator.BatchPoolRetentionLimitForTest).IsEqualTo(16);
         await Assert.That(original.IsDisposed).IsTrue();
         await Assert.That(ReferenceEquals(replacement, original)).IsFalse();
@@ -796,16 +796,16 @@ public class ProducerPoolMemoryBoundTests
     public async Task AutoTunedProducer_WhenAnotherProducerJoinsTheBudget_ShrinksItsBatchStorage()
     {
         // 768MiB client budget: one producer gets 128MiB of BufferMemory, two get 64MiB each.
-        await using var client = Kafka.Connect("localhost:9092", builder =>
+        await using KafkaClient client = Kafka.Connect("localhost:9092", builder =>
             builder.WithMemoryBudget(768UL * 1024 * 1024));
         await using var first = (KafkaProducer<string, string>)client.CreateProducer<string, string>().Build();
-        var accumulator = first.RecordAccumulator;
-        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        var alone = accumulator.ArenaPoolRegistrationForTest!.Limit;
+        RecordAccumulator accumulator = first.RecordAccumulator;
+        long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        ArenaPoolLimit alone = accumulator.ArenaPoolRegistrationForTest!.Limit;
 
-        await using var second = client.CreateProducer<string, string>().Build();
+        await using IKafkaProducer<string, string> second = client.CreateProducer<string, string>().Build();
 
-        var shared = accumulator.ArenaPoolRegistrationForTest!.Limit;
+        ArenaPoolLimit shared = accumulator.ArenaPoolRegistrationForTest!.Limit;
         await Assert.That(accumulator.MaxBufferMemory).IsEqualTo(64UL * 1024 * 1024);
         await Assert.That(alone.PoolSize).IsEqualTo(
             RecordAccumulator.ComputePoolSize(accumulator.OptionsForTest, 128UL * 1024 * 1024, available));
@@ -820,14 +820,14 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task SetMaxBufferMemory_Upward_GrowsBatchPool()
     {
-        var options = CreateOptions(bufferMemory: 8 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 8 * MiB);
         await using var accumulator = new RecordAccumulator(options);
 
         accumulator.SetMaxBufferMemory(256UL * 1024 * 1024);
 
-        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        var expectedArenas = RecordAccumulator.ComputePoolSize(options, 256UL * 1024 * 1024, available);
-        var expectedBatches = RecordAccumulator.ComputeBatchPoolSize(options, 256UL * 1024 * 1024, available);
+        long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        int expectedArenas = RecordAccumulator.ComputePoolSize(options, 256UL * 1024 * 1024, available);
+        int expectedBatches = RecordAccumulator.ComputeBatchPoolSize(options, 256UL * 1024 * 1024, available);
         await Assert.That(expectedArenas).IsGreaterThan(7);
         await Assert.That(expectedBatches).IsGreaterThan(16);
         await Assert.That(accumulator.BatchPoolRetentionLimitForTest).IsEqualTo(expectedBatches);
@@ -843,7 +843,7 @@ public class ProducerPoolMemoryBoundTests
     {
         // ReadyBatch objects hold no batch storage, so a reduction leaves their pool alone.
         await using var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 256 * MiB));
-        var before = accumulator.ReadyBatchPoolMaxSizeForTest;
+        int before = accumulator.ReadyBatchPoolMaxSizeForTest;
 
         accumulator.SetMaxBufferMemory(8 * 1024 * 1024);
 
@@ -854,8 +854,8 @@ public class ProducerPoolMemoryBoundTests
     public async Task SetMaxBufferMemory_UnchangedLimit_KeepsTheRegistration()
     {
         var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 8 * MiB));
-        await using var _ = accumulator;
-        var original = accumulator.ArenaPoolRegistrationForTest;
+        await using RecordAccumulator _ = accumulator;
+        BatchArena.ArenaPoolRegistration? original = accumulator.ArenaPoolRegistrationForTest;
 
         accumulator.SetMaxBufferMemory(8 * 1024 * 1024);
 
@@ -895,7 +895,7 @@ public class ProducerPoolMemoryBoundTests
     [Timeout(60_000)]
     public async Task SetMaxBufferMemory_ConcurrentWithDispose_LeavesNoLiveRegistration(CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < 50; attempt++)
+        for (int attempt = 0; attempt < 50; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 8 * MiB));
@@ -903,7 +903,7 @@ public class ProducerPoolMemoryBoundTests
             var rebalance = Task.Run(() =>
             {
                 start.Wait(cancellationToken);
-                for (var i = 0; i < 20; i++)
+                for (int i = 0; i < 20; i++)
                 {
                     accumulator.SetMaxBufferMemory((ulong)(i % 2 == 0 ? 64 : 8) * 1024 * 1024);
                 }
@@ -924,23 +924,23 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_LoweredRetentionLimit_ReleasesPooledBatchesAndCapsReturns()
     {
-        var (pool, readyPool) = CreatePools(maxPoolSize: 8);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 8);
         var batches = Enumerable.Range(0, 8)
             .Select(_ => pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1))
             .ToList();
-        foreach (var batch in batches)
+        foreach (PartitionBatch batch in batches)
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
 
-        var pooledBefore = pool.ApproximateCount;
+        int pooledBefore = pool.ApproximateCount;
 
         pool.SetRetentionLimit(2);
-        var pooledAfterLowering = pool.ApproximateCount;
+        int pooledAfterLowering = pool.ApproximateCount;
         var rented = Enumerable.Range(0, 5)
             .Select(_ => pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1))
             .ToList();
-        foreach (var batch in rented)
+        foreach (PartitionBatch batch in rented)
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
@@ -954,13 +954,13 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_RaisedRetentionLimit_GrowsCapacity()
     {
-        var (pool, readyPool) = CreatePools(maxPoolSize: 2);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 2);
 
         pool.SetRetentionLimit(6);
         var batches = Enumerable.Range(0, 6)
             .Select(_ => pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1))
             .ToList();
-        foreach (var batch in batches)
+        foreach (PartitionBatch batch in batches)
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
@@ -974,13 +974,13 @@ public class ProducerPoolMemoryBoundTests
     {
         // Idle arenas must live only in the byte-bounded arena pool; a pooled batch that kept
         // its own would let both pools retain a full budget each.
-        var (pool, readyPool) = CreatePools(maxPoolSize: 2);
-        var batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
-        var rentedWithBuffer = batch.HasAppendBufferForTest;
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 2);
+        PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        bool rentedWithBuffer = batch.HasAppendBufferForTest;
 
         FillCompleteAndReturn(pool, readyPool, batch);
-        var pooledWithBuffer = batch.HasAppendBufferForTest;
-        var again = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
+        bool pooledWithBuffer = batch.HasAppendBufferForTest;
+        PartitionBatch again = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
 
         await Assert.That(rentedWithBuffer).IsTrue();
         await Assert.That(pooledWithBuffer).IsFalse();
@@ -1004,7 +1004,7 @@ public class ProducerPoolMemoryBoundTests
         pool.SetReadyBatchPool(readyPool);
         pool.PreWarm(4);
 
-        var batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
         FillCompleteAndReturn(pool, readyPool, pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1));
 
         await Assert.That(pool.Misses).IsEqualTo(0);
@@ -1025,9 +1025,9 @@ public class ProducerPoolMemoryBoundTests
     {
         // A registration larger than any real producer's is the effective limit while it lives,
         // so disposing it always lowers the limit and must release the pooled arenas.
-        var epochBefore = BatchArena.ReleaseEpoch;
-        var registration = BatchArena.Register(new ArenaPoolLimit(1, 1, long.MaxValue / 2));
-        var limitWhileRegistered = BatchArena.RetainedByteLimit;
+        int epochBefore = BatchArena.ReleaseEpoch;
+        BatchArena.ArenaPoolRegistration registration = BatchArena.Register(new ArenaPoolLimit(1, 1, long.MaxValue / 2));
+        long limitWhileRegistered = BatchArena.RetainedByteLimit;
 
         registration.Dispose();
 
@@ -1043,13 +1043,13 @@ public class ProducerPoolMemoryBoundTests
         // A pool that once held 128 batches is lowered to 1; a burst of concurrent returns must
         // still retain at most one, not fill the historical capacity.
         const int returners = 64;
-        var (pool, readyPool) = CreatePools(maxPoolSize: 128);
-        var batches = Enumerable.Range(0, returners)
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 128);
+        PartitionBatch[] batches = Enumerable.Range(0, returners)
             .Select(i =>
             {
-                var batch = pool.Rent(new TopicPartition("pool-memory-bound", i), partitionCount: 1);
+                PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", i), partitionCount: 1);
                 Append(batch);
-                var ready = batch.Complete()!;
+                ReadyBatch ready = batch.Complete()!;
                 ready.CompleteSend(0, DateTimeOffset.UnixEpoch);
                 readyPool.Return(ready);
                 return batch;
@@ -1075,22 +1075,22 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_RetainedCount_BalancesAcrossRentReturnAndClear()
     {
-        var (pool, readyPool) = CreatePools(maxPoolSize: 4);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 4);
         var batches = Enumerable.Range(0, 6)
             .Select(i => pool.Rent(new TopicPartition("pool-memory-bound", i), partitionCount: 1))
             .ToList();
-        foreach (var batch in batches)
+        foreach (PartitionBatch batch in batches)
         {
             FillCompleteAndReturn(pool, readyPool, batch);
         }
 
-        var afterReturns = pool.RetainedCount;
+        int afterReturns = pool.RetainedCount;
 
-        var rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
-        var afterRent = pool.RetainedCount;
+        PartitionBatch rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        int afterRent = pool.RetainedCount;
         FillCompleteAndReturn(pool, readyPool, rented);
         pool.SetRetentionLimit(2);
-        var afterLowering = pool.RetainedCount;
+        int afterLowering = pool.RetainedCount;
 
         await Assert.That(afterReturns).IsEqualTo(4);
         await Assert.That(afterRent).IsEqualTo(3);
@@ -1103,7 +1103,7 @@ public class ProducerPoolMemoryBoundTests
     {
         // A 64MiB rebalance notification that finishes after a later 8MiB one must not
         // re-register the 64MiB budget.
-        var options = CreateOptions(bufferMemory: 64 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 64 * MiB);
         await using var accumulator = new RecordAccumulator(options);
         accumulator.SetMaxBufferMemory(8 * 1024 * 1024);
 
@@ -1118,22 +1118,22 @@ public class ProducerPoolMemoryBoundTests
     [Timeout(60_000)]
     public async Task SetMaxBufferMemory_ConcurrentRebalances_EndAtTheFinalBufferMemory(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(bufferMemory: 64 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 64 * MiB);
         await using var accumulator = new RecordAccumulator(options);
 
         await Task.WhenAll(Enumerable.Range(0, 8).Select(seed => Task.Run(() =>
         {
             var random = new Random(seed);
-            for (var i = 0; i < 200; i++)
+            for (int i = 0; i < 200; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 accumulator.SetMaxBufferMemory((ulong)random.Next(4, 129) * 1024 * 1024);
             }
         }, cancellationToken)));
 
-        var final = accumulator.MaxBufferMemory;
-        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        var registration = accumulator.ArenaPoolRegistrationForTest!;
+        ulong final = accumulator.MaxBufferMemory;
+        long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        BatchArena.ArenaPoolRegistration registration = accumulator.ArenaPoolRegistrationForTest!;
 
         await Assert.That(registration.IsDisposed).IsFalse();
         await Assert.That(registration.Limit.PoolSize)
@@ -1147,15 +1147,15 @@ public class ProducerPoolMemoryBoundTests
     {
         // Returns compare the epoch before admission and after pooling; only a reduction may
         // bump it, or every raise would force a needless release.
-        var (pool, _) = CreatePools(maxPoolSize: 8);
-        var initial = pool.ReleaseEpoch;
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 8);
+        int initial = pool.ReleaseEpoch;
 
         pool.SetRetentionLimit(16);
-        var afterRaise = pool.ReleaseEpoch;
+        int afterRaise = pool.ReleaseEpoch;
         pool.SetRetentionLimit(16);
-        var afterSame = pool.ReleaseEpoch;
+        int afterSame = pool.ReleaseEpoch;
         pool.SetRetentionLimit(4);
-        var afterLower = pool.ReleaseEpoch;
+        int afterLower = pool.ReleaseEpoch;
 
         await Assert.That(afterRaise).IsEqualTo(initial);
         await Assert.That(afterSame).IsEqualTo(initial);
@@ -1170,8 +1170,8 @@ public class ProducerPoolMemoryBoundTests
         // than the final limit, however the returns and releases were ordered.
         const int returners = 16;
         const int roundsPerReturner = 200;
-        var (pool, readyPool) = CreatePools(maxPoolSize: 256);
-        var stop = 0;
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 256);
+        int stop = 0;
 
         var reducer = Task.Run(() =>
         {
@@ -1186,10 +1186,10 @@ public class ProducerPoolMemoryBoundTests
         {
             await Task.WhenAll(Enumerable.Range(0, returners).Select(i => Task.Run(() =>
             {
-                for (var round = 0; round < roundsPerReturner; round++)
+                for (int round = 0; round < roundsPerReturner; round++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var batch = pool.Rent(new TopicPartition("pool-memory-bound", i), partitionCount: 1);
+                    PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", i), partitionCount: 1);
                     FillCompleteAndReturn(pool, readyPool, batch);
                 }
             }, cancellationToken)));
@@ -1221,15 +1221,15 @@ public class ProducerPoolMemoryBoundTests
     {
         // A batch returned while the pool is full is not pooled, so PrepareForPooling never runs;
         // the discard must still release the broker admission bytes it holds.
-        var (pool, readyPool) = CreatePools(maxPoolSize: 1);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 1);
         var budget = new BrokerUnackedByteBudget(targetSeconds: 0.010, floorBytes: 100, initialCapBytes: 1);
-        var pooled = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
-        var discarded = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
+        PartitionBatch pooled = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch discarded = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
         FillCompleteAndReturn(pool, readyPool, pooled);
 
         budget.Charge(500);
         discarded.AddAdmissionLease(budget, generation: 1, bytes: 500);
-        var chargedBeforeDiscard = budget.UnackedBytes;
+        long chargedBeforeDiscard = budget.UnackedBytes;
         pool.Return(discarded);
 
         await Assert.That(pool.RetainedCount).IsEqualTo(1);
@@ -1242,20 +1242,20 @@ public class ProducerPoolMemoryBoundTests
     public async Task BatchArrayReuseQueue_HonorsItsRetentionLimit()
     {
         var queue = new BatchArrayReuseQueue(maxSize: 8);
-        for (var i = 0; i < 8; i++)
+        for (int i = 0; i < 8; i++)
         {
             queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
         }
 
         queue.SetRetentionLimit(2);
-        var afterLowering = queue.RetainedCount;
-        for (var i = 0; i < 5; i++)
+        int afterLowering = queue.RetainedCount;
+        for (int i = 0; i < 5; i++)
         {
             queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
         }
 
-        var afterRefill = queue.RetainedCount;
-        var dequeued = queue.TryDequeue(out _);
+        int afterRefill = queue.RetainedCount;
+        bool dequeued = queue.TryDequeue(out _);
 
         await Assert.That(afterLowering).IsEqualTo(0);
         await Assert.That(afterRefill).IsEqualTo(2);
@@ -1269,7 +1269,7 @@ public class ProducerPoolMemoryBoundTests
         var queue = new BatchArrayReuseQueue(maxSize: 2);
         queue.SetRetentionLimit(64);
 
-        for (var i = 0; i < 6; i++)
+        for (int i = 0; i < 6; i++)
         {
             queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
         }
@@ -1286,14 +1286,14 @@ public class ProducerPoolMemoryBoundTests
         await Task.WhenAll(Enumerable.Range(0, 8).Select(seed => Task.Run(() =>
         {
             var random = new Random(seed);
-            for (var i = 0; i < 5_000; i++)
+            for (int i = 0; i < 5_000; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (random.Next(2) == 0)
                 {
                     queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
                 }
-                else if (queue.TryDequeue(out var array))
+                else if (queue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? array))
                 {
                     ProducerContainerPools.CompletionSources.Return(array, clearArray: false);
                 }
@@ -1304,9 +1304,9 @@ public class ProducerPoolMemoryBoundTests
                 }
             }
         }, cancellationToken)));
-        var limitAtEnd = 1;
+        int limitAtEnd = 1;
         queue.SetRetentionLimit(limitAtEnd);
-        var drained = 0;
+        int drained = 0;
         while (queue.TryDequeue(out _))
         {
             drained++;
@@ -1337,8 +1337,8 @@ public class ProducerPoolMemoryBoundTests
             BufferMemoryAllocationStrategy = strategy,
         };
 
-        var plainSize = RecordAccumulator.ComputeBatchPoolSize(plain, 8UL * 1024 * 1024, 64 * GiB);
-        var largeArenaSize = RecordAccumulator.ComputeBatchPoolSize(largeArena, 8UL * 1024 * 1024, 64 * GiB);
+        int plainSize = RecordAccumulator.ComputeBatchPoolSize(plain, 8UL * 1024 * 1024, 64 * GiB);
+        int largeArenaSize = RecordAccumulator.ComputeBatchPoolSize(largeArena, 8UL * 1024 * 1024, 64 * GiB);
 
         await Assert.That(plainSize).IsEqualTo(16);
         await Assert.That(largeArenaSize).IsEqualTo(plainSize);
@@ -1355,7 +1355,7 @@ public class ProducerPoolMemoryBoundTests
         queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(ProducerContainerPools.MaxRecordArrayLength));
 
         await Assert.That(queue.RetainedCount).IsEqualTo(1);
-        await Assert.That(queue.TryDequeue(out var kept)).IsTrue();
+        await Assert.That(queue.TryDequeue(out PooledValueTaskSource<RecordMetadata>[]? kept)).IsTrue();
         await Assert.That(kept!.Length).IsLessThanOrEqualTo(ProducerContainerPools.MaxRecordArrayLength);
     }
 
@@ -1364,11 +1364,11 @@ public class ProducerPoolMemoryBoundTests
     {
         // A pool created small (a small auto-tuned share) and raised later must queue up to the
         // new limit, not its constructor-time size.
-        var (pool, _) = CreatePools(maxPoolSize: 2);
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 2);
         pool.SetRetentionLimit(6);
-        var queue = pool.ArrayReuseQueueForTest;
+        BatchArrayReuseQueue queue = pool.ArrayReuseQueueForTest;
 
-        for (var i = 0; i < 8; i++)
+        for (int i = 0; i < 8; i++)
         {
             queue.EnqueueOrReturn(ProducerContainerPools.CompletionSources.Rent(16));
         }
@@ -1379,9 +1379,9 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PrepareForPooling_DropsAnOversizedFireOnlyArray()
     {
-        var options = CreateOptions(bufferMemory: 8 * MiB);
+        ProducerOptions options = CreateOptions(bufferMemory: 8 * MiB);
         var batch = new PartitionBatch(new TopicPartition("pool-memory-bound", 0), options);
-        var storage = typeof(PartitionBatch).GetField(
+        System.Reflection.FieldInfo storage = typeof(PartitionBatch).GetField(
             "_completionSources",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         storage.SetValue(batch, new PooledValueTaskSource<RecordMetadata>[ProducerContainerPools.MaxRecordArrayLength * 2]);
@@ -1399,12 +1399,12 @@ public class ProducerPoolMemoryBoundTests
         // Rotation races and rejected first appends return a rented batch without completing it.
         // Its arena was never written or shared, so it must go back to the arena pool (buffer
         // kept) rather than be dropped and reallocated on the next rent.
-        using var room = IsolateArenaPool();
-        var (pool, _) = CreatePools(maxPoolSize: 2);
-        var arenaField = typeof(PartitionBatch).GetField(
+        using IDisposable room = IsolateArenaPool();
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 2);
+        System.Reflection.FieldInfo arenaField = typeof(PartitionBatch).GetField(
             "_arena",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var unused = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch unused = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
         var arena = (BatchArena)arenaField.GetValue(unused)!;
 
         pool.Return(unused);
@@ -1418,13 +1418,13 @@ public class ProducerPoolMemoryBoundTests
     [NotInParallel]
     public async Task PartitionBatchPool_DiscardedUnusedBatch_ReturnsItsArenaToTheArenaPool()
     {
-        using var room = IsolateArenaPool();
-        var (pool, readyPool) = CreatePools(maxPoolSize: 1);
-        var arenaField = typeof(PartitionBatch).GetField(
+        using IDisposable room = IsolateArenaPool();
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 1);
+        System.Reflection.FieldInfo arenaField = typeof(PartitionBatch).GetField(
             "_arena",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var pooled = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
-        var discarded = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
+        PartitionBatch pooled = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch discarded = pool.Rent(new TopicPartition("pool-memory-bound", 1), partitionCount: 1);
         FillCompleteAndReturn(pool, readyPool, pooled);
         var arena = (BatchArena)arenaField.GetValue(discarded)!;
 
@@ -1442,7 +1442,7 @@ public class ProducerPoolMemoryBoundTests
         var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 8 * MiB));
         try
         {
-            var registration = accumulator.ArenaPoolRegistrationForTest!;
+            BatchArena.ArenaPoolRegistration registration = accumulator.ArenaPoolRegistrationForTest!;
 
             accumulator.ReleaseArenaPoolRegistration();
             accumulator.ReleaseArenaPoolRegistration();
@@ -1462,13 +1462,13 @@ public class ProducerPoolMemoryBoundTests
     {
         // Pre-warmed batches hold completion arrays like any pooled batch, so they must take
         // retention slots; before, they went straight into storage and RetainedCount read 0.
-        var (pool, _) = CreatePools(maxPoolSize: 8);
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 8);
 
         pool.PreWarm(4);
-        var afterPreWarm = pool.RetainedCount;
+        int afterPreWarm = pool.RetainedCount;
         pool.PreWarm(4);
-        var afterRepeat = pool.RetainedCount;
-        var rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        int afterRepeat = pool.RetainedCount;
+        PartitionBatch rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
 
         await Assert.That(afterPreWarm).IsEqualTo(4);
         await Assert.That(afterRepeat).IsEqualTo(4);
@@ -1480,7 +1480,7 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_PreWarm_StaysWithinTheRetentionLimit()
     {
-        var (pool, _) = CreatePools(maxPoolSize: 8);
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 8);
         pool.SetRetentionLimit(2);
 
         pool.PreWarm(16);
@@ -1492,7 +1492,7 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_LoweredLimit_ReleasesPreWarmedBatches()
     {
-        var (pool, _) = CreatePools(maxPoolSize: 8);
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 8);
         pool.PreWarm(8);
 
         pool.SetRetentionLimit(1);
@@ -1506,9 +1506,9 @@ public class ProducerPoolMemoryBoundTests
     {
         // If PrepareForPooling throws (for example, renting a completion array under memory
         // pressure), the batch never reaches the pool; its slot must not stay reserved.
-        var (pool, readyPool) = CreatePools(maxPoolSize: 2);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 2);
         var budget = new BrokerUnackedByteBudget(targetSeconds: 0.010, floorBytes: 100, initialCapBytes: 1);
-        var batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
         budget.Charge(300);
         batch.AddAdmissionLease(budget, generation: 1, bytes: 300);
         pool.PoolingResetHookForTest = _ => throw new InvalidOperationException("reset failed");
@@ -1531,7 +1531,7 @@ public class ProducerPoolMemoryBoundTests
     public async Task RecordAccumulator_DisposalStepThrows_StillReleasesTheArenaRegistration()
     {
         var accumulator = new RecordAccumulator(CreateOptions(bufferMemory: 8 * MiB));
-        var registration = accumulator.ArenaPoolRegistrationForTest!;
+        BatchArena.ArenaPoolRegistration registration = accumulator.ArenaPoolRegistrationForTest!;
         accumulator.DisposeStepHookForTest = () => throw new InvalidOperationException("dispose step failed");
 
         await Assert.That(async () => await accumulator.DisposeAsync()).Throws<InvalidOperationException>();
@@ -1542,7 +1542,7 @@ public class ProducerPoolMemoryBoundTests
     [Test]
     public async Task PartitionBatchPool_SetRetentionLimit_RejectsNonPositive()
     {
-        var (pool, _) = CreatePools(maxPoolSize: 2);
+        (PartitionBatchPool pool, ReadyBatchPool _) = CreatePools(maxPoolSize: 2);
 
         await Assert.That(() => pool.SetRetentionLimit(0)).Throws<ArgumentOutOfRangeException>();
     }
@@ -1558,7 +1558,7 @@ public class ProducerPoolMemoryBoundTests
     {
         const int maxPoolSize = 2;
         const int threadCount = 32;
-        var (pool, readyPool) = CreatePools(maxPoolSize);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize);
 
         using var threads = ReturningThreads.Start(threadCount, () => RentFillAndReturn(pool, readyPool));
         threads.WaitUntilAllReturned(cancellationToken);
@@ -1575,13 +1575,13 @@ public class ProducerPoolMemoryBoundTests
         // slot holding a batch would keep its ~1.1MB arena reachable.
         const int maxPoolSize = 2;
         const int threadCount = 32;
-        var (pool, readyPool) = CreatePools(maxPoolSize);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize);
 
         using var threads = ReturningThreads.Start(threadCount, () => RentFillAndReturn(pool, readyPool));
         threads.WaitUntilAllReturned(cancellationToken);
         ForceFullCollection();
 
-        var alive = CountDistinctSurvivors(threads.Results);
+        int alive = CountDistinctSurvivors(threads.Results);
 
         await Assert.That(alive).IsLessThanOrEqualTo(maxPoolSize);
         GC.KeepAlive(pool);
@@ -1595,8 +1595,8 @@ public class ProducerPoolMemoryBoundTests
     {
         // Batches are rented on append threads and returned on whichever thread sealed them.
         // A returned batch must be visible to every renter, not parked with the returning thread.
-        var (pool, readyPool) = CreatePools(maxPoolSize: 1);
-        var batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize: 1);
+        PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
         var first = new WeakReference(batch);
 
         using (var threads = ReturningThreads.Start(1, () =>
@@ -1607,7 +1607,7 @@ public class ProducerPoolMemoryBoundTests
         {
             threads.WaitUntilAllReturned(cancellationToken);
 
-            var rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+            PartitionBatch rented = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
 
             await Assert.That(ReferenceEquals(rented, first.Target)).IsTrue();
             await Assert.That(pool.Misses).IsEqualTo(1);
@@ -1624,12 +1624,12 @@ public class ProducerPoolMemoryBoundTests
         const int maxPoolSize = 4;
         const int workerCount = 48;
         const int cyclesPerWorker = 20;
-        var (pool, readyPool) = CreatePools(maxPoolSize);
+        (PartitionBatchPool pool, ReadyBatchPool readyPool) = CreatePools(maxPoolSize);
         var created = new System.Collections.Concurrent.ConcurrentBag<WeakReference>();
 
         using (var threads = ReturningThreads.Start(workerCount, () =>
                {
-                   for (var i = 0; i < cyclesPerWorker; i++)
+                   for (int i = 0; i < cyclesPerWorker; i++)
                    {
                        created.Add(RentFillAndReturn(pool, readyPool));
                    }
@@ -1640,7 +1640,7 @@ public class ProducerPoolMemoryBoundTests
             threads.WaitUntilAllReturned(cancellationToken);
             ForceFullCollection();
 
-            var alive = CountDistinctSurvivors(created);
+            int alive = CountDistinctSurvivors(created);
 
             await Assert.That(created.Count).IsEqualTo(workerCount * cyclesPerWorker);
             await Assert.That(alive).IsLessThanOrEqualTo(maxPoolSize);
@@ -1697,7 +1697,7 @@ public class ProducerPoolMemoryBoundTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference RentFillAndReturn(PartitionBatchPool pool, ReadyBatchPool readyPool)
     {
-        var batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
+        PartitionBatch batch = pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1);
         var reference = new WeakReference(batch);
         FillCompleteAndReturn(pool, readyPool, batch);
         return reference;
@@ -1706,7 +1706,7 @@ public class ProducerPoolMemoryBoundTests
     private static void Append(PartitionBatch batch)
     {
         ReadOnlySpan<byte> value = [1, 2, 3, 4, 5, 6, 7, 8];
-        var result = batch.TryAppendFromSpans(
+        RecordAppendResult result = batch.TryAppendFromSpans(
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -1727,7 +1727,7 @@ public class ProducerPoolMemoryBoundTests
     private static void FillCompleteAndReturn(PartitionBatchPool pool, ReadyBatchPool readyPool, PartitionBatch batch)
     {
         ReadOnlySpan<byte> value = [1, 2, 3, 4, 5, 6, 7, 8];
-        var result = batch.TryAppendFromSpans(
+        RecordAppendResult result = batch.TryAppendFromSpans(
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -1743,7 +1743,7 @@ public class ProducerPoolMemoryBoundTests
             throw new InvalidOperationException("Record did not fit in an empty batch.");
         }
 
-        var ready = batch.Complete() ?? throw new InvalidOperationException("Batch did not complete.");
+        ReadyBatch ready = batch.Complete() ?? throw new InvalidOperationException("Batch did not complete.");
         ready.CompleteSend(0, DateTimeOffset.UnixEpoch);
         readyPool.Return(ready);
         pool.Return(batch);
@@ -1786,9 +1786,9 @@ public class ProducerPoolMemoryBoundTests
             _returned = new CountdownEvent(count);
             _results = new WeakReference[count];
             _threads = new Thread[count];
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var index = i;
+                int index = i;
                 _threads[i] = new Thread(() =>
                 {
                     try
@@ -1818,7 +1818,7 @@ public class ProducerPoolMemoryBoundTests
         public static ReturningThreads Start(int count, Func<WeakReference> action)
         {
             var threads = new ReturningThreads(count, action);
-            foreach (var thread in threads._threads)
+            foreach (Thread thread in threads._threads)
             {
                 thread.Start();
             }
@@ -1838,7 +1838,7 @@ public class ProducerPoolMemoryBoundTests
         public void Dispose()
         {
             _release.Set();
-            foreach (var thread in _threads)
+            foreach (Thread thread in _threads)
             {
                 thread.Join();
             }

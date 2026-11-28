@@ -15,7 +15,7 @@ public class EstimatePendingFetchBytesTests
             batches: Array.Empty<RecordBatch>());
 
         // Act
-        var bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
+        long bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
 
         // Assert - should include per-partition response overhead (38 bytes)
         await Assert.That(bytes).IsEqualTo(38);
@@ -40,7 +40,7 @@ public class EstimatePendingFetchBytesTests
             batches: [batch]);
 
         // Act
-        var bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
+        long bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
 
         // Assert: 38 (partition overhead) + 1000 (batch body) + 12 (batch header: baseOffset + batchLength prefix)
         await Assert.That(bytes).IsEqualTo(38 + 1000 + 12);
@@ -73,7 +73,7 @@ public class EstimatePendingFetchBytesTests
             batches: [batch1, batch2]);
 
         // Act
-        var bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
+        long bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
 
         // Assert: 38 (partition) + (500 + 12) + (700 + 12) = 38 + 512 + 712 = 1262
         await Assert.That(bytes).IsEqualTo(38 + 500 + 12 + 700 + 12);
@@ -98,10 +98,10 @@ public class EstimatePendingFetchBytesTests
             batches: [batch]);
 
         // Act
-        var bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
+        long bytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(pending);
 
         // Assert: overhead is 50 bytes on a 1 MB batch - negligible but present
-        var overhead = bytes - batch.BatchLength;
+        long overhead = bytes - batch.BatchLength;
         await Assert.That(overhead).IsEqualTo(38 + 12);
         await Assert.That(bytes).IsGreaterThan(batch.BatchLength);
     }

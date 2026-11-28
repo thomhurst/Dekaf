@@ -49,21 +49,21 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
     public async Task RandomFaults_NeverDuplicateOrReorderAppendedRecords(
         int seed, int maxPumpYields, CancellationToken cancellationToken)
     {
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var broker = new FaultInjectingBroker(seed, maxPumpYields: maxPumpYields);
-        var (pool, _) = broker.CreateConnection();
+        (IConnectionPool pool, TestKafkaConnection _) = broker.CreateConnection();
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var state = new ProducerState(new ProducerIdAndEpoch(ProducerId, 0));
         accumulator.PublishProducerState(state.Read());
-        var bumps = 0;
-        var sender = CreateSender(
+        int bumps = 0;
+        BrokerSender sender = CreateSender(
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
             bumpEpoch: (expectedEpoch, _) =>
             {
-                var current = state.Read();
+                ProducerIdAndEpoch current = state.Read();
                 if (current.Epoch == expectedEpoch)
                 {
                     current = new ProducerIdAndEpoch(ProducerId, (short)(expectedEpoch + 1));
@@ -75,24 +75,24 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                 return new ValueTask<ProducerIdAndEpoch>(current);
             },
             getProducerState: state.Read);
-        var pump = broker.RunResponsePumpAsync(cancellationToken);
+        Task pump = broker.RunResponsePumpAsync(cancellationToken);
 
         try
         {
             var planner = new Random(seed);
             var deliveries = new List<(TopicPartition Partition, long FirstOrdinal, int RecordCount, bool Expired, Task<RecordMetadata> Delivery)>();
-            var nextOrdinal = new long[PartitionCount];
-            for (var i = 0; i < BatchesPerPartition; i++)
+            long[] nextOrdinal = new long[PartitionCount];
+            for (int i = 0; i < BatchesPerPartition; i++)
             {
-                for (var p = 0; p < PartitionCount; p++)
+                for (int p = 0; p < PartitionCount; p++)
                 {
                     var topicPartition = new TopicPartition(Topic, p);
-                    var recordCount = planner.Next(1, 6);
+                    int recordCount = planner.Next(1, 6);
                     // Already past its delivery deadline: fails at the first retry decision,
                     // whatever happened to the request that carried it.
-                    var expired = planner.Next(20) == 0;
-                    var current = state.Read();
-                    var (batch, delivery) = CreateTrackedBatch(
+                    bool expired = planner.Next(20) == 0;
+                    ProducerIdAndEpoch current = state.Read();
+                    (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateTrackedBatch(
                         valueTaskSourcePool, topicPartition, current.ProducerId, current.Epoch, recordCount,
                         expired ? Stopwatch.GetTimestamp() - options.DeliveryTimeoutTicks - 1 : 0);
                     broker.Register(batch.RecordBatch, topicPartition, nextOrdinal[p], recordCount);
@@ -110,7 +110,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             var failed = new HashSet<(TopicPartition, long)>();
             using var stallTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             stallTimeout.CancelAfter(StallTimeout);
-            foreach (var (partition, firstOrdinal, _, expired, delivery) in deliveries)
+            foreach ((TopicPartition partition, long firstOrdinal, int _, bool expired, Task<RecordMetadata> delivery) in deliveries)
             {
                 try
                 {
@@ -124,7 +124,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                 {
                     // A batch parked for good (a hold that never releases, a retry nothing wakes)
                     // must fail with what the broker saw, not hang the run.
-                    var undelivered = deliveries
+                    IEnumerable<string> undelivered = deliveries
                         .Where(entry => !entry.Delivery.IsCompleted)
                         .Select(entry => $"{entry.Partition.Partition}:{entry.FirstOrdinal}");
                     Assert.Fail(
@@ -133,13 +133,13 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                 }
             }
 
-            for (var p = 0; p < PartitionCount; p++)
+            for (int p = 0; p < PartitionCount; p++)
             {
                 var topicPartition = new TopicPartition(Topic, p);
-                var log = broker.Contract.GetLog(topicPartition);
+                SequenceContractBroker.AppendedBatch[] log = broker.Contract.GetLog(topicPartition);
                 var appended = new HashSet<long>();
-                var lastOrdinal = -1L;
-                foreach (var entry in log)
+                long lastOrdinal = -1L;
+                foreach (SequenceContractBroker.AppendedBatch entry in log)
                 {
                     // Strictly increasing first ordinals: nothing appended twice, nothing reordered.
                     if (entry.FirstOrdinal <= lastOrdinal)
@@ -153,7 +153,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                     appended.Add(entry.FirstOrdinal);
                 }
 
-                foreach (var (partition, firstOrdinal, _, _, _) in deliveries)
+                foreach ((TopicPartition partition, long firstOrdinal, int _, bool _, Task<RecordMetadata> _) in deliveries)
                 {
                     if (partition == topicPartition && !failed.Contains((partition, firstOrdinal)))
                     {
@@ -180,17 +180,17 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         // The sequence space is [0, int.MaxValue]: a long-lived partition reaches the end of it
         // and continues at 0 (Java's DefaultRecordBatch.incrementSequence). Without the wrap the
         // counter went negative, which the broker rejects and the send loop reads as "unassigned".
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var broker = new FaultInjectingBroker(seed: 0, faultsEnabled: false);
-        var (pool, connection) = broker.CreateConnection();
+        (IConnectionPool pool, TestKafkaConnection connection) = broker.CreateConnection();
         connection.CaptureProduceRequests = true;
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
         var state = new ProducerIdAndEpoch(ProducerId, 0);
         accumulator.PublishProducerState(state);
         var partition = new TopicPartition(Topic, 0);
-        var bumps = 0;
-        var sender = CreateSender(
+        int bumps = 0;
+        BrokerSender sender = CreateSender(
             pool, options, accumulator, (_, _, _, _, _) =>
             {
             },
@@ -200,7 +200,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                 return new ValueTask<ProducerIdAndEpoch>(state);
             },
             getProducerState: () => state);
-        var pump = broker.RunResponsePumpAsync(cancellationToken);
+        Task pump = broker.RunResponsePumpAsync(cancellationToken);
 
         try
         {
@@ -209,11 +209,11 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             await Assert.That(accumulator.GetAndIncrementSequence(partition, int.MaxValue - 2)).IsEqualTo(0);
             broker.Contract.Seed(partition, ProducerId, epoch: 0, lastSequence: int.MaxValue - 3);
 
-            var ordinal = 0L;
+            long ordinal = 0L;
             var deliveries = new List<Task<RecordMetadata>>();
-            foreach (var recordCount in new[] { 5, 4, 3 })
+            foreach (int recordCount in new[] { 5, 4, 3 })
             {
-                var (batch, delivery) = CreateTrackedBatch(valueTaskSourcePool, partition, ProducerId, 0, recordCount);
+                (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateTrackedBatch(valueTaskSourcePool, partition, ProducerId, 0, recordCount);
                 broker.Register(batch.RecordBatch, partition, ordinal, recordCount);
                 ordinal += recordCount;
                 deliveries.Add(delivery);
@@ -224,7 +224,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             stallTimeout.CancelAfter(StallTimeout);
             try
             {
-                foreach (var delivery in deliveries)
+                foreach (Task<RecordMetadata> delivery in deliveries)
                 {
                     await delivery.WaitAsync(stallTimeout.Token);
                 }
@@ -289,9 +289,9 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         long createdStopwatchTimestamp = 0)
     {
         var batch = new ReadyBatch();
-        var source = pool.Rent();
-        var delivery = source.Task.AsTask();
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
+        Task<RecordMetadata> delivery = source.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
         sources[0] = source;
         batch.Initialize(
             topicPartition,
@@ -401,7 +401,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         public (IConnectionPool Pool, TestKafkaConnection Connection) CreateConnection()
         {
             var connection = new TestKafkaConnection { SendProducePipelinedAfterWriteForRequest = OnWrite };
-            var pool = Substitute.For<IConnectionPool>();
+            IConnectionPool pool = Substitute.For<IConnectionPool>();
             pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
             pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
             return (pool, connection);
@@ -416,10 +416,10 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
         {
             try
             {
-                await foreach (var (source, response) in _outstanding.Reader.ReadAllAsync(cancellationToken))
+                await foreach ((TaskCompletionSource<ProduceResponse> source, ProduceResponse? response) in _outstanding.Reader.ReadAllAsync(cancellationToken))
                 {
                     // Scheduling points, not time: they vary how many requests are in flight.
-                    for (var yields = _pacing.Next(maxPumpYields); yields > 0; yields--)
+                    for (int yields = _pacing.Next(maxPumpYields); yields > 0; yields--)
                     {
                         await Task.Yield();
                     }
@@ -431,7 +431,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                     }
 
                     source.TrySetException(new IOException("Injected connection reset."));
-                    while (_outstanding.Reader.TryRead(out var lost))
+                    while (_outstanding.Reader.TryRead(out (TaskCompletionSource<ProduceResponse> Source, ProduceResponse? Response) lost))
                     {
                         lost.Source.TrySetException(new IOException("Injected connection reset."));
                     }
@@ -444,8 +444,8 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
 
         private ValueTask<Task<ProduceResponse>> OnWrite(CapturedProduceRequest request)
         {
-            var fault = NextFault();
-            var requestNumber = ++_requestNumber;
+            Fault fault = NextFault();
+            int requestNumber = ++_requestNumber;
             if (fault is Fault.OutOfOrderSequence or Fault.DisconnectBeforeAppend or Fault.NotLeader)
             {
                 Interlocked.Increment(ref _bumpCapableFaults);
@@ -455,7 +455,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             ProduceResponse? response = null;
             if (fault == Fault.DisconnectBeforeAppend)
             {
-                foreach (var batch in request.Batches)
+                foreach (CapturedProduceBatch batch in request.Batches)
                 {
                     Trace(requestNumber, fault, batch, "not read by the broker");
                 }
@@ -463,10 +463,10 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             else
             {
                 var results = new List<(string Topic, int Partition, ErrorCode ErrorCode, long BaseOffset)>(request.Batches.Count);
-                for (var i = 0; i < request.Batches.Count; i++)
+                for (int i = 0; i < request.Batches.Count; i++)
                 {
-                    var batch = request.Batches[i];
-                    var (errorCode, baseOffset) = fault switch
+                    CapturedProduceBatch batch = request.Batches[i];
+                    (ErrorCode errorCode, long baseOffset) = fault switch
                     {
                         Fault.NotLeader => (ErrorCode.NotLeaderOrFollower, -1L),
                         // Legal only for a batch the broker does not hold: it finds duplicates
@@ -474,7 +474,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
                         Fault.OutOfOrderSequence when i == 0 && !IsHeld(batch) => (ErrorCode.OutOfOrderSequenceNumber, -1L),
                         _ => Apply(batch)
                     };
-                    var brokerResult = errorCode;
+                    ErrorCode brokerResult = errorCode;
                     if (fault == Fault.RetriableErrorAfterAppend)
                     {
                         (errorCode, baseOffset) = (ErrorCode.RequestTimedOut, -1L);
@@ -496,7 +496,7 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
 
         private void Trace(int requestNumber, Fault fault, CapturedProduceBatch batch, string outcome)
         {
-            var (partition, firstOrdinal, recordCount) = _identities[batch.RecordBatch];
+            (TopicPartition partition, long firstOrdinal, int recordCount) = _identities[batch.RecordBatch];
             lock (_requestTrace)
             {
                 _requestTrace.Add((partition,
@@ -525,13 +525,13 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
 
         private bool IsHeld(CapturedProduceBatch batch)
         {
-            var (partition, _, recordCount) = _identities[batch.RecordBatch];
+            (TopicPartition partition, long _, int recordCount) = _identities[batch.RecordBatch];
             return Contract.Holds(partition, batch.ProducerId, batch.ProducerEpoch, batch.BaseSequence, recordCount);
         }
 
         private (ErrorCode ErrorCode, long BaseOffset) Apply(CapturedProduceBatch batch)
         {
-            var (partition, firstOrdinal, recordCount) = _identities[batch.RecordBatch];
+            (TopicPartition partition, long firstOrdinal, int recordCount) = _identities[batch.RecordBatch];
             return Contract.Append(
                 partition, batch.ProducerId, batch.ProducerEpoch, batch.BaseSequence, recordCount, firstOrdinal);
         }
@@ -540,9 +540,9 @@ public sealed class IdempotentSequenceModelTests : ScriptedProduceResponseFixtur
             List<(string Topic, int Partition, ErrorCode ErrorCode, long BaseOffset)> results)
         {
             var topics = new List<ProduceResponseTopicData>();
-            foreach (var group in results.GroupBy(result => result.Topic))
+            foreach (IGrouping<string, (string Topic, int Partition, ErrorCode ErrorCode, long BaseOffset)> group in results.GroupBy(result => result.Topic))
             {
-                var partitions = group
+                ProduceResponsePartitionData[] partitions = group
                     .Select(result => new ProduceResponsePartitionData
                     {
                         Index = result.Partition,

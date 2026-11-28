@@ -58,12 +58,12 @@ public sealed class DekafBuilderOutboxExtensionsTests
     [Test]
     public async Task AddOutboxRelay_WithACustomPublisher_UsesItAndTheGivenOptions()
     {
-        var publisher = Substitute.For<IOutboxPublisher>();
+        IOutboxPublisher publisher = Substitute.For<IOutboxPublisher>();
         var options = new OutboxRelayOptions { BucketCount = 32 };
         var services = new ServiceCollection();
         services.AddSingleton(publisher);
         services.AddDekaf(dekaf => dekaf.AddOutboxRelay(options));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<IOutboxPublisher>()).IsSameReferenceAs(publisher);
         await Assert.That(provider.GetRequiredService<OutboxRelayOptions>()).IsSameReferenceAs(options);
@@ -77,7 +77,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
             .AddOutboxRelay(producer => producer.WithBootstrapServers("localhost:9092")));
 
         // Hosted services start in registration order.
-        var hosted = services
+        string?[] hosted = services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
             .Select(descriptor => descriptor.ImplementationType?.Name)
             .ToArray();
@@ -93,7 +93,7 @@ public sealed class DekafBuilderOutboxExtensionsTests
         services.AddDekaf(dekaf => dekaf
             .AddDynamoDbOutboxStore(DynamoDbOptions)
             .AddOutboxRelay(producer => producer.WithBootstrapServers("localhost:9092")));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<IOutboxStore>()).IsTypeOf<DynamoDbOutboxStore>();
         await Assert.That(provider.GetRequiredService<IDynamoDbOutboxWriter>()).IsTypeOf<DynamoDbOutboxWriter>();
@@ -103,10 +103,10 @@ public sealed class DekafBuilderOutboxExtensionsTests
     [Test]
     public async Task AddDynamoDbOutboxStore_PassesTheClientFactoryOn()
     {
-        var outboxClient = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB outboxClient = Substitute.For<IAmazonDynamoDB>();
         var services = new ServiceCollection();
         services.AddDekaf(dekaf => dekaf.AddDynamoDbOutboxStore(DynamoDbOptions, _ => outboxClient));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         // No IAmazonDynamoDB is registered: only the factory can have supplied the client.
         await Assert.That(provider.GetRequiredService<IOutboxStore>()).IsTypeOf<DynamoDbOutboxStore>();

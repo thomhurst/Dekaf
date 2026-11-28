@@ -55,9 +55,9 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public void OperationDispatch_HandlesEveryEnumValue()
     {
-        var input = new byte[64];
+        byte[] input = new byte[64];
 
-        foreach (var operation in Enum.GetValues<RecordBatchFuzzOperation>())
+        foreach (RecordBatchFuzzOperation operation in Enum.GetValues<RecordBatchFuzzOperation>())
         {
             input[0] = RecordBatchFuzzTarget.GetSelector(operation);
             RecordBatchFuzzTarget.Run(input);
@@ -70,7 +70,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CodecOperations_CoverEveryCompressionType()
     {
-        var compressionTypes = CodecOperations
+        IEnumerable<CompressionType> compressionTypes = CodecOperations
             .Select(RecordBatchFuzzTarget.GetCompressionType)
             .OfType<CompressionType>();
 
@@ -87,16 +87,16 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_HasValidAndCorruptSeedForEveryCodec()
     {
-        var seeds = RecordBatchFuzzCorpus.LoadEmbedded();
+        IReadOnlyList<RecordBatchFuzzCorpusSeed> seeds = RecordBatchFuzzCorpus.LoadEmbedded();
 
-        foreach (var operation in CodecOperations)
+        foreach (RecordBatchFuzzOperation operation in CodecOperations)
         {
-            var prefix = $"{operation.ToString().ToLowerInvariant()}-";
-            var codecSeeds = seeds.Where(seed => seed.Name.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+            string prefix = $"{operation.ToString().ToLowerInvariant()}-";
+            RecordBatchFuzzCorpusSeed[] codecSeeds = seeds.Where(seed => seed.Name.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
 
             await Assert.That(codecSeeds.Select(seed => seed.Name)).Contains($"{prefix}valid");
             await Assert.That(codecSeeds.Select(seed => seed.Name)).Contains($"{prefix}corrupt");
-            foreach (var seed in codecSeeds)
+            foreach (RecordBatchFuzzCorpusSeed seed in codecSeeds)
             {
                 await Assert.That(RecordBatchFuzzTarget.GetOperation(seed.Data[0]))
                     .IsEqualTo((RecordBatchFuzzOperation?)operation);
@@ -107,7 +107,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CheckedInCorpus_CoversBatchCrcAndTruncationPaths()
     {
-        var names = RecordBatchFuzzCorpus.LoadEmbedded().Select(seed => seed.Name);
+        IEnumerable<string> names = RecordBatchFuzzCorpus.LoadEmbedded().Select(seed => seed.Name);
 
         await Assert.That(names).Contains("record-batch-valid");
         await Assert.That(names).Contains("record-batch-valid-crc");
@@ -123,7 +123,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public void CheckedInValidSeeds_ExecuteWithoutExpectedParseFailure()
     {
-        foreach (var seed in RecordBatchFuzzCorpus.LoadEmbedded().Where(seed => seed.Name.EndsWith("-valid", StringComparison.Ordinal)))
+        foreach (RecordBatchFuzzCorpusSeed seed in RecordBatchFuzzCorpus.LoadEmbedded().Where(seed => seed.Name.EndsWith("-valid", StringComparison.Ordinal)))
         {
             RecordBatchFuzzTarget.Execute(seed.Data);
         }
@@ -132,7 +132,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public void ValidCrcSeed_ExecutesWithoutFailure()
     {
-        var seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "record-batch-valid-crc");
+        RecordBatchFuzzCorpusSeed seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "record-batch-valid-crc");
 
         RecordBatchFuzzTarget.Execute(seed.Data);
     }
@@ -140,7 +140,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CorruptCrcSeed_IsRejectedAsMalformedProtocolData()
     {
-        var seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "record-batch-corrupt-crc");
+        RecordBatchFuzzCorpusSeed seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "record-batch-corrupt-crc");
 
         await Assert.That(() => RecordBatchFuzzTarget.Execute(seed.Data))
             .ThrowsExactly<MalformedProtocolDataException>();
@@ -149,7 +149,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task CorruptZstdSeed_IsRejectedAsInvalidData()
     {
-        var seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "zstd-corrupt");
+        RecordBatchFuzzCorpusSeed seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "zstd-corrupt");
 
         await Assert.That(() => RecordBatchFuzzTarget.Execute(seed.Data))
             .ThrowsExactly<InvalidDataException>();
@@ -158,7 +158,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task MalformedLz4Seed_IsRejectedAsInvalidData()
     {
-        var seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "lz4-invalid-block-size");
+        RecordBatchFuzzCorpusSeed seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "lz4-invalid-block-size");
 
         await Assert.That(() => RecordBatchFuzzTarget.Execute(seed.Data))
             .ThrowsExactly<InvalidDataException>();
@@ -167,7 +167,7 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task OversizedLz4BlockSeed_IsRejectedAsInvalidData()
     {
-        var seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "lz4-oversized-block");
+        RecordBatchFuzzCorpusSeed seed = RecordBatchFuzzCorpus.LoadEmbedded().Single(seed => seed.Name == "lz4-oversized-block");
 
         await Assert.That(() => RecordBatchFuzzTarget.Execute(seed.Data))
             .ThrowsExactly<InvalidDataException>();
@@ -176,11 +176,11 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public void CheckedInCorpus_ReplaysWithoutUnexpectedFailures()
     {
-        foreach (var seed in RecordBatchFuzzCorpus.LoadEmbedded())
+        foreach (RecordBatchFuzzCorpusSeed seed in RecordBatchFuzzCorpus.LoadEmbedded())
         {
             RecordBatchFuzzTarget.Run(seed.Data);
 
-            var segmentedInput = seed.Data.ToArray();
+            byte[] segmentedInput = seed.Data.ToArray();
             segmentedInput[0] |= RecordBatchFuzzTarget.SegmentedInputMask;
             RecordBatchFuzzTarget.Run(segmentedInput);
         }
@@ -191,11 +191,11 @@ public class RecordBatchFuzzCorpusTests
     {
         var random = new Random(1612);
 
-        foreach (var operation in CodecOperations)
+        foreach (RecordBatchFuzzOperation operation in CodecOperations)
         {
-            for (var payloadLength = 0; payloadLength <= 64; payloadLength++)
+            for (int payloadLength = 0; payloadLength <= 64; payloadLength++)
             {
-                var input = new byte[payloadLength + 1];
+                byte[] input = new byte[payloadLength + 1];
                 input[0] = RecordBatchFuzzTarget.GetSelector(
                     operation,
                     segmented: (payloadLength & 1) != 0);
@@ -209,10 +209,10 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task GzipExpansionBeyondOutputLimit_IsRejectedWithoutAllocatingUnboundedOutput()
     {
-        var source = new byte[RecordBatchFuzzTarget.MaxOutputLength + 1];
+        byte[] source = new byte[RecordBatchFuzzTarget.MaxOutputLength + 1];
         var compressed = new ArrayBufferWriter<byte>();
         new GzipCompressionCodec().Compress(new ReadOnlySequence<byte>(source), compressed);
-        var input = new byte[compressed.WrittenCount + 1];
+        byte[] input = new byte[compressed.WrittenCount + 1];
         input[0] = RecordBatchFuzzTarget.GetSelector(RecordBatchFuzzOperation.Gzip);
         compressed.WrittenSpan.CopyTo(input.AsSpan(1));
 
@@ -235,7 +235,7 @@ public class RecordBatchFuzzCorpusTests
         };
         var encodedBatch = new ArrayBufferWriter<byte>();
         batch.Write(encodedBatch, CompressionType.Gzip);
-        var input = new byte[encodedBatch.WrittenCount + 1];
+        byte[] input = new byte[encodedBatch.WrittenCount + 1];
         input[0] = RecordBatchFuzzTarget.GetSelector(RecordBatchFuzzOperation.RecordBatch);
         encodedBatch.WrittenSpan.CopyTo(input.AsSpan(1));
 
@@ -246,13 +246,13 @@ public class RecordBatchFuzzCorpusTests
     [Test]
     public async Task SequenceCrc_MatchesContiguousCrcAtEverySplit()
     {
-        var data = Enumerable.Range(0, 257).Select(value => (byte)value).ToArray();
-        var expected = Crc32C.Compute(data);
+        byte[] data = Enumerable.Range(0, 257).Select(value => (byte)value).ToArray();
+        uint expected = Crc32C.Compute(data);
 
-        for (var split = 0; split <= data.Length; split++)
+        for (int split = 0; split <= data.Length; split++)
         {
             var first = new CrcSegment(data.AsMemory(0, split));
-            var last = first.Append(data.AsMemory(split));
+            CrcSegment last = first.Append(data.AsMemory(split));
             var sequence = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
 
             await Assert.That(Crc32C.Compute(sequence)).IsEqualTo(expected);

@@ -10,8 +10,8 @@ public sealed class IntegrationCategoryCoverageTests
     [Test]
     public async Task EveryIntegrationTest_IsSelectedByACiCategory()
     {
-        var root = FindRepositoryRoot();
-        var groups = File.ReadAllText(Path.Combine(root, ".github/workflows/integration-groups.yml"));
+        string root = FindRepositoryRoot();
+        string groups = File.ReadAllText(Path.Combine(root, ".github/workflows/integration-groups.yml"));
         var categories = Regex.Matches(groups, @"(?m)^ {14}[\w-]+: ([A-Za-z][A-Za-z0-9,]+)\r?$")
             .SelectMany(match => match.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries))
             .ToHashSet(StringComparer.Ordinal);
@@ -21,24 +21,24 @@ public sealed class IntegrationCategoryCoverageTests
             categories.Add("ShareConsumer");
         }
 
-        var ci = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
+        string ci = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
         foreach (Match match in Regex.Matches(ci, "run-integration-categories\\.sh net10\\.0 \"([^\"]+)\""))
         {
             categories.UnionWith(match.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries));
         }
 
         await Assert.That(categories.Count).IsGreaterThan(20);
-        var declarations = Directory.EnumerateFiles(Path.Combine(root, "tests/Dekaf.Tests.Integration"), "*.cs", SearchOption.AllDirectories)
+        ClassDeclarationSyntax[] declarations = Directory.EnumerateFiles(Path.Combine(root, "tests/Dekaf.Tests.Integration"), "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
             .SelectMany(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path)
                 .GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
             .ToArray();
-        var classes = declarations.ToLookup(type => type.Identifier.ValueText);
+        ILookup<string, ClassDeclarationSyntax> classes = declarations.ToLookup(type => type.Identifier.ValueText);
         var missing = new List<string>();
-        var testCount = 0;
-        foreach (var type in declarations)
+        int testCount = 0;
+        foreach (ClassDeclarationSyntax type in declarations)
         {
-            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+            foreach (MethodDeclarationSyntax method in type.Members.OfType<MethodDeclarationSyntax>())
             {
                 if (!Attributes(method.AttributeLists).Any(attribute => AttributeName(attribute) == "Test"))
                 {
@@ -46,7 +46,7 @@ public sealed class IntegrationCategoryCoverageTests
                 }
 
                 testCount++;
-                var selected = CategoryNames(method.AttributeLists)
+                bool selected = CategoryNames(method.AttributeLists)
                     .Concat(ClassCategories(type.Identifier.ValueText, classes, new HashSet<string>(StringComparer.Ordinal)))
                     .Any(categories.Contains);
                 if (!selected)
@@ -69,9 +69,9 @@ public sealed class IntegrationCategoryCoverageTests
             yield break;
         }
 
-        foreach (var type in classes[name])
+        foreach (ClassDeclarationSyntax type in classes[name])
         {
-            foreach (var category in CategoryNames(type.AttributeLists))
+            foreach (string category in CategoryNames(type.AttributeLists))
             {
                 yield return category;
             }
@@ -81,9 +81,9 @@ public sealed class IntegrationCategoryCoverageTests
                 continue;
             }
 
-            foreach (var parent in type.BaseList.Types)
+            foreach (BaseTypeSyntax parent in type.BaseList.Types)
             {
-                foreach (var category in ClassCategories(parent.Type.ToString(), classes, visited))
+                foreach (string category in ClassCategories(parent.Type.ToString(), classes, visited))
                 {
                     yield return category;
                 }
@@ -98,7 +98,7 @@ public sealed class IntegrationCategoryCoverageTests
 
     private static string AttributeName(AttributeSyntax attribute)
     {
-        var name = attribute.Name switch
+        string name = attribute.Name switch
         {
             QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
             AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,

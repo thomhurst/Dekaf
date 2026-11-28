@@ -20,7 +20,7 @@ public sealed class InMemoryKafkaClusterTests
     [Test]
     public async Task Constructor_NullOptionsUsesOptionsOverload()
     {
-        var actual = Assert.Throws<ArgumentNullException>(() =>
+        ArgumentNullException actual = Assert.Throws<ArgumentNullException>(() =>
             _ = new InMemoryKafkaCluster((InMemoryKafkaClusterOptions)null!));
 
         await Assert.That(actual.ParamName).IsEqualTo("options");
@@ -38,12 +38,12 @@ public sealed class InMemoryKafkaClusterTests
         });
         var admin = new InMemoryAdminClient(cluster);
 
-        var before = await admin.DescribeFeaturesAsync();
+        FeatureMetadata before = await admin.DescribeFeaturesAsync();
         await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>(StringComparer.Ordinal)
         {
             ["metadata.version"] = new() { MaxVersionLevel = 17 }
         });
-        var after = await admin.DescribeFeaturesAsync();
+        FeatureMetadata after = await admin.DescribeFeaturesAsync();
 
         await Assert.That(before.SupportedFeatures["metadata.version"])
             .IsEqualTo(new FeatureVersionRange(7, 19));
@@ -61,7 +61,7 @@ public sealed class InMemoryKafkaClusterTests
         var admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
         const int updateCount = 100;
 
-        var updates = Enumerable.Range(0, updateCount)
+        Task[] updates = Enumerable.Range(0, updateCount)
             .Select(index => Task.Run(async () =>
             {
                 await admin.UpdateFeaturesAsync(new Dictionary<string, FeatureUpdate>
@@ -73,7 +73,7 @@ public sealed class InMemoryKafkaClusterTests
             .ToArray();
         await Task.WhenAll(updates);
 
-        var metadata = await admin.DescribeFeaturesAsync();
+        FeatureMetadata metadata = await admin.DescribeFeaturesAsync();
         await Assert.That(metadata.FinalizedFeaturesEpoch).IsEqualTo(updateCount - 1L);
         await Assert.That(metadata.FinalizedFeatures).Count().IsEqualTo(updateCount);
     }
@@ -88,12 +88,12 @@ public sealed class InMemoryKafkaClusterTests
         var first = new TopicPartition("input", 0);
         var second = new TopicPartition("input", 1);
 
-        var altered = await admin.AlterStreamsGroupOffsetsAsync(groupId,
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> altered = await admin.AlterStreamsGroupOffsetsAsync(groupId,
         [
             new TopicPartitionOffset(first.Topic, first.Partition, 42, 7) { Metadata = "checkpoint" },
             new TopicPartitionOffset(second.Topic, second.Partition, 84)
         ]);
-        var listed = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> listed = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [first, second] }
@@ -106,18 +106,18 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(listed[groupId].Offsets[first].LeaderEpoch).IsEqualTo(7);
         await Assert.That(listed[groupId].Offsets[first].Metadata).IsEqualTo("checkpoint");
 
-        var deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [first]);
-        var afterOffsetDeletion = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [first]);
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> afterOffsetDeletion = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { [groupId] = new() });
 
         await Assert.That(deletedOffsets[first].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(afterOffsetDeletion[groupId].Offsets.ContainsKey(first)).IsFalse();
         await Assert.That(afterOffsetDeletion[groupId].Offsets[second].Offset).IsEqualTo(84);
 
-        var deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
-        var afterGroupDeletion = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> afterGroupDeletion = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { [groupId] = new() });
-        var groupsAfterDeletion = await admin.ListStreamsGroupsAsync();
+        IReadOnlyList<GroupListing> groupsAfterDeletion = await admin.ListStreamsGroupsAsync();
 
         await Assert.That(deletedGroups[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(afterGroupDeletion[groupId].Offsets).IsEmpty();
@@ -129,8 +129,8 @@ public sealed class InMemoryKafkaClusterTests
     {
         IAdminClient admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
 
-        var altered = await admin.AlterStreamsGroupOffsetsAsync("empty-streams", []);
-        var groups = await admin.ListStreamsGroupsAsync();
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> altered = await admin.AlterStreamsGroupOffsetsAsync("empty-streams", []);
+        IReadOnlyList<GroupListing> groups = await admin.ListStreamsGroupsAsync();
 
         await Assert.That(altered).IsEmpty();
         await Assert.That(groups.Any(group => group.GroupId == "empty-streams")).IsFalse();
@@ -143,8 +143,8 @@ public sealed class InMemoryKafkaClusterTests
         const string groupId = "missing-streams";
         var partition = new TopicPartition("input", 0);
 
-        var deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]);
-        var deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletedOffsets = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
 
         await Assert.That(deletedOffsets[partition].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(deletedGroups[groupId].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -161,9 +161,9 @@ public sealed class InMemoryKafkaClusterTests
         await admin.AlterStreamsGroupOffsetsAsync(groupId, [new TopicPartitionOffset("input", 0, 0)]);
         await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]);
 
-        var groupsBeforeDeletion = await admin.ListStreamsGroupsAsync();
-        var deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
-        var groupsAfterDeletion = await admin.ListStreamsGroupsAsync();
+        IReadOnlyList<GroupListing> groupsBeforeDeletion = await admin.ListStreamsGroupsAsync();
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> deletedGroups = await admin.DeleteStreamsGroupsAsync([groupId]);
+        IReadOnlyList<GroupListing> groupsAfterDeletion = await admin.ListStreamsGroupsAsync();
 
         await Assert.That(groupsBeforeDeletion.Any(group => group.GroupId == groupId)).IsTrue();
         await Assert.That(deletedGroups[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
@@ -186,8 +186,8 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryConsumerOptions { GroupId = groupId });
         consumer.Subscribe("input");
 
-        var activeDeletion = await admin.DeleteStreamsGroupsAsync([groupId]);
-        var offsetsAfterRejection = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> activeDeletion = await admin.DeleteStreamsGroupsAsync([groupId]);
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsetsAfterRejection = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [partition] }
@@ -197,7 +197,7 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(offsetsAfterRejection[groupId].Offsets[partition].Offset).IsEqualTo(42);
 
         consumer.Unsubscribe();
-        var inactiveDeletion = await admin.DeleteStreamsGroupsAsync([groupId]);
+        IReadOnlyDictionary<string, DeleteStreamsGroupResult> inactiveDeletion = await admin.DeleteStreamsGroupsAsync([groupId]);
 
         await Assert.That(inactiveDeletion[groupId].ErrorCode).IsEqualTo(ErrorCode.None);
     }
@@ -218,9 +218,9 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryConsumerOptions { GroupId = groupId });
         consumer.Subscribe("input");
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync([groupId]));
-        var offsets = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsets = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [partition] }
@@ -236,7 +236,7 @@ public sealed class InMemoryKafkaClusterTests
     {
         IAdminClient admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync(["missing-classic"]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -248,7 +248,7 @@ public sealed class InMemoryKafkaClusterTests
     {
         IAdminClient admin = new InMemoryAdminClient(new InMemoryKafkaCluster());
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupOffsetsAsync(
                 "missing-classic",
                 [new TopicPartition("input", 0)]));
@@ -285,9 +285,9 @@ public sealed class InMemoryKafkaClusterTests
             deletableGroup,
             [new TopicPartitionOffset("input", 0, 42)]);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(async () =>
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(async () =>
             await admin.DeleteConsumerGroupsAsync(["missing-classic", deletableGroup]));
-        var remainingGroups = await admin.ListConsumerGroupsAsync();
+        IReadOnlyList<GroupListing> remainingGroups = await admin.ListConsumerGroupsAsync();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
         await Assert.That(exception.GroupId).IsEqualTo("missing-classic");
@@ -306,7 +306,7 @@ public sealed class InMemoryKafkaClusterTests
             [new TopicPartitionOffset("input", 0, 42)]);
 
         await admin.DeleteConsumerGroupsAsync([groupId, groupId]);
-        var remainingGroups = await admin.ListConsumerGroupsAsync();
+        IReadOnlyList<GroupListing> remainingGroups = await admin.ListConsumerGroupsAsync();
 
         await Assert.That(remainingGroups.Any(group => group.GroupId == groupId)).IsFalse();
     }
@@ -331,8 +331,8 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryConsumerOptions { GroupId = groupId });
         consumer.Assign(subscribed);
 
-        var deletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [subscribed, inactive]);
-        var offsetsAfterRejection = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [subscribed, inactive]);
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsetsAfterRejection = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new()
@@ -344,8 +344,8 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(offsetsAfterRejection[groupId].Offsets[inactive].Offset).IsEqualTo(84);
 
         consumer.Unassign();
-        var inactiveDeletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [subscribed, inactive]);
-        var offsetsAfterDeletion = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> inactiveDeletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [subscribed, inactive]);
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> offsetsAfterDeletion = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec> { [groupId] = new() });
 
         await Assert.That(inactiveDeletion[subscribed].ErrorCode).IsEqualTo(ErrorCode.None);
@@ -366,7 +366,7 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryConsumerOptions { GroupId = groupId });
         consumer.Subscribe("input");
 
-        var deletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]);
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deletion = await admin.DeleteStreamsGroupOffsetsAsync(groupId, [partition]);
 
         await Assert.That(deletion[partition].ErrorCode).IsEqualTo(ErrorCode.GroupSubscribedToTopic);
     }
@@ -387,10 +387,10 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryConsumerOptions { GroupId = groupId });
         consumer.Subscribe("input");
 
-        var rejected = await admin.AlterStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> rejected = await admin.AlterStreamsGroupOffsetsAsync(
             groupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 84)]);
-        var afterRejection = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> afterRejection = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 [groupId] = new() { TopicPartitions = [partition] }
@@ -400,7 +400,7 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(afterRejection[groupId].Offsets[partition].Offset).IsEqualTo(42);
 
         consumer.Unsubscribe();
-        var altered = await admin.AlterStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> altered = await admin.AlterStreamsGroupOffsetsAsync(
             groupId,
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 84)]);
 
@@ -430,7 +430,7 @@ public sealed class InMemoryKafkaClusterTests
         var missingTopic = new TopicPartition("missing", 0);
         var missingPartition = new TopicPartition("input", 1);
 
-        var altered = await admin.AlterStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> altered = await admin.AlterStreamsGroupOffsetsAsync(
             groupId,
             [
                 new TopicPartitionOffset(valid.Topic, valid.Partition, 42),
@@ -456,7 +456,7 @@ public sealed class InMemoryKafkaClusterTests
         var missingTopic = new TopicPartition("missing", 0);
         var missingPartition = new TopicPartition("input", 1);
 
-        var listed = await admin.ListStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<string, StreamsGroupOffsetsResult> listed = await admin.ListStreamsGroupOffsetsAsync(
             new Dictionary<string, ListStreamsGroupOffsetsSpec>
             {
                 ["streams-app"] = new()
@@ -465,7 +465,7 @@ public sealed class InMemoryKafkaClusterTests
                 }
             });
 
-        var offsets = listed["streams-app"].Offsets;
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetDescription> offsets = listed["streams-app"].Offsets;
         await Assert.That(offsets[valid].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(offsets[missingTopic].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
         await Assert.That(offsets[missingPartition].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -485,7 +485,7 @@ public sealed class InMemoryKafkaClusterTests
             groupId,
             [new TopicPartitionOffset(valid.Topic, valid.Partition, 42)]);
 
-        var deleted = await admin.DeleteStreamsGroupOffsetsAsync(
+        IReadOnlyDictionary<TopicPartition, StreamsGroupOffsetOperationResult> deleted = await admin.DeleteStreamsGroupOffsetsAsync(
             groupId,
             [missingTopic, missingPartition]);
 
@@ -509,7 +509,7 @@ public sealed class InMemoryKafkaClusterTests
             });
         var headers = Headers.Create("trace-id", "abc");
 
-        var metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
+        RecordMetadata metadata = await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "orders",
             Partition = 1,
@@ -520,7 +520,7 @@ public sealed class InMemoryKafkaClusterTests
         });
         consumer.Subscribe("orders");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(metadata.Topic).IsEqualTo("orders");
         await Assert.That(metadata.Partition).IsEqualTo(1);
@@ -554,7 +554,7 @@ public sealed class InMemoryKafkaClusterTests
 
         await producer.ProduceAsync("orders", "order-1", "created");
         consumer.Subscribe("orders");
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Headers).Count().IsEqualTo(1);
@@ -596,8 +596,8 @@ public sealed class InMemoryKafkaClusterTests
         });
         consumer.Subscribe("orders");
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(callerHeaders).Count().IsEqualTo(1);
         await Assert.That(callerHeaders[0].Key).IsEqualTo("trace-id");
@@ -620,7 +620,7 @@ public sealed class InMemoryKafkaClusterTests
             new HeaderDeserializerRoute<string>(
                 "created"u8.ToArray(),
                 new PrefixDeserializer("created")));
-        var router = new TopicRoutingDeserializer<string>()
+        TopicRoutingDeserializer<string> router = new TopicRoutingDeserializer<string>()
             .Register("events", headerRouter)
             .Freeze();
         var consumer = new InMemoryConsumer<string, string>(
@@ -638,7 +638,7 @@ public sealed class InMemoryKafkaClusterTests
         });
         consumer.Subscribe("events");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("no-headers");
@@ -659,7 +659,7 @@ public sealed class InMemoryKafkaClusterTests
             new HeaderDeserializerRoute<string>(
                 "created"u8.ToArray(),
                 new PrefixDeserializer("created")));
-        var router = new TopicRoutingDeserializer<string>()
+        TopicRoutingDeserializer<string> router = new TopicRoutingDeserializer<string>()
             .Register("events", headerRouter)
             .Freeze();
         var consumer = new InMemoryConsumer<string, string>(
@@ -677,7 +677,7 @@ public sealed class InMemoryKafkaClusterTests
         });
         consumer.Subscribe("events");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("created:payload");
@@ -689,9 +689,9 @@ public sealed class InMemoryKafkaClusterTests
         const string topic = "raw-memory-isolation";
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(cluster);
-        var key = new byte[] { 1, 2 };
-        var value = new byte[] { 3, 4 };
-        var header = new byte[] { 5, 6 };
+        byte[] key = new byte[] { 1, 2 };
+        byte[] value = new byte[] { 3, 4 };
+        byte[] header = new byte[] { 5, 6 };
         await producer.ProduceAsync(new ProducerMessage<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>
         {
             Topic = topic,
@@ -708,7 +708,7 @@ public sealed class InMemoryKafkaClusterTests
                 AutoOffsetReset = AutoOffsetReset.Earliest
             });
         firstConsumer.Subscribe(topic);
-        var first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
+        ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
             ?? throw new InvalidOperationException("First raw record was not available.");
         MemoryMarshal.AsMemory(first.Key).Span[0] = 9;
         MemoryMarshal.AsMemory(first.Value).Span[0] = 8;
@@ -722,7 +722,7 @@ public sealed class InMemoryKafkaClusterTests
                 AutoOffsetReset = AutoOffsetReset.Earliest
             });
         secondConsumer.Subscribe(topic);
-        var replay = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
+        ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> replay = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
             ?? throw new InvalidOperationException("Replayed raw record was not available.");
 
         await Assert.That(replay.Key.Span.SequenceEqual(key)).IsTrue();
@@ -736,7 +736,7 @@ public sealed class InMemoryKafkaClusterTests
         const string topic = "header-memory-isolation";
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
-        var header = new byte[] { 1, 2 };
+        byte[] header = new byte[] { 1, 2 };
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = topic,
@@ -752,7 +752,7 @@ public sealed class InMemoryKafkaClusterTests
                 AutoOffsetReset = AutoOffsetReset.Earliest
             });
         firstConsumer.Subscribe(topic);
-        var first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
+        ConsumeResult<string, string> first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
             ?? throw new InvalidOperationException("First header record was not available.");
         MemoryMarshal.AsMemory(first.Headers[0].Value).Span[0] = 9;
 
@@ -764,7 +764,7 @@ public sealed class InMemoryKafkaClusterTests
                 AutoOffsetReset = AutoOffsetReset.Earliest
             });
         secondConsumer.Subscribe(topic);
-        var replay = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
+        ConsumeResult<string, string> replay = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1))
             ?? throw new InvalidOperationException("Replayed header record was not available.");
 
         await Assert.That(replay.Headers[0].Value.Span.SequenceEqual(header)).IsTrue();
@@ -835,7 +835,7 @@ public sealed class InMemoryKafkaClusterTests
             await consumer.RunPartitionedAsync(
                 async (context, token) =>
                 {
-                    await foreach (var message in context.Messages.WithCancellation(token))
+                    await foreach (ConsumeResult<string, string> message in context.Messages.WithCancellation(token))
                     {
                         processed = message.Value;
                         context.MarkProcessed(message);
@@ -893,7 +893,7 @@ public sealed class InMemoryKafkaClusterTests
         _ = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await consumer.CommitAsync();
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(offsets[new TopicPartition("jobs", 0)]).IsEqualTo(1);
     }
@@ -920,7 +920,7 @@ public sealed class InMemoryKafkaClusterTests
             new TopicPartitionOffset(unrequested.Topic, unrequested.Partition, 56, leaderEpoch: 7)
         ]);
 
-        var offsets = await consumer.GetCommittedOffsetsAsync([jobs, tasks, missing]);
+        IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await consumer.GetCommittedOffsetsAsync([jobs, tasks, missing]);
 
         await Assert.That(offsets).Count().IsEqualTo(2);
         await Assert.That(offsets[jobs])
@@ -951,11 +951,11 @@ public sealed class InMemoryKafkaClusterTests
         await producer.ProduceAsync("jobs", "a", "one");
         consumer.Subscribe("jobs");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
-        var offsetsBeforeStore = await admin.ListConsumerGroupOffsetsAsync("workers");
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        IReadOnlyDictionary<TopicPartition, long> offsetsBeforeStore = await admin.ListConsumerGroupOffsetsAsync("workers");
         consumer.StoreOffset(result!.Value);
         await consumer.CloseAsync();
-        var offsetsAfterStore = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsetsAfterStore = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(offsetsBeforeStore.ContainsKey(partition)).IsFalse();
         await Assert.That(offsetsAfterStore[partition]).IsEqualTo(1);
@@ -997,7 +997,7 @@ public sealed class InMemoryKafkaClusterTests
         consumer.StoreOffsets(offsets);
         await consumer.CommitAsync();
 
-        var committed = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync("workers");
         await Assert.That(committed[new TopicPartition("jobs", 0)]).IsEqualTo(3);
         await Assert.That(committed[new TopicPartition("tasks", 0)]).IsEqualTo(2);
         await Assert.That(cluster.GetCommittedOffsetInfo("workers", new TopicPartition("jobs", 0))!.Value.LeaderEpoch)
@@ -1050,13 +1050,13 @@ public sealed class InMemoryKafkaClusterTests
 
         await consumer.CommitAsync();
 
-        var offsetsBeforeStore = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsetsBeforeStore = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         consumer.StoreOffset(new TopicPartitionOffset("jobs", 0, 1));
 
         await consumer.CommitAsync();
 
-        var offsetsAfterStore = await admin.ListConsumerGroupOffsetsAsync("workers");
+        IReadOnlyDictionary<TopicPartition, long> offsetsAfterStore = await admin.ListConsumerGroupOffsetsAsync("workers");
 
         await Assert.That(offsetsBeforeStore.ContainsKey(partition)).IsFalse();
         await Assert.That(offsetsAfterStore[partition]).IsEqualTo(1);
@@ -1072,10 +1072,10 @@ public sealed class InMemoryKafkaClusterTests
         [
             new NewTopic { Name = "events", NumPartitions = 3 }
         ]);
-        var listings = await admin.ListTopicsAsync();
-        var descriptions = await admin.DescribeTopicsAsync(["events"]);
+        IReadOnlyList<TopicListing> listings = await admin.ListTopicsAsync();
+        IReadOnlyDictionary<string, TopicDescription> descriptions = await admin.DescribeTopicsAsync(["events"]);
         await admin.DeleteTopicsAsync(["events"]);
-        var afterDelete = await admin.ListTopicsAsync();
+        IReadOnlyList<TopicListing> afterDelete = await admin.ListTopicsAsync();
 
         await Assert.That(listings.Single().Name).IsEqualTo("events");
         await Assert.That(descriptions["events"].Partitions.Count).IsEqualTo(3);
@@ -1088,10 +1088,10 @@ public sealed class InMemoryKafkaClusterTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = false });
         IAdminClient admin = new InMemoryAdminClient(cluster);
         await admin.CreateTopicsAsync([new NewTopic { Name = "events", NumPartitions = 3 }]);
-        var topicId = (await admin.ListTopicsAsync()).Single().TopicId;
+        Guid topicId = (await admin.ListTopicsAsync()).Single().TopicId;
         var unknownId = Guid.NewGuid();
 
-        var descriptions = await admin.DescribeTopicsAsync([topicId, topicId, unknownId]);
+        IReadOnlyDictionary<Guid, TopicDescription> descriptions = await admin.DescribeTopicsAsync([topicId, topicId, unknownId]);
         await admin.DeleteTopicsAsync([topicId, topicId]);
 
         await Assert.That(descriptions.Count).IsEqualTo(2);
@@ -1108,7 +1108,7 @@ public sealed class InMemoryKafkaClusterTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions { AutoCreateTopics = false });
         IAdminClient admin = new InMemoryAdminClient(cluster);
         await admin.CreateTopicsAsync([new NewTopic { Name = "events", NumPartitions = 1 }]);
-        var topicId = (await admin.ListTopicsAsync()).Single().TopicId;
+        Guid topicId = (await admin.ListTopicsAsync()).Single().TopicId;
 
         async Task Delete()
         {
@@ -1140,30 +1140,30 @@ public sealed class InMemoryKafkaClusterTests
                 ]
             }
         ]);
-        var all = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
-        var filtered = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> all = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> filtered = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
         {
             Components = [ClientQuotaFilterComponent.Exact(ClientQuotaEntityType.User, "alice")]
         });
-        var strictFiltered = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> strictFiltered = await admin.DescribeClientQuotasAsync(new ClientQuotaFilter
         {
             Components = [ClientQuotaFilterComponent.Exact(ClientQuotaEntityType.User, "alice")],
             Strict = true
         });
 
-        await Assert.That(all.TryGetValue(entity, out var quotas)).IsTrue();
+        await Assert.That(all.TryGetValue(entity, out IReadOnlyDictionary<string, double>? quotas)).IsTrue();
         await Assert.That(quotas!["consumer_byte_rate"]).IsEqualTo(1024);
         await Assert.That(quotas["producer_byte_rate"]).IsEqualTo(2048);
         await Assert.That(filtered).ContainsKey(entity);
         await Assert.That(strictFiltered).IsEmpty();
 
         await admin.AlterClientQuotasAsync([ClientQuotaAlteration.Remove(entity, "consumer_byte_rate")]);
-        var afterRemove = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> afterRemove = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
         await Assert.That(afterRemove[entity]).DoesNotContainKey("consumer_byte_rate");
         await Assert.That(afterRemove[entity]).ContainsKey("producer_byte_rate");
 
         await admin.AlterClientQuotasAsync([ClientQuotaAlteration.Remove(entity, "producer_byte_rate")]);
-        var afterRemovingAll = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
+        IReadOnlyDictionary<ClientQuotaEntity, IReadOnlyDictionary<string, double>> afterRemovingAll = await admin.DescribeClientQuotasAsync(ClientQuotaFilter.All());
         await Assert.That(afterRemovingAll).IsEmpty();
     }
 
@@ -1175,15 +1175,15 @@ public sealed class InMemoryKafkaClusterTests
         var owner = new DelegationTokenPrincipal("User", "owner");
         var renewer = new DelegationTokenPrincipal("User", "renewer");
 
-        var token = await admin.CreateDelegationTokenAsync(
+        DelegationToken token = await admin.CreateDelegationTokenAsync(
             owner,
             [renewer],
             TimeSpan.FromMinutes(30));
-        var described = await admin.DescribeDelegationTokensAsync([owner]);
-        var filtered = await admin.DescribeDelegationTokensAsync([new DelegationTokenPrincipal("User", "other")]);
-        var renewed = await admin.RenewDelegationTokenAsync(token.Hmac, TimeSpan.FromMinutes(5));
-        var expired = await admin.ExpireDelegationTokenAsync(token.Hmac, TimeSpan.Zero);
-        var afterExpire = await admin.DescribeDelegationTokensAsync();
+        IReadOnlyList<DelegationToken> described = await admin.DescribeDelegationTokensAsync([owner]);
+        IReadOnlyList<DelegationToken> filtered = await admin.DescribeDelegationTokensAsync([new DelegationTokenPrincipal("User", "other")]);
+        DateTimeOffset renewed = await admin.RenewDelegationTokenAsync(token.Hmac, TimeSpan.FromMinutes(5));
+        DateTimeOffset expired = await admin.ExpireDelegationTokenAsync(token.Hmac, TimeSpan.Zero);
+        IReadOnlyList<DelegationToken> afterExpire = await admin.DescribeDelegationTokensAsync();
 
         await Assert.That(described.Count).IsEqualTo(1);
         await Assert.That(described[0].TokenId).IsEqualTo(token.TokenId);
@@ -1199,7 +1199,7 @@ public sealed class InMemoryKafkaClusterTests
         var cluster = new InMemoryKafkaCluster();
         var admin = new InMemoryAdminClient(cluster);
 
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () =>
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () =>
             await admin.RenewDelegationTokenAsync([1, 2, 3]));
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.DelegationTokenNotFound);
@@ -1224,7 +1224,7 @@ public sealed class InMemoryKafkaClusterTests
         await producer.ProduceAsync("payments-created", "payment-1", "created");
         consumer.SubscribePattern("orders-.*");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(consumer.Subscription).IsEmpty();
         await Assert.That(consumer.SubscriptionPattern).IsEqualTo("orders-.*");
@@ -1239,10 +1239,10 @@ public sealed class InMemoryKafkaClusterTests
         var admin = new InMemoryAdminClient(cluster);
         var topicPartition = new TopicPartition("events", 0);
 
-        var listings = await admin.ListTransactionsAsync();
-        var descriptions = await admin.DescribeTransactionsAsync(["tx-1"]);
-        var producers = await admin.DescribeProducersAsync([topicPartition]);
-        var termination = await admin.ForceTerminateTransactionAsync("tx-1");
+        ListTransactionsResult listings = await admin.ListTransactionsAsync();
+        IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync(["tx-1"]);
+        IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> producers = await admin.DescribeProducersAsync([topicPartition]);
+        ForceTerminateTransactionResultInfo termination = await admin.ForceTerminateTransactionAsync("tx-1");
 
         await Assert.That(listings.Transactions).IsEmpty();
         await Assert.That(listings.UnknownStateFilters).IsEmpty();
@@ -1270,11 +1270,11 @@ public sealed class InMemoryKafkaClusterTests
             Value = "v"
         });
 
-        var result = await admin.DescribeLogDirsAsync([0], [new TopicPartition("events", 1)]);
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, LogDirDescription>> result = await admin.DescribeLogDirsAsync([0], [new TopicPartition("events", 1)]);
 
         await Assert.That(result.Keys).IsEquivalentTo([0]);
         await Assert.That(result[0].Keys).IsEquivalentTo(["in-memory"]);
-        var replica = result[0]["in-memory"].ReplicaInfos[new TopicPartition("events", 1)];
+        ReplicaLogDirInfo replica = result[0]["in-memory"].ReplicaInfos[new TopicPartition("events", 1)];
         await Assert.That(replica.Size).IsEqualTo(1);
         await Assert.That(replica.OffsetLag).IsEqualTo(0);
         await Assert.That(replica.IsFuture).IsFalse();
@@ -1287,7 +1287,7 @@ public sealed class InMemoryKafkaClusterTests
         var admin = new InMemoryAdminClient(cluster);
         var replica = new TopicPartitionReplica("events", 0, 0);
 
-        var result = await admin.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
+        IReadOnlyDictionary<TopicPartitionReplica, AlterReplicaLogDirResultInfo> result = await admin.AlterReplicaLogDirsAsync(new Dictionary<TopicPartitionReplica, string>
         {
             [replica] = "in-memory"
         });
@@ -1305,7 +1305,7 @@ public sealed class InMemoryKafkaClusterTests
         var existing = new TopicPartitionReplica("events", 1, 0);
         var missing = new TopicPartitionReplica("events", 2, 0);
 
-        var result = await admin.DescribeReplicaLogDirsAsync([existing, missing, existing]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await admin.DescribeReplicaLogDirsAsync([existing, missing, existing]);
 
         await Assert.That(result.Count).IsEqualTo(2);
         await Assert.That(result[existing].CurrentReplicaLogDir).IsEqualTo("in-memory");
@@ -1328,7 +1328,7 @@ public sealed class InMemoryKafkaClusterTests
         var admin = new InMemoryAdminClient(cluster);
         var missing = new TopicPartitionReplica("missing", 0, 0);
 
-        var result = await admin.DescribeReplicaLogDirsAsync([missing]);
+        IReadOnlyDictionary<TopicPartitionReplica, DescribeReplicaLogDirResultInfo> result = await admin.DescribeReplicaLogDirsAsync([missing]);
 
         await Assert.That(result[missing].CurrentReplicaLogDir).IsNull();
         await Assert.That(result[missing].CurrentReplicaOffsetLag).IsEqualTo(-1);
@@ -1368,10 +1368,10 @@ public sealed class InMemoryKafkaClusterTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
         await producer.PurgeAsync(PurgeOptions.None);
-        var action = async () => await producer.PurgeAsync(options);
+        Func<Task> action = async () => await producer.PurgeAsync(options);
 
         await Assert.That(action).Throws<InvalidOperationException>();
     }
@@ -1388,14 +1388,14 @@ public sealed class InMemoryKafkaClusterTests
         await producer.ProduceAsync("shared", "k", "v");
         shareConsumer.Subscribe("shared");
 
-        var first = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> first = await shareConsumer.PollAsync().FirstAsync();
         shareConsumer.Acknowledge(first, AcknowledgeType.Release);
         await shareConsumer.CommitAsync();
-        var second = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> second = await shareConsumer.PollAsync().FirstAsync();
         shareConsumer.Acknowledge(second);
         await shareConsumer.CommitAsync();
         var admin = new InMemoryAdminClient(cluster);
-        var offsets = await admin.DescribeShareGroupOffsetsAsync("share-workers");
+        IReadOnlyList<ShareGroupOffsetDescription> offsets = await admin.DescribeShareGroupOffsetsAsync("share-workers");
 
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(0);
@@ -1416,7 +1416,7 @@ public sealed class InMemoryKafkaClusterTests
             "shared-id",
             [new TopicPartitionOffset(partition.Topic, partition.Partition, 7)]);
 
-        var results = await admin.DeleteShareGroupsAsync(["shared-id"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> results = await admin.DeleteShareGroupsAsync(["shared-id"]);
 
         await Assert.That(results["shared-id"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(await admin.DescribeShareGroupOffsetsAsync("shared-id")).IsEmpty();
@@ -1441,8 +1441,8 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "member-only" });
         consumer.Subscribe("shared");
 
-        var activeGroups = await admin.ListShareGroupsAsync();
-        var activeDescriptions = await admin.DescribeShareGroupsAsync(["member-only", "offset-only"]);
+        IReadOnlyList<GroupListing> activeGroups = await admin.ListShareGroupsAsync();
+        IReadOnlyDictionary<string, ShareGroupDescription> activeDescriptions = await admin.DescribeShareGroupsAsync(["member-only", "offset-only"]);
 
         await Assert.That(activeGroups.Select(static group => group.GroupId))
             .IsEquivalentTo(["member-only", "offset-only"]);
@@ -1455,15 +1455,15 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(activeDescriptions["offset-only"].GroupState).IsEqualTo("Empty");
 
         await consumer.CloseAsync();
-        var inactiveGroups = await admin.ListShareGroupsAsync();
-        var inactiveDescriptions = await admin.DescribeShareGroupsAsync(["member-only", "offset-only"]);
+        IReadOnlyList<GroupListing> inactiveGroups = await admin.ListShareGroupsAsync();
+        IReadOnlyDictionary<string, ShareGroupDescription> inactiveDescriptions = await admin.DescribeShareGroupsAsync(["member-only", "offset-only"]);
 
         await Assert.That(inactiveGroups.Select(static group => group.GroupId))
             .IsEquivalentTo(["member-only", "offset-only"]);
         await Assert.That(inactiveGroups.All(static group => group.State == "Empty")).IsTrue();
         await Assert.That(inactiveDescriptions.Values.All(static group => group.GroupState == "Empty")).IsTrue();
 
-        var deletion = await admin.DeleteShareGroupsAsync(["member-only"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["member-only"]);
         await Assert.That(deletion["member-only"].ErrorCode).IsEqualTo(ErrorCode.None);
     }
 
@@ -1482,11 +1482,11 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "member-only" });
         consumer.Subscribe(partition.Topic);
 
-        var emptyGroups = await admin.ListShareGroupsAsync(new ListShareGroupsOptions
+        IReadOnlyList<GroupListing> emptyGroups = await admin.ListShareGroupsAsync(new ListShareGroupsOptions
         {
             States = ["Empty"]
         });
-        var stableGroups = await admin.ListShareGroupsAsync(new ListShareGroupsOptions
+        IReadOnlyList<GroupListing> stableGroups = await admin.ListShareGroupsAsync(new ListShareGroupsOptions
         {
             States = ["stable"]
         });
@@ -1504,8 +1504,8 @@ public sealed class InMemoryKafkaClusterTests
         var admin = new InMemoryAdminClient(cluster);
 
         await admin.AlterShareGroupOffsetsAsync("phantom", []);
-        var groups = await admin.ListShareGroupsAsync();
-        var deletion = await admin.DeleteShareGroupsAsync(["phantom"]);
+        IReadOnlyList<GroupListing> groups = await admin.ListShareGroupsAsync();
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["phantom"]);
 
         await Assert.That(groups).IsEmpty();
         await Assert.That(deletion["phantom"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
@@ -1523,12 +1523,12 @@ public sealed class InMemoryKafkaClusterTests
             [new ShareGroupOffsetAlteration { TopicPartition = partition, StartOffset = 3 }]);
 
         await admin.DeleteShareGroupOffsetsAsync("offset-only", [partition.Topic]);
-        var groups = await admin.ListShareGroupsAsync();
+        IReadOnlyList<GroupListing> groups = await admin.ListShareGroupsAsync();
 
         await Assert.That(groups.Select(static group => group.GroupId)).IsEquivalentTo(["offset-only"]);
         await Assert.That(groups.Single().State).IsEqualTo("Empty");
         await Assert.That(cluster.GetShareGroupOffsets("offset-only")).IsEmpty();
-        var deletion = await admin.DeleteShareGroupsAsync(["offset-only"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["offset-only"]);
         await Assert.That(deletion["offset-only"].ErrorCode).IsEqualTo(ErrorCode.None);
     }
 
@@ -1542,7 +1542,7 @@ public sealed class InMemoryKafkaClusterTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "subscribe-close-race" });
         await producer.ProduceAsync("shared", "k", "v");
-        var gate = typeof(InMemoryShareConsumer<string, string>).GetField(
+        object gate = typeof(InMemoryShareConsumer<string, string>).GetField(
             "_gate",
             BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer)!;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1562,7 +1562,7 @@ public sealed class InMemoryKafkaClusterTests
             IsBackground = true,
             Name = "in-memory-share-subscribe-test-worker"
         };
-        var gateHeld = false;
+        bool gateHeld = false;
         bool subscribeReachedGate;
         try
         {
@@ -1584,7 +1584,7 @@ public sealed class InMemoryKafkaClusterTests
         await Assert.That(subscribeReachedGate).IsTrue();
         await Assert.That(async () => await completion.Task.WaitAsync(TimeSpan.FromSeconds(5)))
             .Throws<ObjectDisposedException>();
-        var deletion = await admin.DeleteShareGroupsAsync(["subscribe-close-race"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["subscribe-close-race"]);
         await Assert.That(deletion["subscribe-close-race"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }
 
@@ -1621,18 +1621,18 @@ public sealed class InMemoryKafkaClusterTests
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-active" });
         consumer.Subscribe("shared");
 
-        var activeResult = await admin.DeleteShareGroupsAsync(["share-active"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> activeResult = await admin.DeleteShareGroupsAsync(["share-active"]);
 
         await Assert.That(activeResult["share-active"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         await Assert.That((await admin.DescribeShareGroupOffsetsAsync("share-active")).Single().StartOffset)
             .IsEqualTo(3);
 
         await consumer.CloseAsync();
-        var inactiveResult = await admin.DeleteShareGroupsAsync(["share-active"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> inactiveResult = await admin.DeleteShareGroupsAsync(["share-active"]);
 
         await Assert.That(inactiveResult["share-active"].ErrorCode).IsEqualTo(ErrorCode.None);
 
-        var missingResult = await admin.DeleteShareGroupsAsync(["share-active"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> missingResult = await admin.DeleteShareGroupsAsync(["share-active"]);
 
         await Assert.That(missingResult["share-active"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }
@@ -1657,14 +1657,14 @@ public sealed class InMemoryKafkaClusterTests
         second.Subscribe("shared");
 
         await first.CloseAsync();
-        var activeResult = await admin.DeleteShareGroupsAsync(["shared-member-id"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> activeResult = await admin.DeleteShareGroupsAsync(["shared-member-id"]);
 
         await Assert.That(activeResult["shared-member-id"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         await Assert.That((await admin.DescribeShareGroupOffsetsAsync("shared-member-id")).Single().StartOffset)
             .IsEqualTo(3);
 
         await second.CloseAsync();
-        var inactiveResult = await admin.DeleteShareGroupsAsync(["shared-member-id"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> inactiveResult = await admin.DeleteShareGroupsAsync(["shared-member-id"]);
 
         await Assert.That(inactiveResult["shared-member-id"].ErrorCode).IsEqualTo(ErrorCode.None);
     }
@@ -1682,20 +1682,20 @@ public sealed class InMemoryKafkaClusterTests
                          new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-recreated" }))
         {
             firstConsumer.Subscribe("shared");
-            var firstDelivery = await firstConsumer.PollAsync().FirstAsync();
+            ShareConsumeResult<string, string> firstDelivery = await firstConsumer.PollAsync().FirstAsync();
             await Assert.That(firstDelivery.DeliveryCount).IsEqualTo(1);
             firstConsumer.Acknowledge(firstDelivery, AcknowledgeType.Release);
             await firstConsumer.CommitAsync();
         }
 
-        var deletion = await admin.DeleteShareGroupsAsync(["share-recreated"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["share-recreated"]);
         await Assert.That(deletion["share-recreated"].ErrorCode).IsEqualTo(ErrorCode.None);
 
         await using var recreatedConsumer = new InMemoryShareConsumer<string, string>(
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-recreated" });
         recreatedConsumer.Subscribe("shared");
-        var recreatedDelivery = await recreatedConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> recreatedDelivery = await recreatedConsumer.PollAsync().FirstAsync();
 
         await Assert.That(recreatedDelivery.DeliveryCount).IsEqualTo(1);
     }
@@ -1713,11 +1713,11 @@ public sealed class InMemoryKafkaClusterTests
             [new ShareGroupOffsetAlteration { TopicPartition = partition, StartOffset = 0 }]);
         const string memberId = "closed-member";
         cluster.ConfigureShareOffsetReset(new() { GroupId = "deleted-share", AutoOffsetReset = AutoOffsetReset.Earliest });
-        var registration = cluster.RegisterShareGroupMember("deleted-share", memberId);
+        ShareGroupMemberRegistration registration = cluster.RegisterShareGroupMember("deleted-share", memberId);
 
         cluster.UnregisterShareGroupMember("deleted-share", memberId, registration);
-        var deletion = await admin.DeleteShareGroupsAsync(["deleted-share"]);
-        var acquired = cluster.TryAcquireShareRecord(
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["deleted-share"]);
+        bool acquired = cluster.TryAcquireShareRecord(
             "deleted-share",
             memberId,
             registration,
@@ -1734,7 +1734,7 @@ public sealed class InMemoryKafkaClusterTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "deleted-share" });
         recreatedConsumer.Subscribe(partition.Topic);
-        var delivery = await recreatedConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> delivery = await recreatedConsumer.PollAsync().FirstAsync();
 
         await Assert.That(delivery.DeliveryCount).IsEqualTo(1);
     }
@@ -1747,11 +1747,11 @@ public sealed class InMemoryKafkaClusterTests
         var partition = new TopicPartition("shared", 0);
         await producer.ProduceAsync(partition.Topic, "k", "v");
         cluster.ConfigureShareOffsetReset(new() { GroupId = "shared-group", AutoOffsetReset = AutoOffsetReset.Earliest });
-        var closedRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
-        var activeRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
+        ShareGroupMemberRegistration closedRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
+        ShareGroupMemberRegistration activeRegistration = cluster.RegisterShareGroupMember("shared-group", "shared-member");
 
         cluster.UnregisterShareGroupMember("shared-group", "shared-member", closedRegistration);
-        var closedAcquired = cluster.TryAcquireShareRecord(
+        bool closedAcquired = cluster.TryAcquireShareRecord(
             "shared-group",
             "shared-member",
             closedRegistration,
@@ -1759,7 +1759,7 @@ public sealed class InMemoryKafkaClusterTests
             offset: 0,
             out _,
             out _);
-        var activeAcquired = cluster.TryAcquireShareRecord(
+        bool activeAcquired = cluster.TryAcquireShareRecord(
             "shared-group",
             "shared-member",
             activeRegistration,
@@ -1782,28 +1782,28 @@ public sealed class InMemoryKafkaClusterTests
         const string groupId = "shared-group";
         const string memberId = "shared-member";
         cluster.ConfigureShareOffsetReset(new() { GroupId = groupId, AutoOffsetReset = AutoOffsetReset.Earliest });
-        var staleRegistration = cluster.RegisterShareGroupMember(groupId, memberId);
-        var staleAcquired = cluster.TryAcquireShareRecord(
+        ShareGroupMemberRegistration staleRegistration = cluster.RegisterShareGroupMember(groupId, memberId);
+        bool staleAcquired = cluster.TryAcquireShareRecord(
             groupId,
             memberId,
             staleRegistration,
             partition,
             offset: 0,
-            out var record,
-            out var staleDeliveryCount);
+            out InMemoryRecord record,
+            out int staleDeliveryCount);
         await Assert.That(staleAcquired).IsTrue();
         await Assert.That(staleDeliveryCount).IsEqualTo(1);
 
-        var replacementRegistration = cluster.RegisterShareGroupMember(groupId, memberId);
+        ShareGroupMemberRegistration replacementRegistration = cluster.RegisterShareGroupMember(groupId, memberId);
         cluster.UnregisterShareGroupMember(groupId, memberId, staleRegistration);
-        var replacementAcquired = cluster.TryAcquireShareRecord(
+        bool replacementAcquired = cluster.TryAcquireShareRecord(
             groupId,
             memberId,
             replacementRegistration,
             partition,
             offset: 0,
             out _,
-            out var replacementDeliveryCount);
+            out int replacementDeliveryCount);
         await Assert.That(replacementAcquired).IsTrue();
         await Assert.That(replacementDeliveryCount).IsEqualTo(2);
 
@@ -1813,8 +1813,8 @@ public sealed class InMemoryKafkaClusterTests
             staleRegistration,
             [record]);
         const string thirdMemberId = "third-member";
-        var thirdRegistration = cluster.RegisterShareGroupMember(groupId, thirdMemberId);
-        var thirdAcquired = cluster.TryAcquireShareRecord(
+        ShareGroupMemberRegistration thirdRegistration = cluster.RegisterShareGroupMember(groupId, thirdMemberId);
+        bool thirdAcquired = cluster.TryAcquireShareRecord(
             groupId,
             thirdMemberId,
             thirdRegistration,
@@ -1835,7 +1835,7 @@ public sealed class InMemoryKafkaClusterTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-gap" });
 
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1848,7 +1848,7 @@ public sealed class InMemoryKafkaClusterTests
 
         shareConsumer.Subscribe("shared");
         var records = new List<ShareConsumeResult<string, string>>();
-        await foreach (var record in shareConsumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in shareConsumer.PollAsync())
         {
             records.Add(record);
         }
@@ -1858,9 +1858,9 @@ public sealed class InMemoryKafkaClusterTests
         shareConsumer.Acknowledge(records[2], AcknowledgeType.Accept);
         await shareConsumer.CommitAsync();
 
-        var redelivered = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> redelivered = await shareConsumer.PollAsync().FirstAsync();
         var admin = new InMemoryAdminClient(cluster);
-        var offsets = await admin.DescribeShareGroupOffsetsAsync("share-gap");
+        IReadOnlyList<ShareGroupOffsetDescription> offsets = await admin.DescribeShareGroupOffsetsAsync("share-gap");
 
         await Assert.That(records.Select(record => record.Offset).ToArray()).IsEquivalentTo([0L, 1L, 2L]);
         await Assert.That(offsets.Single().StartOffset).IsEqualTo(1);
@@ -1881,7 +1881,7 @@ public sealed class InMemoryKafkaClusterTests
                 MaxPollRecords = 2
             });
 
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -1893,9 +1893,9 @@ public sealed class InMemoryKafkaClusterTests
         }
 
         shareConsumer.Subscribe("shared");
-        var first = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> first = await shareConsumer.PollAsync().FirstAsync();
         await shareConsumer.CommitAsync();
-        var second = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> second = await shareConsumer.PollAsync().FirstAsync();
 
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(1);
@@ -1917,16 +1917,16 @@ public sealed class InMemoryKafkaClusterTests
         firstConsumer.Subscribe("leased");
         secondConsumer.Subscribe("leased");
 
-        var first = await firstConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> first = await firstConsumer.PollAsync().FirstAsync();
         var blocked = new List<ShareConsumeResult<string, string>>();
-        await foreach (var record in secondConsumer.PollAsync())
+        await foreach (ShareConsumeResult<string, string> record in secondConsumer.PollAsync())
         {
             blocked.Add(record);
         }
 
         firstConsumer.Acknowledge(first, AcknowledgeType.Release);
         await firstConsumer.CommitAsync();
-        var redelivered = await secondConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> redelivered = await secondConsumer.PollAsync().FirstAsync();
 
         await Assert.That(blocked).IsEmpty();
         await Assert.That(redelivered.Offset).IsEqualTo(0);
@@ -1974,10 +1974,10 @@ public sealed class InMemoryKafkaClusterTests
         firstConsumer.Subscribe("balanced");
         secondConsumer.Subscribe("balanced");
 
-        var firstAssignment = firstConsumer.Assignment;
-        var secondAssignment = secondConsumer.Assignment;
-        var first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
-        var second = await secondConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
+        IReadOnlySet<TopicPartition> firstAssignment = firstConsumer.Assignment;
+        IReadOnlySet<TopicPartition> secondAssignment = secondConsumer.Assignment;
+        ConsumeResult<string, string>? first = await firstConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
+        ConsumeResult<string, string>? second = await secondConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
 
         await Assert.That(firstAssignment.Intersect(secondAssignment).ToArray()).IsEmpty();
         await Assert.That(firstAssignment.Concat(secondAssignment).Select(item => item.Partition).ToArray())
@@ -1990,10 +1990,10 @@ public sealed class InMemoryKafkaClusterTests
     public async Task ConsumerGroupGeneration_IsScopedAndMonotonic()
     {
         var cluster = new InMemoryKafkaCluster();
-        cluster.RegisterConsumerGroupMember("tracked", "a", [], out var trackedRegistrationId);
-        var initialGeneration = cluster.GetConsumerGroupGeneration("tracked");
+        cluster.RegisterConsumerGroupMember("tracked", "a", [], out long trackedRegistrationId);
+        int initialGeneration = cluster.GetConsumerGroupGeneration("tracked");
 
-        cluster.RegisterConsumerGroupMember("unrelated", "b", [], out var unrelatedRegistrationId);
+        cluster.RegisterConsumerGroupMember("unrelated", "b", [], out long unrelatedRegistrationId);
         cluster.UnregisterConsumerGroupMember("unrelated", "b", unrelatedRegistrationId);
 
         await Assert.That(cluster.GetConsumerGroupGeneration("tracked"))
@@ -2032,7 +2032,7 @@ public sealed class InMemoryKafkaClusterTests
         replacement.Subscribe("duplicate-member-topic");
 
         // Keep a generation-loop regression bounded instead of hanging the test process.
-        var result = await Task.Run(() => first.ConsumeOneAsync(TimeSpan.Zero).AsTask())
+        ConsumeResult<string, string>? result = await Task.Run(() => first.ConsumeOneAsync(TimeSpan.Zero).AsTask())
             .WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(result).IsNull();
@@ -2072,7 +2072,7 @@ public sealed class InMemoryKafkaClusterTests
             });
         secondConsumer.Subscribe("close-remain");
 
-        var result = await secondConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
+        ConsumeResult<string, string>? result = await secondConsumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(50));
 
         await Assert.That(secondConsumer.Assignment).Count().IsEqualTo(1);
         await Assert.That(result).IsNotNull();
@@ -2133,7 +2133,7 @@ public sealed class InMemoryKafkaClusterTests
             .Throws<InvalidOperationException>();
 
         await Assert.That(cluster.ClearProduceFailure("failures")).IsTrue();
-        var metadata = await producer.ProduceAsync("failures", "k", "v");
+        RecordMetadata metadata = await producer.ProduceAsync("failures", "k", "v");
 
         await Assert.That(metadata.Topic).IsEqualTo("failures");
         await Assert.That(cluster.ClearProduceFailure("failures")).IsFalse();
@@ -2156,14 +2156,14 @@ public sealed class InMemoryKafkaClusterTests
 
         services.AddDekafInMemory(options => options.DefaultPartitionCount = 2);
 
-        await using var provider = services.BuildServiceProvider();
-        var cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
-        var shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        InMemoryKafkaCluster cluster = provider.GetRequiredService<InMemoryKafkaCluster>();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
+        IKafkaShareConsumer<string, string> shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
 
-        var metadata = await producer.ProduceAsync("di-topic", "k", "v");
+        RecordMetadata metadata = await producer.ProduceAsync("di-topic", "k", "v");
 
         await Assert.That(cluster.Options.DefaultPartitionCount).IsEqualTo(2);
         await Assert.That(metadata.Topic).IsEqualTo("di-topic");
@@ -2184,11 +2184,11 @@ public sealed class InMemoryKafkaClusterTests
 
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
-        var producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
-        var consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
-        var shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
-        var admin = provider.GetRequiredService<IAdminClient>();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKafkaProducer<string, string> producer = provider.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredService<IKafkaConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> shareConsumer = provider.GetRequiredService<IKafkaShareConsumer<string, string>>();
+        IAdminClient admin = provider.GetRequiredService<IAdminClient>();
 
         await Assert.That(producer).IsTypeOf<InMemoryProducer<string, string>>();
         await Assert.That(consumer).IsTypeOf<InMemoryConsumer<string, string>>();
@@ -2202,7 +2202,7 @@ public sealed class InMemoryKafkaClusterTests
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var method = typeof(InMemoryKafkaCluster).GetMethod(
+        MethodInfo method = typeof(InMemoryKafkaCluster).GetMethod(
             "WaitForRecordsAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 

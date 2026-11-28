@@ -27,12 +27,12 @@ public sealed class ProducerMetadataResilienceTests
     public async Task ProduceAsync_ClusterUnreachableDuringMetadataFetch_ThrowsProduceExceptionAfterMaxBlock(
         CancellationToken cancellationToken)
     {
-        await using var harness = CreateHarness(maxBlockMs: 300);
+        await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 300);
         harness.Connect = (_, _) => ValueTask.FromException<IKafkaConnection>(
             new SocketException((int)SocketError.ConnectionRefused));
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var exception = await Assert.That(() => harness.Producer.ProduceAsync(
+        ProduceException? exception = await Assert.That(() => harness.Producer.ProduceAsync(
                 new ProducerMessage<string, string> { Topic = "orders", Key = "key", Value = "value" },
                 cancellationToken).AsTask())
             .Throws<ProduceException>();
@@ -48,12 +48,12 @@ public sealed class ProducerMetadataResilienceTests
     {
         // The harness has never completed a refresh, so a DNS miss on the bootstrap endpoint is
         // the "bootstrap resolution pending" state that the public refresh reports as fatal.
-        await using var harness = CreateHarness(maxBlockMs: 300);
+        await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 300);
         harness.Connect = (_, _) => ValueTask.FromException<IKafkaConnection>(
             new DnsResolutionException("localhost", 9092, new SocketException((int)SocketError.HostNotFound)));
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var exception = await Assert.That(() => harness.Producer.ProduceAsync(
+        ProduceException? exception = await Assert.That(() => harness.Producer.ProduceAsync(
                 new ProducerMessage<string, string> { Topic = "orders", Key = "key", Value = "value" },
                 cancellationToken).AsTask())
             .Throws<ProduceException>();
@@ -67,12 +67,12 @@ public sealed class ProducerMetadataResilienceTests
     public async Task FireAsync_ClusterUnreachableDuringMetadataFetch_ThrowsMetadataTimeoutWithCause(
         CancellationToken cancellationToken)
     {
-        await using var harness = CreateHarness(maxBlockMs: 300);
+        await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 300);
         harness.Connect = (_, _) => ValueTask.FromException<IKafkaConnection>(
             new IOException("Connection reset by peer"));
         await harness.Producer.InitializeAsync(cancellationToken);
 
-        var exception = await Assert.That(() => harness.Producer.FireAsync(
+        KafkaTimeoutException? exception = await Assert.That(() => harness.Producer.FireAsync(
                 new ProducerMessage<string, string> { Topic = "orders", Key = "key", Value = "value" }).AsTask())
             .Throws<KafkaTimeoutException>();
 
@@ -84,11 +84,11 @@ public sealed class ProducerMetadataResilienceTests
     public async Task ProduceAsync_AuthenticationFailureDuringMetadataFetch_PropagatesWithoutWaiting(
         CancellationToken cancellationToken)
     {
-        await using var harness = CreateHarness(maxBlockMs: 10_000);
+        await using ProducerInitializationHarness harness = CreateHarness(maxBlockMs: 10_000);
         harness.Connect = (_, _) => ValueTask.FromException<IKafkaConnection>(
             new AuthenticationException("Invalid credentials"));
         await harness.Producer.InitializeAsync(cancellationToken);
-        var startedAt = Stopwatch.GetTimestamp();
+        long startedAt = Stopwatch.GetTimestamp();
 
         await Assert.That(() => harness.Producer.ProduceAsync(
                 new ProducerMessage<string, string> { Topic = "orders", Key = "key", Value = "value" },

@@ -22,7 +22,7 @@ public sealed class ProducerInitializationTests
             TransactionalId = transactionalId
         };
 
-        var exception = await Assert.That(async () =>
+        ArgumentException? exception = await Assert.That(async () =>
         {
             await using var producer = new KafkaProducer<string, string>(
                 options, Serializers.String, Serializers.String);
@@ -52,7 +52,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task ProduceAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -70,7 +70,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task ProduceAsync_TopicOverload_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -80,7 +80,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task ProduceAsync_FireAndForget_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -98,7 +98,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task ProduceAsync_FireAndForget_TopicOverload_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -111,7 +111,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task ProduceAsync_WithCallback_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -128,7 +128,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task FlushAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -138,7 +138,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task PurgeAsync_WithoutInitialize_ThrowsInvalidOperationException()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -148,7 +148,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task InitializeAsync_AfterDispose_ThrowsObjectDisposedException()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -160,7 +160,7 @@ public sealed class ProducerInitializationTests
     [Test]
     public async Task PurgeAsync_AfterDispose_ThrowsObjectDisposedException()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 

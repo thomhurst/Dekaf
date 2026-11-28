@@ -13,22 +13,22 @@ public sealed class OAuthBearerTokenProviderTests
     {
         using var rsa = RSA.Create(2048);
         var now = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
-        var config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
+        OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
             ["tenant"] = "alpha"
         });
 
-        var assertion = OAuthBearerJwtAssertion.Create(config, now);
+        string assertion = OAuthBearerJwtAssertion.Create(config, now);
 
-        var parts = assertion.Split('.');
+        string[] parts = assertion.Split('.');
         await Assert.That(parts.Length).IsEqualTo(3);
 
-        var header = DecodeJwtPart(parts[0]);
+        JsonElement header = DecodeJwtPart(parts[0]);
         await Assert.That(header.GetProperty("alg").GetString()).IsEqualTo("RS256");
         await Assert.That(header.GetProperty("typ").GetString()).IsEqualTo("JWT");
         await Assert.That(header.GetProperty("kid").GetString()).IsEqualTo("key-1");
 
-        var payload = DecodeJwtPart(parts[1]);
+        JsonElement payload = DecodeJwtPart(parts[1]);
         await Assert.That(payload.GetProperty("iss").GetString()).IsEqualTo("client");
         await Assert.That(payload.GetProperty("sub").GetString()).IsEqualTo("client");
         await Assert.That(payload.GetProperty("aud").GetString()).IsEqualTo("kafka");
@@ -37,8 +37,8 @@ public sealed class OAuthBearerTokenProviderTests
         await Assert.That(payload.GetProperty("tenant").GetString()).IsEqualTo("alpha");
         await Assert.That(payload.GetProperty("jti").GetString()).IsNotNull();
 
-        var signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
-        var signature = Base64UrlDecode(parts[2]);
+        byte[] signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+        byte[] signature = Base64UrlDecode(parts[2]);
         await Assert.That(rsa.VerifyData(signingInput, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
             .IsTrue();
     }
@@ -47,7 +47,7 @@ public sealed class OAuthBearerTokenProviderTests
     public async Task JwtBearerAssertion_WithAdditionalClaimValues_WritesAotSafeJson()
     {
         using var rsa = RSA.Create(2048);
-        var config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
+        OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
             ["tenant"] = "alpha",
             ["enabled"] = true,
@@ -61,11 +61,11 @@ public sealed class OAuthBearerTokenProviderTests
             ["optional"] = null
         });
 
-        var assertion = OAuthBearerJwtAssertion.Create(
+        string assertion = OAuthBearerJwtAssertion.Create(
             config,
             DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
 
-        var payload = DecodeJwtPart(assertion.Split('.')[1]);
+        JsonElement payload = DecodeJwtPart(assertion.Split('.')[1]);
         await Assert.That(payload.GetProperty("tenant").GetString()).IsEqualTo("alpha");
         await Assert.That(payload.GetProperty("enabled").GetBoolean()).IsTrue();
         await Assert.That(payload.GetProperty("retries").GetInt32()).IsEqualTo(3);
@@ -80,7 +80,7 @@ public sealed class OAuthBearerTokenProviderTests
     public async Task JwtBearerAssertion_WithUnsupportedAdditionalClaimValue_ThrowsInvalidOperationException()
     {
         using var rsa = RSA.Create(2048);
-        var config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
+        OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
             ["custom"] = new UnsupportedClaimValue("alpha")
         });
@@ -96,7 +96,7 @@ public sealed class OAuthBearerTokenProviderTests
     public async Task JwtBearerAssertion_WithNonFiniteAdditionalClaimNumber_ThrowsInvalidOperationException()
     {
         using var rsa = RSA.Create(2048);
-        var config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
+        OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
             ["score"] = double.NaN
         });
@@ -113,16 +113,16 @@ public sealed class OAuthBearerTokenProviderTests
     public async Task JwtBearerAssertion_WithEcdsaKey_SignsAssertion()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var config = CreateJwtBearerConfig(ecdsa, signingAlgorithm: OAuthBearerJwtSigningAlgorithm.Es256);
+        OAuthBearerConfig config = CreateJwtBearerConfig(ecdsa, signingAlgorithm: OAuthBearerJwtSigningAlgorithm.Es256);
 
-        var assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
+        string assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
 
-        var parts = assertion.Split('.');
-        var header = DecodeJwtPart(parts[0]);
+        string[] parts = assertion.Split('.');
+        JsonElement header = DecodeJwtPart(parts[0]);
         await Assert.That(header.GetProperty("alg").GetString()).IsEqualTo("ES256");
 
-        var signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
-        var signature = Base64UrlDecode(parts[2]);
+        byte[] signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+        byte[] signature = Base64UrlDecode(parts[2]);
         await Assert.That(ecdsa.VerifyData(
                 signingInput,
                 signature,
@@ -134,7 +134,7 @@ public sealed class OAuthBearerTokenProviderTests
     [Test]
     public async Task JwtBearerAssertion_WithExplicitRsaAlgorithms_SignsAssertion()
     {
-        var cases = new[]
+        (OAuthBearerJwtSigningAlgorithm, string, HashAlgorithmName, RSASignaturePadding)[] cases = new[]
         {
             (OAuthBearerJwtSigningAlgorithm.Rs384, "RS384", HashAlgorithmName.SHA384, RSASignaturePadding.Pkcs1),
             (OAuthBearerJwtSigningAlgorithm.Rs512, "RS512", HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1),
@@ -143,19 +143,19 @@ public sealed class OAuthBearerTokenProviderTests
             (OAuthBearerJwtSigningAlgorithm.Ps512, "PS512", HashAlgorithmName.SHA512, RSASignaturePadding.Pss)
         };
 
-        foreach (var (algorithm, headerValue, hashAlgorithm, padding) in cases)
+        foreach ((OAuthBearerJwtSigningAlgorithm algorithm, string headerValue, HashAlgorithmName hashAlgorithm, RSASignaturePadding padding) in cases)
         {
             using var rsa = RSA.Create(2048);
-            var config = CreateJwtBearerConfig(rsa, signingAlgorithm: algorithm);
+            OAuthBearerConfig config = CreateJwtBearerConfig(rsa, signingAlgorithm: algorithm);
 
-            var assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
+            string assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
 
-            var parts = assertion.Split('.');
-            var header = DecodeJwtPart(parts[0]);
+            string[] parts = assertion.Split('.');
+            JsonElement header = DecodeJwtPart(parts[0]);
             await Assert.That(header.GetProperty("alg").GetString()).IsEqualTo(headerValue);
 
-            var signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
-            var signature = Base64UrlDecode(parts[2]);
+            byte[] signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+            byte[] signature = Base64UrlDecode(parts[2]);
             await Assert.That(rsa.VerifyData(signingInput, signature, hashAlgorithm, padding)).IsTrue();
         }
     }
@@ -163,26 +163,26 @@ public sealed class OAuthBearerTokenProviderTests
     [Test]
     public async Task JwtBearerAssertion_WithEcdsaKey_InfersAlgorithmFromKeySize()
     {
-        var cases = new[]
+        (ECCurve, string, HashAlgorithmName)[] cases = new[]
         {
             (ECCurve.NamedCurves.nistP256, "ES256", HashAlgorithmName.SHA256),
             (ECCurve.NamedCurves.nistP384, "ES384", HashAlgorithmName.SHA384),
             (ECCurve.NamedCurves.nistP521, "ES512", HashAlgorithmName.SHA512)
         };
 
-        foreach (var (curve, headerValue, hashAlgorithm) in cases)
+        foreach ((ECCurve curve, string headerValue, HashAlgorithmName hashAlgorithm) in cases)
         {
             using var ecdsa = ECDsa.Create(curve);
-            var config = CreateJwtBearerConfig(ecdsa);
+            OAuthBearerConfig config = CreateJwtBearerConfig(ecdsa);
 
-            var assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
+            string assertion = OAuthBearerJwtAssertion.Create(config, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
 
-            var parts = assertion.Split('.');
-            var header = DecodeJwtPart(parts[0]);
+            string[] parts = assertion.Split('.');
+            JsonElement header = DecodeJwtPart(parts[0]);
             await Assert.That(header.GetProperty("alg").GetString()).IsEqualTo(headerValue);
 
-            var signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
-            var signature = Base64UrlDecode(parts[2]);
+            byte[] signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+            byte[] signature = Base64UrlDecode(parts[2]);
             await Assert.That(ecdsa.VerifyData(
                     signingInput,
                     signature,
@@ -213,7 +213,7 @@ public sealed class OAuthBearerTokenProviderTests
     public async Task JwtBearerAssertion_WithReservedAdditionalClaim_ThrowsInvalidOperationException()
     {
         using var rsa = RSA.Create(2048);
-        var config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
+        OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
             ["iss"] = "other-issuer"
         });
@@ -250,7 +250,7 @@ public sealed class OAuthBearerTokenProviderTests
     [Test]
     public async Task CreateHttpHandler_SetsPooledConnectionLifetime()
     {
-        using var handler = OAuthBearerTokenProvider.CreateHttpHandler();
+        using HttpMessageHandler handler = OAuthBearerTokenProvider.CreateHttpHandler();
 
         await Assert.That(handler).IsTypeOf<SocketsHttpHandler>();
         await Assert.That(((SocketsHttpHandler)handler).PooledConnectionLifetime).IsEqualTo(TimeSpan.FromMinutes(2));
@@ -263,13 +263,13 @@ public sealed class OAuthBearerTokenProviderTests
         var handler = new CapturingTokenEndpointHandler();
         using var provider = new OAuthBearerTokenProvider(CreateJwtBearerConfig(rsa), new HttpClient(handler));
 
-        var token = await provider.GetTokenAsync();
+        OAuthBearerToken token = await provider.GetTokenAsync();
 
         await Assert.That(token.TokenValue).IsEqualTo("access-token-1");
         await Assert.That(token.PrincipalName).IsEqualTo("principal-1");
         await Assert.That(handler.Requests.Count).IsEqualTo(1);
 
-        var form = handler.Requests[0];
+        IReadOnlyDictionary<string, string> form = handler.Requests[0];
         await Assert.That(form["grant_type"]).IsEqualTo("urn:ietf:params:oauth:grant-type:jwt-bearer");
         await Assert.That(form["client_id"]).IsEqualTo("client");
         await Assert.That(form["scope"]).IsEqualTo("kafka:produce kafka:consume");
@@ -298,7 +298,7 @@ public sealed class OAuthBearerTokenProviderTests
 
         _ = await provider.GetTokenAsync();
 
-        var form = handler.Requests.Single();
+        IReadOnlyDictionary<string, string> form = handler.Requests.Single();
         await Assert.That(form["grant_type"]).IsEqualTo("client_credentials");
         await Assert.That(form["client_id"]).IsEqualTo("assertion-client");
         await Assert.That(form["client_assertion_type"])
@@ -306,15 +306,15 @@ public sealed class OAuthBearerTokenProviderTests
         await Assert.That(form.ContainsKey("assertion")).IsFalse();
         await Assert.That(handler.AuthorizationSchemes.Single()).IsNull();
 
-        var parts = form["client_assertion"].Split('.');
-        var payload = DecodeJwtPart(parts[1]);
+        string[] parts = form["client_assertion"].Split('.');
+        JsonElement payload = DecodeJwtPart(parts[1]);
         await Assert.That(payload.GetProperty("iss").GetString()).IsEqualTo("issuer");
         await Assert.That(payload.GetProperty("sub").GetString()).IsEqualTo("subject");
         await Assert.That(payload.GetProperty("aud").GetString())
             .IsEqualTo("https://auth.example.test/token");
         await Assert.That(payload.GetProperty("tenant").GetString()).IsEqualTo("alpha");
 
-        var signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+        byte[] signingInput = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
         await Assert.That(rsa.VerifyData(
             signingInput,
             Base64UrlDecode(parts[2]),
@@ -335,7 +335,7 @@ public sealed class OAuthBearerTokenProviderTests
 
         _ = await provider.GetTokenAsync();
 
-        var form = handler.Requests.Single();
+        IReadOnlyDictionary<string, string> form = handler.Requests.Single();
         await Assert.That(form["grant_type"]).IsEqualTo("client_credentials");
         await Assert.That(form.ContainsKey("client_assertion")).IsFalse();
         await Assert.That(handler.AuthorizationSchemes.Single()).IsEqualTo("Basic");
@@ -413,7 +413,7 @@ public sealed class OAuthBearerTokenProviderTests
             UrlEncodeHeaderCredentials = true
         }, new HttpClient(handler));
 
-        var token = await provider.GetTokenAsync();
+        OAuthBearerToken token = await provider.GetTokenAsync();
 
         await Assert.That(token.TokenValue).IsEqualTo("access-token");
         await Assert.That(handler.CredentialsMatched).IsTrue();
@@ -499,13 +499,13 @@ public sealed class OAuthBearerTokenProviderTests
         };
         using var provider = new OAuthBearerTokenProvider(options.ToOAuthBearerConfig(), new HttpClient(handler));
 
-        var token = await provider.GetTokenAsync();
+        OAuthBearerToken token = await provider.GetTokenAsync();
 
         await Assert.That(token.TokenValue).IsEqualTo("azure-access-token");
         await Assert.That(token.PrincipalName).IsEqualTo("managed-identity-client");
         await Assert.That(handler.Requests.Count).IsEqualTo(1);
 
-        var request = handler.Requests[0];
+        AzureImdsRequest request = handler.Requests[0];
         await Assert.That(request.Method).IsEqualTo(HttpMethod.Get);
         await Assert.That(request.HasContent).IsFalse();
         await Assert.That(request.MetadataHeader).IsEqualTo("true");
@@ -544,8 +544,8 @@ public sealed class OAuthBearerTokenProviderTests
         var handler = new CapturingTokenEndpointHandler();
         using var provider = new OAuthBearerTokenProvider(CreateJwtBearerConfig(rsa), new HttpClient(handler));
 
-        var first = await provider.GetTokenAsync();
-        var second = await provider.GetTokenAsync();
+        OAuthBearerToken first = await provider.GetTokenAsync();
+        OAuthBearerToken second = await provider.GetTokenAsync();
 
         await Assert.That(ReferenceEquals(first, second)).IsTrue();
         await Assert.That(handler.Requests.Count).IsEqualTo(1);
@@ -558,8 +558,8 @@ public sealed class OAuthBearerTokenProviderTests
         var handler = new CapturingTokenEndpointHandler { ExpiresInSeconds = 30 };
         using var provider = new OAuthBearerTokenProvider(CreateJwtBearerConfig(rsa), new HttpClient(handler));
 
-        var first = await provider.GetTokenAsync();
-        var second = await provider.GetTokenAsync();
+        OAuthBearerToken first = await provider.GetTokenAsync();
+        OAuthBearerToken second = await provider.GetTokenAsync();
 
         await Assert.That(first.TokenValue).IsEqualTo("access-token-1");
         await Assert.That(second.TokenValue).IsEqualTo("access-token-2");
@@ -624,8 +624,8 @@ public sealed class OAuthBearerTokenProviderTests
 
     private static byte[] Base64UrlDecode(string value)
     {
-        var base64 = value.Replace('-', '+').Replace('_', '/');
-        var padding = base64.Length % 4;
+        string base64 = value.Replace('-', '+').Replace('_', '/');
+        int padding = base64.Length % 4;
         if (padding > 0)
         {
             base64 += new string('=', 4 - padding);
@@ -663,13 +663,13 @@ public sealed class OAuthBearerTokenProviderTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            string body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Requests.Add(ParseForm(body));
             AuthorizationSchemes.Add(request.Headers.Authorization?.Scheme);
             AuthorizationParameters.Add(request.Headers.Authorization?.Parameter);
 
-            var count = Requests.Count;
-            var json = $$"""{"access_token":"access-token-{{count}}","expires_in":{{ExpiresInSeconds}},"sub":"principal-{{count}}"}""";
+            int count = Requests.Count;
+            string json = $$"""{"access_token":"access-token-{{count}}","expires_in":{{ExpiresInSeconds}},"sub":"principal-{{count}}"}""";
             return new HttpResponseMessage(ResponseStatusCode)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -679,11 +679,11 @@ public sealed class OAuthBearerTokenProviderTests
         private static IReadOnlyDictionary<string, string> ParseForm(string body)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var pair in body.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string pair in body.Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
-                var parts = pair.Split('=', 2);
-                var key = DecodeFormValue(parts[0]);
-                var value = parts.Length == 2 ? DecodeFormValue(parts[1]) : string.Empty;
+                string[] parts = pair.Split('=', 2);
+                string key = DecodeFormValue(parts[0]);
+                string value = parts.Length == 2 ? DecodeFormValue(parts[1]) : string.Empty;
                 result[key] = value;
             }
 
@@ -709,21 +709,21 @@ public sealed class OAuthBearerTokenProviderTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var parameter = request.Headers.Authorization?.Parameter
+            string parameter = request.Headers.Authorization?.Parameter
                 ?? throw new InvalidOperationException("Basic Authorization header missing.");
-            var credentialBytes = Convert.FromBase64String(parameter);
-            var encodedCredentials = Encoding.UTF8.GetString(credentialBytes);
-            var components = encodedCredentials.Split(':', 2);
+            byte[] credentialBytes = Convert.FromBase64String(parameter);
+            string encodedCredentials = Encoding.UTF8.GetString(credentialBytes);
+            string[] components = encodedCredentials.Split(':', 2);
             if (components.Length != 2)
             {
                 throw new InvalidOperationException("Basic credentials separator missing.");
             }
 
-            var clientId = DecodeFormValue(components[0]);
-            var clientSecret = DecodeFormValue(components[1]);
+            string clientId = DecodeFormValue(components[0]);
+            string clientSecret = DecodeFormValue(components[1]);
             CredentialsMatched = clientId == expectedClientId && clientSecret == expectedClientSecret;
 
-            var statusCode = CredentialsMatched ? HttpStatusCode.OK : HttpStatusCode.Unauthorized;
+            HttpStatusCode statusCode = CredentialsMatched ? HttpStatusCode.OK : HttpStatusCode.Unauthorized;
             return Task.FromResult(new HttpResponseMessage(statusCode)
             {
                 Content = new StringContent(
@@ -753,7 +753,7 @@ public sealed class OAuthBearerTokenProviderTests
             Requests.Add(new AzureImdsRequest(
                 request.Method,
                 request.Content is not null,
-                request.Headers.TryGetValues("Metadata", out var metadataValues)
+                request.Headers.TryGetValues("Metadata", out IEnumerable<string>? metadataValues)
                     ? metadataValues.Single()
                     : null,
                 ParseQuery(request.RequestUri!.Query)));
@@ -768,11 +768,11 @@ public sealed class OAuthBearerTokenProviderTests
         private static IReadOnlyDictionary<string, string> ParseQuery(string query)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
-                var parts = pair.Split('=', 2);
-                var key = Uri.UnescapeDataString(parts[0]);
-                var value = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
+                string[] parts = pair.Split('=', 2);
+                string key = Uri.UnescapeDataString(parts[0]);
+                string value = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
                 result[key] = value;
             }
 

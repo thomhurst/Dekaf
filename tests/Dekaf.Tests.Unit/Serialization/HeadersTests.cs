@@ -23,7 +23,7 @@ public class HeadersTests
     [Test]
     public async Task Constructor_FromCollection_CopiesHeaders()
     {
-        var source = new[] { new Header("key1", "value1"u8.ToArray()), new Header("key2", "value2"u8.ToArray()) };
+        Header[] source = new[] { new Header("key1", "value1"u8.ToArray()), new Header("key2", "value2"u8.ToArray()) };
         var headers = new Headers(source);
         await Assert.That(headers.Count).IsEqualTo(2);
     }
@@ -37,7 +37,7 @@ public class HeadersTests
             new Header("__value_schema_id", "last"u8.ToArray())
         ]);
 
-        var found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var header);
+        bool found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header header);
 
         await Assert.That(found).IsTrue();
         await Assert.That(header.GetValueAsString()).IsEqualTo("last");
@@ -66,7 +66,7 @@ public class HeadersTests
     [Test]
     public async Task Create_WithKeyAndByteArrayValue_ReturnsHeadersWithOneItem()
     {
-        var value = "value"u8.ToArray();
+        byte[] value = "value"u8.ToArray();
         var headers = Headers.Create("key", value);
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo("key");
@@ -109,13 +109,13 @@ public class HeadersTests
     [Test]
     public async Task TryGetLastSchemaIdentity_DuplicateHeaders_ReturnsLastPerComponent()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("__key_schema_id", "old-key")
             .Add("__value_schema_id", "value")
             .Add("__key_schema_id", "new-key");
 
-        var foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out var keyHeader);
-        var foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var valueHeader);
+        bool foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out Header keyHeader);
+        bool foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header valueHeader);
 
         await Assert.That(foundKey).IsTrue();
         await Assert.That(keyHeader.GetValueAsString()).IsEqualTo("new-key");
@@ -126,13 +126,13 @@ public class HeadersTests
     [Test]
     public async Task TryGetLastSchemaIdentity_AfterOrdinaryRemoval_PreservesShiftedIndex()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("noise", "value")
             .Add("__value_schema_id", "identity");
 
         headers.Remove("noise");
 
-        var found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var header);
+        bool found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header header);
         await Assert.That(found).IsTrue();
         await Assert.That(header.GetValueAsString()).IsEqualTo("identity");
     }
@@ -140,14 +140,14 @@ public class HeadersTests
     [Test]
     public async Task TryGetLastSchemaIdentity_AfterTruncate_FallsBackToPreviousIdentity()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("__value_schema_id", "first")
             .Add("noise", "value")
             .Add("__value_schema_id", "last");
 
         headers.Truncate(2);
 
-        var found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var header);
+        bool found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header header);
         await Assert.That(found).IsTrue();
         await Assert.That(header.GetValueAsString()).IsEqualTo("first");
     }
@@ -161,9 +161,9 @@ public class HeadersTests
         headers.AddDeferredTraceContext(new object(), traceState);
         headers.Add("__value_schema_id", "identity");
 
-        var foundBeforeRemoval = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var beforeRemoval);
+        bool foundBeforeRemoval = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header beforeRemoval);
         headers.RemoveDeferredTraceContext();
-        var foundAfterRemoval = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var afterRemoval);
+        bool foundAfterRemoval = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header afterRemoval);
 
         await Assert.That(foundBeforeRemoval).IsTrue();
         await Assert.That(beforeRemoval.GetValueAsString()).IsEqualTo("identity");
@@ -176,18 +176,18 @@ public class HeadersTests
     [Test]
     public async Task Restore_CheckpointRestoresIdentityIndexesWithoutDeferredTraceContext(string? traceState)
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("__key_schema_id", "original-key")
             .Add("__value_schema_id", "original-value");
         headers.AddDeferredTraceContext(new object(), traceState);
-        var checkpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint checkpoint = headers.CaptureCheckpoint();
         headers.Add("__key_schema_id", "temporary-key");
         headers.Add("__value_schema_id", "temporary-value");
 
         headers.Restore(in checkpoint);
 
-        var foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out var keyHeader);
-        var foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var valueHeader);
+        bool foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out Header keyHeader);
+        bool foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header valueHeader);
         await Assert.That(headers.Count).IsEqualTo(2);
         await Assert.That(foundKey).IsTrue();
         await Assert.That(keyHeader.GetValueAsString()).IsEqualTo("original-key");
@@ -198,15 +198,15 @@ public class HeadersTests
     [Test]
     public async Task Restore_NestedCheckpointRestoresOuterDeferredTraceContext()
     {
-        var headers = new Headers().Add("caller", "value");
+        Headers headers = new Headers().Add("caller", "value");
         headers.AddDeferredTraceContext(new object(), "outer=state");
-        var outerTraceparent = headers[1];
-        var outerTracestate = headers[2];
+        Header outerTraceparent = headers[1];
+        Header outerTracestate = headers[2];
         headers.BeginRecordHeaderStaging();
         headers.Add(new Header("identity", "outer"u8.ToArray()));
 
         headers.AddDeferredTraceContext(new object(), "inner=state");
-        var checkpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint checkpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
         headers.Add(new Header("identity", "inner"u8.ToArray()));
         headers.Remove("traceparent");
@@ -226,32 +226,32 @@ public class HeadersTests
         var checkpoints = new Headers.Checkpoint[4];
         stagedHeaders.BeginRecordHeaderStaging();
         stagedHeaders.Add("__value_schema_id", "stage-0");
-        for (var level = 1; level <= checkpoints.Length; level++)
+        for (int level = 1; level <= checkpoints.Length; level++)
         {
             checkpoints[level - 1] = stagedHeaders.CaptureCheckpoint();
             stagedHeaders.BeginRecordHeaderStaging();
             stagedHeaders.Add("__value_schema_id", $"stage-{level}");
         }
 
-        for (var level = checkpoints.Length; level >= 1; level--)
+        for (int level = checkpoints.Length; level >= 1; level--)
         {
-            var checkpoint = checkpoints[level - 1];
+            Headers.Checkpoint checkpoint = checkpoints[level - 1];
             stagedHeaders.Restore(in checkpoint);
             await Assert.That(stagedHeaders.TryGetLastSchemaIdentity(
                 SerializationComponent.Value,
-                out var restored)).IsTrue();
+                out Header restored)).IsTrue();
             await Assert.That(restored.GetValueAsString()).IsEqualTo($"stage-{level - 1}");
         }
 
-        var traceHeaders = new Headers().Add("caller", "value");
-        var traceTokens = new object[5];
-        for (var level = 0; level < traceTokens.Length; level++)
+        Headers traceHeaders = new Headers().Add("caller", "value");
+        object[] traceTokens = new object[5];
+        for (int level = 0; level < traceTokens.Length; level++)
         {
             traceTokens[level] = new object();
             traceHeaders.AddDeferredTraceContext(traceTokens[level], $"level={level}");
         }
 
-        for (var level = traceTokens.Length - 1; level >= 0; level--)
+        for (int level = traceTokens.Length - 1; level >= 0; level--)
         {
             await Assert.That(traceHeaders[1].DeferredTraceparentToken)
                 .IsSameReferenceAs(traceTokens[level]);
@@ -265,10 +265,10 @@ public class HeadersTests
     [Test]
     public async Task RecordHeaderStaging_MoreThanTwoHeadersAppearInPublicViews()
     {
-        var source = new Headers().Add("caller", "source");
+        Headers source = new Headers().Add("caller", "source");
         var headers = new Headers();
         headers.BeginRecordHeaderStaging(source);
-        for (var index = 0; index < 20; index++)
+        for (int index = 0; index < 20; index++)
         {
             headers.Add(new Header($"staged-{index}", new byte[] { (byte)index }));
         }
@@ -277,7 +277,7 @@ public class HeadersTests
         await Assert.That(headers[0].Key).IsEqualTo("caller");
         await Assert.That(headers[1].Key).IsEqualTo("staged-0");
         await Assert.That(headers[20].Key).IsEqualTo("staged-19");
-        var stagedHeader = headers.GetFirst("staged-10");
+        Header? stagedHeader = headers.GetFirst("staged-10");
         await Assert.That(stagedHeader).IsNotNull();
         await Assert.That(stagedHeader!.Value.Value.Span[0]).IsEqualTo((byte)10);
         await Assert.That(headers.GetAll("staged-10").Count()).IsEqualTo(1);
@@ -299,16 +299,16 @@ public class HeadersTests
     public async Task RecordHeaderStaging_NestedOverflowRestoresOuterHeaders()
     {
         var headers = new Headers();
-        var outerCheckpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint outerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        for (var index = 0; index < 4; index++)
+        for (int index = 0; index < 4; index++)
         {
             headers.Add(new Header($"outer-{index}", new byte[] { (byte)index }));
         }
 
-        var innerCheckpoint = headers.CaptureCheckpoint();
+        Headers.Checkpoint innerCheckpoint = headers.CaptureCheckpoint();
         headers.BeginRecordHeaderStaging();
-        for (var index = 0; index < 5; index++)
+        for (int index = 0; index < 5; index++)
         {
             headers.Add(new Header($"inner-{index}", new byte[] { (byte)index }));
         }
@@ -337,7 +337,7 @@ public class HeadersTests
     public async Task Indexer_OutOfRange_ThrowsException()
     {
         var headers = new Headers();
-        var act = () => headers[0];
+        Func<Header> act = () => headers[0];
         await Assert.That(act).ThrowsException();
     }
 
@@ -358,7 +358,7 @@ public class HeadersTests
     public async Task Add_ByteArrayValue_AddsHeader()
     {
         var headers = new Headers();
-        var value = new byte[] { 1, 2, 3 };
+        byte[] value = new byte[] { 1, 2, 3 };
         headers.Add("key", value);
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].GetValueAsArray()).IsEquivalentTo(value);
@@ -378,7 +378,7 @@ public class HeadersTests
     public async Task Add_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.Add("key", "value");
+        Headers result = headers.Add("key", "value");
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -386,7 +386,7 @@ public class HeadersTests
     public async Task Add_ByteArray_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.Add("key", new byte[] { 1 });
+        Headers result = headers.Add("key", new byte[] { 1 });
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -394,7 +394,7 @@ public class HeadersTests
     public async Task Add_Header_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.Add(new Header("key", "value"u8.ToArray()));
+        Headers result = headers.Add(new Header("key", "value"u8.ToArray()));
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -407,7 +407,7 @@ public class HeadersTests
     {
         var headers = new Headers();
         headers.Add("key", "value");
-        var result = headers.GetFirst("key");
+        Header? result = headers.GetFirst("key");
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key");
     }
@@ -417,7 +417,7 @@ public class HeadersTests
     {
         var headers = new Headers();
         headers.Add("key", "value");
-        var result = headers.GetFirst("nonexistent");
+        Header? result = headers.GetFirst("nonexistent");
         await Assert.That(result).IsNull();
     }
 
@@ -428,7 +428,7 @@ public class HeadersTests
         headers.Add("key", "first");
         headers.Add("key", "second");
         headers.Add("key", "third");
-        var result = headers.GetFirst("key");
+        Header? result = headers.GetFirst("key");
         await Assert.That(result!.Value.GetValueAsString()).IsEqualTo("first");
     }
 
@@ -467,7 +467,7 @@ public class HeadersTests
     {
         var headers = new Headers();
         headers.Add("key", "value");
-        var result = headers.GetFirstAsString("key");
+        string? result = headers.GetFirstAsString("key");
         await Assert.That(result).IsEqualTo("value");
     }
 
@@ -475,7 +475,7 @@ public class HeadersTests
     public async Task GetFirstAsString_NonExistentKey_ReturnsNull()
     {
         var headers = new Headers();
-        var result = headers.GetFirstAsString("nonexistent");
+        string? result = headers.GetFirstAsString("nonexistent");
         await Assert.That(result).IsNull();
     }
 
@@ -484,7 +484,7 @@ public class HeadersTests
     {
         var headers = new Headers();
         headers.Add("key", (byte[]?)null);
-        var result = headers.GetFirstAsString("key");
+        string? result = headers.GetFirstAsString("key");
         await Assert.That(result).IsNull();
     }
 
@@ -507,7 +507,7 @@ public class HeadersTests
     [Test]
     public async Task Remove_SchemaIdentity_RemovesTrackedHeader()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("__value_schema_id", "first")
             .Add("__value_schema_id", "last");
 
@@ -529,14 +529,14 @@ public class HeadersTests
     public async Task Remove_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.Remove("key");
+        Headers result = headers.Remove("key");
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
     [Test]
     public async Task Remove_StagedViewRemovesSourceAndExistingStagedHeadersWithoutMutatingSource()
     {
-        var source = new Headers()
+        Headers source = new Headers()
             .Add("remove", "source")
             .Add("source-keep", "value");
         var headers = new Headers();
@@ -556,19 +556,19 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_ReplacementKeys_RemovesConflictsAndPreservesOrderAndNullValues()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("interceptor", "keep")
             .Add("tenant", "old")
             .Add("nullable", (byte[]?)null)
             .Add("duplicate", "old")
             .Add("tail", "keep");
-        var replacement = new Headers()
+        Headers replacement = new Headers()
             .Add("tenant", "new")
             .Add("duplicate", "first")
             .Add("duplicate", "second");
 
         headers.RemoveAll(static (header, keys) => keys.GetFirst(header.Key) is not null, replacement);
-        for (var i = 0; i < replacement.Count; i++)
+        for (int i = 0; i < replacement.Count; i++)
         {
             headers.Add(replacement[i]);
         }
@@ -583,10 +583,10 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_CallsPredicateOncePerHeaderAndReturnsThis()
     {
-        var headers = new Headers().Add("a", "1").Add("b", "2").Add("c", "3");
+        Headers headers = new Headers().Add("a", "1").Add("b", "2").Add("c", "3");
         var calls = new List<string>();
 
-        var result = headers.RemoveAll(static (header, seen) =>
+        Headers result = headers.RemoveAll(static (header, seen) =>
         {
             seen.Add(header.Key);
             return header.Key == "b";
@@ -608,7 +608,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_SchemaIdentity_FallsBackToRetainedEarlierIdentity()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("__value_schema_id", "first")
             .Add("noise", "value")
             .Add("__value_schema_id", "last")
@@ -616,8 +616,8 @@ public class HeadersTests
 
         headers.RemoveAll(static (header, _) => header.Key == "noise" || header.GetValueAsString() == "last", 0);
 
-        var foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var valueHeader);
-        var foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out var keyHeader);
+        bool foundValue = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header valueHeader);
+        bool foundKey = headers.TryGetLastSchemaIdentity(SerializationComponent.Key, out Header keyHeader);
         await Assert.That(foundValue).IsTrue();
         await Assert.That(valueHeader.GetValueAsString()).IsEqualTo("first");
         await Assert.That(foundKey).IsTrue();
@@ -629,14 +629,14 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_PreservesDeferredTraceContextPosition(string? traceState)
     {
-        var activity = new object();
-        var headers = new Headers().Add("remove", "1").Add("keep", "2");
+        object activity = new object();
+        Headers headers = new Headers().Add("remove", "1").Add("keep", "2");
         headers.AddDeferredTraceContext(activity, traceState);
 
         headers.RemoveAll(static (header, key) => header.Key == key, "remove");
         headers.Add("added", "3");
 
-        var expected = traceState is null ? "keep,added,traceparent" : "keep,added,traceparent,tracestate";
+        string expected = traceState is null ? "keep,added,traceparent" : "keep,added,traceparent,tracestate";
         await Assert.That(Keys(headers))
             .IsEqualTo(expected);
         await Assert.That(headers.CountWithoutDeferredTraceContext).IsEqualTo(2);
@@ -650,7 +650,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_StagedViewRemovesSourceAndStagedHeadersWithoutMutatingSource()
     {
-        var source = new Headers()
+        Headers source = new Headers()
             .Add("remove", "source")
             .Add("source-keep", "value");
         var headers = new Headers();
@@ -670,7 +670,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_StagedHeadersWithoutSource_RemovesOnlyMatches()
     {
-        var headers = new Headers().Add("remove", "1").Add("keep", "2");
+        Headers headers = new Headers().Add("remove", "1").Add("keep", "2");
         headers.BeginRecordHeaderStaging();
         headers.Add("remove", "staged");
         headers.Add("staged-keep", "value");
@@ -685,7 +685,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_ThrowingPredicate_RemovesEarlierMatchesAndKeepsStateConsistent()
     {
-        var headers = new Headers()
+        Headers headers = new Headers()
             .Add("remove", "1")
             .Add("__value_schema_id", "schema")
             .Add("tail", "2");
@@ -698,7 +698,7 @@ public class HeadersTests
         }, 0)).Throws<InvalidOperationException>();
 
         await Assert.That(Keys(headers)).IsEqualTo("__value_schema_id,tail");
-        var found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out var valueHeader);
+        bool found = headers.TryGetLastSchemaIdentity(SerializationComponent.Value, out Header valueHeader);
         await Assert.That(found).IsTrue();
         await Assert.That(valueHeader.GetValueAsString()).IsEqualTo("schema");
     }
@@ -706,7 +706,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_ThrowingPredicateOnStagedHeaders_KeepsUnvisitedStagedHeaders()
     {
-        var headers = new Headers().Add("remove", "1");
+        Headers headers = new Headers().Add("remove", "1");
         headers.BeginRecordHeaderStaging();
         headers.Add("remove", "staged");
         headers.Add("throw", "staged");
@@ -722,7 +722,7 @@ public class HeadersTests
     [Test]
     public async Task RemoveAll_ThrowingPredicateOnStagedView_KeepsUnvisitedHeadersAndSource()
     {
-        var source = new Headers()
+        Headers source = new Headers()
             .Add("remove", "source")
             .Add("throw", "source")
             .Add("remove", "source-tail");
@@ -743,7 +743,7 @@ public class HeadersTests
     public async Task RemoveAll_StaticPredicate_DoesNotAllocate()
     {
         var headers = new Headers(8);
-        var replacement = new Headers().Add("tenant", "new");
+        Headers replacement = new Headers().Add("tenant", "new");
         var header = new Header("tenant", "old"u8.ToArray());
         var keep = new Header("keep", "value"u8.ToArray());
 
@@ -755,13 +755,13 @@ public class HeadersTests
         }
 
         Run(headers, replacement, header, keep);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
             Run(headers, replacement, header, keep);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -789,10 +789,10 @@ public class HeadersTests
     [Test]
     public async Task Clear_SerializationWorkspaceRemovesDeferredTraceContextFromReusedSource()
     {
-        var source = new Headers(3).Add("caller", "owned");
+        Headers source = new Headers(3).Add("caller", "owned");
         var workspace = new Headers();
 
-        for (var index = 0; index < 2; index++)
+        for (int index = 0; index < 2; index++)
         {
             source.AddDeferredTraceContext(new object(), "vendor=value");
             workspace.BeginRecordHeaderStaging(source);
@@ -827,7 +827,7 @@ public class HeadersTests
     public async Task AddRange_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.AddRange([]);
+        Headers result = headers.AddRange([]);
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -855,7 +855,7 @@ public class HeadersTests
     public async Task AddIf_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.AddIf(true, "key", "value");
+        Headers result = headers.AddIf(true, "key", "value");
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -883,7 +883,7 @@ public class HeadersTests
     public async Task AddIfNotNull_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.AddIfNotNull("key", "value");
+        Headers result = headers.AddIfNotNull("key", "value");
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -919,7 +919,7 @@ public class HeadersTests
     public async Task AddIfNotNullOrEmpty_ReturnsThisForChaining()
     {
         var headers = new Headers();
-        var result = headers.AddIfNotNullOrEmpty("key", "value");
+        Headers result = headers.AddIfNotNullOrEmpty("key", "value");
         await Assert.That(result).IsSameReferenceAs(headers);
     }
 
@@ -933,7 +933,7 @@ public class HeadersTests
         var headers = new Headers();
         headers.Add("key1", "value1");
         headers.Add("key2", "value2");
-        var list = headers.ToList();
+        IReadOnlyList<Header> list = headers.ToList();
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list).IsAssignableTo<IReadOnlyList<Header>>();
     }
@@ -951,7 +951,7 @@ public class HeadersTests
         headers.Add("key3", "value3");
 
         var keys = new List<string>();
-        foreach (var header in headers)
+        foreach (Header header in headers)
         {
             keys.Add(header.Key);
         }

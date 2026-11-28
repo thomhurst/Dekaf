@@ -184,13 +184,13 @@ public sealed class BrokerThrottleStateTests
         await Assert.That(firstThrottleTimeVersions.Select(entry => entry.ApiKey))
             .IsEquivalentTo(Enum.GetValues<ApiKey>());
 
-        var postKip219Versions = firstPostKip219Versions.ToDictionary(entry => entry.ApiKey, entry => entry.Version);
-        foreach (var (apiKey, throttleTimeVersion) in firstThrottleTimeVersions)
+        Dictionary<ApiKey, short> postKip219Versions = firstPostKip219Versions.ToDictionary(entry => entry.ApiKey, entry => entry.Version);
+        foreach ((ApiKey apiKey, short? throttleTimeVersion) in firstThrottleTimeVersions)
         {
-            var postKip219Version = postKip219Versions.GetValueOrDefault(apiKey);
+            short postKip219Version = postKip219Versions.GetValueOrDefault(apiKey);
             for (short version = 0; version <= 20; version++)
             {
-                var expected = version >= throttleTimeVersion && version >= postKip219Version;
+                bool expected = version >= throttleTimeVersion && version >= postKip219Version;
                 await Assert.That(BrokerThrottlePolicy.ShouldClientThrottle(apiKey, version))
                     .IsEqualTo(expected)
                     .Because($"{apiKey} v{version}");
@@ -216,7 +216,7 @@ public sealed class BrokerThrottleStateTests
     {
         var state = new BrokerThrottleState();
 
-        var wait = state.WaitAsync(CancellationToken.None, CancellationToken.None);
+        ValueTask wait = state.WaitAsync(CancellationToken.None, CancellationToken.None);
 
         await Assert.That(wait.IsCompletedSuccessfully).IsTrue();
         await wait;
@@ -230,7 +230,7 @@ public sealed class BrokerThrottleStateTests
         state.Observe(10_000);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        var wait = state.WaitAsync(cts.Token, CancellationToken.None);
+        ValueTask wait = state.WaitAsync(cts.Token, CancellationToken.None);
         cts.Cancel();
 
         await Assert.That(async () => await wait).Throws<OperationCanceledException>();
@@ -245,7 +245,7 @@ public sealed class BrokerThrottleStateTests
         producer.RecordBrokerThrottle(30);
         consumer.RecordBrokerThrottle(20);
 
-        var producerSnapshot = producer.Collect(new ClientTelemetrySubscription(
+        ClientTelemetryMetricSnapshot producerSnapshot = producer.Collect(new ClientTelemetrySubscription(
             ClientInstanceId: Guid.Empty,
             SubscriptionId: 1,
             CompressionType: 0,
@@ -253,7 +253,7 @@ public sealed class BrokerThrottleStateTests
             TelemetryMaxBytes: 1024,
             DeltaTemporality: false,
             RequestedMetrics: ["org.apache.kafka.producer.produce.throttle.time"]));
-        var consumerSnapshot = consumer.Collect(new ClientTelemetrySubscription(
+        ClientTelemetryMetricSnapshot consumerSnapshot = consumer.Collect(new ClientTelemetrySubscription(
             ClientInstanceId: Guid.Empty,
             SubscriptionId: 1,
             CompressionType: 0,
@@ -279,14 +279,14 @@ public sealed class BrokerThrottleStateTests
         await using var pool = new ConnectionPool();
         pool.RegisterBroker(1, "old-host", 9092);
 
-        var canonicalState = pool.GetBrokerThrottleStateForTest(1, "old-host", 9092);
+        BrokerThrottleState canonicalState = pool.GetBrokerThrottleStateForTest(1, "old-host", 9092);
         canonicalState.Observe(5_000);
-        var changedEndpointState = pool.GetBrokerThrottleStateForTest(-1, "new-host", 9093);
+        BrokerThrottleState changedEndpointState = pool.GetBrokerThrottleStateForTest(-1, "new-host", 9093);
         changedEndpointState.Observe(10_000);
 
         pool.RegisterBroker(1, "new-host", 9093);
 
-        var aliasedEndpointState = pool.GetBrokerThrottleStateForTest(-1, "new-host", 9093);
+        BrokerThrottleState aliasedEndpointState = pool.GetBrokerThrottleStateForTest(-1, "new-host", 9093);
         await Assert.That(ReferenceEquals(aliasedEndpointState, canonicalState)).IsTrue();
         await Assert.That(canonicalState.GetRemainingMilliseconds()).IsGreaterThan(9_000);
     }

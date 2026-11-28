@@ -15,9 +15,9 @@ public sealed class RecordDeserializationExceptionTests
     [Test]
     public async Task Constructor_CopiesRecordDataAndPreservesMetadata()
     {
-        var key = Encoding.UTF8.GetBytes("key");
-        var value = Encoding.UTF8.GetBytes("value");
-        var firstHeaderValue = Encoding.UTF8.GetBytes("first");
+        byte[] key = Encoding.UTF8.GetBytes("key");
+        byte[] value = Encoding.UTF8.GetBytes("value");
+        byte[] firstHeaderValue = Encoding.UTF8.GetBytes("first");
         var headers = new Header[]
         {
             new("trace-id", firstHeaderValue),

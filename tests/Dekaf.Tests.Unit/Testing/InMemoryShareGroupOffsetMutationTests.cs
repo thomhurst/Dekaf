@@ -21,14 +21,14 @@ public class InMemoryShareGroupOffsetMutationTests
             new InMemoryShareConsumerOptions { GroupId = "group" });
         consumer.Subscribe("orders");
 
-        var exception = await Assert.ThrowsAsync<GroupException>(() => MutateAsync());
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => MutateAsync());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         await Assert.That(exception.GroupId).IsEqualTo("group");
         await Assert.That(cluster.GetShareGroupOffsets("group")[partition]).IsEqualTo(7);
         await consumer.CloseAsync();
         await MutateAsync();
-        var stored = cluster.GetShareGroupOffsets("group");
+        IReadOnlyDictionary<TopicPartition, long> stored = cluster.GetShareGroupOffsets("group");
         if (delete)
         {
             await Assert.That(stored).IsEmpty();
@@ -56,7 +56,7 @@ public class InMemoryShareGroupOffsetMutationTests
         cluster.CreateTopic("orders");
         await using IAdminClient admin = new InMemoryAdminClient(cluster);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(() => admin.AlterShareGroupOffsetsAsync("group",
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => admin.AlterShareGroupOffsetsAsync("group",
             [new() { TopicPartition = new(topic, partition), StartOffset = offset }]).AsTask());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(expected);
@@ -75,7 +75,7 @@ public class InMemoryShareGroupOffsetMutationTests
         var partition = new TopicPartition("orders", 0);
         await admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 7 }]);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(() => admin.DeleteShareGroupOffsetsAsync(group, [topic]).AsTask());
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => admin.DeleteShareGroupOffsetsAsync(group, [topic]).AsTask());
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(expected);
         await Assert.That(exception.GroupId).IsEqualTo(group);
@@ -92,9 +92,9 @@ public class InMemoryShareGroupOffsetMutationTests
         await using IAdminClient admin = new InMemoryAdminClient(cluster);
         var partition = new TopicPartition("orders", 0);
         await admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 7 }]);
-        var barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, "orders", groupId: "group"));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new KafkaFaultScope(KafkaFaultOperation.Admin, "orders", groupId: "group"));
         using var cancellation = new CancellationTokenSource();
-        var pending = delete
+        Task pending = delete
             ? admin.DeleteShareGroupOffsetsAsync("group", ["orders"], cancellation.Token).AsTask()
             : admin.AlterShareGroupOffsetsAsync("group", [new() { TopicPartition = partition, StartOffset = 42 }], cancellation.Token).AsTask();
         try
@@ -127,7 +127,7 @@ public class InMemoryShareGroupOffsetMutationTests
         ];
         await admin.AlterShareGroupOffsetsAsync("group", valid);
 
-        var exception = await Assert.ThrowsAsync<GroupException>(() => delete
+        GroupException? exception = await Assert.ThrowsAsync<GroupException>(() => delete
             ? admin.DeleteShareGroupOffsetsAsync("group", ["missing", "orders"]).AsTask()
             : admin.AlterShareGroupOffsetsAsync("group",
                 [new() { TopicPartition = new("missing", 0), StartOffset = 0 },
@@ -136,7 +136,7 @@ public class InMemoryShareGroupOffsetMutationTests
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(exception.GroupId).IsEqualTo("group");
-        var stored = cluster.GetShareGroupOffsets("group");
+        IReadOnlyDictionary<TopicPartition, long> stored = cluster.GetShareGroupOffsets("group");
         await Assert.That(stored[new("retained", 0)]).IsEqualTo(9);
         if (delete)
         {

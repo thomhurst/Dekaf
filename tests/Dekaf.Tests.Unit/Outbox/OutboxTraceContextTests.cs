@@ -29,13 +29,13 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Create_WithCurrentActivity_StoresTraceContextHeaders()
     {
-        using var activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C);
+        using Activity activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C);
         activity.TraceStateString = "vendor=value";
         activity.Start();
 
         var message = OutboxMessage.Create("topic", "key", "value", Serializers.String, Serializers.String);
 
-        var headers = OutboxHeaderCodec.Decode(message.Headers)!;
+        Headers headers = OutboxHeaderCodec.Decode(message.Headers)!;
         await Assert.That(headers.GetFirstAsString("traceparent")).IsEqualTo(activity.Id);
         await Assert.That(headers.GetFirstAsString("tracestate")).IsEqualTo("vendor=value");
     }
@@ -54,13 +54,13 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Create_WithCallerTraceparent_KeepsCallerContextAndHeaders()
     {
-        using var activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var callerHeaders = new Headers().Add("traceparent", StoredTraceparent);
+        using Activity activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Headers callerHeaders = new Headers().Add("traceparent", StoredTraceparent);
 
         var message = OutboxMessage.Create(
             "topic", "key", "value", Serializers.String, Serializers.String, callerHeaders);
 
-        var headers = OutboxHeaderCodec.Decode(message.Headers)!;
+        Headers headers = OutboxHeaderCodec.Decode(message.Headers)!;
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers.GetFirstAsString("traceparent")).IsEqualTo(StoredTraceparent);
     }
@@ -68,14 +68,14 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Create_WithCurrentActivity_DoesNotModifyCallerHeaders()
     {
-        using var activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var callerHeaders = new Headers().Add("tenant", "a");
+        using Activity activity = new Activity("enqueue").SetIdFormat(ActivityIdFormat.W3C).Start();
+        Headers callerHeaders = new Headers().Add("tenant", "a");
 
         var message = OutboxMessage.Create(
             "topic", "key", "value", Serializers.String, Serializers.String, callerHeaders);
 
         await Assert.That(callerHeaders.Count).IsEqualTo(1);
-        var headers = OutboxHeaderCodec.Decode(message.Headers)!;
+        Headers headers = OutboxHeaderCodec.Decode(message.Headers)!;
         await Assert.That(headers.GetFirstAsString("tenant")).IsEqualTo("a");
         await Assert.That(headers.GetFirstAsString("traceparent")).IsEqualTo(activity.Id);
     }
@@ -83,17 +83,17 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Publish_WithListener_ParentsRelaySpanToStoredContextAndPreservesStoredHeadersUntilInjection()
     {
-        var row = Row(new Headers()
+        OutboxMessage row = Row(new Headers()
             .Add("traceparent", StoredTraceparent)
             .Add("tracestate", "vendor=value")
             .Add("tenant", "a"));
         var stopped = new ConcurrentQueue<Activity>();
-        using var listener = ListenForStoppedRelaySpans(row, stopped);
+        using ActivityListener listener = ListenForStoppedRelaySpans(row, stopped);
 
         Activity? currentDuringProduce = null;
         ActivityContext sendParentDuringProduce = default;
         Headers? producedHeaders = null;
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -104,14 +104,14 @@ public sealed class OutboxTraceContextTests
             });
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var callerActivity = Activity.Current;
+        Activity? callerActivity = Activity.Current;
 
-        var result = await publisher.PublishAsync([row], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([row], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(Activity.Current).IsEqualTo(callerActivity);
         await Assert.That(currentDuringProduce).IsNotNull();
-        var relay = currentDuringProduce!;
+        Activity relay = currentDuringProduce!;
         await Assert.That(relay.OperationName).IsEqualTo("outbox relay topic");
         await Assert.That(relay.TraceId.ToHexString()).IsEqualTo("0af7651916cd43dd8448eb211c80319c");
         await Assert.That(relay.ParentSpanId.ToHexString()).IsEqualTo("b7ad6b7169203331");
@@ -145,7 +145,7 @@ public sealed class OutboxTraceContextTests
         ActivityContext sendParentDuringProduce = default;
         Activity? currentDuringProduce = null;
         Headers? producedHeaders = null;
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -156,7 +156,7 @@ public sealed class OutboxTraceContextTests
             });
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync(
+        OutboxPublishResult result = await publisher.PublishAsync(
             [Row(new Headers()
                 .Add("traceparent", "garbage")
                 .Add("tracestate", "first=1")
@@ -165,7 +165,7 @@ public sealed class OutboxTraceContextTests
             HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
-        var relay = currentDuringProduce!;
+        Activity relay = currentDuringProduce!;
         await Assert.That(relay.TraceId.ToHexString()).IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
         await Assert.That(relay.ParentSpanId.ToHexString()).IsEqualTo("00f067aa0ba902b7");
         await Assert.That(relay.TraceStateString).IsEqualTo("last=2");
@@ -177,19 +177,19 @@ public sealed class OutboxTraceContextTests
     [Test]
     public async Task Publish_WithListener_FailedProduce_RecordsErrorOnRelaySpan()
     {
-        var row = Row(new Headers().Add("traceparent", StoredTraceparent));
+        OutboxMessage row = Row(new Headers().Add("traceparent", StoredTraceparent));
         var stopped = new ConcurrentQueue<Activity>();
-        using var listener = ListenForStoppedRelaySpans(row, stopped);
+        using ActivityListener listener = ListenForStoppedRelaySpans(row, stopped);
 
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromException<RecordMetadata>(new InvalidOperationException("rejected")));
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
 
-        var result = await publisher.PublishAsync([row], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([row], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(0);
-        var relay = stopped.Single();
+        Activity relay = stopped.Single();
         await Assert.That(relay.OperationName).IsEqualTo("outbox relay topic");
         await Assert.That(relay.Status).IsEqualTo(ActivityStatusCode.Error);
         await Assert.That(relay.GetTagItem("error.type")).IsEqualTo(typeof(InvalidOperationException).FullName);
@@ -207,7 +207,7 @@ public sealed class OutboxTraceContextTests
 
         Activity? currentDuringProduce = null;
         Headers? producedHeaders = null;
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -218,7 +218,7 @@ public sealed class OutboxTraceContextTests
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
         Activity.Current = null;
 
-        var result = await publisher.PublishAsync([Row(new Headers().Add("traceparent", "garbage"))], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([Row(new Headers().Add("traceparent", "garbage"))], HeaderName);
 
         await Assert.That(result.AckedCount).IsEqualTo(1);
         await Assert.That(currentDuringProduce).IsNull();
@@ -235,14 +235,14 @@ public sealed class OutboxTraceContextTests
         ActivitySamplingResult relaySampling, ActivitySamplingResult sendSampling, bool removeListener)
     {
         using var isolation = new ActivityListenerIsolation();
-        var callerHeaders = new Headers()
+        Headers callerHeaders = new Headers()
             .Add("traceparent", "invalid-earlier-parent")
             .Add("tracestate", "earlier=value")
             .Add("traceparent", StoredTraceparent)
             .Add("tracestate", "vendor=value")
             .Add("tenant", "a");
-        var row = Row(callerHeaders);
-        var originalBlob = row.Headers!.ToArray();
+        OutboxMessage row = Row(callerHeaders);
+        byte[] originalBlob = row.Headers!.ToArray();
         Activity? relay = null;
         Activity? send = null;
         using var listener = new ActivityListener
@@ -265,11 +265,11 @@ public sealed class OutboxTraceContextTests
         ActivitySource.AddActivityListener(listener);
         await using var realProducer = (KafkaProducer<byte[]?, byte[]?>)Kafka.CreateProducer<byte[]?, byte[]?>()
             .WithBootstrapServers("localhost:9092").Build();
-        var start = typeof(KafkaProducer<byte[]?, byte[]?>)
+        StartPublishActivityDelegate start = typeof(KafkaProducer<byte[]?, byte[]?>)
             .GetMethod("StartPublishActivity", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<StartPublishActivityDelegate>(realProducer);
         Headers? published = null;
-        var producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
         producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -278,9 +278,9 @@ public sealed class OutboxTraceContextTests
                 return new ValueTask<RecordMetadata>(Metadata);
             });
         await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
-        var callerActivity = Activity.Current;
+        Activity? callerActivity = Activity.Current;
 
-        var result = await publisher.PublishAsync([row], HeaderName);
+        OutboxPublishResult result = await publisher.PublishAsync([row], HeaderName);
 
         await Assert.That(result.FirstError).IsNull();
         await Assert.That(result.AckedCount).IsEqualTo(1);
@@ -331,7 +331,7 @@ public sealed class OutboxTraceContextTests
     // relay span in a thread-safe collection.
     private static ActivityListener ListenForStoppedRelaySpans(OutboxMessage row, ConcurrentQueue<Activity> stopped)
     {
-        var messageId = row.MessageId.ToString("D");
+        string messageId = row.MessageId.ToString("D");
         var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,

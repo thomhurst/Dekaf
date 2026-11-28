@@ -151,20 +151,20 @@ public class FetchResponsePoolingTests
     [Test]
     public async Task FetchResponsePartition_ReturnToPool_ReturnsEmptyRecordsList()
     {
-        var heldLists = Enumerable.Range(0, 65)
+        List<RecordBatch>[] heldLists = Enumerable.Range(0, 65)
             .Select(_ => FetchResponsePartition.RentRecordBatchList())
             .ToArray();
-        var expected = heldLists[0];
+        List<RecordBatch> expected = heldLists[0];
         var partition = FetchResponsePartition.Rent();
         partition.Records = expected;
 
         partition.ReturnToPool();
-        var actual = FetchResponsePartition.RentRecordBatchList();
+        List<RecordBatch> actual = FetchResponsePartition.RentRecordBatchList();
 
         await Assert.That(actual).IsSameReferenceAs(expected);
 
         FetchResponsePartition.ReturnRecordBatchList(actual);
-        for (var i = 1; i < heldLists.Length; i++)
+        for (int i = 1; i < heldLists.Length; i++)
         {
             FetchResponsePartition.ReturnRecordBatchList(heldLists[i]);
         }
@@ -173,21 +173,21 @@ public class FetchResponsePoolingTests
     [Test]
     public async Task FetchResponse_ReadFailure_ReturnsPartitionsAndLists()
     {
-        var responseBytes = CreateResponseWithMalformedSecondTopic();
-        var heldPartitions = Enumerable.Range(0, 65)
+        byte[] responseBytes = CreateResponseWithMalformedSecondTopic();
+        FetchResponsePartition[] heldPartitions = Enumerable.Range(0, 65)
             .Select(_ => FetchResponsePartition.Rent())
             .ToArray();
-        var heldLists = Enumerable.Range(0, 65)
+        List<RecordBatch>[] heldLists = Enumerable.Range(0, 65)
             .Select(_ => FetchResponsePartition.RentRecordBatchList())
             .ToArray();
-        var expectedPartition = heldPartitions[0];
-        var expectedList = heldLists[0];
+        FetchResponsePartition expectedPartition = heldPartitions[0];
+        List<RecordBatch> expectedList = heldLists[0];
         expectedPartition.ReturnToPool();
         FetchResponsePartition.ReturnRecordBatchList(expectedList);
 
-        var threw = ParseMalformedResponse(responseBytes);
+        bool threw = ParseMalformedResponse(responseBytes);
         var actualPartition = FetchResponsePartition.Rent();
-        var actualList = FetchResponsePartition.RentRecordBatchList();
+        List<RecordBatch> actualList = FetchResponsePartition.RentRecordBatchList();
 
         try
         {
@@ -200,7 +200,7 @@ public class FetchResponsePoolingTests
             actualPartition.ReturnToPool();
             FetchResponsePartition.ReturnRecordBatchList(actualList);
 
-            for (var i = 1; i < heldPartitions.Length; i++)
+            for (int i = 1; i < heldPartitions.Length; i++)
             {
                 heldPartitions[i].ReturnToPool();
                 FetchResponsePartition.ReturnRecordBatchList(heldLists[i]);
@@ -224,7 +224,7 @@ public class FetchResponsePoolingTests
 
     private static T GetPrivateField<T>(object instance, string fieldName)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        FieldInfo field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!;
         return (T)field.GetValue(instance)!;
     }
 
@@ -276,10 +276,10 @@ public class FetchResponsePoolingTests
         const int operationsPerThread = 200;
         var barrier = new Barrier(threadCount);
 
-        var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
         {
             barrier.SignalAndWait();
-            for (var i = 0; i < operationsPerThread; i++)
+            for (int i = 0; i < operationsPerThread; i++)
             {
                 var response = FetchResponse.Rent();
                 response.ThrottleTimeMs = i;
@@ -302,10 +302,10 @@ public class FetchResponsePoolingTests
         const int operationsPerThread = 200;
         var barrier = new Barrier(threadCount);
 
-        var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        Task[] tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
         {
             barrier.SignalAndWait();
-            for (var i = 0; i < operationsPerThread; i++)
+            for (int i = 0; i < operationsPerThread; i++)
             {
                 var partition = FetchResponsePartition.Rent();
                 partition.PartitionIndex = i;

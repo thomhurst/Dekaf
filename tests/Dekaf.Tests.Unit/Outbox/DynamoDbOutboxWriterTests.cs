@@ -15,12 +15,12 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Items_ReserveOncePerBucket_AndNumberEachBucketInListOrder()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
-        var reservations = CountSequences(client, new Dictionary<string, long> { ["OUTBOX#SEQUENCE#5"] = 10 });
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        List<string> reservations = CountSequences(client, new Dictionary<string, long> { ["OUTBOX#SEQUENCE#5"] = 10 });
         var writer = new DynamoDbOutboxWriter(client, Options);
         OutboxMessage[] messages = [Message(5), Message(2), Message(5), Message(2), Message(5)];
 
-        var items = await writer.CreateTransactWriteItemsAsync(messages);
+        IReadOnlyList<TransactWriteItem> items = await writer.CreateTransactWriteItemsAsync(messages);
 
         // One atomic counter update per bucket, however many messages it has.
         await Assert.That(string.Join(' ', reservations.Order(StringComparer.Ordinal)))
@@ -37,7 +37,7 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Item_RefusesToOverwriteAPendingMessage_AndCarriesTheBucketCount()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
         var writer = new DynamoDbOutboxWriter(client, new DynamoDbOutboxOptions
         {
@@ -46,7 +46,7 @@ public sealed class DynamoDbOutboxWriterTests
             BucketCount = 16
         });
 
-        var put = (await writer.CreateTransactWriteItemAsync(Message(12))).Put;
+        Put put = (await writer.CreateTransactWriteItemAsync(Message(12))).Put;
 
         await Assert.That(put.TableName).IsEqualTo("outbox");
         await Assert.That(put.ConditionExpression).IsEqualTo("attribute_not_exists(#pk)");
@@ -57,7 +57,7 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task EmptyList_MakesNoRequest()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var writer = new DynamoDbOutboxWriter(client, Options);
 
         await Assert.That(await writer.CreateTransactWriteItemsAsync([])).IsEmpty();
@@ -69,7 +69,7 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task MessageOutsideTheBucketRange_IsRejectedBeforeAnyRequest()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         var writer = new DynamoDbOutboxWriter(client, Options);
 
         await Assert.That(async () => await writer.CreateTransactWriteItemsAsync([Message(0), Message(8)]))
@@ -81,7 +81,7 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Enqueue_WritesOneMessageWithAPut_AndSeveralWithOneTransaction()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
         var writer = new DynamoDbOutboxWriter(client, Options);
 
@@ -100,11 +100,11 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Enqueue_NotifiesTheRelay_OnlyAfterTheWriteSucceeded()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new ProvisionedThroughputExceededException("throttled"));
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var writer = new DynamoDbOutboxWriter(client, Options, notifier);
 
         await Assert.That(async () => await writer.EnqueueAsync(Message(1)))
@@ -118,11 +118,11 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Enqueue_TreatsARetriedPutOfItsOwnMessage_AsStored()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var writer = new DynamoDbOutboxWriter(client, Options, notifier);
-        var message = Message(2);
+        OutboxMessage message = Message(2);
         // The first attempt was applied, its response was lost, and the AWS SDK retried:
         // the retry is refused by the very item the first attempt wrote.
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(call =>
@@ -143,9 +143,9 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task Enqueue_StillFails_WhenTheSequenceNumberHoldsAnotherMessage()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var writer = new DynamoDbOutboxWriter(client, Options, notifier);
         client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).ThrowsAsync(
             new ConditionalCheckFailedException("The conditional request failed")
@@ -161,7 +161,7 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task EnqueueOfSeveral_SendsOneIdempotencyToken_SoARetryOfAnAppliedTransactionSucceeds()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
         var tokens = new List<string>();
         client.TransactWriteItemsAsync(Arg.Do<TransactWriteItemsRequest>(request => tokens.Add(request.ClientRequestToken)),
@@ -181,9 +181,9 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task EnqueueOfSeveral_TreatsATransactionRefusedByItsOwnItems_AsStored()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var writer = new DynamoDbOutboxWriter(client, Options, notifier);
         // The first attempt committed and its response was lost; the token has expired or a
         // retry policy outside the SDK sent the transaction again.
@@ -215,14 +215,14 @@ public sealed class DynamoDbOutboxWriterTests
     [Arguments("partly-refused")]
     public async Task EnqueueOfSeveral_StillFails_WhenTheTransactionWasNotItsOwnRetry(string scenario)
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
-        var notifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
         var writer = new DynamoDbOutboxWriter(client, Options, notifier);
         client.TransactWriteItemsAsync(Arg.Any<TransactWriteItemsRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(call =>
             {
-                var puts = call.Arg<TransactWriteItemsRequest>().TransactItems;
+                List<TransactWriteItem> puts = call.Arg<TransactWriteItemsRequest>().TransactItems;
                 var own = new CancellationReason { Code = "ConditionalCheckFailed", Item = puts[0].Put.Item };
                 return new TransactionCanceledException("Transaction cancelled")
                 {
@@ -252,9 +252,9 @@ public sealed class DynamoDbOutboxWriterTests
     [Test]
     public async Task NotifyCommitted_UsesBucketHintsWhereTheNotifierTakesThem()
     {
-        var client = Substitute.For<IAmazonDynamoDB>();
-        var bucketNotifier = Substitute.For<IOutboxBucketNotifier>();
-        var plainNotifier = Substitute.For<IOutboxNotifier>();
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        IOutboxBucketNotifier bucketNotifier = Substitute.For<IOutboxBucketNotifier>();
+        IOutboxNotifier plainNotifier = Substitute.For<IOutboxNotifier>();
 
         new DynamoDbOutboxWriter(client, Options, bucketNotifier).NotifyCommitted(Message(3));
         new DynamoDbOutboxWriter(client, Options, bucketNotifier).NotifyCommitted([Message(7)]);
@@ -277,13 +277,13 @@ public sealed class DynamoDbOutboxWriterTests
         var reservations = new List<string>();
         client.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            var request = call.Arg<UpdateItemRequest>();
-            var partition = (request.Key.TryGetValue("PK", out var key) ? key : request.Key["pk"]).S;
-            var count = long.Parse(request.ExpressionAttributeValues[":count"].N, CultureInfo.InvariantCulture);
+            UpdateItemRequest request = call.Arg<UpdateItemRequest>();
+            string partition = (request.Key.TryGetValue("PK", out AttributeValue? key) ? key : request.Key["pk"]).S;
+            long count = long.Parse(request.ExpressionAttributeValues[":count"].N, CultureInfo.InvariantCulture);
             lock (counters)
             {
                 reservations.Add($"{partition}+{count}");
-                var next = counters.GetValueOrDefault(partition) + count;
+                long next = counters.GetValueOrDefault(partition) + count;
                 counters[partition] = next;
                 return new UpdateItemResponse
                 {

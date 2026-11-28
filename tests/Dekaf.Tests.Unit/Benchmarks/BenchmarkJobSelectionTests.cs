@@ -42,12 +42,12 @@ public sealed class BenchmarkJobSelectionTests
     [Arguments("--job=Dry")]
     public async Task ExpandResponseFiles_JobOption_ResolvesExplicitJob(string contents)
     {
-        var responseFile = Path.GetTempFileName();
+        string responseFile = Path.GetTempFileName();
         try
         {
             await File.WriteAllTextAsync(responseFile, contents);
 
-            var arguments = BenchmarkJobSelection.ExpandResponseFiles([$"@{responseFile}"]);
+            string[] arguments = BenchmarkJobSelection.ExpandResponseFiles([$"@{responseFile}"]);
 
             await Assert.That(BenchmarkJobSelection.GetExplicitJob(arguments))
                 .IsEqualTo(BenchmarkJob.Dry);
@@ -61,13 +61,13 @@ public sealed class BenchmarkJobSelectionTests
     [Test]
     public async Task ExpandResponseFiles_QuotedPath_PreservesBenchmarkDotNetWorkaround()
     {
-        var responseFile = Path.GetTempFileName();
-        var artifactsPath = Path.Combine(Path.GetTempPath(), "benchmark results");
+        string responseFile = Path.GetTempFileName();
+        string artifactsPath = Path.Combine(Path.GetTempPath(), "benchmark results");
         try
         {
             await File.WriteAllTextAsync(responseFile, $"--artifacts \"{artifactsPath}\" --job Dry");
 
-            var arguments = BenchmarkJobSelection.ExpandResponseFiles([$"@{responseFile}"]);
+            string[] arguments = BenchmarkJobSelection.ExpandResponseFiles([$"@{responseFile}"]);
 
             await Assert.That(arguments.SequenceEqual(
                 ["--artifacts", $" {artifactsPath}", "--job", "Dry"])).IsTrue();

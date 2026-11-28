@@ -49,20 +49,20 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         const int Cycles = 50;
 
         var responses = new Queue<TaskCompletionSource<ProduceResponse>>();
-        for (var i = 0; i < Cycles; i++)
+        for (int i = 0; i < Cycles; i++)
         {
             var response = new TaskCompletionSource<ProduceResponse>();
             response.SetResult(CreateSuccessResponse(Topic, partition: 0, baseOffset: i));
             responses.Enqueue(response);
         }
 
-        var (pool, _) = CreateScriptedConnection(responses);
+        (IConnectionPool pool, TestKafkaConnection _) = CreateScriptedConnection(responses);
         cancellationToken = GuardUnscriptedSends(cancellationToken);
 
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
@@ -70,13 +70,13 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         {
             await accumulator.ReserveMemoryAsync(CanaryBytes, cancellationToken);
 
-            for (var cycle = 0; cycle < Cycles; cycle++)
+            for (int cycle = 0; cycle < Cycles; cycle++)
             {
                 await accumulator.ReserveMemoryAsync(BatchDataSize, cancellationToken);
-                var (batch, delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
+                (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
 
                 sender.Enqueue(batch);
-                var metadata = await delivery.WaitAsync(cancellationToken);
+                RecordMetadata metadata = await delivery.WaitAsync(cancellationToken);
 
                 await Assert.That(metadata.Offset).IsEqualTo(cycle);
                 await Assert.That(accumulator.BufferedBytes).IsEqualTo((long)CanaryBytes);
@@ -109,14 +109,14 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         var success = new TaskCompletionSource<ProduceResponse>();
         success.SetResult(CreateSuccessResponse(Topic, partition: 0, baseOffset: 42));
 
-        var (pool, _) = CreateScriptedConnection(
+        (IConnectionPool pool, TestKafkaConnection _) = CreateScriptedConnection(
             new Queue<TaskCompletionSource<ProduceResponse>>([faulted, success]));
         cancellationToken = GuardUnscriptedSends(cancellationToken);
 
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
@@ -124,10 +124,10 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         {
             await accumulator.ReserveMemoryAsync(CanaryBytes, cancellationToken);
             await accumulator.ReserveMemoryAsync(BatchDataSize, cancellationToken);
-            var (batch, delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
+            (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
 
             sender.Enqueue(batch);
-            var metadata = await delivery.WaitAsync(cancellationToken);
+            RecordMetadata metadata = await delivery.WaitAsync(cancellationToken);
 
             await Assert.That(metadata.Offset).IsEqualTo(42);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo((long)CanaryBytes);
@@ -152,14 +152,14 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         var errorResponse = new TaskCompletionSource<ProduceResponse>();
         errorResponse.SetResult(CreateErrorResponse(Topic, partition: 0, ErrorCode.MessageTooLarge));
 
-        var (pool, _) = CreateScriptedConnection(
+        (IConnectionPool pool, TestKafkaConnection _) = CreateScriptedConnection(
             new Queue<TaskCompletionSource<ProduceResponse>>([errorResponse]));
         cancellationToken = GuardUnscriptedSends(cancellationToken);
 
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
@@ -167,7 +167,7 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         {
             await accumulator.ReserveMemoryAsync(CanaryBytes, cancellationToken);
             await accumulator.ReserveMemoryAsync(BatchDataSize, cancellationToken);
-            var (batch, delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
+            (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
 
             sender.Enqueue(batch);
 
@@ -208,15 +208,15 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
     {
         var parked = new TaskCompletionSource<ProduceResponse>();
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var (pool, _) = CreateScriptedConnection(
+        (IConnectionPool pool, TestKafkaConnection _) = CreateScriptedConnection(
             new Queue<TaskCompletionSource<ProduceResponse>>([parked]),
             onSend: () => sent.TrySetResult());
         cancellationToken = GuardUnscriptedSends(cancellationToken);
 
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
@@ -224,7 +224,7 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         {
             await accumulator.ReserveMemoryAsync(CanaryBytes, cancellationToken);
             await accumulator.ReserveMemoryAsync(BatchDataSize, cancellationToken);
-            var (batch, delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
+            (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateReservedBatchWithDelivery(valueTaskSourcePool);
 
             sender.Enqueue(batch);
             await sent.Task.WaitAsync(cancellationToken);
@@ -281,9 +281,9 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
     private static (ReadyBatch Batch, Task<RecordMetadata> Delivery) CreateReservedBatchWithDelivery(
         ValueTaskSourcePool<RecordMetadata> pool)
     {
-        var source = pool.Rent();
-        var delivery = source.Task.AsTask();
-        var sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
+        PooledValueTaskSource<RecordMetadata> source = pool.Rent();
+        Task<RecordMetadata> delivery = source.Task.AsTask();
+        PooledValueTaskSource<RecordMetadata>[] sources = ArrayPool<PooledValueTaskSource<RecordMetadata>>.Shared.Rent(1);
         sources[0] = source;
 
         var batch = new ReadyBatch();
@@ -303,10 +303,10 @@ public sealed class BrokerSenderLeakGateTests : ScriptedProduceResponseFixture
         Action? onSend = null)
     {
         var connection = new TestKafkaConnection();
-        var scripted = RegisterScript(responses, onSend);
+        ScriptedProduceResponses scripted = RegisterScript(responses, onSend);
         connection.SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(scripted.Dequeue());
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
         pool.GetConnectionByIndexAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())

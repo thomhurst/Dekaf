@@ -21,8 +21,8 @@ public sealed class InMemoryServiceCollectionTests
         var services = new ServiceCollection();
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
         await AssertSingletonClients(provider, scope.ServiceProvider, serviceKey: null);
     }
 
@@ -32,7 +32,7 @@ public sealed class InMemoryServiceCollectionTests
         var services = new ServiceCollection();
         services.AddDekaf(builder =>
         {
-            foreach (var key in ClientKeys)
+            foreach (string key in ClientKeys)
             {
                 builder.AddProducer<string, string>(key, p => p.WithBootstrapServers("unused:9092"));
                 builder.AddConsumer<string, string>(key, c => c.WithBootstrapServers("unused:9092").WithGroupId(key));
@@ -42,8 +42,8 @@ public sealed class InMemoryServiceCollectionTests
         });
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
         await AssertSingletonClients(provider, scope.ServiceProvider, "orders");
         await AssertSingletonClients(provider, scope.ServiceProvider, "invoices");
         await Assert.That(provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders"))
@@ -63,8 +63,8 @@ public sealed class InMemoryServiceCollectionTests
         services.AddSingleton<IAdminClient>(_ => throw new InvalidOperationException("real admin"));
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
         await AssertSingletonClients(provider, scope.ServiceProvider, serviceKey: null);
     }
 
@@ -78,19 +78,19 @@ public sealed class InMemoryServiceCollectionTests
     public async Task AddDekafInMemory_PreservesCustomRegistrationLifetime(ServiceLifetime lifetime, bool keyed)
     {
         IServiceCollection services = new ServiceCollection();
-        var type = typeof(IKafkaConsumer<string, string>);
+        Type type = typeof(IKafkaConsumer<string, string>);
         services.Add(keyed
             ? ServiceDescriptor.DescribeKeyed(type, "orders", (_, _) => throw new InvalidOperationException("real consumer"), lifetime)
             : ServiceDescriptor.Describe(type, _ => throw new InvalidOperationException("real consumer"), lifetime));
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-        await using var firstScope = provider.CreateAsyncScope();
-        await using var secondScope = provider.CreateAsyncScope();
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using AsyncServiceScope firstScope = provider.CreateAsyncScope();
+        await using AsyncServiceScope secondScope = provider.CreateAsyncScope();
         object? key = keyed ? "orders" : null;
-        var first = firstScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
-        var repeated = firstScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
-        var second = secondScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
+        IKafkaConsumer<string, string> first = firstScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
+        IKafkaConsumer<string, string> repeated = firstScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
+        IKafkaConsumer<string, string> second = secondScope.ServiceProvider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(key);
 
         await Assert.That(first).IsTypeOf<InMemoryConsumer<string, string>>();
         await Assert.That(ReferenceEquals(first, repeated)).IsEqualTo(lifetime != ServiceLifetime.Transient);
@@ -100,7 +100,7 @@ public sealed class InMemoryServiceCollectionTests
     [Test]
     public async Task AddDekafInMemory_ReplacesOpenGenericKeyedClients()
     {
-        var key = new object();
+        object key = new object();
         var services = new ServiceCollection();
         services.AddKeyedSingleton(typeof(IKafkaProducer<,>), key, typeof(InMemoryProducer<,>));
         services.AddKeyedSingleton(typeof(IKafkaConsumer<,>), key, typeof(InMemoryConsumer<,>));
@@ -108,8 +108,8 @@ public sealed class InMemoryServiceCollectionTests
         services.AddKeyedSingleton<IAdminClient>(key, (_, _) => throw new InvalidOperationException("real admin"));
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
         await AssertSingletonClients(provider, scope.ServiceProvider, key);
         await Assert.That(provider.GetRequiredKeyedService<IKafkaProducer<int, string>>(key))
             .IsTypeOf<InMemoryProducer<int, string>>();
@@ -120,7 +120,7 @@ public sealed class InMemoryServiceCollectionTests
     [Arguments(true)]
     public async Task AddDekafInMemory_HostedConsumerUsesApplicationSingleton(bool keyed)
     {
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddDekaf(dekaf =>
         {
             if (keyed)
@@ -140,18 +140,18 @@ public sealed class InMemoryServiceCollectionTests
             AutoOffsetReset = AutoOffsetReset.Earliest
         });
         builder.Services.AddDekafInMemory();
-        using var host = builder.Build();
-        var consumer = keyed
+        using IHost host = builder.Build();
+        IKafkaConsumer<string, string> consumer = keyed
             ? host.Services.GetRequiredKeyedService<IKafkaConsumer<string, string>>("orders")
             : host.Services.GetRequiredService<IKafkaConsumer<string, string>>();
-        var producer = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
+        IKafkaProducer<string, string> producer = host.Services.GetRequiredService<IKafkaProducer<string, string>>();
         await producer.ProduceAsync("orders", "key", "value");
 
         await host.StartAsync();
         try
         {
-            var worker = host.Services.GetServices<IHostedService>().OfType<OrdersWorker>().Single();
-            var record = await worker.Processed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            OrdersWorker worker = host.Services.GetServices<IHostedService>().OfType<OrdersWorker>().Single();
+            ConsumeResult<string, string> record = await worker.Processed.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await Assert.That(worker.Client).IsSameReferenceAs(consumer);
             await Assert.That(record.Value).IsEqualTo("value");
         }
@@ -175,7 +175,7 @@ public sealed class InMemoryServiceCollectionTests
         });
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         await Assert.That(provider.GetServices<IKafkaProducer<string, string>>().Single())
             .IsSameReferenceAs(provider.GetRequiredService<IKafkaProducer<string, string>>());
         await Assert.That(provider.GetServices<IKafkaProducer<int, string>>().Single())
@@ -197,9 +197,9 @@ public sealed class InMemoryServiceCollectionTests
         services.AddScoped(typeof(IKafkaShareConsumer<,>), typeof(InMemoryShareConsumer<,>));
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-        await using var scope = provider.CreateAsyncScope();
-        var scoped = scope.ServiceProvider;
+        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        IServiceProvider scoped = scope.ServiceProvider;
         await Assert.That(scoped.GetServices<IKafkaProducer<int, string>>().Single())
             .IsSameReferenceAs(scoped.GetRequiredService<IKafkaProducer<int, string>>());
         await Assert.That(scoped.GetServices<IKafkaConsumer<int, string>>().Single())
@@ -233,13 +233,13 @@ public sealed class InMemoryServiceCollectionTests
         });
         services.AddDekafInMemory();
 
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
         object? key = keyed ? "orders" : null;
-        var workers = provider.GetServices<IHostedService>().OfType<ShareOrdersWorker>().ToArray();
-        var consumers = provider.GetKeyedServices<IKafkaShareConsumer<string, string>>(key).ToArray();
+        ShareOrdersWorker[] workers = provider.GetServices<IHostedService>().OfType<ShareOrdersWorker>().ToArray();
+        IKafkaShareConsumer<string, string>[] consumers = provider.GetKeyedServices<IKafkaShareConsumer<string, string>>(key).ToArray();
         await Assert.That(workers.Length).IsEqualTo(2);
         await Assert.That(consumers.Length).IsEqualTo(2);
-        for (var i = 0; i < workers.Length; i++)
+        for (int i = 0; i < workers.Length; i++)
         {
             await Assert.That(consumers[i]).IsTypeOf<InMemoryShareConsumer<string, string>>();
             await Assert.That(consumers[i]).IsSameReferenceAs(workers[i].Client);
@@ -271,10 +271,10 @@ public sealed class InMemoryServiceCollectionTests
 
     private static async Task AssertSingletonClients(IServiceProvider provider, IServiceProvider scoped, object? serviceKey)
     {
-        var producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>(serviceKey);
-        var consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(serviceKey);
-        var shareConsumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(serviceKey);
-        var admin = provider.GetRequiredKeyedService<IAdminClient>(serviceKey);
+        IKafkaProducer<string, string> producer = provider.GetRequiredKeyedService<IKafkaProducer<string, string>>(serviceKey);
+        IKafkaConsumer<string, string> consumer = provider.GetRequiredKeyedService<IKafkaConsumer<string, string>>(serviceKey);
+        IKafkaShareConsumer<string, string> shareConsumer = provider.GetRequiredKeyedService<IKafkaShareConsumer<string, string>>(serviceKey);
+        IAdminClient admin = provider.GetRequiredKeyedService<IAdminClient>(serviceKey);
 
         await Assert.That(producer).IsTypeOf<InMemoryProducer<string, string>>();
         await Assert.That(consumer).IsTypeOf<InMemoryConsumer<string, string>>();

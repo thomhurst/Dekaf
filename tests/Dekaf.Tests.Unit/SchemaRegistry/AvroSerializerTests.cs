@@ -350,19 +350,19 @@ public sealed class AvroSerializerTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
         // Assert
-        var data = buffer.WrittenMemory;
+        ReadOnlyMemory<byte> data = buffer.WrittenMemory;
 
         // Verify wire format: [magic byte] [4-byte schema ID] [Avro payload]
         await Assert.That(data.Length).IsGreaterThan(5);
         await Assert.That(data.Span[0]).IsEqualTo((byte)0x00); // Magic byte
 
-        var schemaId = BinaryPrimitives.ReadInt32BigEndian(data.Span.Slice(1, 4));
+        int schemaId = BinaryPrimitives.ReadInt32BigEndian(data.Span.Slice(1, 4));
         await Assert.That(schemaId).IsGreaterThan(0);
     }
 
@@ -392,19 +392,19 @@ public sealed class AvroSerializerTests
 
         serializer.Serialize(record, ref buffer, context);
 
-        var expectedPayload = SerializeAvroRecord(record, schema);
-        var expectedGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
+        byte[] expectedPayload = SerializeAvroRecord(record, schema);
+        byte[] expectedGuidFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
             new Guid(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedPayload);
         await Assert.That(headers.Count).IsEqualTo(1);
         await Assert.That(headers[0].Key).IsEqualTo(SchemaIdentityHeaderNames.Value);
         await Assert.That(headers[0].Value.ToArray()).IsEquivalentTo(expectedGuidFrame);
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             headers.Add(new Header($"application-{index}", ReadOnlyMemory<byte>.Empty));
         }
 
-        var lookupCountBeforeDeserialize = schemaRegistry.LookupSchemaCallCount;
+        int lookupCountBeforeDeserialize = schemaRegistry.LookupSchemaCallCount;
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             schemaRegistry,
@@ -412,7 +412,7 @@ public sealed class AvroSerializerTests
             {
                 SchemaIdStrategy = SchemaIdDeserializerStrategy.Header
             });
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        GenericRecord result = deserializer.Deserialize(buffer.WrittenMemory, context);
         await Assert.That(result["id"]).IsEqualTo(42);
         await Assert.That(result["name"].ToString()).IsEqualTo("test");
         await Assert.That(schemaRegistry.LastGetSchemaByGuidCancellationToken.CanBeCanceled).IsTrue();
@@ -435,7 +435,7 @@ public sealed class AvroSerializerTests
         {
             LookupRequiresRuleSetPresenceMatch = true
         };
-        var writerSchemaId = await schemaRegistry.RegisterSchemaAsync(
+        int writerSchemaId = await schemaRegistry.RegisterSchemaAsync(
             subject,
             new RegistrySchema
             {
@@ -466,7 +466,7 @@ public sealed class AvroSerializerTests
             Headers = headers
         });
 
-        var expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
+        byte[] expectedFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
             new Guid(writerSchemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
         await Assert.That(headers.Single().Value.ToArray()).IsEquivalentTo(expectedFrame);
     }
@@ -479,12 +479,12 @@ public sealed class AvroSerializerTests
         const string ruledSchemaText =
             "{\"type\":\"record\",\"name\":\"GuidValidationRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\",\"confluent:rules\":[{\"name\":\"positive\",\"expr\":\"this > 0\"}]}]}";
         using var registry = new MockSchemaRegistryClient();
-        var ruleFreeId = await registry.RegisterSchemaAsync("guid-rule-free", new RegistrySchema
+        int ruleFreeId = await registry.RegisterSchemaAsync("guid-rule-free", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = ruleFreeSchemaText
         });
-        var ruledId = await registry.RegisterSchemaAsync("guid-ruled", new RegistrySchema
+        int ruledId = await registry.RegisterSchemaAsync("guid-ruled", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = ruledSchemaText
@@ -506,7 +506,7 @@ public sealed class AvroSerializerTests
         _ = deserializer.Deserialize(
             SerializeAvroRecord(ruleFreeRecord, ruleFreeSchema),
             CreateGuidContext(ruleFreeId));
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             deserializer.Deserialize(
                 SerializeAvroRecord(ruledRecord, ruledSchema),
                 CreateGuidContext(ruledId)));
@@ -549,7 +549,7 @@ public sealed class AvroSerializerTests
                 SchemaType = SchemaType.Avro,
                 SchemaString = addressSchemaJson
             });
-        var rootSchemaId = await schemaRegistry.RegisterSchemaAsync(
+        int rootSchemaId = await schemaRegistry.RegisterSchemaAsync(
             "avro-reference-value",
             new RegistrySchema
             {
@@ -592,7 +592,7 @@ public sealed class AvroSerializerTests
                 SchemaIdStrategy = strategy
             });
 
-        var result = deserializer.Deserialize(SerializeAvroRecord(record, rootSchema), context);
+        GenericRecord result = deserializer.Deserialize(SerializeAvroRecord(record, rootSchema), context);
 
         var resolvedAddress = (GenericRecord)result["address"];
         await Assert.That(resolvedAddress["city"].ToString()).IsEqualTo("London");
@@ -611,8 +611,8 @@ public sealed class AvroSerializerTests
         smallRecord.Add("id", 2);
         smallRecord.Add("name", "small");
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
-        var previousState = AvroCodecThreadStateCache.Serialization;
+        SerializationContext context = CreateContext();
+        AvroSerializationThreadState? previousState = AvroCodecThreadStateCache.Serialization;
         int largePayloadHint;
         int smallPayloadHint;
 
@@ -690,7 +690,7 @@ public sealed class AvroSerializerTests
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
         var schema = (Avro.RecordSchema)AvroSchema.Parse(LogicalFieldTypesSchema);
         var record = new GenericRecord(schema);
-        var timestamp = new DateTime(2026, 8, 16, 14, 23, 45, 678, DateTimeKind.Utc).AddTicks(9_010);
+        DateTime timestamp = new DateTime(2026, 8, 16, 14, 23, 45, 678, DateTimeKind.Utc).AddTicks(9_010);
 
         record.Add("dateValue", new DateTime(2026, 8, 16, 0, 0, 0, DateTimeKind.Utc));
         record.Add("timeMillisValue", new TimeSpan(0, 14, 23, 45, 678));
@@ -1101,7 +1101,7 @@ public sealed class AvroSerializerTests
                 }]
             }
             """);
-        var nullableValues = includeNull ? new int?[] { null } : [];
+        int?[] nullableValues = includeNull ? new int?[] { null } : [];
         object values = collectionKind switch
         {
             0 => nullableValues,
@@ -1126,7 +1126,7 @@ public sealed class AvroSerializerTests
         Avro.Util.LogicalTypeFactory.Instance.Register(new IntListBytesLogicalType());
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
-        var branches = arrayFirst
+        string branches = arrayFirst
             ? $$"""{ "type": "array", "items": "int" }, { "type": "bytes", "logicalType": "{{IntListBytesLogicalType.LogicalName}}" }"""
             : $$"""{ "type": "bytes", "logicalType": "{{IntListBytesLogicalType.LogicalName}}" }, { "type": "array", "items": "int" }""";
         var schema = (Avro.RecordSchema)AvroSchema.Parse(
@@ -1138,7 +1138,7 @@ public sealed class AvroSerializerTests
             }
             """);
         var record = new GenericRecord(schema);
-        var values = arrayFirst ? new[] { -1, 2 } : new[] { 1, 2 };
+        int[] values = arrayFirst ? new[] { -1, 2 } : new[] { 1, 2 };
         record.Add("value", new List<int>(values));
 
         await Assert.That(Serialize).Throws<Avro.AvroTypeException>();
@@ -1246,7 +1246,7 @@ public sealed class AvroSerializerTests
                 }]
             }
             """);
-        var values = empty ? [] : new[] { "plain-value" };
+        string[] values = empty ? [] : new[] { "plain-value" };
         var record = new GenericRecord(schema);
         record.Add("values", useList ? new List<string>(values) : values);
 
@@ -1270,8 +1270,8 @@ public sealed class AvroSerializerTests
         Avro.Util.LogicalTypeFactory.Instance.Register(new ComparableBytesLogicalType());
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
-        var logicalBranch = $$"""{ "type": "bytes", "logicalType": "{{ComparableBytesLogicalType.LogicalName}}" }""";
-        var branches = stringFirst ? $"\"string\", {logicalBranch}" : $"{logicalBranch}, \"string\"";
+        string logicalBranch = $$"""{ "type": "bytes", "logicalType": "{{ComparableBytesLogicalType.LogicalName}}" }""";
+        string branches = stringFirst ? $"\"string\", {logicalBranch}" : $"{logicalBranch}, \"string\"";
         var schema = (Avro.RecordSchema)AvroSchema.Parse(
             $$"""
             {
@@ -1450,7 +1450,7 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
         var schema = (Avro.RecordSchema)AvroSchema.Parse(NullableNonIntArraySchema);
-        var nullableValues = includeNull ? new int?[] { null } : [];
+        int?[] nullableValues = includeNull ? new int?[] { null } : [];
         object values = collectionKind switch
         {
             0 => nullableValues,
@@ -1497,7 +1497,7 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry);
         var schema = (Avro.RecordSchema)AvroSchema.Parse(LocalTimestampSchema);
-        var value = new DateTime(2026, 8, 16, 14, 23, 45, 678, DateTimeKind.Local).AddTicks(9_010);
+        DateTime value = new DateTime(2026, 8, 16, 14, 23, 45, 678, DateTimeKind.Local).AddTicks(9_010);
         var record = new GenericRecord(schema);
         record.Add("value", value);
         var buffer = new ArrayBufferWriter<byte>();
@@ -1506,7 +1506,7 @@ public sealed class AvroSerializerTests
 
         using var payload = new MemoryStream(buffer.WrittenSpan.Slice(5).ToArray());
         var decoder = new BinaryDecoder(payload);
-        var expected = (DateTime.SpecifyKind(value, DateTimeKind.Unspecified) -
+        long expected = (DateTime.SpecifyKind(value, DateTimeKind.Unspecified) -
                         new DateTime(1970, 1, 1)).Ticks / 10;
         await Assert.That(decoder.ReadLong()).IsEqualTo(expected);
     }
@@ -1544,7 +1544,7 @@ public sealed class AvroSerializerTests
         var replacement = new GenericRecord(schema!);
         replacement.Add("id", 99);
         replacement.Add("name", "encrypted");
-        var replacementPayload = SerializeAvroRecord(replacement, schema!);
+        byte[] replacementPayload = SerializeAvroRecord(replacement, schema!);
         var executor = new CapturingRuleExecutor(serializedPayload: replacementPayload);
         var config = new AvroSerializerConfig { RuleExecutor = executor };
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(schemaRegistry, config);
@@ -1575,7 +1575,7 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
 
@@ -1587,18 +1587,18 @@ public sealed class AvroSerializerTests
         var record = new GenericRecord(avroSchema!);
         record.Add("id", 42);
         record.Add("name", "test");
-        var avroPayload = SerializeAvroRecord(record, avroSchema!);
+        byte[] avroPayload = SerializeAvroRecord(record, avroSchema!);
 
         // Create wire format
-        var wireFormat = new byte[1 + 4 + avroPayload.Length];
+        byte[] wireFormat = new byte[1 + 4 + avroPayload.Length];
         wireFormat[0] = 0x00; // Magic byte
         BinaryPrimitives.WriteInt32BigEndian(wireFormat.AsSpan(1, 4), schemaId);
         avroPayload.CopyTo(wireFormat.AsSpan(5));
 
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act
-        var result = deserializer.Deserialize(wireFormat, context);
+        GenericRecord result = deserializer.Deserialize(wireFormat, context);
 
         // Assert
         await Assert.That(result).IsNotNull();
@@ -1615,7 +1615,7 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
         await deserializer.WarmupAsync(schemaId);
@@ -1625,12 +1625,12 @@ public sealed class AvroSerializerTests
         record.Add("id", 64);
         record.Add("name", "offset");
 
-        var wireFormat = CreateWireFormat(schemaId, SerializeAvroRecord(record, avroSchema!));
-        var offset = 7;
-        var backing = new byte[offset + wireFormat.Length + 3];
+        byte[] wireFormat = CreateWireFormat(schemaId, SerializeAvroRecord(record, avroSchema!));
+        int offset = 7;
+        byte[] backing = new byte[offset + wireFormat.Length + 3];
         wireFormat.CopyTo(backing.AsSpan(offset));
 
-        var result = deserializer.Deserialize(backing.AsMemory(offset, wireFormat.Length), CreateContext());
+        GenericRecord result = deserializer.Deserialize(backing.AsMemory(offset, wireFormat.Length), CreateContext());
 
         await Assert.That((int)result["id"]!).IsEqualTo(64);
         await Assert.That((string)result["name"]!).IsEqualTo("offset");
@@ -1645,14 +1645,14 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-test.SimpleRecord", schemaObj);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-test.SimpleRecord", schemaObj);
 
         var avroSchema = AvroSchema.Parse(SimpleRecordSchema) as Avro.RecordSchema;
         var replacement = new GenericRecord(avroSchema!);
         replacement.Add("id", 7);
         replacement.Add("name", "plain");
-        var replacementPayload = SerializeAvroRecord(replacement, avroSchema!);
-        var wireFormat = CreateWireFormat(schemaId, "encrypted"u8.ToArray());
+        byte[] replacementPayload = SerializeAvroRecord(replacement, avroSchema!);
+        byte[] wireFormat = CreateWireFormat(schemaId, "encrypted"u8.ToArray());
         var executor = new CapturingRuleExecutor(deserializedPayload: replacementPayload);
         var config = new AvroDeserializerConfig
         {
@@ -1661,7 +1661,7 @@ public sealed class AvroSerializerTests
         };
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry, config);
 
-        var result = deserializer.Deserialize(wireFormat, CreateContext());
+        GenericRecord result = deserializer.Deserialize(wireFormat, CreateContext());
 
         await Assert.That((int)result["id"]!).IsEqualTo(7);
         await Assert.That((string)result["name"]!).IsEqualTo("plain");
@@ -1686,11 +1686,11 @@ public sealed class AvroSerializerTests
         record.Add("name", "round trip test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act
         serializer.Serialize(record, ref buffer, context);
-        var result = deserializer.Deserialize(buffer.WrittenMemory, context);
+        GenericRecord result = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         // Assert
         await Assert.That((int)result["id"]!).IsEqualTo(123);
@@ -1706,14 +1706,14 @@ public sealed class AvroSerializerTests
 
         var schema = AvroSchema.Parse(SimpleRecordSchema) as Avro.RecordSchema;
         var record = new GenericRecord(schema!);
-        var name = new string('x', 5000);
+        string name = new string('x', 5000);
         record.Add("id", 321);
         record.Add("name", name);
 
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(record, ref buffer, CreateContext());
 
-        var result = deserializer.Deserialize(buffer.WrittenMemory, CreateContext());
+        GenericRecord result = deserializer.Deserialize(buffer.WrittenMemory, CreateContext());
 
         await Assert.That((int)result["id"]!).IsEqualTo(321);
         await Assert.That((string)result["name"]!).IsEqualTo(name);
@@ -1737,22 +1737,22 @@ public sealed class AvroSerializerTests
 
         var buffer1 = new ArrayBufferWriter<byte>();
         var buffer2 = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         // Act
         serializer.Serialize(record1, ref buffer1, context);
         serializer.Serialize(record2, ref buffer2, context);
 
         // Assert - both should have same schema ID
-        var schemaId1 = BinaryPrimitives.ReadInt32BigEndian(buffer1.WrittenSpan.Slice(1, 4));
-        var schemaId2 = BinaryPrimitives.ReadInt32BigEndian(buffer2.WrittenSpan.Slice(1, 4));
+        int schemaId1 = BinaryPrimitives.ReadInt32BigEndian(buffer1.WrittenSpan.Slice(1, 4));
+        int schemaId2 = BinaryPrimitives.ReadInt32BigEndian(buffer2.WrittenSpan.Slice(1, 4));
         await Assert.That(schemaId1).IsEqualTo(schemaId2);
     }
 
     [Test]
     public async Task Serializer_NormalizeSchemas_PassesNormalizeToRegistry()
     {
-        var schemaRegistry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient schemaRegistry = Substitute.For<ISchemaRegistryClient>();
         schemaRegistry.GetOrRegisterSchemaAsync(
                 Arg.Any<string>(),
                 Arg.Any<RegistrySchema>(),
@@ -1793,7 +1793,7 @@ public sealed class AvroSerializerTests
 
         var buffer1 = new ArrayBufferWriter<byte>();
         var buffer2 = new ArrayBufferWriter<byte>();
-        var context = CreateContext();
+        SerializationContext context = CreateContext();
 
         serializer.Serialize(record1, ref buffer1, context);
         serializer.Serialize(record2, ref buffer2, context);
@@ -1817,7 +1817,7 @@ public sealed class AvroSerializerTests
             Name = "specific",
             Payload = [0, 1, 127, 255]
         };
-        var expected = SerializeSpecificAvroRecord(record);
+        byte[] expected = SerializeSpecificAvroRecord(record);
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(record, ref buffer, CreateContext());
@@ -1853,7 +1853,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<ISpecificRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("trimming-unsafe runtime type discovery");
@@ -1864,7 +1864,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificArrayRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("schema type Array is not supported");
@@ -1875,7 +1875,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificMissingPropertyRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("a readable public property named 'missing' was not found");
@@ -1886,7 +1886,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificMismatchedPropertyRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("has type System.Int64, expected System.Int32");
@@ -1898,7 +1898,7 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var serializer = new AvroSchemaRegistrySerializer<SpecificCaseInsensitivePropertyRecord>(schemaRegistry);
         var record = new SpecificCaseInsensitivePropertyRecord { UserId = 7 };
-        var expected = SerializeSpecificAvroRecord(record);
+        byte[] expected = SerializeSpecificAvroRecord(record);
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(record, ref buffer, CreateContext());
@@ -1912,7 +1912,7 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         GC.KeepAlive(new SpecificVirtualPropertyDerivedRecord());
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificVirtualPropertyRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("property 'Count' has an overridable getter");
@@ -1923,7 +1923,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificAmbiguousPropertyRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("multiple public properties match 'count' ignoring case");
@@ -1934,7 +1934,7 @@ public sealed class AvroSerializerTests
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<NotSupportedException>(
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
             () => GC.KeepAlive(new AvroSchemaRegistrySerializer<SpecificAliasedPropertyRecord>(schemaRegistry)));
 
         await Assert.That(exception!.Message).Contains("property 'Name' also matches another schema field");
@@ -1953,13 +1953,13 @@ public sealed class AvroSerializerTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic");
+        SerializationContext context = CreateContext("my-topic");
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
         // Assert - schema should be registered under "my-topic-value"
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("my-topic-value");
     }
 
@@ -1976,13 +1976,13 @@ public sealed class AvroSerializerTests
         record.Add("name", "test");
 
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("my-topic", isKey: true);
+        SerializationContext context = CreateContext("my-topic", isKey: true);
 
         // Act
         serializer.Serialize(record, ref buffer, context);
 
         // Assert - schema should be registered under "my-topic-key"
-        var subjects = await schemaRegistry.GetAllSubjectsAsync();
+        IReadOnlyList<string> subjects = await schemaRegistry.GetAllSubjectsAsync();
         await Assert.That(subjects).Contains("my-topic-key");
     }
 
@@ -1993,8 +1993,8 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
 
-        var invalidData = new byte[] { 0x01, 0x00, 0x00, 0x00, 0x01, 0x00 }; // Wrong magic byte
-        var context = CreateContext();
+        byte[] invalidData = new byte[] { 0x01, 0x00, 0x00, 0x00, 0x01, 0x00 }; // Wrong magic byte
+        SerializationContext context = CreateContext();
 
         // Act & Assert
         await Assert.That(() => deserializer.Deserialize(invalidData, context))
@@ -2009,8 +2009,8 @@ public sealed class AvroSerializerTests
         using var schemaRegistry = new MockSchemaRegistryClient();
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
 
-        var shortData = new byte[] { 0x00, 0x01, 0x02 }; // Less than 5 bytes
-        var context = CreateContext();
+        byte[] shortData = new byte[] { 0x00, 0x01, 0x02 }; // Less than 5 bytes
+        SerializationContext context = CreateContext();
 
         // Act & Assert
         await Assert.That(() => deserializer.Deserialize(shortData, context))
@@ -2073,7 +2073,7 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var explicitId = await schemaRegistry.RegisterSchemaAsync("explicit-value", registrySchema);
+        int explicitId = await schemaRegistry.RegisterSchemaAsync("explicit-value", registrySchema);
         _ = await schemaRegistry.RegisterSchemaAsync("explicit-value", registrySchema);
 
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -2089,7 +2089,7 @@ public sealed class AvroSerializerTests
         record.Add("id", 1);
         record.Add("name", "explicit");
 
-        var resolvedId = await serializer.WarmupAsync("explicit", record);
+        int resolvedId = await serializer.WarmupAsync("explicit", record);
         var buffer = new ArrayBufferWriter<byte>();
         serializer.Serialize(record, ref buffer, CreateContext(topic: "explicit"));
 
@@ -2102,7 +2102,7 @@ public sealed class AvroSerializerTests
     {
         const string topic = "avro-wrong-format";
         using var schemaRegistry = new MockSchemaRegistryClient();
-        var schemaId = await schemaRegistry.RegisterSchemaAsync(
+        int schemaId = await schemaRegistry.RegisterSchemaAsync(
             $"{topic}-value",
             new RegistrySchema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"object\"}" });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -2124,7 +2124,7 @@ public sealed class AvroSerializerTests
         const string differentSchema =
             "{\"type\":\"record\",\"name\":\"DifferentRecord\",\"fields\":[{\"name\":\"id\",\"type\":\"int\"}]}";
         using var schemaRegistry = new MockSchemaRegistryClient();
-        var schemaId = await schemaRegistry.RegisterSchemaAsync(
+        int schemaId = await schemaRegistry.RegisterSchemaAsync(
             $"{topic}-value",
             new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = differentSchema });
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -2215,7 +2215,7 @@ public sealed class AvroSerializerTests
         record.Add("address", address);
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             serializer.Serialize(record, ref destination, CreateContext(topic)));
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("london");
@@ -2234,15 +2234,15 @@ public sealed class AvroSerializerTests
         record.Add("name", "warmup");
 
         // Act - warm up the cache
-        var warmupSchemaId = await serializer.WarmupAsync("warmup-topic", record, isKey: false);
+        int warmupSchemaId = await serializer.WarmupAsync("warmup-topic", record, isKey: false);
 
         // Serialize using the warmed-up cache
         var buffer = new ArrayBufferWriter<byte>();
-        var context = CreateContext("warmup-topic");
+        SerializationContext context = CreateContext("warmup-topic");
         serializer.Serialize(record, ref buffer, context);
 
         // Assert - the schema ID from warmup should match the one used in serialization
-        var serializedSchemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
+        int serializedSchemaId = BinaryPrimitives.ReadInt32BigEndian(buffer.WrittenSpan.Slice(1, 4));
         await Assert.That(serializedSchemaId).IsEqualTo(warmupSchemaId);
     }
 
@@ -2258,12 +2258,12 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
 
         // Act - warm up the cache
-        var warmedSchema = await deserializer.WarmupAsync(schemaId);
+        AvroSchema warmedSchema = await deserializer.WarmupAsync(schemaId);
 
         // Assert - schema was fetched and cached
         await Assert.That(warmedSchema).IsNotNull();
@@ -2276,15 +2276,15 @@ public sealed class AvroSerializerTests
         originalRecord.Add("id", 42);
         originalRecord.Add("name", "warmup-test");
 
-        var avroPayload = SerializeAvroRecord(originalRecord, avroSchema!);
-        var wireFormat = new byte[1 + 4 + avroPayload.Length];
+        byte[] avroPayload = SerializeAvroRecord(originalRecord, avroSchema!);
+        byte[] wireFormat = new byte[1 + 4 + avroPayload.Length];
         wireFormat[0] = 0x00; // Magic byte
         BinaryPrimitives.WriteInt32BigEndian(wireFormat.AsSpan(1, 4), schemaId);
         avroPayload.CopyTo(wireFormat.AsSpan(5));
 
         // Deserialize using the warmed-up cache
-        var desContext = CreateContext();
-        var result = deserializer.Deserialize(wireFormat, desContext);
+        SerializationContext desContext = CreateContext();
+        GenericRecord result = deserializer.Deserialize(wireFormat, desContext);
 
         // Verify deserialization worked correctly
         await Assert.That((int)result["id"]!).IsEqualTo(42);
@@ -2295,19 +2295,19 @@ public sealed class AvroSerializerTests
     public async Task Deserializer_UseLatestVersion_SpecificRecordUsesGeneratedFieldIndexes()
     {
         using var schemaRegistry = new MockSchemaRegistryClient();
-        var writerId = await schemaRegistry.RegisterSchemaAsync(
+        int writerId = await schemaRegistry.RegisterSchemaAsync(
             "test-topic-value",
             new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = SpecificMigrationRecordSchema });
         await schemaRegistry.RegisterSchemaAsync(
             "test-topic-value",
             new RegistrySchema { SchemaType = SchemaType.Avro, SchemaString = SpecificMigrationReorderedSchema });
         var record = new SpecificMigrationRecord { Name = "Ada", Age = 36 };
-        var wire = CreateWireFormat(writerId, SerializeSpecificAvroRecord(record));
+        byte[] wire = CreateWireFormat(writerId, SerializeSpecificAvroRecord(record));
         await using var deserializer = new AvroSchemaRegistryDeserializer<SpecificMigrationRecord>(
             schemaRegistry,
             new AvroDeserializerConfig { UseLatestVersion = true });
 
-        var result = deserializer.Deserialize(wire, CreateContext());
+        SpecificMigrationRecord result = deserializer.Deserialize(wire, CreateContext());
 
         await Assert.That(result.Name).IsEqualTo("Ada");
         await Assert.That(result.Age).IsEqualTo(36);
@@ -2331,7 +2331,7 @@ public sealed class AvroSerializerTests
             .Throws<SchemaRegistryException>();
         await Assert.That(serializer.CachedSchemaIdCount).IsEqualTo(0);
 
-        var schemaId = await serializer.WarmupAsync("retry-topic", record);
+        int schemaId = await serializer.WarmupAsync("retry-topic", record);
 
         await Assert.That(schemaId).IsGreaterThan(0);
         await Assert.That(serializer.CachedSchemaIdCount).IsEqualTo(1);
@@ -2351,10 +2351,10 @@ public sealed class AvroSerializerTests
         record.Add("name", "shared-cancellation");
 
         using var firstWaiterCts = new CancellationTokenSource();
-        var firstWaiter = serializer.WarmupAsync("shared-topic", record, cancellationToken: firstWaiterCts.Token);
+        Task<int> firstWaiter = serializer.WarmupAsync("shared-topic", record, cancellationToken: firstWaiterCts.Token);
         await schemaRegistry.WaitForBlockedGetOrRegisterSchemaAsync();
 
-        var secondWaiter = serializer.WarmupAsync("shared-topic", record);
+        Task<int> secondWaiter = serializer.WarmupAsync("shared-topic", record);
         try
         {
             firstWaiterCts.Cancel();
@@ -2366,7 +2366,7 @@ public sealed class AvroSerializerTests
             schemaRegistry.ReleaseBlockedGetOrRegisterSchema();
         }
 
-        var schemaId = await secondWaiter.WaitAsync(TimeSpan.FromSeconds(10));
+        int schemaId = await secondWaiter.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(schemaId).IsGreaterThan(0);
         await Assert.That(schemaRegistry.GetOrRegisterSchemaCallCount).IsEqualTo(1);
@@ -2386,7 +2386,7 @@ public sealed class AvroSerializerTests
 
         // Cold path: the schema fetch is in flight, so preparation must be genuinely asynchronous
         // (not blocking a thread) - that is the whole point of the hook.
-        var prepare = serializer.PrepareAsync(record, CreateContext("prepare-topic"));
+        ValueTask prepare = serializer.PrepareAsync(record, CreateContext("prepare-topic"));
         await schemaRegistry.WaitForBlockedGetOrRegisterSchemaAsync();
         await Assert.That(prepare.IsCompleted).IsFalse();
 
@@ -2407,7 +2407,7 @@ public sealed class AvroSerializerTests
         record.Add("id", 1);
         record.Add("name", "prepare");
 
-        var context = CreateContext("prepare-topic");
+        SerializationContext context = CreateContext("prepare-topic");
 
         // First prepare warms the subject cache with a single registry call.
         await serializer.PrepareAsync(record, context);
@@ -2415,7 +2415,7 @@ public sealed class AvroSerializerTests
 
         // Once warmed, prepare completes synchronously (no allocation, no registry call) so the
         // producer's fast path stays synchronous.
-        var warm = serializer.PrepareAsync(record, context);
+        ValueTask warm = serializer.PrepareAsync(record, context);
         await Assert.That(warm.IsCompletedSuccessfully).IsTrue();
         await warm;
 
@@ -2465,7 +2465,7 @@ public sealed class AvroSerializerTests
         var record = new GenericRecord(schema);
         record.Add("id", 1);
         record.Add("name", "rules");
-        var context = CreateContext("prepare-rules");
+        SerializationContext context = CreateContext("prepare-rules");
 
         await serializer.PrepareAsync(record, context);
         var buffer = new ArrayBufferWriter<byte>();
@@ -2484,7 +2484,7 @@ public sealed class AvroSerializerTests
         {
             GetSchemaFailuresRemaining = 1
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("retry-topic-value", new RegistrySchema
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("retry-topic-value", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
@@ -2494,7 +2494,7 @@ public sealed class AvroSerializerTests
         await Assert.That(async () => await deserializer.WarmupAsync(schemaId))
             .Throws<SchemaRegistryException>();
 
-        var schema = await deserializer.WarmupAsync(schemaId);
+        AvroSchema schema = await deserializer.WarmupAsync(schemaId);
 
         await Assert.That(schema.Fullname).IsEqualTo("test.SimpleRecord");
         await Assert.That(schemaRegistry.GetSchemaCallCount).IsEqualTo(2);
@@ -2510,7 +2510,7 @@ public sealed class AvroSerializerTests
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
         };
-        var schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
+        int schemaId = await schemaRegistry.RegisterSchemaAsync("test-topic-value", schemaObj);
 
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(schemaRegistry);
         await deserializer.WarmupAsync(schemaId);
@@ -2524,9 +2524,9 @@ public sealed class AvroSerializerTests
         record2.Add("id", 2);
         record2.Add("name", "second");
 
-        var wireFormat1 = CreateWireFormat(schemaId, SerializeAvroRecord(record1, avroSchema!));
-        var wireFormat2 = CreateWireFormat(schemaId, SerializeAvroRecord(record2, avroSchema!));
-        var context = CreateContext();
+        byte[] wireFormat1 = CreateWireFormat(schemaId, SerializeAvroRecord(record1, avroSchema!));
+        byte[] wireFormat2 = CreateWireFormat(schemaId, SerializeAvroRecord(record2, avroSchema!));
+        SerializationContext context = CreateContext();
 
         deserializer.Deserialize(wireFormat1, context);
         deserializer.Deserialize(wireFormat2, context);
@@ -2541,7 +2541,7 @@ public sealed class AvroSerializerTests
     public async Task Deserializer_GuidTopicChurn_BoundsGenericDatumReaders(bool useReaderSchema)
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
+        int schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
@@ -2550,7 +2550,7 @@ public sealed class AvroSerializerTests
         var record = new GenericRecord(schema);
         record.Add("id", 42);
         record.Add("name", "churn");
-        var payload = SerializeAvroRecord(record, schema);
+        byte[] payload = SerializeAvroRecord(record, schema);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             registry,
             new AvroDeserializerConfig
@@ -2560,11 +2560,11 @@ public sealed class AvroSerializerTests
             });
 
         // Two passes revisit evicted GUID/topic entries and force schema reparsing.
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
-            for (var topic = 0; topic < 1100; topic++)
+            for (int topic = 0; topic < 1100; topic++)
             {
-                var result = deserializer.Deserialize(payload, CreateGuidChurnContext(schemaId, topic));
+                GenericRecord result = deserializer.Deserialize(payload, CreateGuidChurnContext(schemaId, topic));
                 await Assert.That((int)result["id"]).IsEqualTo(42);
                 await Assert.That((string)result["name"]).IsEqualTo("churn");
             }
@@ -2577,22 +2577,22 @@ public sealed class AvroSerializerTests
     public async Task Deserializer_GuidTopicChurn_BoundsSpecificDatumReaders()
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
+        int schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = SpecificMigrationRecordSchema
         });
         var record = new SpecificMigrationRecord { Name = "churn", Age = 42 };
-        var payload = SerializeSpecificAvroRecord(record);
+        byte[] payload = SerializeSpecificAvroRecord(record);
         await using var deserializer = new AvroSchemaRegistryDeserializer<SpecificMigrationRecord>(
             registry,
             new AvroDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Header });
 
-        for (var pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
-            for (var topic = 0; topic < 1100; topic++)
+            for (int topic = 0; topic < 1100; topic++)
             {
-                var result = deserializer.Deserialize(payload, CreateGuidChurnContext(schemaId, topic));
+                SpecificMigrationRecord result = deserializer.Deserialize(payload, CreateGuidChurnContext(schemaId, topic));
                 await Assert.That(result.Name).IsEqualTo("churn");
                 await Assert.That(result.Age).IsEqualTo(42);
             }
@@ -2605,7 +2605,7 @@ public sealed class AvroSerializerTests
     public async Task Deserializer_ConcurrentGuidReaderInsertion_KeepsCacheBounded()
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
+        int schemaId = await registry.RegisterSchemaAsync("churn-value", new RegistrySchema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = SimpleRecordSchema
@@ -2614,11 +2614,11 @@ public sealed class AvroSerializerTests
         var record = new GenericRecord(schema);
         record.Add("id", 42);
         record.Add("name", "concurrent");
-        var payload = SerializeAvroRecord(record, schema);
+        byte[] payload = SerializeAvroRecord(record, schema);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             registry,
             new AvroDeserializerConfig { SchemaIdStrategy = SchemaIdDeserializerStrategy.Header });
-        for (var topic = 0; topic < 1024; topic++)
+        for (int topic = 0; topic < 1024; topic++)
         {
             _ = deserializer.Deserialize(payload, CreateGuidChurnContext(schemaId, topic));
         }
@@ -2627,7 +2627,7 @@ public sealed class AvroSerializerTests
         // receives its own parsed writer schema, and only reader insertion/eviction races.
         var contexts = new SerializationContext[64];
         var preparer = (IAsyncDeserializerPreparer<GenericRecord>)deserializer;
-        for (var i = 0; i < contexts.Length; i++)
+        for (int i = 0; i < contexts.Length; i++)
         {
             contexts[i] = CreateGuidChurnContext(schemaId, 1024 + i);
             await preparer.PrepareAsync(payload, contexts[i], CancellationToken.None);
@@ -2635,9 +2635,9 @@ public sealed class AvroSerializerTests
 
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tasks = new Task<GenericRecord>[contexts.Length];
-        for (var i = 0; i < tasks.Length; i++)
+        for (int i = 0; i < tasks.Length; i++)
         {
-            var context = contexts[i];
+            SerializationContext context = contexts[i];
             tasks[i] = Task.Run(async () =>
             {
                 await start.Task;
@@ -2646,8 +2646,8 @@ public sealed class AvroSerializerTests
         }
 
         start.SetResult();
-        var results = await Task.WhenAll(tasks);
-        foreach (var result in results)
+        GenericRecord[] results = await Task.WhenAll(tasks);
+        foreach (GenericRecord result in results)
         {
             await Assert.That((int)result["id"]).IsEqualTo(42);
         }
@@ -2673,11 +2673,11 @@ public sealed class AvroSerializerTests
     public async Task PooledMemoryStream_ResetWithOffset_ReadsOnlyRequestedRange()
     {
         var stream = new PooledMemoryStream([]);
-        var source = new byte[] { 9, 1, 2, 3, 8 };
-        var buffer = new byte[5];
+        byte[] source = new byte[] { 9, 1, 2, 3, 8 };
+        byte[] buffer = new byte[5];
 
         stream.Reset(source, offset: 1, length: 3);
-        var count = stream.Read(buffer, 0, buffer.Length);
+        int count = stream.Read(buffer, 0, buffer.Length);
 
         await Assert.That(count).IsEqualTo(3);
         await Assert.That(buffer.AsSpan(0, count).ToArray()).IsEquivalentTo(new byte[] { 1, 2, 3 });
@@ -2685,7 +2685,7 @@ public sealed class AvroSerializerTests
 
     private static byte[] CreateWireFormat(int schemaId, byte[] avroPayload)
     {
-        var wireFormat = new byte[1 + 4 + avroPayload.Length];
+        byte[] wireFormat = new byte[1 + 4 + avroPayload.Length];
         wireFormat[0] = 0x00;
         BinaryPrimitives.WriteInt32BigEndian(wireFormat.AsSpan(1, 4), schemaId);
         avroPayload.CopyTo(wireFormat.AsSpan(5));
@@ -2697,7 +2697,7 @@ public sealed class AvroSerializerTests
         Avro.RecordSchema schema,
         GenericRecord record)
     {
-        var expected = SerializeAvroRecord(record, schema);
+        byte[] expected = SerializeAvroRecord(record, schema);
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(record, ref buffer, CreateContext());
@@ -2719,7 +2719,7 @@ public sealed class AvroSerializerTests
         GenericRecord actualRecord,
         GenericRecord expectedRecord)
     {
-        var expected = SerializeAvroRecord(expectedRecord, schema);
+        byte[] expected = SerializeAvroRecord(expectedRecord, schema);
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize(actualRecord, ref buffer, CreateContext());

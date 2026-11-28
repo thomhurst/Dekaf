@@ -146,7 +146,7 @@ public class ScramCredentialMessageTests
         await Assert.That(response.ErrorMessage).IsNull();
         await Assert.That(response.Results.Count).IsEqualTo(1);
 
-        var result = response.Results[0];
+        DescribeUserScramCredentialsResult result = response.Results[0];
         await Assert.That(result.User).IsEqualTo("alice");
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result.CredentialInfos.Count).IsEqualTo(1);
@@ -193,7 +193,7 @@ public class ScramCredentialMessageTests
         var response = (DescribeUserScramCredentialsResponse)DescribeUserScramCredentialsResponse.Read(ref reader, version: 0);
 
         await Assert.That(response.Results.Count).IsEqualTo(1);
-        var result = response.Results[0];
+        DescribeUserScramCredentialsResult result = response.Results[0];
         await Assert.That(result.User).IsEqualTo("bob");
         await Assert.That(result.CredentialInfos.Count).IsEqualTo(2);
         await Assert.That(result.CredentialInfos[0].Mechanism).IsEqualTo((byte)1);
@@ -250,8 +250,8 @@ public class ScramCredentialMessageTests
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
 
-        var salt = new byte[] { 0x01, 0x02, 0x03, 0x04 };
-        var saltedPassword = new byte[] { 0xAA, 0xBB, 0xCC, 0xDD };
+        byte[] salt = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+        byte[] saltedPassword = new byte[] { 0xAA, 0xBB, 0xCC, 0xDD };
 
         var request = new AlterUserScramCredentialsRequest
         {

@@ -56,7 +56,7 @@ public class OutboxRelayServiceTests
         await relay.StartAsync(CancellationToken.None);
         try
         {
-            for (var expected = 1; expected <= 3; expected++)
+            for (int expected = 1; expected <= 3; expected++)
             {
                 await time.WaitForTimerAsync(options.PollInterval);
                 await Assert.That(store.ProbeCalls).IsEqualTo(expected);
@@ -137,7 +137,7 @@ public class OutboxRelayServiceTests
             // wait is armed: the relay computes the wait from the clock and arms it later, so
             // advancing the clock while a cycle is still running would arm the retry a whole
             // step late, past the last Advance, and the retry would never fire.
-            for (var index = 0; index < 100; index++)
+            for (int index = 0; index < 100; index++)
             {
                 notifier.NotifyCommitted();
                 await time.WaitForTimerAsync(TimeSpan.FromSeconds(3));
@@ -381,7 +381,7 @@ public class OutboxRelayServiceTests
             await store.WaitForEmptyAsync(SignalTimeout);
         }
 
-        var marked = store.MarkedIds.ToArray();
+        long[] marked = store.MarkedIds.ToArray();
         Array.Sort(marked);
         await Assert.That(marked).IsEquivalentTo(new long[] { 1, 2, 3 });
     }
@@ -395,7 +395,7 @@ public class OutboxRelayServiceTests
         // Each served batch jumps past the renew interval (20s < 60s lease duration): the
         // drain loop must stop so the next cycle renews before the lease can expire, instead
         // of publishing a long backlog on an aging lease.
-        var leaseCallsAtLastBatch = 0;
+        int leaseCallsAtLastBatch = 0;
         store.OnBatchReturned = () =>
         {
             leaseCallsAtLastBatch = store.LeaseCalls;
@@ -442,7 +442,7 @@ public class OutboxRelayServiceTests
         // The first two acquisitions take longer than the whole 60s lease duration: their
         // leases are dead on arrival and publishing under them would break single-writer.
         // The relay must pause (no publish) and recover once the store speeds up.
-        var acquisitions = 0;
+        int acquisitions = 0;
         store.OnLeaseAcquired = () =>
         {
             if (++acquisitions <= 2)
@@ -471,7 +471,7 @@ public class OutboxRelayServiceTests
         store.Enqueue(Row(1));
         // The first two batch fetches stall past the whole 60s lease: their rows must be
         // discarded unpublished (a peer may own the bucket) and republished after recovery.
-        var fetches = 0;
+        int fetches = 0;
         store.OnBatchReturned = () =>
         {
             if (++fetches <= 2)
@@ -507,7 +507,7 @@ public class OutboxRelayServiceTests
             await store.WaitForEmptyAsync(SignalTimeout);
         }
 
-        var marked = store.MarkedMessages.ToArray();
+        OutboxMessage[] marked = store.MarkedMessages.ToArray();
         await Assert.That(marked.Length).IsEqualTo(2);
         await Assert.That(ReferenceEquals(marked[0], first)).IsTrue();
         await Assert.That(ReferenceEquals(marked[1], second)).IsTrue();
@@ -595,9 +595,9 @@ public class OutboxRelayServiceTests
         {
             lock (_lock)
             {
-                foreach (var row in rows)
+                foreach (OutboxMessage row in rows)
                 {
-                    if (!_rows.TryGetValue(row.Bucket, out var list))
+                    if (!_rows.TryGetValue(row.Bucket, out List<OutboxMessage>? list))
                     {
                         _rows[row.Bucket] = list = [];
                     }
@@ -611,7 +611,7 @@ public class OutboxRelayServiceTests
         {
             lock (_lock)
             {
-                return _rows.TryGetValue(bucket, out var list) ? [.. list] : [];
+                return _rows.TryGetValue(bucket, out List<OutboxMessage>? list) ? [.. list] : [];
             }
         }
 
@@ -625,7 +625,7 @@ public class OutboxRelayServiceTests
         {
             // Yield so a permanently-busy relay cannot spin synchronously inside StartAsync.
             await Task.Yield();
-            var call = Interlocked.Increment(ref _leaseCalls);
+            int call = Interlocked.Increment(ref _leaseCalls);
             if (call <= FailFirstLeaseCalls)
             {
                 throw new InvalidOperationException("Simulated lease store outage.");
@@ -644,9 +644,9 @@ public class OutboxRelayServiceTests
             lock (_lock)
             {
                 var pending = new List<int>();
-                for (var i = 0; i < buckets.Count; i++)
+                for (int i = 0; i < buckets.Count; i++)
                 {
-                    if (_rows.TryGetValue(buckets[i], out var list) && list.Count > 0)
+                    if (_rows.TryGetValue(buckets[i], out List<OutboxMessage>? list) && list.Count > 0)
                     {
                         pending.Add(buckets[i]);
                     }
@@ -663,7 +663,7 @@ public class OutboxRelayServiceTests
             List<OutboxMessage> batch;
             lock (_lock)
             {
-                if (!_rows.TryGetValue(bucket, out var list))
+                if (!_rows.TryGetValue(bucket, out List<OutboxMessage>? list))
                 {
                     return [];
                 }
@@ -685,17 +685,17 @@ public class OutboxRelayServiceTests
             await Task.Yield();
             lock (_lock)
             {
-                var list = _rows[bucket];
-                for (var i = 0; i < publishedMessages.Count; i++)
+                List<OutboxMessage> list = _rows[bucket];
+                for (int i = 0; i < publishedMessages.Count; i++)
                 {
-                    var id = publishedMessages[i].Id;
+                    long id = publishedMessages[i].Id;
                     MarkedIds.Enqueue(id);
                     MarkedMessages.Enqueue(publishedMessages[i]);
                     list.RemoveAll(r => r.Id == id);
                 }
 
-                var anyLeft = false;
-                foreach (var rows in _rows.Values)
+                bool anyLeft = false;
+                foreach (List<OutboxMessage> rows in _rows.Values)
                 {
                     anyLeft |= rows.Count > 0;
                 }
@@ -755,14 +755,14 @@ public class OutboxRelayServiceTests
             CancellationToken cancellationToken = default)
         {
             await Task.Yield();
-            var call = Interlocked.Increment(ref _publishCalls);
+            int call = Interlocked.Increment(ref _publishCalls);
             if (call <= FailFirstCalls)
             {
                 return new OutboxPublishResult(0, new InvalidOperationException("Simulated broker outage."));
             }
 
-            var acked = 0;
-            for (var i = 0; i < messages.Count; i++)
+            int acked = 0;
+            for (int i = 0; i < messages.Count; i++)
             {
                 if (FailIds.Contains(messages[i].Id))
                 {

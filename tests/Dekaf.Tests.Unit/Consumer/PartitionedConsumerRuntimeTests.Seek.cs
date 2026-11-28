@@ -16,10 +16,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var firstPass = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 received.Enqueue(message.Offset);
@@ -54,11 +54,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
         var completed = new ConcurrentQueue<long>();
-        var firstRecordStarted = NewCompletionSource();
-        var releaseFirstRecord = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstRecord = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 received.Enqueue(message.Offset);
@@ -106,11 +106,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var firstRecordStarted = NewCompletionSource();
-        var releaseFirstRecord = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstRecord = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 received.Enqueue(message.Offset);
@@ -157,11 +157,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var firstRecordStarted = NewCompletionSource();
-        var firstRecordCancelled = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource firstRecordCancelled = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 received.Enqueue(message.Offset);
@@ -212,11 +212,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var firstRecordStarted = NewCompletionSource();
-        var releaseFirstRecord = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstRecord = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 received.Enqueue(message.Offset);
@@ -259,9 +259,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(Enumerable.Range(0, 5).Select(offset => CreateResult(partition, offset)).ToArray());
 
         var control = new PartitionedProcessingControl();
-        var firstPass = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 if (message.Offset == 4)
@@ -277,7 +277,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await firstPass.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await control.SeekAsync(new TopicPartitionOffset(partition.Topic, partition.Partition, 2), cts.Token)
             .ConfigureAwait(false);
-        var seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
+        long[] seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         // Completed offset 5 is past the target, so the seek commits the target instead.
@@ -293,9 +293,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(Enumerable.Range(0, 5).Select(offset => CreateResult(partition, offset)).ToArray());
 
         var control = new PartitionedProcessingControl();
-        var firstPass = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 if (message.Offset == 4)
@@ -311,7 +311,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await firstPass.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await control.SeekAsync(new TopicPartitionOffset(partition.Topic, partition.Partition, 8), cts.Token)
             .ConfigureAwait(false);
-        var seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
+        long[] seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(string.Join(",", seekCommits)).IsEqualTo("5");
@@ -332,9 +332,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(Enumerable.Range(0, 10).Select(offset => CreateResult(partition, offset)).ToArray());
 
         var control = new PartitionedProcessingControl();
-        var firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 if (message.Offset != 0)
@@ -357,7 +357,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await firstRecordStarted.Task.WaitAsync(cts.Token).ConfigureAwait(false);
         await control.SeekAsync(new TopicPartitionOffset(partition.Topic, partition.Partition, target), cts.Token)
             .ConfigureAwait(false);
-        var seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
+        long[] seekCommits = consumer.CommitCalls.SelectMany(offsets => offsets).Select(offset => offset.Offset).ToArray();
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
         await Assert.That(string.Join(",", seekCommits)).IsEqualTo(expectedCommits);
@@ -374,7 +374,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
             static (_, _) => default, static _ =>
             {
             }, (_, exception) => failure = exception);
-        var discarding = NewCompletionSource();
+        TaskCompletionSource discarding = NewCompletionSource();
         lane.Start(async (context, cancellationToken) =>
         {
             await discarding.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -399,7 +399,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
     public async Task SeekAsync_RestartsPartitionStoppedByFailure()
     {
         var partition = new TopicPartition("topic-a", 0);
-        var failed = NewCompletionSource();
+        TaskCompletionSource failed = NewCompletionSource();
         var consumer = new TestConsumer
         {
             RedeliverUnenumeratedBatches = true,
@@ -410,10 +410,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var failures = 0;
-        var replayed = NewCompletionSource();
+        int failures = 0;
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 received.Enqueue(message.Offset);
@@ -458,11 +458,11 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         var received = new ConcurrentQueue<long>();
-        var firstRecordStarted = NewCompletionSource();
-        var releaseFirstRecord = NewCompletionSource();
-        var replayed = NewCompletionSource();
+        TaskCompletionSource firstRecordStarted = NewCompletionSource();
+        TaskCompletionSource releaseFirstRecord = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             async (_, message, cancellationToken) =>
             {
                 received.Enqueue(message.Offset);
@@ -515,9 +515,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         consumer.Enqueue(Enumerable.Range(0, 5).Select(offset => CreateResult(partition, offset)).ToArray());
 
         var control = new PartitionedProcessingControl();
-        var firstPass = NewCompletionSource();
+        TaskCompletionSource firstPass = NewCompletionSource();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, message, _) =>
             {
                 if (message.Offset == 4)
@@ -547,12 +547,12 @@ public sealed partial class PartitionedConsumerRuntimeTests
 
         var control = new PartitionedProcessingControl();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, _, _) => ValueTask.CompletedTask,
             new PartitionedProcessingOptions { Control = control },
             cts.Token).AsTask();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await control.SeekAsync(new TopicPartitionOffset("topic-a", 1, 0), cts.Token).ConfigureAwait(false));
         await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
 
@@ -575,10 +575,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             async () => await control.SeekAsync(offset with { Offset = -1 }).ConfigureAwait(false));
 
-        var started = NewCompletionSource();
+        TaskCompletionSource started = NewCompletionSource();
         consumer.Enqueue(CreateResult(partition, 0));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var runTask = consumer.RunPartitionedAsync(
+        Task runTask = consumer.RunPartitionedAsync(
             (_, _, _) =>
             {
                 started.TrySetResult();

@@ -29,7 +29,7 @@ public sealed class ConsumerFetchDiagnosticsTests
                 "different-topic"));
         tracker.TakeSample(CreateConsumerSnapshot(startedAt.AddSeconds(1)));
 
-        var sample = tracker.GetSnapshot()!.Samples.Single();
+        ConsumerFetchDiagnosticSample sample = tracker.GetSnapshot()!.Samples.Single();
         await Assert.That(sample.FetchRequestCount).IsEqualTo(1);
         await Assert.That(sample.BytesPerFetch).IsEqualTo(2_048);
         await Assert.That(sample.AverageFetchRttMs).IsBetween(19.9, 20.1);
@@ -61,7 +61,7 @@ public sealed class ConsumerFetchDiagnosticsTests
             prefetchBufferDepth: 3,
             prefetchedBytes: 4_096));
 
-        var sample = tracker.GetSnapshot()!.Samples.Single();
+        ConsumerFetchDiagnosticSample sample = tracker.GetSnapshot()!.Samples.Single();
         await Assert.That(sample.IntervalSeconds).IsEqualTo(60.0);
         await Assert.That(sample.FetchRequestCount).IsEqualTo(2);
         await Assert.That(sample.FetchRequestsPerSecond).IsBetween(0.0333, 0.0334);
@@ -90,7 +90,7 @@ public sealed class ConsumerFetchDiagnosticsTests
 
         tracker.TakeSample(CreateConsumerSnapshot(startedAt.AddMinutes(1)));
 
-        var sample = tracker.GetSnapshot()!.Samples.Single();
+        ConsumerFetchDiagnosticSample sample = tracker.GetSnapshot()!.Samples.Single();
         await Assert.That(sample.Gen0Collections).IsEqualTo(3);
         await Assert.That(sample.Gen1Collections).IsEqualTo(2);
         await Assert.That(sample.Gen2Collections).IsEqualTo(1);
@@ -124,8 +124,8 @@ public sealed class ConsumerFetchDiagnosticsTests
         };
         tracker.TakeSample(CreateConsumerSnapshot(startedAt.AddMinutes(2), connectionReaps: [reap]));
 
-        var snapshot = tracker.GetSnapshot()!;
-        var second = snapshot.Samples[1];
+        ConsumerFetchDiagnosticsSnapshot snapshot = tracker.GetSnapshot()!;
+        ConsumerFetchDiagnosticSample second = snapshot.Samples[1];
         await Assert.That(second.FetchRequestCount).IsEqualTo(1);
         await Assert.That(second.BytesPerFetch).IsEqualTo(400.0);
         await Assert.That(second.AverageFetchRttMs).IsBetween(249.9, 250.1);
@@ -151,7 +151,7 @@ public sealed class ConsumerFetchDiagnosticsTests
         // no sampler, no snapshot — the measured window carries zero diagnostics overhead.
         using var tracker = new ConsumerFetchDiagnosticsTracker("consumer-topic", enabled: false);
 
-        var samplerTask = tracker.RunSamplerAsync(
+        Task samplerTask = tracker.RunSamplerAsync(
             () => throw new InvalidOperationException("must not be called"),
             CancellationToken.None);
         tracker.TryTakeSample(() => throw new InvalidOperationException("must not be called"));
@@ -169,7 +169,7 @@ public sealed class ConsumerFetchDiagnosticsTests
     public async Task Result_SerializesAndReportsConsumerFetchTimeline()
     {
         var capturedAt = new DateTimeOffset(2026, 7, 13, 10, 1, 0, TimeSpan.Zero);
-        var result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
+        StressTestResult result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
         {
             Samples =
             [
@@ -208,8 +208,8 @@ public sealed class ConsumerFetchDiagnosticsTests
             ]
         });
 
-        var json = result.ToJson();
-        var markdown = MarkdownReporter.Generate(new StressTestResults
+        string json = result.ToJson();
+        string markdown = MarkdownReporter.Generate(new StressTestResults
         {
             RunStartedAtUtc = capturedAt.UtcDateTime.AddMinutes(-1),
             RunCompletedAtUtc = capturedAt.UtcDateTime,
@@ -235,7 +235,7 @@ public sealed class ConsumerFetchDiagnosticsTests
     public async Task Report_CapsConsumerFetchTimelineRows()
     {
         var capturedAt = new DateTimeOffset(2026, 7, 13, 10, 1, 0, TimeSpan.Zero);
-        var result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
+        StressTestResult result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
         {
             Samples =
             [
@@ -256,7 +256,7 @@ public sealed class ConsumerFetchDiagnosticsTests
             ConnectionReapEvents = []
         });
 
-        var markdown = MarkdownReporter.Generate(new StressTestResults
+        string markdown = MarkdownReporter.Generate(new StressTestResults
         {
             RunStartedAtUtc = capturedAt.UtcDateTime,
             RunCompletedAtUtc = capturedAt.UtcDateTime.AddMinutes(150),
@@ -272,7 +272,7 @@ public sealed class ConsumerFetchDiagnosticsTests
     public async Task Report_PreservesGcTableUnitConvention()
     {
         var capturedAt = new DateTimeOffset(2026, 7, 13, 10, 1, 0, TimeSpan.Zero);
-        var result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
+        StressTestResult result = CreateResult(new ConsumerFetchDiagnosticsSnapshot
         {
             Samples =
             [
@@ -293,7 +293,7 @@ public sealed class ConsumerFetchDiagnosticsTests
             ConnectionReapEvents = []
         }, allocatedBytes: 1_048_576);
 
-        var markdown = MarkdownReporter.Generate(new StressTestResults
+        string markdown = MarkdownReporter.Generate(new StressTestResults
         {
             RunStartedAtUtc = capturedAt.UtcDateTime.AddMinutes(-1),
             RunCompletedAtUtc = capturedAt.UtcDateTime,
@@ -339,7 +339,7 @@ public sealed class ConsumerFetchDiagnosticsTests
         ConsumerFetchDiagnosticsSnapshot diagnostics,
         long allocatedBytes = 0)
     {
-        var capturedAt = diagnostics.Samples[0].CapturedAtUtc;
+        DateTimeOffset capturedAt = diagnostics.Samples[0].CapturedAtUtc;
         return new StressTestResult
         {
             Scenario = "consumer",

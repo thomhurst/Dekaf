@@ -28,7 +28,7 @@ public class TopicPartitionTimestampTests
     {
         var tp = new TopicPartition("my-topic", 2);
         var timestamp = new DateTimeOffset(2024, 6, 15, 12, 30, 45, TimeSpan.Zero);
-        var expectedMillis = timestamp.ToUnixTimeMilliseconds();
+        long expectedMillis = timestamp.ToUnixTimeMilliseconds();
 
         var tpt = new TopicPartitionTimestamp(tp, timestamp);
 
@@ -42,7 +42,7 @@ public class TopicPartitionTimestampTests
     {
         var tpt = new TopicPartitionTimestamp("my-topic", 7, 123L);
 
-        var tp = tpt.TopicPartition;
+        TopicPartition tp = tpt.TopicPartition;
 
         await Assert.That(tp.Topic).IsEqualTo("my-topic");
         await Assert.That(tp.Partition).IsEqualTo(7);
@@ -51,14 +51,14 @@ public class TopicPartitionTimestampTests
     [Test]
     public async Task TopicPartitionTimestamp_LatestConstant_HasCorrectValue()
     {
-        var latest = TopicPartitionTimestamp.Latest;
+        long latest = TopicPartitionTimestamp.Latest;
         await Assert.That(latest).IsEqualTo(-1L);
     }
 
     [Test]
     public async Task TopicPartitionTimestamp_EarliestConstant_HasCorrectValue()
     {
-        var earliest = TopicPartitionTimestamp.Earliest;
+        long earliest = TopicPartitionTimestamp.Earliest;
         await Assert.That(earliest).IsEqualTo(-2L);
     }
 

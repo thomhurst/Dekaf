@@ -15,7 +15,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task GetCurrentLag_ReturnsNullUntilPositionAndWatermarkAreAvailable()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         await Assert.That(consumer.GetCurrentLag(Partition)).IsNull();
 
@@ -31,7 +31,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task GetCurrentLag_UsesCachedWatermarkAcrossSeekAndClampsAtZero()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
@@ -48,7 +48,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task GetCurrentLag_ReturnsNullAfterUnassignmentWhileWatermarksRemainCached()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
@@ -61,7 +61,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignedWatermarks_RetainOnlyNewest256Snapshots()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         RetainWatermarksForPartitions(consumer, firstPartition: 0, RetainedWatermarkLimit + 1);
 
@@ -77,7 +77,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignedWatermarks_ExpiredTicketDoesNotRemoveReassignedEntry()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
         consumer.IncrementalUnassign([Partition]);
@@ -96,7 +96,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignedWatermarks_ExpiredTicketDoesNotRemoveRefreshedEntry()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
         consumer.IncrementalUnassign([Partition]);
@@ -117,7 +117,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignedWatermarks_OlderQueryCannotOverwriteNewerSnapshot()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         SetQueriedCachedWatermarks(consumer, Partition, new WatermarkOffsets(10, 50), updateSequence: 2);
         SetQueriedCachedWatermarks(consumer, Partition, new WatermarkOffsets(0, 25), updateSequence: 1);
@@ -129,7 +129,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignedWatermarks_OlderQueryCannotReplaceDivergentSnapshot()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         UpdateWatermarksFromFetchResponse(
             consumer,
@@ -148,7 +148,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UnassignAndAssign_PublicApisClearPartitionState()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
         consumer.Pause(Partition);
@@ -166,9 +166,9 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task GetCurrentLag_RejectsFetchWatermarkFromPreviousAssignment()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
-        var previousFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int previousFetchBufferEpoch = GetFetchBufferEpoch(consumer);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
         consumer.IncrementalUnassign([Partition]);
@@ -189,7 +189,7 @@ public sealed class ConsumerLagTests
     public async Task GetCurrentLag_UnrelatedIncrementalChangesPreserveCachedWatermark()
     {
         var otherPartition = new TopicPartition(Partition.Topic, 1);
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
@@ -209,9 +209,9 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task UpdateWatermarks_RemovalPublishedBeforeCleanupRejectsStaleWriter()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
-        var previousFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int previousFetchBufferEpoch = GetFetchBufferEpoch(consumer);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
         InvalidateFetchesForPartitions(consumer, [Partition]);
@@ -229,7 +229,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task GetCurrentLag_ReadCommittedUsesLastStableOffset()
     {
-        await using var consumer = CreateConsumer(IsolationLevel.ReadCommitted);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(IsolationLevel.ReadCommitted);
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         var response = new FetchResponsePartition
         {
@@ -250,31 +250,31 @@ public sealed class ConsumerLagTests
     {
         const long firstOffset = 0x1111111122222222;
         const long secondOffset = 0x3333333344444444;
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 0)]);
-        var updateWatermarks = typeof(KafkaConsumer<string, string>)
+        UpdateWatermarks updateWatermarks = typeof(KafkaConsumer<string, string>)
             .GetMethod("UpdateWatermarksFromFetchResponse", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<UpdateWatermarks>();
-        var first = CreateFetchResponse(firstOffset);
-        var second = CreateFetchResponse(secondOffset);
-        var fetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        FetchResponsePartition first = CreateFetchResponse(firstOffset);
+        FetchResponsePartition second = CreateFetchResponse(secondOffset);
+        int fetchBufferEpoch = GetFetchBufferEpoch(consumer);
         updateWatermarks(consumer, Partition, first, fetchBufferEpoch, -1, 0);
         using var start = new ManualResetEventSlim();
         var writer = Task.Run(() =>
         {
             start.Wait();
-            for (var iteration = 0; iteration < 100_000; iteration++)
+            for (int iteration = 0; iteration < 100_000; iteration++)
             {
-                var response = (iteration & 1) == 0 ? second : first;
+                FetchResponsePartition response = (iteration & 1) == 0 ? second : first;
                 updateWatermarks(consumer, Partition, response, fetchBufferEpoch, -1, 0);
             }
         });
 
         start.Set();
-        var completeOffsetsOnly = true;
-        for (var iteration = 0; iteration < 100_000; iteration++)
+        bool completeOffsetsOnly = true;
+        for (int iteration = 0; iteration < 100_000; iteration++)
         {
-            var offset = consumer.GetCurrentLag(Partition);
+            long? offset = consumer.GetCurrentLag(Partition);
             if (offset != firstOffset && offset != secondOffset)
             {
                 completeOffsetsOnly = false;
@@ -290,9 +290,9 @@ public sealed class ConsumerLagTests
     public async Task WatermarkCacheEntry_UnrelatedAssignmentAcceptsInFlightPartitionUpdate()
     {
         var otherPartition = new TopicPartition(Partition.Topic, 1);
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
-        var oldFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int oldFetchBufferEpoch = GetFetchBufferEpoch(consumer);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
 
         consumer.IncrementalAssign([
@@ -312,7 +312,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task WatermarkCacheEntry_OlderResponsesCannotOverwriteNewerValues()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
 
         // A newer lag query completes before an older fetch response.
@@ -339,7 +339,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task WatermarkCacheEntry_CrossConnectionUpdatesUseLeaderEpochAndOffsets()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
 
         // A request stamped first can reach the broker after a request on another connection.
@@ -384,7 +384,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task WatermarkCacheEntry_SequenceWrapPreservesIndependentFreshness()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
 
         UpdateCachedLagEndOffset(consumer, 110, watermarkUpdateSequence: 1L << 32);
@@ -408,7 +408,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task WatermarkCacheEntry_SequenceWrapRejectsPreWrapWatermark()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
 
         UpdateWatermarksFromFetchResponse(
@@ -429,9 +429,9 @@ public sealed class ConsumerLagTests
     public async Task WatermarkCacheEntry_StaleCreatorCannotRemoveNewerUpdate()
     {
         var otherPartition = new TopicPartition(Partition.Topic, 1);
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
-        var oldFetchBufferEpoch = GetFetchBufferEpoch(consumer);
+        int oldFetchBufferEpoch = GetFetchBufferEpoch(consumer);
         KafkaConsumer<string, string>.BeforeWatermarkCacheEntryCreationForTest = () =>
         {
             KafkaConsumer<string, string>.BeforeWatermarkCacheEntryCreationForTest = null;
@@ -465,17 +465,17 @@ public sealed class ConsumerLagTests
     public async Task GetCurrentLag_AssignmentChangeAfterSnapshotReturnsNull()
     {
         var otherPartition = new TopicPartition(Partition.Topic, 1);
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         SetCachedWatermarks(consumer, new WatermarkOffsets(0, 25));
-        var oldAssignmentVersion = GetAssignmentVersion(consumer);
-        var entry = GetWatermarkCacheEntry(consumer);
+        int oldAssignmentVersion = GetAssignmentVersion(consumer);
+        object entry = GetWatermarkCacheEntry(consumer);
 
         consumer.IncrementalAssign([
             new TopicPartitionOffset(otherPartition.Topic, otherPartition.Partition, 0)
         ]);
 
-        var lag = CalculateLagIfAssignmentUnchanged(consumer, oldAssignmentVersion, 10, entry);
+        long? lag = CalculateLagIfAssignmentUnchanged(consumer, oldAssignmentVersion, 10, entry);
 
         await Assert.That(lag).IsNull();
         await Assert.That(consumer.GetCurrentLag(Partition)).IsEqualTo(15);
@@ -495,10 +495,10 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task QueryCurrentLagAsync_UnassignedPartitionCompletesSynchronouslyWithoutNetwork()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         SetInitialized(consumer);
 
-        var result = consumer.QueryCurrentLagAsync(Partition);
+        ValueTask<long?> result = consumer.QueryCurrentLagAsync(Partition);
 
         await Assert.That(result.IsCompletedSuccessfully).IsTrue();
         await Assert.That(await result).IsNull();
@@ -507,7 +507,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task QueryCurrentLagAsync_BeforeInitializationThrowsInvalidOperationException()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         await Assert.That(() =>
             {
@@ -519,7 +519,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task QueryCurrentLagAsync_CanceledTokenThrowsBeforeNetwork()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         SetInitialized(consumer);
         consumer.IncrementalAssign([new TopicPartitionOffset(Partition.Topic, Partition.Partition, 10)]);
         using var cancellation = new CancellationTokenSource();
@@ -535,7 +535,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task LagQueries_AfterDisposal_ThrowObjectDisposedException()
     {
-        var consumer = CreateConsumer();
+        KafkaConsumer<string, string> consumer = CreateConsumer();
         await consumer.DisposeAsync();
 
         await Assert.That(() => consumer.GetCurrentLag(Partition))
@@ -547,7 +547,7 @@ public sealed class ConsumerLagTests
     [Test]
     public async Task LagExtensions_CustomConsumerWithoutCapability_ThrowNotSupportedException()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
 
         await Assert.That(() => consumer.GetCurrentLag(Partition))
             .Throws<NotSupportedException>();
@@ -584,7 +584,7 @@ public sealed class ConsumerLagTests
         int firstPartition,
         int count)
     {
-        for (var partitionIndex = firstPartition; partitionIndex < firstPartition + count; partitionIndex++)
+        for (int partitionIndex = firstPartition; partitionIndex < firstPartition + count; partitionIndex++)
         {
             var partition = new TopicPartition(Partition.Topic, partitionIndex);
             consumer.IncrementalAssign([
@@ -636,7 +636,7 @@ public sealed class ConsumerLagTests
         int leaderEpoch = -1,
         long watermarkUpdateSequence = 0)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "UpdateWatermarksFromFetchResponse",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("UpdateWatermarksFromFetchResponse method not found");
@@ -655,7 +655,7 @@ public sealed class ConsumerLagTests
         WatermarkOffsets watermarks,
         long updateSequence)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "UpdateQueriedCachedWatermarks",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("UpdateQueriedCachedWatermarks method not found");
@@ -676,7 +676,7 @@ public sealed class ConsumerLagTests
         long lagEndOffset,
         long watermarkUpdateSequence)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "UpdateCachedLagEndOffset",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("UpdateCachedLagEndOffset method not found");
@@ -709,7 +709,7 @@ public sealed class ConsumerLagTests
 
     private static void PublishAssignmentSnapshot(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "PublishAssignmentSnapshot",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("PublishAssignmentSnapshot method not found");
@@ -720,7 +720,7 @@ public sealed class ConsumerLagTests
         KafkaConsumer<string, string> consumer,
         IEnumerable<TopicPartition> partitions)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "InvalidateFetchesForPartitionsLocked",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("InvalidateFetchesForPartitionsLocked method not found");
@@ -746,8 +746,8 @@ public sealed class ConsumerLagTests
 
     private static long ReadCachedLagEndOffset(KafkaConsumer<string, string> consumer)
     {
-        var entry = GetWatermarkCacheEntry(consumer);
-        var method = entry.GetType().GetMethod("ReadLagEndOffset", BindingFlags.Public | BindingFlags.Instance)
+        object entry = GetWatermarkCacheEntry(consumer);
+        MethodInfo method = entry.GetType().GetMethod("ReadLagEndOffset", BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ReadLagEndOffset method not found");
         return (long)(method.Invoke(entry, null)
             ?? throw new InvalidOperationException("ReadLagEndOffset returned null"));
@@ -759,7 +759,7 @@ public sealed class ConsumerLagTests
         long position,
         object entry)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "CalculateLagIfAssignmentUnchanged",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("CalculateLagIfAssignmentUnchanged method not found");
@@ -768,7 +768,7 @@ public sealed class ConsumerLagTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var initialized = typeof(KafkaConsumer<string, string>)
+        FieldInfo initialized = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found");
         initialized.SetValue(consumer, true);

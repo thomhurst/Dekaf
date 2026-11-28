@@ -48,13 +48,13 @@ internal static class LeakGateHarness
         LeakGateCounters counters,
         int failEveryNthBatch)
     {
-        if (!accumulator.TryDrainBatch(out var batch))
+        if (!accumulator.TryDrainBatch(out ReadyBatch? batch))
         {
             return false;
         }
 
-        var sequence = Interlocked.Increment(ref counters.DrainSequence);
-        var recordCount = batch!.RecordBatch.Records.Count;
+        int sequence = Interlocked.Increment(ref counters.DrainSequence);
+        int recordCount = batch!.RecordBatch.Records.Count;
 
         Exception? failWith = null;
         if (failEveryNthBatch > 0 && sequence % failEveryNthBatch == 0)
@@ -138,17 +138,17 @@ internal static class LeakGateHarness
         TaskCompletionSource? reservationWaitObserved = null)
     {
         var completionTasks = new List<Task<RecordMetadata>>();
-        var acceptedTotal = 0;
-        var acceptedFireAndForget = 0;
-        var wasCancelled = false;
+        int acceptedTotal = 0;
+        int acceptedFireAndForget = 0;
+        bool wasCancelled = false;
         Action<RecordMetadata, Exception?> callback =
             (_, _) => Interlocked.Increment(ref counters.CallbackInvocations);
 
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
-            var value = RentPooled(valueSize, appenderId * 31 + i);
-            var partition = (appenderId + i * 7) % partitionCount;
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            PooledMemory value = RentPooled(valueSize, appenderId * 31 + i);
+            int partition = (appenderId + i * 7) % partitionCount;
+            long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
             try
             {
@@ -156,7 +156,7 @@ internal static class LeakGateHarness
                 Task<RecordMetadata>? completionTask = null;
                 if ((i & 1) == 0)
                 {
-                    var completion = completionPool.Rent();
+                    PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
                     completionTask = completion.Task.AsTask();
                     appendTask = accumulator.AppendAsync(
                         topic, partition, timestamp, PooledMemory.Null, value,
@@ -175,7 +175,7 @@ internal static class LeakGateHarness
                     reservationWaitObserved?.TrySetResult();
                 }
 
-                var accepted = await appendTask;
+                bool accepted = await appendTask;
                 if (!accepted)
                 {
                     break;
@@ -241,7 +241,7 @@ internal static class LeakGateHarness
     /// <summary>Rents a pooled payload of <paramref name="size"/> bytes filled from the seed.</summary>
     public static PooledMemory RentPooled(int size, int seed)
     {
-        var buffer = ProducerDataPool.BytePool.Rent(size);
+        byte[] buffer = ProducerDataPool.BytePool.Rent(size);
         buffer.AsSpan(0, size).Fill((byte)seed);
         return new PooledMemory(buffer, size);
     }

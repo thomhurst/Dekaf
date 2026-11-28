@@ -43,9 +43,9 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             ("DKAVRO013", "public class Base { public int Id { get; set; } } [AvroRecord] public partial class Value : Base { public string Name { get; set; } = string.Empty; }")
         ];
 
-        foreach (var (id, declaration) in cases)
+        foreach ((string id, string declaration) in cases)
         {
-            var diagnostics = RunGenerator(declaration);
+            ImmutableArray<Diagnostic> diagnostics = RunGenerator(declaration);
             await Assert.That(diagnostics.Any(diagnostic => diagnostic.Id == id))
                 .IsTrue()
                 .Because($"Expected {id}, got: {string.Join(", ", diagnostics.Select(static diagnostic => diagnostic.Id))}");
@@ -62,9 +62,9 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Arguments("System.Collections.Generic.Dictionary<string, int[,]>")]
     public async Task Generator_RejectsUnsupportedArrayShapes(string typeName)
     {
-        var result = RunGeneratorResult(
+        GeneratorDriverRunResult result = RunGeneratorResult(
             $"[AvroRecord] public partial class Value {{ public {typeName} Items {{ get; set; }} = null!; }}");
-        var diagnostics = result.Diagnostics.Where(static diagnostic => diagnostic.Id == "DKAVRO002").ToArray();
+        Diagnostic[] diagnostics = result.Diagnostics.Where(static diagnostic => diagnostic.Id == "DKAVRO002").ToArray();
 
         await Assert.That(diagnostics).IsNotEmpty();
         await Assert.That(diagnostics.Any(static diagnostic =>
@@ -93,8 +93,8 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             PlatformReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
-        var errors = output.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
+        Diagnostic[] errors = output.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
 
         await Assert.That(diagnostics).IsEmpty();
         await Assert.That(driver.GetRunResult().Results.Single().GeneratedSources.Length).IsEqualTo(1);
@@ -121,8 +121,8 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             PlatformReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new AvroPocoGenerator());
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
-        var problems = output.GetDiagnostics()
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics);
+        Diagnostic[] problems = output.GetDiagnostics()
             .Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
             .ToArray();
 
@@ -145,9 +145,9 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
         string declaration,
         string fullName)
     {
-        var runResult = RunGeneratorResult(
+        GeneratorDriverRunResult runResult = RunGeneratorResult(
             "[AvroRecord(Namespace = \"com.acme\")] public partial class Root { " + member + " } " + declaration);
-        var diagnostic = runResult.Diagnostics.Single(item => item.Id == "DKAVRO016");
+        Diagnostic diagnostic = runResult.Diagnostics.Single(item => item.Id == "DKAVRO016");
 
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(diagnostic.GetMessage()).IsEqualTo(
@@ -162,7 +162,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Test]
     public async Task Generator_RejectsNullNamespaceReferenceAfterNamespaceChanges()
     {
-        var runResult = RunGeneratorResult(
+        GeneratorDriverRunResult runResult = RunGeneratorResult(
             "[AvroRecord] public partial class Root { public Child First { get; set; } = new(); public Container Next { get; set; } = new(); } " +
             "[AvroRecord] public partial class Child { public int Id { get; set; } } " +
             "[AvroRecord(Namespace = \"com.acme\")] public partial class Container { public Child Item { get; set; } = new(); }");
@@ -174,7 +174,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Test]
     public async Task Generator_SupportedPublicContract_ReportsNoDekafDiagnostics()
     {
-        var diagnostics = RunGenerator(
+        ImmutableArray<Diagnostic> diagnostics = RunGenerator(
             "[AvroRecord] public partial class Value { " +
             "private readonly int _state; public int Id { get; set; } " +
             "public string Hidden { get; private set; } = string.Empty; }");
@@ -193,8 +193,8 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             "namespace A.B { [AvroRecord] public partial class C_D { public int Id { get; set; } } } " +
             "namespace A.B_C { [AvroRecord] public partial class D { public int Id { get; set; } } }";
 
-        var runResult = RunGeneratorResult(declaration);
-        var generatedSources = runResult.Results.Single().GeneratedSources;
+        GeneratorDriverRunResult runResult = RunGeneratorResult(declaration);
+        ImmutableArray<GeneratedSourceResult> generatedSources = runResult.Results.Single().GeneratedSources;
 
         await Assert.That(runResult.Diagnostics).IsEmpty();
         await Assert.That(generatedSources.Count).IsEqualTo(2);
@@ -209,9 +209,9 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
             "public int[] Values { get; set; } = []; " +
             "public System.Collections.Generic.Dictionary<string, int> Mappings { get; set; } = []; }";
 
-        var runResult = RunGeneratorResult(declaration);
-        var generated = runResult.Results.Single().GeneratedSources.Single().SourceText.ToString();
-        var overflowChecks = generated.Split(
+        GeneratorDriverRunResult runResult = RunGeneratorResult(declaration);
+        string generated = runResult.Results.Single().GeneratedSources.Single().SourceText.ToString();
+        int overflowChecks = generated.Split(
             "if (writer.WrittenCount == int.MaxValue)",
             StringSplitOptions.None).Length - 1;
 
@@ -222,10 +222,10 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
     [Test]
     public async Task Generator_OrdersImplicitMembersAcrossPartialDeclarations()
     {
-        var runResult = RunGeneratorResult(
+        GeneratorDriverRunResult runResult = RunGeneratorResult(
             ("First.cs", "[AvroRecord] public partial class Value { public int Zeta { get; set; } }"),
             ("Second.cs", "public partial class Value { public int Alpha { get; set; } }"));
-        var generated = runResult.Results.Single().GeneratedSources.Single().SourceText.ToString();
+        string generated = runResult.Results.Single().GeneratedSources.Single().SourceText.ToString();
 
         await Assert.That(runResult.Diagnostics).IsEmpty();
         await Assert.That(generated.IndexOf("\\\"Zeta\\\"", StringComparison.Ordinal))
@@ -244,7 +244,7 @@ public sealed class AvroPocoGeneratorDiagnosticsTests
 
     private static GeneratorDriverRunResult RunGeneratorResult(params (string Path, string Declaration)[] declarations)
     {
-        var syntaxTrees = declarations.Select(static declaration => CSharpSyntaxTree.ParseText(
+        IEnumerable<SyntaxTree> syntaxTrees = declarations.Select(static declaration => CSharpSyntaxTree.ParseText(
             "using System; using Dekaf.SchemaRegistry.Avro.Poco; " + declaration.Declaration,
             new CSharpParseOptions(LanguageVersion.Preview),
             declaration.Path));

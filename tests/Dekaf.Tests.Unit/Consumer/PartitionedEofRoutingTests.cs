@@ -10,22 +10,22 @@ public class PartitionedEofRoutingTests
     [Test]
     public async Task FullyFilteredBatch_DoesNotReserveCompletionStorage()
     {
-        var route = CreateRoute("filtered", out var lane);
+        Func<ConsumeBatch<string, string>, CancellationToken, ValueTask> route = CreateRoute("filtered", out PartitionLane<string, string> lane);
         var filter = new RejectAllFilter();
-        for (var index = 0; index < 100; index++)
+        for (int index = 0; index < 100; index++)
         {
-            using var warmPending = CreateFilteredInput();
+            using PendingFetchData warmPending = CreateFilteredInput();
             route(new ConsumeBatch<string, string>(warmPending, Serializers.String, Serializers.String,
                 recordFilter: filter), default).GetAwaiter().GetResult();
         }
 
-        using var pending = CreateFilteredInput();
+        using PendingFetchData pending = CreateFilteredInput();
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String,
             recordFilter: filter);
         filter.Calls = 0;
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         route(batch, default).GetAwaiter().GetResult();
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(filter.Calls).IsEqualTo(2);
@@ -66,8 +66,8 @@ public class PartitionedEofRoutingTests
     [Arguments(true)]
     public async Task NonDeliveringBatch_DoesNotReserveCompletionStorage(bool invalidated)
     {
-        var route = CreateRoute("empty", out var lane);
-        using var pending = invalidated
+        Func<ConsumeBatch<string, string>, CancellationToken, ValueTask> route = CreateRoute("empty", out PartitionLane<string, string> lane);
+        using PendingFetchData pending = invalidated
             ? CreateFilteredInput("empty")
             : PendingFetchData.Create("empty", 0, Array.Empty<RecordBatch>());
         var epoch = new BatchIterationEpoch();
@@ -78,18 +78,18 @@ public class PartitionedEofRoutingTests
             epoch.Invalidate();
         }
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(batch.IsPartitionEof).IsFalse();
@@ -100,22 +100,22 @@ public class PartitionedEofRoutingTests
     [Test]
     public async Task EofBatch_DoesNotReserveCompletionStorage()
     {
-        var route = CreateRoute("eof", out var lane);
+        Func<ConsumeBatch<string, string>, CancellationToken, ValueTask> route = CreateRoute("eof", out PartitionLane<string, string> lane);
         using var pending = PendingFetchData.CreatePartitionEof("eof", 0, 42);
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String);
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
             route(batch, default).GetAwaiter().GetResult();
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(lane.TryReadMessage(out _)).IsFalse();
@@ -134,7 +134,7 @@ public class PartitionedEofRoutingTests
             }, static (_, _) =>
             {
             });
-        var runtimeType = runtime.GetType();
+        Type runtimeType = runtime.GetType();
         var lanes = (Dictionary<TopicPartition, PartitionLane<string, string>>)runtimeType.GetField("_lanes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runtime)!;
         lanes.Add(partition, lane);
         return runtimeType.GetMethod("RouteBatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!

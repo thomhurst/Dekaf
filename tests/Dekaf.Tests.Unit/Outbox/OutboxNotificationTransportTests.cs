@@ -22,27 +22,27 @@ public sealed class OutboxNotificationTransportTests
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         var buffer = new OutboxRemoteNotifications(66);
-        var output = new int[66];
-        for (var index = 0; index < 100; index++)
+        int[] output = new int[66];
+        for (int index = 0; index < 100; index++)
         {
             buffer.Notify(buckets);
             buffer.ReadAsync(output, default).GetAwaiter().GetResult();
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 1000; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 1000; index++)
         {
             buffer.Notify(buckets);
             buffer.ReadAsync(output, default).GetAwaiter().GetResult();
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
         buffer.Notify(buckets);
-        var count = await buffer.ReadAsync(output, default);
+        int count = await buffer.ReadAsync(output, default);
         await Assert.That(count).IsEqualTo(buckets.Count);
         await Assert.That(output[count - 1]).IsEqualTo(65);
-        for (var index = 0; index < count - 1; index++)
+        for (int index = 0; index < count - 1; index++)
         {
             await Assert.That(output[index]).IsEqualTo(index);
         }
@@ -57,24 +57,24 @@ public sealed class OutboxNotificationTransportTests
             ? new SortedSet<int> { 0, 999999, 1000000 }
             : new NonEnumeratingSet();
         var buffer = new OutboxRemoteNotifications(1000001);
-        var output = new int[3];
-        for (var index = 0; index < 100; index++)
+        int[] output = new int[3];
+        for (int index = 0; index < 100; index++)
         {
             buffer.Notify(buckets);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 1000; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 1000; index++)
         {
             buffer.Notify(buckets);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(await buffer.ReadAsync(output, default)).IsEqualTo(1);
         await Assert.That(output[0]).IsEqualTo(-1);
         using var cancellation = new CancellationTokenSource();
-        var next = buffer.ReadAsync(output, cancellation.Token);
+        ValueTask<int> next = buffer.ReadAsync(output, cancellation.Token);
         await Assert.That(next.IsCompleted).IsFalse();
         cancellation.Cancel();
         await Assert.That(async () => await next).Throws<OperationCanceledException>();
@@ -84,7 +84,7 @@ public sealed class OutboxNotificationTransportTests
     public async Task CustomSet_InvalidBucketForcesDiscovery_AndEmptySetDoesNotSignal()
     {
         var buffer = new OutboxRemoteNotifications(2);
-        var output = new int[2];
+        int[] output = new int[2];
         buffer.Notify(new SortedSet<int> { 0, 99 });
         await Assert.That(await buffer.ReadAsync(output, default)).IsEqualTo(1);
         await Assert.That(output[0]).IsEqualTo(-1);
@@ -93,7 +93,7 @@ public sealed class OutboxNotificationTransportTests
         await Assert.That(output[0]).IsEqualTo(-1);
         buffer.Notify(new SortedSet<int>());
         using var cancellation = new CancellationTokenSource();
-        var read = buffer.ReadAsync(output, cancellation.Token);
+        ValueTask<int> read = buffer.ReadAsync(output, cancellation.Token);
         await Assert.That(read.IsCompleted).IsFalse();
         cancellation.Cancel();
         await Assert.That(async () => await read).Throws<OperationCanceledException>();
@@ -150,24 +150,24 @@ public sealed class OutboxNotificationTransportTests
         owner.SetOwnedBuckets([1]);
         var writerTransport = new Transport();
         var ownerTransport = new Transport();
-        using var sender = Service(writerTransport, writer, time);
-        using var receiver = Service(ownerTransport, owner, time);
+        using OutboxNotificationService sender = Service(writerTransport, writer, time);
+        using OutboxNotificationService receiver = Service(ownerTransport, owner, time);
         await sender.StartAsync(default);
         await receiver.StartAsync(default);
         try
         {
-            var incoming = await ownerTransport.Listener.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Action<int> incoming = await ownerTransport.Listener.Task.WaitAsync(TimeSpan.FromSeconds(30));
             // Both services subscribe from a worker of their own. A service stopped before its
             // worker starts never subscribes, so the check below that each subscription ended
             // needs each to have begun.
             await writerTransport.Listener.Task.WaitAsync(TimeSpan.FromSeconds(30));
             writer.NotifyCommitted(1);
-            var sent = await writerTransport.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            int[] sent = await writerTransport.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
             await Assert.That(sent).IsEquivalentTo([1]);
             incoming(sent[0]);
             await owner.WaitAsync(TimeSpan.FromHours(1)).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-            var hints = new int[2];
-            await Assert.That(owner.DrainHints(hints, out var unknown)).IsEqualTo(1);
+            int[] hints = new int[2];
+            await Assert.That(owner.DrainHints(hints, out bool unknown)).IsEqualTo(1);
             await Assert.That(hints[0]).IsEqualTo(1);
             await Assert.That(unknown).IsFalse();
         }
@@ -188,13 +188,13 @@ public sealed class OutboxNotificationTransportTests
         var time = new ManualTimeProvider();
         using var notifier = new OutboxNotifier(time, 2);
         var transport = new Transport { BlockSend = true };
-        using var service = Service(transport, notifier, time);
+        using OutboxNotificationService service = Service(transport, notifier, time);
         await service.StartAsync(default);
         try
         {
             notifier.NotifyCommitted(0);
             await transport.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-            for (var index = 0; index < 10000; index++)
+            for (int index = 0; index < 10000; index++)
             {
                 notifier.NotifyCommitted(index % 2);
             }
@@ -216,7 +216,7 @@ public sealed class OutboxNotificationTransportTests
         using var notifier = new OutboxNotifier(time, 2);
         notifier.SetOwnedBuckets([0]);
         var transport = new Transport { FailSend = true };
-        using var service = Service(transport, notifier, time);
+        using OutboxNotificationService service = Service(transport, notifier, time);
         await service.StartAsync(default);
         try
         {
@@ -243,13 +243,13 @@ public sealed class OutboxNotificationTransportTests
         var time = new ManualTimeProvider();
         using var notifier = new OutboxNotifier(time, 2);
         var transport = new Transport { FailListen = true };
-        using var service = Service(transport, notifier, time);
+        using OutboxNotificationService service = Service(transport, notifier, time);
         await service.StartAsync(default);
         try
         {
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
             await Assert.That(transport.ListenCalls).IsEqualTo(1);
-            var poll = notifier.WaitAsync(TimeSpan.FromMilliseconds(100));
+            ValueTask poll = notifier.WaitAsync(TimeSpan.FromMilliseconds(100));
             time.Advance(TimeSpan.FromMilliseconds(100));
             await poll.AsTask().WaitAsync(TimeSpan.FromSeconds(30));
             await Assert.That(transport.ListenCalls).IsEqualTo(1);
@@ -268,12 +268,12 @@ public sealed class OutboxNotificationTransportTests
     public async Task RemoteBuffer_UnknownHintsCoalesceAndBoundStorage()
     {
         var buffer = new OutboxRemoteNotifications(130);
-        for (var index = 0; index < 10000; index++)
+        for (int index = 0; index < 10000; index++)
         {
             buffer.Notify(index % 130);
         }
 
-        var buckets = new int[130];
+        int[] buckets = new int[130];
         await Assert.That(await buffer.ReadAsync(buckets, default)).IsEqualTo(130);
         buffer.Notify(-1);
         buffer.Notify(65);

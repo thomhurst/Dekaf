@@ -34,14 +34,14 @@ public sealed class ConsumerFetchPoolsTests
     public async Task ReturnedPendingFetchDataLists_AreClearedBeforeRent()
     {
         var pending = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>());
-        var list = ConsumerFetchPools.RentPendingFetchDataList();
+        List<PendingFetchData> list = ConsumerFetchPools.RentPendingFetchDataList();
         try
         {
             list.Add(pending);
 
             ConsumerFetchPools.ReturnPendingFetchDataList(list);
 
-            var returned = ConsumerFetchPools.RentPendingFetchDataList();
+            List<PendingFetchData> returned = ConsumerFetchPools.RentPendingFetchDataList();
             try
             {
                 await Assert.That(returned.Count).IsEqualTo(0);
@@ -60,7 +60,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task ReturnedFetchRequestTopicLists_ClearNestedPartitionLists()
     {
-        var partitions = ConsumerFetchPools.RentFetchRequestPartitionList(1);
+        List<FetchRequestPartition> partitions = ConsumerFetchPools.RentFetchRequestPartitionList(1);
         partitions.Add(new FetchRequestPartition
         {
             Partition = 0,
@@ -68,7 +68,7 @@ public sealed class ConsumerFetchPoolsTests
             PartitionMaxBytes = 1024
         });
 
-        var topics = ConsumerFetchPools.RentFetchRequestTopicList(1);
+        List<FetchRequestTopic> topics = ConsumerFetchPools.RentFetchRequestTopicList(1);
         topics.Add(new FetchRequestTopic
         {
             Topic = "topic-a",
@@ -83,7 +83,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_CacheMissAndCacheHit_ReturnPooledLists()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
@@ -94,12 +94,12 @@ public sealed class ConsumerFetchPoolsTests
             new("topic-a", 1)
         };
 
-        var cacheMissResult = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> cacheMissResult = InvokeBuildFetchRequestTopics(consumer, partitions);
         await Assert.That(cacheMissResult[0].Partitions).IsTypeOf<List<FetchRequestPartition>>();
         ConsumerFetchPools.ReturnFetchRequestTopics(cacheMissResult);
         await AssertFetchPoolsRentClearedLists();
 
-        var cacheHitResult = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> cacheHitResult = InvokeBuildFetchRequestTopics(consumer, partitions);
         await Assert.That(cacheHitResult[0].Partitions).IsTypeOf<List<FetchRequestPartition>>();
         ConsumerFetchPools.ReturnFetchRequestTopics(cacheHitResult);
         await AssertFetchPoolsRentClearedLists();
@@ -108,20 +108,20 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_SubrangeCacheHit_ReturnPooledLists()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
         var consumer = (KafkaConsumer<string, string>)built;
-        var partitions = CreateTemplateCachePartitions();
+        List<TopicPartition> partitions = CreateTemplateCachePartitions();
 
-        var cacheMissResult = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 1, count: 2);
+        List<FetchRequestTopic> cacheMissResult = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 1, count: 2);
         await Assert.That(cacheMissResult.Sum(static topic => topic.Partitions.Count)).IsEqualTo(2);
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
         ConsumerFetchPools.ReturnFetchRequestTopics(cacheMissResult);
         await AssertFetchPoolsRentClearedLists();
 
-        var cacheHitResult = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 1, count: 2);
+        List<FetchRequestTopic> cacheHitResult = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 1, count: 2);
         await Assert.That(cacheHitResult.Sum(static topic => topic.Partitions.Count)).IsEqualTo(2);
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
         await Assert.That(cacheHitResult[0].Partitions).IsTypeOf<List<FetchRequestPartition>>();
@@ -132,17 +132,17 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_DifferentSubranges_CacheSeparateTemplates()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
         var consumer = (KafkaConsumer<string, string>)built;
-        var partitions = CreateTemplateCachePartitions();
+        List<TopicPartition> partitions = CreateTemplateCachePartitions();
 
-        var firstRange = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 0, count: 2);
+        List<FetchRequestTopic> firstRange = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 0, count: 2);
         ConsumerFetchPools.ReturnFetchRequestTopics(firstRange);
 
-        var secondRange = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 2, count: 2);
+        List<FetchRequestTopic> secondRange = InvokeBuildFetchRequestTopics(consumer, partitions, startIndex: 2, count: 2);
         ConsumerFetchPools.ReturnFetchRequestTopics(secondRange);
 
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(2);
@@ -151,7 +151,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_DifferentBrokersWithSameShape_CacheSeparateTemplates()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
@@ -167,13 +167,13 @@ public sealed class ConsumerFetchPoolsTests
             new("topic-b", 1)
         };
 
-        var brokerOneResult = InvokeBuildFetchRequestTopics(consumer, brokerOnePartitions, brokerId: 1);
+        List<FetchRequestTopic> brokerOneResult = InvokeBuildFetchRequestTopics(consumer, brokerOnePartitions, brokerId: 1);
         ConsumerFetchPools.ReturnFetchRequestTopics(brokerOneResult);
 
-        var brokerTwoResult = InvokeBuildFetchRequestTopics(consumer, brokerTwoPartitions, brokerId: 2);
+        List<FetchRequestTopic> brokerTwoResult = InvokeBuildFetchRequestTopics(consumer, brokerTwoPartitions, brokerId: 2);
         ConsumerFetchPools.ReturnFetchRequestTopics(brokerTwoResult);
 
-        var brokerOneHit = InvokeBuildFetchRequestTopics(consumer, brokerOnePartitions, brokerId: 1);
+        List<FetchRequestTopic> brokerOneHit = InvokeBuildFetchRequestTopics(consumer, brokerOnePartitions, brokerId: 1);
         ConsumerFetchPools.ReturnFetchRequestTopics(brokerOneHit);
 
         await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(2);
@@ -182,17 +182,17 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_RepeatedBuilds_RotatePartitionOrder()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
         var consumer = (KafkaConsumer<string, string>)built;
-        var partitions = CreateTemplateCachePartitions();
+        List<TopicPartition> partitions = CreateTemplateCachePartitions();
 
-        var first = InvokeBuildFetchRequestTopics(consumer, partitions);
-        var second = InvokeBuildFetchRequestTopics(consumer, partitions);
-        var third = InvokeBuildFetchRequestTopics(consumer, partitions);
-        var fourth = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> first = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> second = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> third = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> fourth = InvokeBuildFetchRequestTopics(consumer, partitions);
         try
         {
             await Assert.That(GetTopicPartitionOrder(first)).IsEqualTo("topic-a:0,topic-a:1,topic-b:0,topic-b:1");
@@ -212,7 +212,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_PreferredReplicaBroker_RotatesIndependently()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
@@ -224,9 +224,9 @@ public sealed class ConsumerFetchPoolsTests
             new("topic-a", 2)
         };
 
-        var brokerOneFirst = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 1);
-        var brokerOneSecond = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 1);
-        var brokerTwoFirst = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 2);
+        List<FetchRequestTopic> brokerOneFirst = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 1);
+        List<FetchRequestTopic> brokerOneSecond = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 1);
+        List<FetchRequestTopic> brokerTwoFirst = InvokeBuildFetchRequestTopics(consumer, partitions, brokerId: 2);
         try
         {
             await Assert.That(GetPartitionOrder(brokerOneFirst)).IsEqualTo("0,1,2");
@@ -244,7 +244,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_PrefetchConnections_RotateIndependently()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
@@ -256,9 +256,9 @@ public sealed class ConsumerFetchPoolsTests
             new("topic-a", 2)
         };
 
-        var connectionZeroFirst = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 0);
-        var connectionZeroSecond = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 0);
-        var connectionOneFirst = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 1);
+        List<FetchRequestTopic> connectionZeroFirst = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 0);
+        List<FetchRequestTopic> connectionZeroSecond = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 0);
+        List<FetchRequestTopic> connectionOneFirst = InvokeBuildFetchRequestTopicsForConnection(consumer, partitions, connectionIndex: 1);
         try
         {
             await Assert.That(GetPartitionOrder(connectionZeroFirst)).IsEqualTo("0,1,2");
@@ -276,19 +276,19 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_AssignmentChange_ContinuesRoundRobin()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
         var consumer = (KafkaConsumer<string, string>)built;
 
-        var original = InvokeBuildFetchRequestTopics(consumer,
+        List<FetchRequestTopic> original = InvokeBuildFetchRequestTopics(consumer,
         [
             new TopicPartition("topic-a", 0),
             new TopicPartition("topic-a", 1),
             new TopicPartition("topic-a", 2)
         ]);
-        var reassigned = InvokeBuildFetchRequestTopics(consumer,
+        List<FetchRequestTopic> reassigned = InvokeBuildFetchRequestTopics(consumer,
         [
             new TopicPartition("topic-b", 10),
             new TopicPartition("topic-b", 11)
@@ -308,7 +308,7 @@ public sealed class ConsumerFetchPoolsTests
     [Test]
     public async Task BuildFetchRequestTopics_FetchSessionReset_UsesNextRotation()
     {
-        await using var built = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .Build();
@@ -321,20 +321,20 @@ public sealed class ConsumerFetchPoolsTests
         };
         var handler = new FetchSessionHandler();
 
-        var initialTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> initialTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         handler.Build(initialTopics, clusterMetadata: null);
         handler.HandleResponse(new FetchResponse { SessionId = 42, ErrorCode = ErrorCode.None, Responses = [] });
         ConsumerFetchPools.ReturnFetchRequestTopics(initialTopics);
 
-        var incrementalTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> incrementalTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         handler.Build(incrementalTopics, clusterMetadata: null);
         handler.HandleError();
         ConsumerFetchPools.ReturnFetchRequestTopics(incrementalTopics);
 
-        var resetTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
+        List<FetchRequestTopic> resetTopics = InvokeBuildFetchRequestTopics(consumer, partitions);
         try
         {
-            var resetBuild = handler.Build(resetTopics, clusterMetadata: null);
+            FetchSessionBuildResult resetBuild = handler.Build(resetTopics, clusterMetadata: null);
 
             await Assert.That(resetBuild.IsFull).IsTrue();
             await Assert.That(GetPartitionOrder(resetBuild.Topics)).IsEqualTo("2,0,1");
@@ -368,7 +368,7 @@ public sealed class ConsumerFetchPoolsTests
         int brokerId = 1)
     {
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)FetchPositionsField.GetValue(consumer)!;
-        for (var i = startIndex; i < startIndex + count; i++)
+        for (int i = startIndex; i < startIndex + count; i++)
         {
             fetchPositions.TryAdd(partitions[i], 0);
         }
@@ -385,7 +385,7 @@ public sealed class ConsumerFetchPoolsTests
         int brokerId = 1)
     {
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)FetchPositionsField.GetValue(consumer)!;
-        for (var i = 0; i < partitions.Count; i++)
+        for (int i = 0; i < partitions.Count; i++)
         {
             fetchPositions.TryAdd(partitions[i], 0);
         }
@@ -397,7 +397,7 @@ public sealed class ConsumerFetchPoolsTests
 
     private static int GetFetchRequestTemplateCacheCount(KafkaConsumer<string, string> consumer)
     {
-        var cache = FetchRequestTemplateCacheField.GetValue(consumer)
+        object cache = FetchRequestTemplateCacheField.GetValue(consumer)
             ?? throw new InvalidOperationException("Fetch request template cache is null");
         return ((System.Collections.ICollection)cache).Count;
     }
@@ -425,8 +425,8 @@ public sealed class ConsumerFetchPoolsTests
 
     private static async Task AssertFetchPoolsRentClearedLists()
     {
-        var topics = ConsumerFetchPools.RentFetchRequestTopicList(0);
-        var partitions = ConsumerFetchPools.RentFetchRequestPartitionList(0);
+        List<FetchRequestTopic> topics = ConsumerFetchPools.RentFetchRequestTopicList(0);
+        List<FetchRequestPartition> partitions = ConsumerFetchPools.RentFetchRequestPartitionList(0);
 
         try
         {

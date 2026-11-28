@@ -23,10 +23,10 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task SkippedBatch_DoesNotBlockOtherPartitions(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 2));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition0);
@@ -42,10 +42,10 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task SkippedBatch_RewindsToConsumedPositionWithoutStagingOffsets(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -61,11 +61,11 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task SkippedRemainderAfterPartialProgress_RewindsToFirstUndeliveredRecord(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             maxPollRecords: 1,
             CreatePendingFetch(Partition0, 10, 3),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Offsets()).IsEquivalentTo([10L]);
@@ -89,21 +89,21 @@ public sealed class ConsumeBatchSkipTests
     {
         // Prefetch is marked started but never runs, so after the release the stream waits on
         // the empty prefetch buffer: no broker I/O, and only cancellation ends the wait.
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null,
             CreatePendingFetch(Partition0, 10, 2));
         using var cts = new CancellationTokenSource();
-        await using var batches = Open(consumer, raw, cts.Token);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
 
-        var next = batches.MoveNextAsync().AsTask();
+        Task<bool> next = batches.MoveNextAsync().AsTask();
         // The release happens synchronously inside MoveNextAsync, before it waits for data.
         await Assert.That(GetPendingFetches(consumer)).IsEmpty();
         await Assert.That(next.IsCompleted).IsFalse();
 
         await cts.CancelAsync();
-        var reyielded = false;
+        bool reyielded = false;
         try
         {
             reyielded = await next;
@@ -121,12 +121,12 @@ public sealed class ConsumeBatchSkipTests
     public async Task SkippedBatch_WithInterceptor_ReleasesRetainedFetch()
     {
         var interceptor = new PassThroughInterceptor();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             maxPollRecords: 500,
             interceptors: [interceptor],
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = consumer.ConsumeBatchAsync().GetAsyncEnumerator();
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.TopicPartition).IsEqualTo(Partition0);
@@ -141,10 +141,10 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task SkippedBatch_PausedDuringYield_StaysParkedForResume(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         consumer.Pause(Partition0);
@@ -164,10 +164,10 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task SkippedBatch_SeekDuringYield_KeepsSeekPosition(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 5));
@@ -182,12 +182,12 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task UnreleasableSkip_PositionUnknownUnderPrefetch_RotatesBehindOtherPartitions(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: Partition0,
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1),
             CreatePendingFetch(Partition0, 12, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition0);
@@ -209,14 +209,14 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task UnreleasableSkip_SnapshotReadActive_RotatesBehindOtherPartitions(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        var snapshotActive = GetField("_snapshotOperationActive");
+        FieldInfo snapshotActive = GetField("_snapshotOperationActive");
         snapshotActive.SetValue(consumer, 1);
         try
         {
-            await using var batches = Open(consumer, raw);
+            await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current.Partition).IsEqualTo(Partition0);
@@ -242,11 +242,11 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true, true)]
     public async Task UnreleasableSkip_SkipEverythingCaller_IsRateLimited(bool raw, bool snapshot)
     {
-        await using var consumer = snapshot
+        await using KafkaConsumer<string, string> consumer = snapshot
             ? CreateConsumer(CreatePendingFetch(Partition0, 10, 2))
             : CreateConsumer(500, null, prefetch: true, unknownPosition: Partition0,
                 CreatePendingFetch(Partition0, 10, 2));
-        var snapshotActive = GetField("_snapshotOperationActive");
+        FieldInfo snapshotActive = GetField("_snapshotOperationActive");
         if (snapshot)
         {
             snapshotActive.SetValue(consumer, 1);
@@ -258,11 +258,11 @@ public sealed class ConsumeBatchSkipTests
             // starved thread pool cannot leave the window empty.
             const int TargetYields = 5;
             using var cts = new CancellationTokenSource();
-            var yields = 0;
+            int yields = 0;
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                await using var batches = Open(consumer, raw, cts.Token);
+                await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
                 while (await batches.MoveNextAsync())
                 {
                     if (++yields == TargetYields)
@@ -295,10 +295,10 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task DiscardedEnumeratorWithoutMoveNext_CountsAsSkip(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition0);
@@ -314,14 +314,14 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task HeldSkip_DefersPartitionEofUntilRecordsAreRedelivered(bool raw)
     {
-        await using var consumer = CreateConsumer(CreatePendingFetch(Partition0, 10, 2));
-        var snapshotActive = GetField("_snapshotOperationActive");
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(CreatePendingFetch(Partition0, 10, 2));
+        FieldInfo snapshotActive = GetField("_snapshotOperationActive");
         snapshotActive.SetValue(consumer, 1);
         try
         {
             // Prefetch reports EOF at its fetch position, ahead of the held records.
             GetEofEvents(consumer).Enqueue((Partition0, 12L));
-            await using var batches = Open(consumer, raw);
+            await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
             await Assert.That(batches.Current.IsEof).IsFalse();
@@ -345,11 +345,11 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task ReleasedSkip_DoesNotDeliverAnotherPartitionsEofBeforeItsRecords(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
         GetEofEvents(consumer).Enqueue((Partition1, 21L));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition0);
@@ -369,20 +369,20 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task ReleasedSkip_DropsEofQueuedFromTheOldFetchPosition(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null,
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
         GetEofEvents(consumer).Enqueue((Partition0, 12L));
         using var cts = new CancellationTokenSource();
-        await using var batches = Open(consumer, raw, cts.Token);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition1);
 
         // The release completes when the batch loop exits, before any EOF is delivered.
-        var waiting = LeaveBatchLoop(batches);
+        Task<bool> waiting = LeaveBatchLoop(batches);
         try
         {
             // The refetch re-derives EOF for partition 0; the stale one must not be delivered.
@@ -401,19 +401,19 @@ public sealed class ConsumeBatchSkipTests
     {
         const int partitionCount = 64;
         var fetches = new PendingFetchData[partitionCount];
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 100L * i, 1);
         }
 
-        await using var consumer = CreateConsumer(fetches);
-        var eofEvents = GetEofEvents(consumer);
-        for (var i = 0; i < partitionCount; i++)
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetches);
+        ConcurrentQueue<(TopicPartition Partition, long Offset)> eofEvents = GetEofEvents(consumer);
+        for (int i = 0; i < partitionCount; i++)
         {
             eofEvents.Enqueue((new TopicPartition(Topic, i), 100L * i + 1));
         }
 
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition.Partition).IsEqualTo(0);
@@ -422,10 +422,10 @@ public sealed class ConsumeBatchSkipTests
         // come before any EOF, and each EOF arrives exactly once.
         var delivered = new HashSet<int>();
         var eofs = new HashSet<int>();
-        for (var i = 0; i < 2 * (partitionCount - 1); i++)
+        for (int i = 0; i < 2 * (partitionCount - 1); i++)
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
-            var partition = batches.Current.Partition.Partition;
+            int partition = batches.Current.Partition.Partition;
             if (batches.Current.IsEof)
             {
                 await Assert.That(delivered.Contains(partition)).IsTrue();
@@ -449,11 +449,11 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task StaleEmptyResponseAfterSeek_DoesNotQueuePartitionEof()
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 2));
         // A response captured its fetch epoch and passed the stale check, then the seek ran.
-        var staleEpoch = GetFetchBufferEpoch(consumer);
+        int staleEpoch = GetFetchBufferEpoch(consumer);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 100));
 
         _ = consumer.HandleEmptyFetchResponse(Partition0, null, visibleEndOffset: 50, staleEpoch);
@@ -472,22 +472,22 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true)]
     public async Task StaleEmptyResponseAfterRelease_DoesNotQueuePartitionEofAheadOfRefetch(bool raw)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1));
         using var cts = new CancellationTokenSource();
-        await using var batches = Open(consumer, raw, cts.Token);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        var staleEpoch = GetFetchBufferEpoch(consumer);
+        int staleEpoch = GetFetchBufferEpoch(consumer);
         // Simulate the prefetch position having already reached the end before the skip.
         GetDictionary(consumer, "_fetchPositions")[Partition0] = 12;
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Partition).IsEqualTo(Partition1);
 
-        var waiting = LeaveBatchLoop(batches);
+        Task<bool> waiting = LeaveBatchLoop(batches);
         try
         {
             await Assert.That(GetDictionary(consumer, "_fetchPositions")[Partition0]).IsEqualTo(10L);
@@ -511,26 +511,26 @@ public sealed class ConsumeBatchSkipTests
         const int partitionCount = 32;
         const int skipped = partitionCount / 2;
         var fetches = new PendingFetchData[partitionCount];
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 100L * i, 1);
         }
 
-        await using var consumer = CreateConsumer(fetches);
-        var eofEvents = GetEofEvents(consumer);
-        for (var i = 0; i < partitionCount; i++)
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetches);
+        ConcurrentQueue<(TopicPartition Partition, long Offset)> eofEvents = GetEofEvents(consumer);
+        for (int i = 0; i < partitionCount; i++)
         {
             eofEvents.Enqueue((new TopicPartition(Topic, i), 100L * i + 1));
         }
 
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         var dataOrder = new List<int>();
         var eofOrder = new List<int>();
-        for (var i = 0; i < skipped + 2 * (partitionCount - skipped); i++)
+        for (int i = 0; i < skipped + 2 * (partitionCount - skipped); i++)
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
-            var partition = batches.Current.Partition.Partition;
+            int partition = batches.Current.Partition.Partition;
             if (batches.Current.IsEof)
             {
                 eofOrder.Add(partition);
@@ -542,7 +542,7 @@ public sealed class ConsumeBatchSkipTests
             }
         }
 
-        var expected = Enumerable.Range(skipped, partitionCount - skipped).ToArray();
+        int[] expected = Enumerable.Range(skipped, partitionCount - skipped).ToArray();
         await Assert.That(dataOrder.SequenceEqual(expected)).IsTrue();
         await Assert.That(eofOrder.SequenceEqual(expected)).IsTrue();
         await Assert.That(eofEvents).IsEmpty();
@@ -551,12 +551,12 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task StaleRecordResponse_DoesNotRearmCurrentEof()
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 0, 1));
         GetPendingFetches(consumer).Clear();
         // An older records response passed its stale check, then a seek repositioned.
-        var staleEpoch = GetFetchBufferEpoch(consumer);
+        int staleEpoch = GetFetchBufferEpoch(consumer);
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 10));
         ApplyStagedClears(consumer);
 
@@ -581,22 +581,22 @@ public sealed class ConsumeBatchSkipTests
         int partitionCount)
     {
         var fetches = new PendingFetchData[partitionCount];
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             fetches[i] = CreatePendingFetch(new TopicPartition(Topic, i), 10, 1);
         }
 
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true, fetches);
         GetPendingFetches(consumer).Clear();
-        var fetchPositions = GetDictionary(consumer, "_fetchPositions");
-        var epoch = GetFetchBufferEpoch(consumer);
-        var eofEvents = GetEofEvents(consumer);
-        var supersededBelow = GetDictionary(consumer, "_eofSupersededBelow");
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetDictionary(consumer, "_fetchPositions");
+        int epoch = GetFetchBufferEpoch(consumer);
+        ConcurrentQueue<(TopicPartition Partition, long Offset)> eofEvents = GetEofEvents(consumer);
+        ConcurrentDictionary<TopicPartition, long> supersededBelow = GetDictionary(consumer, "_eofSupersededBelow");
 
         // Responses routed to a lagging replica report EOF at 10 for every idle partition while
         // records 10..11 from the leader are still being parsed.
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             var partition = new TopicPartition(Topic, i);
             fetchPositions[partition] = 10;
@@ -605,7 +605,7 @@ public sealed class ConsumeBatchSkipTests
 
         // The records publish after those EOFs. Each publication supersedes its partition's
         // queued EOF in O(1) by recording a bound; the EOF queue is never searched or rotated.
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             var partition = new TopicPartition(Topic, i);
             await PublishPrefetchedAsync(consumer, CreatePendingFetch(partition, 10, 2), epoch);
@@ -615,7 +615,7 @@ public sealed class ConsumeBatchSkipTests
         }
 
         // The real end after the records is reported once per partition.
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             _ = consumer.HandleEmptyFetchResponse(new TopicPartition(Topic, i), null, visibleEndOffset: 12, epoch);
         }
@@ -623,28 +623,28 @@ public sealed class ConsumeBatchSkipTests
         await Assert.That(eofEvents.Count).IsEqualTo(2 * partitionCount);
 
         using var cts = new CancellationTokenSource();
-        await using var batches = Open(consumer, raw, cts.Token);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
         var records = new Dictionary<int, List<long>>();
         var eofs = new Dictionary<int, List<long>>();
-        for (var i = 0; i < 2 * partitionCount; i++)
+        for (int i = 0; i < 2 * partitionCount; i++)
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
-            var partition = batches.Current.Partition.Partition;
+            int partition = batches.Current.Partition.Partition;
             if (batches.Current.IsEof)
             {
-                (eofs.TryGetValue(partition, out var list) ? list : eofs[partition] = []).Add(batches.Current.EofOffset!.Value);
+                (eofs.TryGetValue(partition, out List<long>? list) ? list : eofs[partition] = []).Add(batches.Current.EofOffset!.Value);
                 await Assert.That(records.ContainsKey(partition)).IsTrue();
             }
             else
             {
-                (records.TryGetValue(partition, out var list) ? list : records[partition] = []).AddRange(batches.Current.Offsets());
+                (records.TryGetValue(partition, out List<long>? list) ? list : records[partition] = []).AddRange(batches.Current.Offsets());
             }
         }
 
-        var waiting = LeaveBatchLoop(batches);
+        Task<bool> waiting = LeaveBatchLoop(batches);
         try
         {
-            for (var i = 0; i < partitionCount; i++)
+            for (int i = 0; i < partitionCount; i++)
             {
                 await Assert.That(records[i].SequenceEqual([10L, 11L])).IsTrue();
                 await Assert.That(eofs[i].SequenceEqual([12L])).IsTrue();
@@ -685,26 +685,26 @@ public sealed class ConsumeBatchSkipTests
         const bool prefetch = true;
         const int partitionCount = 48;
         var fetches = new List<PendingFetchData>();
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             fetches.Add(CreatePendingFetch(new TopicPartition(Topic, i), 100L * i, 1));
         }
         // A second fetch per partition: skipped partitions' later fetches must be dropped too.
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             fetches.Add(CreatePendingFetch(new TopicPartition(Topic, i), 100L * i + 1, 1));
         }
 
-        await using var consumer = CreateConsumer(500, null, prefetch, unknownPosition: null, [.. fetches]);
-        var fetchPositions = GetDictionary(consumer, "_fetchPositions");
-        for (var i = 0; i < partitionCount; i++)
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(500, null, prefetch, unknownPosition: null, [.. fetches]);
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetDictionary(consumer, "_fetchPositions");
+        for (int i = 0; i < partitionCount; i++)
         {
             fetchPositions[new TopicPartition(Topic, i)] = 100L * i + 2;
         }
 
-        var epochBefore = GetFetchBufferEpoch(consumer);
+        int epochBefore = GetFetchBufferEpoch(consumer);
         using var cts = new CancellationTokenSource();
-        await using var batches = Open(consumer, raw, cts.Token);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
 
         // Skip every third partition's first batch; process everything else.
         static bool Skips(int partition)
@@ -714,10 +714,10 @@ public sealed class ConsumeBatchSkipTests
 
         var skippedYields = new List<int>();
         var processed = new List<long>();
-        for (var i = 0; i < partitionCount / 3 + 2 * (partitionCount - partitionCount / 3); i++)
+        for (int i = 0; i < partitionCount / 3 + 2 * (partitionCount - partitionCount / 3); i++)
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
-            var partition = batches.Current.Partition.Partition;
+            int partition = batches.Current.Partition.Partition;
             if (Skips(partition))
             {
                 skippedYields.Add(partition);
@@ -728,21 +728,21 @@ public sealed class ConsumeBatchSkipTests
             }
         }
 
-        var waiting = LeaveBatchLoop(batches);
+        Task<bool> waiting = LeaveBatchLoop(batches);
         try
         {
             // Each skipped partition was offered once, then released; its second fetch dropped.
             await Assert.That(skippedYields.SequenceEqual(
                 Enumerable.Range(0, partitionCount).Where(Skips))).IsTrue();
-            var expected = Enumerable.Range(0, partitionCount).Where(static p => !Skips(p))
+            long[] expected = Enumerable.Range(0, partitionCount).Where(static p => !Skips(p))
                 .Select(static p => 100L * p)
                 .Concat(Enumerable.Range(0, partitionCount).Where(static p => !Skips(p)).Select(static p => 100L * p + 1))
                 .ToArray();
             await Assert.That(processed.SequenceEqual(expected)).IsTrue();
             await Assert.That(GetPendingFetches(consumer)).IsEmpty();
-            for (var i = 0; i < partitionCount; i++)
+            for (int i = 0; i < partitionCount; i++)
             {
-                var position = fetchPositions[new TopicPartition(Topic, i)];
+                long position = fetchPositions[new TopicPartition(Topic, i)];
                 await Assert.That(position).IsEqualTo(Skips(i) ? 100L * i : 100L * i + 2);
             }
 
@@ -786,20 +786,20 @@ public sealed class ConsumeBatchSkipTests
     {
         const int partitionCount = 24;
         var fetches = new List<PendingFetchData>();
-        for (var round = 0; round < 2; round++)
+        for (int round = 0; round < 2; round++)
         {
-            for (var i = 0; i < partitionCount; i++)
+            for (int i = 0; i < partitionCount; i++)
             {
                 fetches.Add(CreatePendingFetch(new TopicPartition(Topic, i), 100L * i + round, 1));
             }
         }
 
-        await using var consumer = CreateConsumer([.. fetches]);
-        var snapshotActive = GetField("_snapshotOperationActive");
+        await using KafkaConsumer<string, string> consumer = CreateConsumer([.. fetches]);
+        FieldInfo snapshotActive = GetField("_snapshotOperationActive");
         snapshotActive.SetValue(consumer, 1);
         try
         {
-            await using var batches = Open(consumer, raw, CancellationToken.None);
+            await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, CancellationToken.None);
 
             static bool Holds(int partition)
             {
@@ -809,10 +809,10 @@ public sealed class ConsumeBatchSkipTests
             // First pass: even partitions are skipped once (held), odd ones processed in order.
             var processed = new List<long>();
             var heldYields = new List<int>();
-            for (var i = 0; i < partitionCount / 2 + partitionCount; i++)
+            for (int i = 0; i < partitionCount / 2 + partitionCount; i++)
             {
                 await Assert.That(await batches.MoveNextAsync()).IsTrue();
-                var partition = batches.Current.Partition.Partition;
+                int partition = batches.Current.Partition.Partition;
                 if (Holds(partition))
                 {
                     heldYields.Add(partition);
@@ -823,16 +823,16 @@ public sealed class ConsumeBatchSkipTests
                 }
             }
 
-            var odd = Enumerable.Range(0, partitionCount).Where(static p => !Holds(p)).ToArray();
-            var even = Enumerable.Range(0, partitionCount).Where(Holds).ToArray();
+            int[] odd = Enumerable.Range(0, partitionCount).Where(static p => !Holds(p)).ToArray();
+            int[] even = Enumerable.Range(0, partitionCount).Where(Holds).ToArray();
             await Assert.That(heldYields.SequenceEqual(even)).IsTrue();
             await Assert.That(processed.SequenceEqual(
                 odd.Select(static p => 100L * p).Concat(odd.Select(static p => 100L * p + 1)))).IsTrue();
 
             // The batch loop exits and restores the held fetches once, in their original
             // queue order (no per-skip rotation), then waits before re-offering them.
-            var next = batches.MoveNextAsync().AsTask();
-            var queued = GetPendingFetches(consumer)
+            Task<bool> next = batches.MoveNextAsync().AsTask();
+            long[] queued = GetPendingFetches(consumer)
                 .Select(static f => f.GetBatches()[0].BaseOffset)
                 .ToArray();
             await Assert.That(queued.SequenceEqual(
@@ -844,7 +844,7 @@ public sealed class ConsumeBatchSkipTests
             var redelivered = new List<long>();
             await Assert.That(await next).IsTrue();
             redelivered.AddRange(batches.Current.Offsets());
-            for (var i = 1; i < partitionCount; i++)
+            for (int i = 1; i < partitionCount; i++)
             {
                 await Assert.That(await batches.MoveNextAsync()).IsTrue();
                 redelivered.AddRange(batches.Current.Offsets());
@@ -861,11 +861,11 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task IdlePartitionAtHighWatermark_EmptyResponsesTakeNoLockAfterEof()
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 1));
         GetDictionary(consumer, "_fetchPositions")[Partition0] = 11;
-        var epoch = GetFetchBufferEpoch(consumer);
+        int epoch = GetFetchBufferEpoch(consumer);
 
         // The first empty response at the high watermark reports EOF under the lock.
         _ = consumer.HandleEmptyFetchResponse(Partition0, null, visibleEndOffset: 11, epoch);
@@ -873,10 +873,10 @@ public sealed class ConsumeBatchSkipTests
 
         // With the invalidation lock held elsewhere, later empty responses for the idle
         // partition still complete: they take no lock.
-        var lockObject = GetField("_coordinatorRevokedPartitionsPendingFetchClearLock").GetValue(consumer)!;
+        object lockObject = GetField("_coordinatorRevokedPartitionsPendingFetchClearLock").GetValue(consumer)!;
         using var held = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        var holder = Task.Factory.StartNew(() =>
+        Task holder = Task.Factory.StartNew(() =>
         {
             lock (lockObject)
             {
@@ -889,7 +889,7 @@ public sealed class ConsumeBatchSkipTests
         {
             var idle = Task.Run(() =>
             {
-                for (var i = 0; i < 1000; i++)
+                for (int i = 0; i < 1000; i++)
                 {
                     _ = consumer.HandleEmptyFetchResponse(Partition0, null, visibleEndOffset: 11, epoch);
                 }
@@ -909,7 +909,7 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task ClearedEofMarker_NextEmptyResponseReportsEofAgain()
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 1));
         GetDictionary(consumer, "_fetchPositions")[Partition0] = 11;
@@ -946,7 +946,7 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true, StreamExit.Cancel)]
     public async Task StreamEndedAfterReleasedSkip_CompletesReleaseAndLeavesNoState(bool raw, StreamExit exit)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1),
             CreatePendingFetch(Partition0, 12, 1));
@@ -965,7 +965,7 @@ public sealed class ConsumeBatchSkipTests
         }
 
         // A record-at-a-time consumer on the same instance continues with partition 1.
-        var next = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         await Assert.That(next).IsNotNull();
         await Assert.That(next!.Value.Partition).IsEqualTo(Partition1.Partition);
         await Assert.That(next.Value.Offset).IsEqualTo(20L);
@@ -980,11 +980,11 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(true, StreamExit.Cancel)]
     public async Task StreamEndedAfterHeldSkip_NextStreamDeliversHeldRecordsOnceInOrder(bool raw, StreamExit exit)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             CreatePendingFetch(Partition0, 10, 2),
             CreatePendingFetch(Partition1, 20, 1),
             CreatePendingFetch(Partition0, 12, 1));
-        var snapshotActive = GetField("_snapshotOperationActive");
+        FieldInfo snapshotActive = GetField("_snapshotOperationActive");
         snapshotActive.SetValue(consumer, 1);
         try
         {
@@ -1001,9 +1001,9 @@ public sealed class ConsumeBatchSkipTests
             // A new stream does not inherit the hold: it delivers partition 1 (still queued
             // from the ended stream) and then partition 0's records exactly once, in order.
             var offsets = new List<long>();
-            await using var batches = Open(consumer, raw, CancellationToken.None);
-            var partition1Pending = exit != StreamExit.Cancel;
-            for (var i = 0; i < (partition1Pending ? 3 : 2); i++)
+            await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw, CancellationToken.None);
+            bool partition1Pending = exit != StreamExit.Cancel;
+            for (int i = 0; i < (partition1Pending ? 3 : 2); i++)
             {
                 await Assert.That(await batches.MoveNextAsync()).IsTrue();
                 offsets.AddRange(batches.Current.Offsets());
@@ -1023,7 +1023,7 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task PooledFetch_YieldCursorIsResetWhenReturnedToThePool()
     {
-        var pending = CreatePendingFetch(Partition0, 10, 2);
+        PendingFetchData pending = CreatePendingFetch(Partition0, 10, 2);
         _ = pending.MoveNext();
         pending.CaptureYieldCursor();
         await Assert.That((int)typeof(PendingFetchData)
@@ -1049,7 +1049,7 @@ public sealed class ConsumeBatchSkipTests
     private static async Task EndStreamAfterSkipAsync(KafkaConsumer<string, string> consumer, bool raw, StreamExit exit)
     {
         using var cts = new CancellationTokenSource();
-        var batches = Open(consumer, raw, cts.Token);
+        IAsyncEnumerator<BatchView> batches = Open(consumer, raw, cts.Token);
         try
         {
             await Assert.That(await batches.MoveNextAsync()).IsTrue();
@@ -1101,10 +1101,10 @@ public sealed class ConsumeBatchSkipTests
     {
         // An EOF at 10 slipped into the queue after the drain removed nothing (for example it
         // was dequeued concurrently), and records 10..11 were then consumed.
-        await using var consumer = CreateConsumer(CreatePendingFetch(Partition0, 10, 2));
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(CreatePendingFetch(Partition0, 10, 2));
         GetEofEvents(consumer).Enqueue((Partition0, 10L));
         GetEofEvents(consumer).Enqueue((Partition0, 12L));
-        await using var batches = Open(consumer, raw);
+        await using IAsyncEnumerator<BatchView> batches = Open(consumer, raw);
 
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(batches.Current.Offsets()).IsEquivalentTo([10L, 11L]);
@@ -1118,13 +1118,13 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task FullyCoveredRecordResponse_KeepsEofMarker_NoDuplicateEof()
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 1));
         GetPendingFetches(consumer).Clear();
-        var fetchPositions = GetDictionary(consumer, "_fetchPositions");
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetDictionary(consumer, "_fetchPositions");
         fetchPositions[Partition0] = 12;
-        var epoch = GetFetchBufferEpoch(consumer);
+        int epoch = GetFetchBufferEpoch(consumer);
 
         _ = consumer.HandleEmptyFetchResponse(Partition0, null, visibleEndOffset: 12, epoch);
         await Assert.That(GetEofEvents(consumer).Count).IsEqualTo(1);
@@ -1139,8 +1139,8 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task ConsumeAsync_SkipsSupersededEof()
     {
-        await using var consumer = CreateSupersededEofConsumer();
-        await using var records = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await using KafkaConsumer<string, string> consumer = CreateSupersededEofConsumer();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await Assert.That(records.Current.IsPartitionEof).IsTrue();
@@ -1151,9 +1151,9 @@ public sealed class ConsumeBatchSkipTests
     [Test]
     public async Task ConsumeOneAsync_SkipsSupersededEof()
     {
-        await using var consumer = CreateSupersededEofConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateSupersededEofConsumer();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.IsPartitionEof).IsTrue();
@@ -1166,7 +1166,7 @@ public sealed class ConsumeBatchSkipTests
     /// </summary>
     private static KafkaConsumer<string, string> CreateSupersededEofConsumer()
     {
-        var consumer = CreateConsumer(
+        KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, 1));
         GetPendingFetches(consumer).Clear();
@@ -1200,11 +1200,11 @@ public sealed class ConsumeBatchSkipTests
     [Arguments(EofApi.ConsumeOne, 11)]
     public async Task EofAtConsumedPositionIsDelivered_EofBelowItIsDropped(EofApi api, int recordCount)
     {
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             500, null, prefetch: true, unknownPosition: null, enablePartitionEof: true,
             CreatePendingFetch(Partition0, 10, recordCount));
         GetEofEvents(consumer).Enqueue((Partition0, 20L));
-        var expectEof = recordCount == 10;
+        bool expectEof = recordCount == 10;
 
         var offsets = new List<long>();
         long? eofOffset = null;
@@ -1214,7 +1214,7 @@ public sealed class ConsumeBatchSkipTests
             case EofApi.Batch:
             case EofApi.RawBatch:
                 {
-                    await using var batches = Open(consumer, api == EofApi.RawBatch, cts.Token);
+                    await using IAsyncEnumerator<BatchView> batches = Open(consumer, api == EofApi.RawBatch, cts.Token);
                     await Assert.That(await batches.MoveNextAsync()).IsTrue();
                     offsets.AddRange(batches.Current.Offsets());
                     // Only an absent EOF needs a window; an expected one is awaited without a deadline.
@@ -1238,7 +1238,7 @@ public sealed class ConsumeBatchSkipTests
                 }
             case EofApi.ConsumeAsync:
                 {
-                    await using var records = consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+                    await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cts.Token).GetAsyncEnumerator(cts.Token);
                     try
                     {
                         while (await records.MoveNextAsync())
@@ -1266,10 +1266,10 @@ public sealed class ConsumeBatchSkipTests
                 {
                     while (true)
                     {
-                        var timeout = offsets.Count < recordCount || expectEof
+                        TimeSpan timeout = offsets.Count < recordCount || expectEof
                             ? Timeout.InfiniteTimeSpan
                             : TimeSpan.FromMilliseconds(300);
-                        var result = await consumer.ConsumeOneAsync(timeout, CancellationToken.None);
+                        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(timeout, CancellationToken.None);
                         if (result is null)
                         {
                             break;
@@ -1445,16 +1445,16 @@ public sealed class ConsumeBatchSkipTests
         };
 
         var consumer = new KafkaConsumer<string, string>(options, Serializers.String, Serializers.String);
-        var partitions = fetches.Select(static f => f.TopicPartition).Distinct().ToArray();
+        TopicPartition[] partitions = fetches.Select(static f => f.TopicPartition).Distinct().ToArray();
         consumer.Assign(partitions);
 
         GetField("_initialized").SetValue(consumer, true);
-        var fetchPositions = GetDictionary(consumer, "_fetchPositions");
-        var positions = GetDictionary(consumer, "_positions");
-        var pendingFetches = GetPendingFetches(consumer);
-        foreach (var fetch in fetches)
+        ConcurrentDictionary<TopicPartition, long> fetchPositions = GetDictionary(consumer, "_fetchPositions");
+        ConcurrentDictionary<TopicPartition, long> positions = GetDictionary(consumer, "_positions");
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
+        foreach (PendingFetchData fetch in fetches)
         {
-            var start = fetch.GetBatches()[0].BaseOffset;
+            long start = fetch.GetBatches()[0].BaseOffset;
             fetchPositions.TryAdd(fetch.TopicPartition, start);
             if (fetch.TopicPartition != unknownPosition)
             {
@@ -1476,7 +1476,7 @@ public sealed class ConsumeBatchSkipTests
     private static PendingFetchData CreatePendingFetch(TopicPartition partition, long baseOffset, int recordCount)
     {
         var records = new Record[recordCount];
-        for (var i = 0; i < records.Length; i++)
+        for (int i = 0; i < records.Length; i++)
         {
             records[i] = new Record
             {

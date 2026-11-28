@@ -54,7 +54,7 @@ internal static class AccumulatorTestHelpers
     /// </summary>
     public static T GetPrivateField<T>(object instance, string fieldName)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Field '{fieldName}' not found on {instance.GetType().Name}.");
         return (T)field.GetValue(instance)!;
     }
@@ -89,7 +89,7 @@ internal static class AccumulatorTestHelpers
     /// </summary>
     public static void SetPrivateField(object instance, string fieldName, object? value)
     {
-        var field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Field '{fieldName}' not found on {instance.GetType().Name}.");
         field.SetValue(instance, value);
     }
@@ -99,7 +99,7 @@ internal static class AccumulatorTestHelpers
     /// </summary>
     public static ValueTask SealAllAsync(RecordAccumulator accumulator)
     {
-        var method = typeof(RecordAccumulator).GetMethod(
+        MethodInfo method = typeof(RecordAccumulator).GetMethod(
             "SealBatchesAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("SealBatchesAsync was not found.");
@@ -113,20 +113,20 @@ internal static class AccumulatorTestHelpers
     {
         var topicPartition = new TopicPartition(topic, partition);
 
-        var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+        FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
             BindingFlags.NonPublic | BindingFlags.Instance);
-        var deques = dequesField!.GetValue(accumulator)!;
+        object deques = dequesField!.GetValue(accumulator)!;
 
-        var tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
-        var parameters = new object[] { topicPartition, null! };
+        MethodInfo? tryGetValueMethod = deques.GetType().GetMethod("TryGetValue");
+        object[] parameters = new object[] { topicPartition, null! };
         tryGetValueMethod!.Invoke(deques, parameters);
-        var partitionDeque = parameters[1]
+        object partitionDeque = parameters[1]
             ?? throw new InvalidOperationException($"No partition deque exists for {topicPartition}; append a record first.");
-        var currentBatchField = partitionDeque.GetType().GetField("CurrentBatch");
-        var partitionBatch = currentBatchField!.GetValue(partitionDeque)
+        FieldInfo? currentBatchField = partitionDeque.GetType().GetField("CurrentBatch");
+        object partitionBatch = currentBatchField!.GetValue(partitionDeque)
             ?? throw new InvalidOperationException($"Partition deque for {topicPartition} has no current batch.");
 
-        var completeMethod = partitionBatch.GetType().GetMethod("Complete");
+        MethodInfo? completeMethod = partitionBatch.GetType().GetMethod("Complete");
         return (ReadyBatch)completeMethod!.Invoke(partitionBatch, null)!;
     }
 
@@ -138,7 +138,7 @@ internal static class AccumulatorTestHelpers
         var manager = new MetadataManager(connectionPool: null!, bootstrapServers: ["localhost:9092"]);
 
         var partitions = new List<PartitionMetadata>();
-        for (var i = 0; i < partitionCount; i++)
+        for (int i = 0; i < partitionCount; i++)
         {
             partitions.Add(new PartitionMetadata
             {
@@ -207,7 +207,7 @@ internal static class AccumulatorTestHelpers
     /// </summary>
     public static string? GetTag(ReadOnlySpan<KeyValuePair<string, object?>> tags, string key)
     {
-        foreach (var tag in tags)
+        foreach (KeyValuePair<string, object?> tag in tags)
         {
             if (tag.Key == key)
             {

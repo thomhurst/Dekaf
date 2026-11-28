@@ -21,7 +21,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task StableMemberWithFreshHeartbeat_IsHealthy()
     {
-        var result = await Check(Status(Group()));
+        HealthCheckResult result = await Check(Status(Group()));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["State"]).IsEqualTo("Stable");
@@ -30,7 +30,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task IdleMemberWithoutAssignment_IsHealthy()
     {
-        var result = await Check(Status(Group(assignment: [])));
+        HealthCheckResult result = await Check(Status(Group(assignment: [])));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(result.Data["AssignedPartitionCount"]).IsEqualTo(0);
@@ -39,7 +39,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task StoppedConsumer_IsUnhealthy()
     {
-        var result = await Check(Status(Group(), isStopped: true));
+        HealthCheckResult result = await Check(Status(Group(), isStopped: true));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("stopped");
@@ -48,7 +48,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task StoppedConsumer_ReportsConfiguredFailureStatus()
     {
-        var result = await new DekafShareConsumerHealthCheck<string, string>(Consumer(Status(Group(), isStopped: true)))
+        HealthCheckResult result = await new DekafShareConsumerHealthCheck<string, string>(Consumer(Status(Group(), isStopped: true)))
             .CheckHealthAsync(Context(HealthStatus.Degraded));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Degraded);
@@ -58,7 +58,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task StaleHeartbeat_ReportsConfiguredFailureStatus()
     {
-        var result = await new DekafShareConsumerHealthCheck<string, string>(
+        HealthCheckResult result = await new DekafShareConsumerHealthCheck<string, string>(
                 Consumer(Status(Group(heartbeatAge: TimeSpan.FromSeconds(10)))))
             .CheckHealthAsync(Context(HealthStatus.Degraded));
 
@@ -69,7 +69,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task MissingGroup_IsUnhealthy()
     {
-        var result = await Check(Status(group: null));
+        HealthCheckResult result = await Check(Status(group: null));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -79,7 +79,7 @@ public class ShareConsumerHealthCheckTests
     [Arguments(CoordinatorState.Joining)]
     public async Task UnstableMember_IsUnhealthy(CoordinatorState state)
     {
-        var result = await Check(Status(Group(state: state)));
+        HealthCheckResult result = await Check(Status(Group(state: state)));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -87,7 +87,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task MissingMemberId_IsUnhealthy()
     {
-        var result = await Check(Status(Group(memberId: null)));
+        HealthCheckResult result = await Check(Status(Group(memberId: null)));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -95,7 +95,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task HeartbeatFailure_IsUnhealthy()
     {
-        var result = await Check(Status(Group(failure: "COORDINATOR_NOT_AVAILABLE")));
+        HealthCheckResult result = await Check(Status(Group(failure: "COORDINATOR_NOT_AVAILABLE")));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("COORDINATOR_NOT_AVAILABLE");
@@ -106,11 +106,11 @@ public class ShareConsumerHealthCheckTests
     [Arguments(10_000)]
     public async Task MissingOrStaleHeartbeat_IsUnhealthy(int? heartbeatAgeMs)
     {
-        var group = heartbeatAgeMs is { } ms
+        ConsumerGroupStatus group = heartbeatAgeMs is { } ms
             ? Group(heartbeatAge: TimeSpan.FromMilliseconds(ms))
             : Group(missingHeartbeat: true);
 
-        var result = await Check(Status(group));
+        HealthCheckResult result = await Check(Status(group));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -118,9 +118,9 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task ConsumerWithoutStatus_IsUnhealthy()
     {
-        var consumer = Substitute.For<IKafkaShareConsumer<string, string>>();
+        IKafkaShareConsumer<string, string> consumer = Substitute.For<IKafkaShareConsumer<string, string>>();
 
-        var result = await new DekafShareConsumerHealthCheck<string, string>(consumer).CheckHealthAsync(Context());
+        HealthCheckResult result = await new DekafShareConsumerHealthCheck<string, string>(consumer).CheckHealthAsync(Context());
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
     }
@@ -128,8 +128,8 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task AddDekafShareConsumerHealthCheck_ResolvesUnkeyedAndKeyedConsumers()
     {
-        var unkeyed = Consumer(Status(Group()));
-        var keyed = Consumer(Status(Group(), isStopped: true));
+        IKafkaShareConsumer<string, string> unkeyed = Consumer(Status(Group()));
+        IKafkaShareConsumer<string, string> keyed = Consumer(Status(Group(), isStopped: true));
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(unkeyed);
@@ -137,9 +137,9 @@ public class ShareConsumerHealthCheckTests
         services.AddHealthChecks()
             .AddDekafShareConsumerHealthCheck<string, string>()
             .AddDekafShareConsumerHealthCheck<string, string>("orders", "orders-share");
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var results = await RunAll(provider);
+        Dictionary<string, HealthStatus> results = await RunAll(provider);
 
         await Assert.That(results["dekaf-share-consumer"]).IsEqualTo(HealthStatus.Healthy);
         await Assert.That(results["orders-share"]).IsEqualTo(HealthStatus.Unhealthy);
@@ -148,9 +148,9 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task KeyedRegistrations_ResolveKeyedClients()
     {
-        var consumer = Substitute.For<IKafkaConsumer<string, string>>();
-        var producer = Substitute.For<IKafkaProducer<string, string>>();
-        var admin = Substitute.For<IAdminClient>();
+        IKafkaConsumer<string, string> consumer = Substitute.For<IKafkaConsumer<string, string>>();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
         var services = new ServiceCollection();
         services.AddKeyedSingleton("orders", consumer);
         services.AddKeyedSingleton("orders", producer);
@@ -159,7 +159,7 @@ public class ShareConsumerHealthCheckTests
             .AddDekafConsumerHealthCheck<string, string>("orders", "orders-consumer")
             .AddDekafProducerHealthCheck<string, string>("orders", "orders-producer")
             .AddDekafBrokerHealthCheck("orders", "orders-broker");
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         var registrations = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
             .ToDictionary(registration => registration.Name);
@@ -177,7 +177,7 @@ public class ShareConsumerHealthCheckTests
     [Arguments(3001, HealthStatus.Unhealthy)]
     public async Task HeartbeatAtThreeIntervals_IsTheStalenessBoundary(int heartbeatAgeMs, HealthStatus expected)
     {
-        var result = await Check(Status(Group(heartbeatAge: TimeSpan.FromMilliseconds(heartbeatAgeMs))));
+        HealthCheckResult result = await Check(Status(Group(heartbeatAge: TimeSpan.FromMilliseconds(heartbeatAgeMs))));
 
         await Assert.That(result.Status).IsEqualTo(expected);
     }
@@ -185,7 +185,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task NonPositiveHeartbeatInterval_IsUnhealthy()
     {
-        var result = await Check(Status(Group(heartbeatInterval: TimeSpan.Zero)));
+        HealthCheckResult result = await Check(Status(Group(heartbeatInterval: TimeSpan.Zero)));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("stale");
@@ -194,7 +194,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task GroupWithoutMembership_IsUnhealthy()
     {
-        var result = await Check(Status(Group(hasConsumerGroup: false)));
+        HealthCheckResult result = await Check(Status(Group(hasConsumerGroup: false)));
 
         await Assert.That(result.Status).IsEqualTo(HealthStatus.Unhealthy);
         await Assert.That(result.Description).Contains("no share group");
@@ -203,7 +203,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task UnhealthyMember_ReportsGroupData()
     {
-        var result = await Check(Status(Group(state: CoordinatorState.Joining)));
+        HealthCheckResult result = await Check(Status(Group(state: CoordinatorState.Joining)));
 
         await Assert.That(result.Data["State"]).IsEqualTo("Joining");
         await Assert.That(result.Data["MemberEpoch"]).IsEqualTo(3);
@@ -226,13 +226,13 @@ public class ShareConsumerHealthCheckTests
             .AddShareConsumerService<OtherWorker, string, string>("worker-a", Configure));
         services.AddHealthChecks()
             .AddDekafShareConsumerHealthCheck<string, string>(KafkaShareConsumerServiceKey.For<Worker>("worker-a"), "worker-a");
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var check = Registrations(provider)["worker-a"].Factory(provider);
-        var consumer = typeof(DekafShareConsumerHealthCheck<string, string>)
+        IHealthCheck check = Registrations(provider)["worker-a"].Factory(provider);
+        object? consumer = typeof(DekafShareConsumerHealthCheck<string, string>)
             .GetField("_consumer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(check);
-        var worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
+        Worker worker = provider.GetServices<IHostedService>().OfType<Worker>().Single();
 
         await Assert.That(consumer).IsSameReferenceAs(worker.Consumer);
         // The worker has not started, so it holds no share group membership yet.
@@ -257,11 +257,11 @@ public class ShareConsumerHealthCheckTests
             .AddDekafBrokerHealthCheck("orders", "broker", HealthStatus.Degraded, ["b"], brokerOptions)
             .AddDekafShareConsumerHealthCheck<string, string>("orders", "share", HealthStatus.Degraded, ["s"])
             .AddDekafShareConsumerHealthCheck<string, string>("unkeyed-share", HealthStatus.Degraded, ["u"]);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var registrations = Registrations(provider);
+        Dictionary<string, HealthCheckRegistration> registrations = Registrations(provider);
 
-        foreach (var (name, tag) in new[] { ("consumer", "c"), ("producer", "p"), ("broker", "b"), ("share", "s"), ("unkeyed-share", "u") })
+        foreach ((string name, string tag) in new[] { ("consumer", "c"), ("producer", "p"), ("broker", "b"), ("share", "s"), ("unkeyed-share", "u") })
         {
             await Assert.That(registrations[name].FailureStatus).IsEqualTo(HealthStatus.Degraded);
             await Assert.That(registrations[name].Tags).IsEquivalentTo([tag]);
@@ -281,9 +281,9 @@ public class ShareConsumerHealthCheckTests
         services.AddHealthChecks()
             .AddDekafShareConsumerHealthCheck<string, string>("missing", "share")
             .AddDekafConsumerHealthCheck<string, string>("missing", "consumer");
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var registrations = Registrations(provider);
+        Dictionary<string, HealthCheckRegistration> registrations = Registrations(provider);
 
         // A keyed check never falls back to the unkeyed client.
         await Assert.That(() => registrations["share"].Factory(provider)).Throws<InvalidOperationException>();
@@ -293,7 +293,7 @@ public class ShareConsumerHealthCheckTests
     [Test]
     public async Task KeyedRegistrations_RejectNullServiceKey()
     {
-        var builder = new ServiceCollection().AddHealthChecks();
+        IHealthChecksBuilder builder = new ServiceCollection().AddHealthChecks();
 
         await Assert.That(() => builder.AddDekafConsumerHealthCheck<string, string>(serviceKey: null!, "consumer")).Throws<ArgumentNullException>();
         await Assert.That(() => builder.AddDekafProducerHealthCheck<string, string>(serviceKey: null!, "producer")).Throws<ArgumentNullException>();
@@ -342,7 +342,7 @@ public class ShareConsumerHealthCheckTests
 
     private static async Task<Dictionary<string, HealthStatus>> RunAll(IServiceProvider provider)
     {
-        var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+        HealthReport report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
         return report.Entries.ToDictionary(entry => entry.Key, entry => entry.Value.Status);
     }
 
@@ -353,7 +353,7 @@ public class ShareConsumerHealthCheckTests
 
     private static IKafkaShareConsumer<string, string> Consumer(KafkaClientStatus status)
     {
-        var consumer = Substitute.For<IKafkaShareConsumer<string, string>, IKafkaClientStatusProvider>();
+        IKafkaShareConsumer<string, string> consumer = Substitute.For<IKafkaShareConsumer<string, string>, IKafkaClientStatusProvider>();
         ((IKafkaClientStatusProvider)consumer).GetStatus().Returns(status);
         return consumer;
     }

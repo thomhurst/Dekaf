@@ -14,9 +14,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Subscribe_ReportsAssignedPartitionsOnNextConsume()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
 
         consumer.Subscribe("topic");
         await Assert.That(listener.Events).IsEmpty();
@@ -30,11 +30,11 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task MemberJoiningAndLeaving_RevokesAndReassignsPartitions()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var firstListener = new RecordingListener();
         var secondListener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", firstListener);
-        await using var second = CreateConsumer(cluster, "b", secondListener);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", firstListener);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", secondListener);
         first.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -42,7 +42,7 @@ public sealed class InMemoryRebalanceListenerTests
         await first.ConsumeOneAsync(TimeSpan.Zero);
         await second.ConsumeOneAsync(TimeSpan.Zero);
 
-        var moved = second.Assignment.Single();
+        TopicPartition moved = second.Assignment.Single();
         await Assert.That(first.Assignment).DoesNotContain(moved);
         await Assert.That(firstListener.Events).IsEquivalentTo(["assigned topic-0,topic-1", $"revoked {Format(moved)}"], CollectionOrdering.Matching);
         await Assert.That(secondListener.Events).IsEquivalentTo([$"assigned {Format(moved)}"], CollectionOrdering.Matching);
@@ -57,10 +57,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task MemberJoiningAndLeavingBetweenConsumes_ReportsTheRegainedPartition()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var firstListener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", firstListener);
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", firstListener);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         first.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -68,7 +68,7 @@ public sealed class InMemoryRebalanceListenerTests
         second.Unsubscribe();
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
-        var events = firstListener.Events;
+        IReadOnlyList<string> events = firstListener.Events;
         await Assert.That(events).Count().IsEqualTo(3);
         await Assert.That(events[0]).IsEqualTo("assigned topic-0,topic-1");
         await Assert.That(events[1]).StartsWith("revoked ");
@@ -78,9 +78,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CloseFromAConsumeTimeCallback_DoesNotWaitForItself()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
-        var consumer = CreateConsumer(cluster, "a", listener);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnAssigned = () => consumer.CloseAsync();
         consumer.Subscribe("topic");
 
@@ -101,9 +101,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CloseFromTheCloseRevocationCallback_DoesNotWaitForItself()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
-        var consumer = CreateConsumer(cluster, "a", listener);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnRevoked = () => consumer.CloseAsync();
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
@@ -117,11 +117,11 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CloseDuringCancelledAssignmentCallback_RevokesTheStartedAssignment()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
         var assignmentEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseAssignment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var consumer = CreateConsumer(cluster, "a", listener);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnAssigned = async () =>
         {
             assignmentEntered.SetResult();
@@ -129,10 +129,10 @@ public sealed class InMemoryRebalanceListenerTests
             throw new OperationCanceledException();
         };
         consumer.Subscribe("topic");
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await assignmentEntered.Task;
 
-        var close = consumer.CloseAsync().AsTask();
+        Task close = consumer.CloseAsync().AsTask();
         await Task.Yield();
         releaseAssignment.SetResult();
         await Assert.That(async () => await consume).Throws<OperationCanceledException>();
@@ -145,15 +145,15 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task BlockedConsume_ReportsRevocationWhenAnotherMemberJoins()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var firstListener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", firstListener);
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", firstListener);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         first.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var blocked = first.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> blocked = first.ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token).AsTask();
         second.Subscribe("topic");
 
         await firstListener.Revoked.Task.WaitAsync(cancellation.Token);
@@ -165,22 +165,22 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task BatchConsume_ReportsAssignmentAndRevocation()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 1);
         var firstListener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", firstListener);
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", firstListener);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         first.Subscribe("topic");
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = first.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = first.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
         await Assert.That(firstListener.Events).IsEquivalentTo(["assigned topic-0,topic-1"], CollectionOrdering.Matching);
-        foreach (var _ in batches.Current)
+        foreach (ConsumeResult<string, string> _ in batches.Current)
         {
         }
 
-        var next = batches.MoveNextAsync().AsTask();
+        Task<bool> next = batches.MoveNextAsync().AsTask();
         second.Subscribe("topic");
 
         await firstListener.Revoked.Task.WaitAsync(cancellation.Token);
@@ -191,23 +191,23 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task MemberJoining_ListenerCommitIncludesEnumeratedBatchProgress()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 2, partition: 1);
         var listener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => first.CommitAsync();
         first.Subscribe("topic");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await foreach (var batch in first.ConsumeBatchAsync(cancellation.Token))
+        await foreach (ConsumeBatch<string, string> batch in first.ConsumeBatchAsync(cancellation.Token))
         {
-            foreach (var _ in batch)
+            foreach (ConsumeResult<string, string> _ in batch)
             {
             }
 
             break;
         }
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         second.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -218,16 +218,16 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task MemberJoiningDuringActiveBatch_StopsTheRevokedBatch()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 2, partition: 1);
         var listener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", listener);
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         first.Subscribe("topic");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var batches = first.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> batches = first.ConsumeBatchAsync(cancellation.Token).GetAsyncEnumerator(cancellation.Token);
         await Assert.That(await batches.MoveNextAsync()).IsTrue();
-        using var records = batches.Current.GetEnumerator();
+        using ConsumeBatch<string, string>.Enumerator records = batches.Current.GetEnumerator();
         await Assert.That(records.MoveNext()).IsTrue();
 
         second.Subscribe("topic");
@@ -240,10 +240,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task SnapshotConsume_ReportsAssignmentAndRevocation()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        var consumer = CreateConsumer(cluster, "a", listener);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnAssigned = () =>
         {
             consumer.Seek(new TopicPartitionOffset("topic", 0, 1));
@@ -252,7 +252,7 @@ public sealed class InMemoryRebalanceListenerTests
         consumer.Subscribe("topic");
 
         var values = new List<string>();
-        await foreach (var record in consumer.ConsumeSnapshotAsync())
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeSnapshotAsync())
         {
             values.Add(record.Value!);
         }
@@ -267,10 +267,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Unsubscribe_RevokesBeforeLeavingSoTheListenerCanCommit()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -284,10 +284,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Close_RevokesBeforeLeavingSoTheListenerCanCommit()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -302,7 +302,7 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Close_CancelledDuringRevocationIsCancelledNotFaulted()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 1);
         using var cancellation = new CancellationTokenSource();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -314,14 +314,14 @@ public sealed class InMemoryRebalanceListenerTests
                 await Task.Delay(Timeout.Infinite, cancellation.Token);
             }
         };
-        var consumer = CreateConsumer(cluster, "a", listener);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
-        var close = consumer.CloseAsync(cancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(cancellation.Token).AsTask();
         await started.Task;
         cancellation.Cancel();
-        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() => close);
+        OperationCanceledException? failure = await Assert.ThrowsAsync<OperationCanceledException>(() => close);
 
         await Assert.That(failure!.CancellationToken).IsEqualTo(cancellation.Token);
         await consumer.DisposeAsync();
@@ -330,15 +330,15 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CloseDuringConsumeRevocation_WaitsForTheCallbackBeforeRevokingAgain()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 1, partition: 0);
         await ProduceAsync(cluster, 1, partition: 1);
         var listener = new RecordingListener();
         var revocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var running = 0;
-        var overlapped = false;
-        var first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        int running = 0;
+        bool overlapped = false;
+        InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = async () =>
         {
             if (Interlocked.Increment(ref running) > 1)
@@ -355,12 +355,12 @@ public sealed class InMemoryRebalanceListenerTests
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener(), OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener(), OffsetCommitMode.Manual);
         second.Subscribe("topic");
-        var consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await revocationEntered.Task;
 
-        var close = first.CloseAsync().AsTask();
+        Task close = first.CloseAsync().AsTask();
         await Task.Yield();
         releaseRevocation.SetResult();
         await close;
@@ -383,11 +383,11 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Unsubscribe_AsynchronousRevocationStillCommitsDepartingOffsets()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = async () =>
         {
             await release.Task;
@@ -407,10 +407,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task Unsubscribe_CancelledRevocationDropsDepartingOffsets()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener { OnRevoked = static () => throw new OperationCanceledException() };
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
 
@@ -424,21 +424,21 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task MemberJoining_ListenerCommitIncludesRevokedPartitionOffsets()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 1, partition: 0);
         await ProduceAsync(cluster, 1, partition: 1);
         var listener = new RecordingListener();
-        await using var first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => first.CommitAsync();
         first.Subscribe("topic");
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         second.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
-        var moved = second.Assignment.Single();
+        TopicPartition moved = second.Assignment.Single();
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0,topic-1", $"revoked {Format(moved)}"], CollectionOrdering.Matching);
         await Assert.That(cluster.GetCommittedOffset("group", moved)).IsEqualTo(1);
     }
@@ -446,10 +446,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task SwitchingToManualAssignment_ListenerCommitIncludesRevokedPartitionOffsets()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -464,10 +464,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task ManuallyReassigningAnOwnedPartition_ListenerCommitIncludesItsOffset()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -482,15 +482,15 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task UnsubscribeDuringRevocation_KeepsTheOffsetsItSaved()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 1, partition: 0);
         await ProduceAsync(cluster, 1, partition: 1);
         var listener = new RecordingListener();
         var joinRevocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseJoinRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseUnsubscribeRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
-        var revocations = 0;
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        int revocations = 0;
         listener.OnRevoked = async () =>
         {
             if (Interlocked.Increment(ref revocations) == 1)
@@ -507,11 +507,11 @@ public sealed class InMemoryRebalanceListenerTests
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         second.Subscribe("topic");
-        var consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await joinRevocationEntered.Task;
-        var kept = first.Assignment.Single(partition => !second.Assignment.Contains(partition));
+        TopicPartition kept = first.Assignment.Single(partition => !second.Assignment.Contains(partition));
 
         first.Unsubscribe();
         releaseJoinRevocation.SetResult();
@@ -525,10 +525,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task FailedUnsubscribe_KeepsAsynchronousRevocationPending()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnRevoked = async () => await release.Task;
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
@@ -536,7 +536,7 @@ public sealed class InMemoryRebalanceListenerTests
 
         await Assert.That(consumer.Unsubscribe).Throws<InvalidOperationException>();
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         try
         {
             await Assert.That(consume.IsCompleted).IsFalse();
@@ -554,17 +554,17 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task PendingUnsubscribeRevocation_ConsumeWaitIsCancellable()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         listener.OnRevoked = async () => await release.Task;
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
         consumer.Unsubscribe();
 
         using var cancellation = new CancellationTokenSource();
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
         await Assert.That(consume.IsCompleted).IsFalse();
         cancellation.Cancel();
 
@@ -579,13 +579,13 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task ListenerException_DoesNotStopConsumption()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 1);
         var listener = new RecordingListener { ThrowOnAssigned = true };
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         consumer.Subscribe("topic");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
         await Assert.That(listener.Events).IsEquivalentTo(["assigned topic-0"], CollectionOrdering.Matching);
@@ -594,9 +594,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task AdministrativeRemoval_ReportsPartitionsLost()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -610,10 +610,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task AdministrativeRemovalBeforeClose_ReportsPartitionsLostWithoutCommitting()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -629,10 +629,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task AdministrativeRemovalThenManualAssignment_ReportsPartitionsLostWithoutCommitting()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -649,13 +649,13 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task AdministrativeRemovalDuringRevocation_DoesNotCommitRevokedOffsets()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         await ProduceAsync(cluster, 1, partition: 0);
         await ProduceAsync(cluster, 1, partition: 1);
         var listener = new RecordingListener();
         var revocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = async () =>
         {
             revocationEntered.SetResult();
@@ -666,11 +666,11 @@ public sealed class InMemoryRebalanceListenerTests
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
         await Assert.That(await first.ConsumeOneAsync(TimeSpan.Zero)).IsNotNull();
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener(), OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener(), OffsetCommitMode.Manual);
         second.Subscribe("topic");
-        var consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await revocationEntered.Task;
-        var moved = second.Assignment.Single();
+        TopicPartition moved = second.Assignment.Single();
 
         cluster.RemoveConsumerGroupMembers("group", [new ConsumerGroupMemberIdentity { MemberId = "a" }]);
         await ProduceAsync(cluster, 1, partition: moved.Partition);
@@ -689,11 +689,11 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task PartitionRegainedDuringRevocation_IsReportedBeforeItsRecordsAreDelivered()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
         var revocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var first = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, "a", listener);
         listener.OnRevoked = async () =>
         {
             revocationEntered.SetResult();
@@ -702,17 +702,17 @@ public sealed class InMemoryRebalanceListenerTests
         first.Subscribe("topic");
         await first.ConsumeOneAsync(TimeSpan.Zero);
 
-        await using var second = CreateConsumer(cluster, "b", new RecordingListener());
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, "b", new RecordingListener());
         second.Subscribe("topic");
-        var consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = first.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await revocationEntered.Task;
-        var moved = second.Assignment.Single();
+        TopicPartition moved = second.Assignment.Single();
 
         second.Unsubscribe();
         await ProduceAsync(cluster, 1, partition: moved.Partition);
         releaseRevocation.SetResult();
-        var result = await consume;
-        var eventsAtDelivery = listener.Events;
+        ConsumeResult<string, string>? result = await consume;
+        IReadOnlyList<string> eventsAtDelivery = listener.Events;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Partition).IsEqualTo(moved.Partition);
@@ -724,12 +724,12 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CancelledAssignmentCallback_IsReportedAgainOnNextConsume()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
         var assignmentEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseAssignment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener);
-        var assignments = 0;
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
+        int assignments = 0;
         listener.OnAssigned = async () =>
         {
             if (Interlocked.Increment(ref assignments) != 1)
@@ -743,7 +743,7 @@ public sealed class InMemoryRebalanceListenerTests
         };
         consumer.Subscribe("topic");
         using var cancellation = new CancellationTokenSource();
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
         await assignmentEntered.Task;
         await cancellation.CancelAsync();
         releaseAssignment.SetResult();
@@ -757,10 +757,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task IncrementalAssignOfAnOwnedPartition_ListenerCommitIncludesItsOffset()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
         listener.OnRevoked = () => consumer.CommitAsync();
         consumer.Subscribe("topic");
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
@@ -775,14 +775,14 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CancelledRevocation_IsRetriedOnNextConsumeWithItsOffsets()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         cluster.CreateTopic("other", 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
         var revocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
-        var revocations = 0;
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        int revocations = 0;
         listener.OnRevoked = async () =>
         {
             if (Interlocked.Increment(ref revocations) != 1)
@@ -800,7 +800,7 @@ public sealed class InMemoryRebalanceListenerTests
 
         consumer.Subscribe("other");
         using var cancellation = new CancellationTokenSource();
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask();
         await revocationEntered.Task;
         await cancellation.CancelAsync();
         releaseRevocation.SetResult();
@@ -815,14 +815,14 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task CloseDuringCancelledConsumeRevocation_RevokesTheInterruptedPartitions()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         cluster.CreateTopic("other", 1);
         await ProduceAsync(cluster, 2);
         var listener = new RecordingListener();
         var revocationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRevocation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
-        var revocations = 0;
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener, OffsetCommitMode.Manual);
+        int revocations = 0;
         listener.OnRevoked = async () =>
         {
             if (Interlocked.Increment(ref revocations) != 1)
@@ -839,9 +839,9 @@ public sealed class InMemoryRebalanceListenerTests
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(0);
 
         consumer.Subscribe("other");
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await revocationEntered.Task;
-        var close = consumer.CloseAsync().AsTask();
+        Task close = consumer.CloseAsync().AsTask();
         await Task.Yield();
         releaseRevocation.SetResult();
         await Assert.That(async () => await consume).Throws<OperationCanceledException>();
@@ -854,10 +854,10 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task ListenerOwnCancellation_PropagatesAndIsReportedAgain()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
-        var assignments = 0;
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
+        int assignments = 0;
         listener.OnAssigned = () => Interlocked.Increment(ref assignments) == 1
             ? throw new OperationCanceledException()
             : ValueTask.CompletedTask;
@@ -872,9 +872,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task ManualAssignment_DoesNotInvokeTheListener()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
 
         consumer.Assign(Partition0, Partition1);
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
@@ -887,9 +887,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task SwitchingToManualAssignment_RevokesSubscribedPartitions()
     {
-        var cluster = CreateCluster(partitions: 2);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -903,9 +903,9 @@ public sealed class InMemoryRebalanceListenerTests
     [Test]
     public async Task EmptyIncrementalAssign_RevokesSubscribedPartitions()
     {
-        var cluster = CreateCluster(partitions: 1);
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
         var listener = new RecordingListener();
-        await using var consumer = CreateConsumer(cluster, "a", listener);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
         consumer.Subscribe("topic");
         await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
@@ -941,7 +941,7 @@ public sealed class InMemoryRebalanceListenerTests
     private static async Task ProduceAsync(InMemoryKafkaCluster cluster, int count, int partition = 0)
     {
         await using var producer = new InMemoryProducer<string, string>(cluster);
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {

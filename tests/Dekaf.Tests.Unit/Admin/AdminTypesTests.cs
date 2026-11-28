@@ -232,14 +232,14 @@ public class AdminTypesTests
     [Test]
     public async Task ElectionType_Preferred()
     {
-        var electionType = ElectionType.Preferred;
+        ElectionType electionType = ElectionType.Preferred;
         await Assert.That(electionType).IsEqualTo(ElectionType.Preferred);
     }
 
     [Test]
     public async Task ElectionType_Unclean()
     {
-        var electionType = ElectionType.Unclean;
+        ElectionType electionType = ElectionType.Unclean;
         await Assert.That(electionType).IsEqualTo(ElectionType.Unclean);
     }
 

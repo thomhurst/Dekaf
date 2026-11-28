@@ -34,7 +34,7 @@ public sealed class CancelledCorrelationIdTrackerTests
     {
         var tracker = new CancelledCorrelationIdTracker(capacity: 2);
 
-        for (var correlationId = 0; correlationId < 100; correlationId++)
+        for (int correlationId = 0; correlationId < 100; correlationId++)
         {
             await Assert.That(tracker.TryAdd(correlationId)).IsTrue();
             await Assert.That(tracker.TryRemove(correlationId)).IsTrue();

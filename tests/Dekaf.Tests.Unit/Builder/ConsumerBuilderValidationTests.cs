@@ -10,9 +10,9 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task Build_WithoutBootstrapServers_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.Build();
+        Func<IKafkaConsumer<string, string>> act = () => builder.Build();
 
         await Assert.That(act).Throws<InvalidOperationException>();
     }
@@ -20,7 +20,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task Build_WithBootstrapServers_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -30,10 +30,10 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task Build_WithUnsupportedKeyType_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateConsumer<DateTime, string>()
+        ConsumerBuilder<DateTime, string> builder = Kafka.CreateConsumer<DateTime, string>()
             .WithBootstrapServers("localhost:9092");
 
-        var act = () => builder.Build();
+        Func<IKafkaConsumer<DateTime, string>> act = () => builder.Build();
 
         await Assert.That(act).Throws<InvalidOperationException>()
             .And.HasMessageContaining("key deserializer")
@@ -43,10 +43,10 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task Build_WithUnsupportedValueType_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateConsumer<string, DateTime>()
+        ConsumerBuilder<string, DateTime> builder = Kafka.CreateConsumer<string, DateTime>()
             .WithBootstrapServers("localhost:9092");
 
-        var act = () => builder.Build();
+        Func<IKafkaConsumer<string, DateTime>> act = () => builder.Build();
 
         await Assert.That(act).Throws<InvalidOperationException>()
             .And.HasMessageContaining("value deserializer")
@@ -60,92 +60,92 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithBootstrapServers_String_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithBootstrapServers("localhost:9092");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithBootstrapServers("localhost:9092");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithBootstrapServers_Array_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithBootstrapServers("host1:9092", "host2:9092");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithBootstrapServers("host1:9092", "host2:9092");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithClientId_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithClientId("my-client");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithClientId("my-client");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithGroupId_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithGroupId("my-group");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithGroupId("my-group");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithGroupInstanceId_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithGroupInstanceId("my-instance");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithGroupInstanceId("my-instance");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithClientRack_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithClientRack("rack-a");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithClientRack("rack-a");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithClientRack_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithClientRack("rack-a")
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.ClientRack).IsEqualTo("rack-a");
     }
 
     [Test]
     public async Task SubscribeTo_Single_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.SubscribeTo("my-topic");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.SubscribeTo("my-topic");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task SubscribeTo_Multiple_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.SubscribeTo("topic1", "topic2");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.SubscribeTo("topic1", "topic2");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoCommitInterval_Milliseconds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithAutoCommitInterval(TimeSpan.FromMilliseconds(1000));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithAutoCommitInterval(TimeSpan.FromMilliseconds(1000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoCommitInterval_TimeSpan_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithAutoCommitInterval(TimeSpan.FromSeconds(1));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithAutoCommitInterval(TimeSpan.FromSeconds(1));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -155,7 +155,7 @@ public class ConsumerBuilderValidationTests
     [Arguments(0.5)]
     public async Task WithAutoCommitInterval_LessThanOneMillisecond_ThrowsArgumentOutOfRangeException(double milliseconds)
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
         await Assert.That(() => builder.WithAutoCommitInterval(TimeSpan.FromMilliseconds(milliseconds)))
             .Throws<ArgumentOutOfRangeException>();
     }
@@ -163,37 +163,37 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithOffsetCommitMode_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithOffsetCommitMode(OffsetCommitMode.Manual);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithOffsetCommitMode(OffsetCommitMode.Manual);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoOffsetStore_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithAutoOffsetStore(false);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithAutoOffsetStore(false);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoOffsetStore_DisablesOption()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAutoOffsetStore(false)
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.EnableAutoOffsetStore).IsFalse();
     }
 
     [Test]
     public async Task WithAtLeastOnceProcessing_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var result = builder.WithAtLeastOnceProcessing();
+        ConsumerBuilder<string, string> result = builder.WithAtLeastOnceProcessing();
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -201,7 +201,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAtLeastOnceProcessing_ConfiguresCommitIntent()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -210,7 +210,7 @@ public class ConsumerBuilderValidationTests
             .WithAtLeastOnceProcessing()
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         var commitConfiguration = (IConsumerCommitConfiguration)consumer;
         var offsetStoreConfiguration = (IConsumerOffsetStoreTimingConfiguration)consumer;
 
@@ -226,16 +226,16 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAtLeastOnceProcessing_MatchesDefaults()
     {
-        await using var defaultConsumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> defaultConsumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var explicitConsumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> explicitConsumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAtLeastOnceProcessing()
             .Build();
 
-        var defaultOptions = GetConsumerOptions(defaultConsumer);
-        var explicitOptions = GetConsumerOptions(explicitConsumer);
+        ConsumerOptions defaultOptions = GetConsumerOptions(defaultConsumer);
+        ConsumerOptions explicitOptions = GetConsumerOptions(explicitConsumer);
 
         await Assert.That(defaultOptions.OffsetCommitMode).IsEqualTo(explicitOptions.OffsetCommitMode);
         await Assert.That(defaultOptions.EnableAutoOffsetStore).IsEqualTo(explicitOptions.EnableAutoOffsetStore);
@@ -246,9 +246,9 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAtMostOnceProcessing_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var result = builder.WithAtMostOnceProcessing();
+        ConsumerBuilder<string, string> result = builder.WithAtMostOnceProcessing();
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -256,7 +256,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAtMostOnceProcessing_ConfiguresOnDeliveryStaging()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
@@ -264,7 +264,7 @@ public class ConsumerBuilderValidationTests
             .WithAtMostOnceProcessing()
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         var offsetStoreConfiguration = (IConsumerOffsetStoreTimingConfiguration)consumer;
 
         await Assert.That(options.OffsetCommitMode).IsEqualTo(OffsetCommitMode.Auto);
@@ -276,40 +276,40 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithOffsetStoreTiming_SetsOption()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithOffsetStoreTiming(OffsetStoreTiming.OnDelivery)
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.OffsetStoreTiming).IsEqualTo(OffsetStoreTiming.OnDelivery);
     }
 
     [Test]
     public async Task WithAutoOffsetReset_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithAutoOffsetReset(AutoOffsetReset.Earliest);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithAutoOffsetReset(AutoOffsetReset.Earliest);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoOffsetResetByDuration_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithAutoOffsetResetByDuration(TimeSpan.FromHours(24));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithAutoOffsetResetByDuration(TimeSpan.FromHours(24));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithAutoOffsetResetByDuration_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAutoOffsetResetByDuration(TimeSpan.FromHours(24))
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.AutoOffsetReset).IsEqualTo(AutoOffsetReset.ByDuration);
         await Assert.That(options.AutoOffsetResetDuration).IsEqualTo(TimeSpan.FromHours(24));
     }
@@ -317,7 +317,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAutoOffsetReset_ByDuration_ThrowsArgumentException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
         await Assert.That(() => builder.WithAutoOffsetReset(AutoOffsetReset.ByDuration))
             .Throws<ArgumentException>();
     }
@@ -325,7 +325,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAutoOffsetResetByDuration_NegativeDuration_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
         await Assert.That(() => builder.WithAutoOffsetResetByDuration(TimeSpan.FromSeconds(-1)))
             .Throws<ArgumentOutOfRangeException>();
     }
@@ -333,13 +333,13 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAutoOffsetResetNewPartitions_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders-group")
             .WithAutoOffsetResetNewPartitions(AutoOffsetReset.Earliest)
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.AutoOffsetResetNewPartitions).IsEqualTo(AutoOffsetReset.Earliest);
         await Assert.That(options.AutoOffsetResetNewPartitionsDuration).IsNull();
     }
@@ -347,13 +347,13 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAutoOffsetResetNewPartitionsByDuration_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders-group")
             .WithAutoOffsetResetNewPartitionsByDuration(TimeSpan.FromMinutes(5))
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.AutoOffsetResetNewPartitions).IsEqualTo(AutoOffsetReset.ByDuration);
         await Assert.That(options.AutoOffsetResetNewPartitionsDuration).IsEqualTo(TimeSpan.FromMinutes(5));
     }
@@ -361,7 +361,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithAutoOffsetResetNewPartitions_None_ThrowsArgumentException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         await Assert.That(() => builder.WithAutoOffsetResetNewPartitions(AutoOffsetReset.None))
             .Throws<ArgumentException>();
@@ -370,7 +370,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task AutoOffsetResetNewPartitions_ManualAssignment_ThrowsInvalidOperationException()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("orders-group")
             .WithAutoOffsetResetNewPartitions(AutoOffsetReset.Earliest)
@@ -383,15 +383,15 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithMaxPollRecords_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithMaxPollRecords(100);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithMaxPollRecords(100);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithMaxPollRecords_LessThan1_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
         await Assert.That(() => builder.WithMaxPollRecords(0))
             .Throws<ArgumentOutOfRangeException>();
     }
@@ -399,15 +399,15 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ShareConsumer_WithMaxPollRecords_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
-        var result = builder.WithMaxPollRecords(100);
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> result = builder.WithMaxPollRecords(100);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ShareConsumer_WithMaxPollRecords_LessThan1_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
         await Assert.That(() => builder.WithMaxPollRecords(0))
             .Throws<ArgumentOutOfRangeException>();
     }
@@ -415,26 +415,26 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithFetchSessions_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithFetchSessions(false);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithFetchSessions(false);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithFetchSessions_DisablesOption()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithFetchSessions(false)
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.EnableFetchSessions).IsFalse();
     }
 
     private static ConsumerOptions GetConsumerOptions<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
     {
-        var field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+        System.Reflection.FieldInfo field = consumer.GetType().GetField("_options", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?? throw new InvalidOperationException("Could not find _options field");
         return (ConsumerOptions)field.GetValue(consumer)!;
     }
@@ -442,23 +442,23 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithSessionTimeout_Milliseconds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithSessionTimeout(TimeSpan.FromMilliseconds(10000));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithSessionTimeout(TimeSpan.FromMilliseconds(10000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithSessionTimeout_TimeSpan_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithSessionTimeout(TimeSpan.FromSeconds(10));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithSessionTimeout(TimeSpan.FromSeconds(10));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithSessionTimeout_OutsideMillisecondRange_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         await Assert.That(() => builder.WithSessionTimeout(TimeSpan.Zero))
             .Throws<ArgumentOutOfRangeException>();
@@ -475,7 +475,7 @@ public class ConsumerBuilderValidationTests
     [Arguments(int.MaxValue)]
     public async Task WithSessionTimeout_ValidBoundary_SetsOptions(int milliseconds)
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithSessionTimeout(TimeSpan.FromMilliseconds(milliseconds))
             .Build();
@@ -486,19 +486,19 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithDefaultApiTimeout_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithDefaultApiTimeout(TimeSpan.FromSeconds(12))
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.DefaultApiTimeoutMs).IsEqualTo(12000);
     }
 
     [Test]
     public async Task WithDefaultApiTimeout_OutsideMillisecondRange_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         await Assert.That(() => builder.WithDefaultApiTimeout(TimeSpan.Zero))
             .Throws<ArgumentOutOfRangeException>();
@@ -513,19 +513,19 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithPartitionStopTimeout_SetsOptions()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithPartitionStopTimeout(TimeSpan.FromSeconds(12))
             .Build();
 
-        var options = GetConsumerOptions(consumer);
+        ConsumerOptions options = GetConsumerOptions(consumer);
         await Assert.That(options.PartitionStopTimeout).IsEqualTo(TimeSpan.FromSeconds(12));
     }
 
     [Test]
     public async Task WithPartitionStopTimeout_OutsideMillisecondRange_ThrowsArgumentOutOfRangeException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         await Assert.That(() => builder.WithPartitionStopTimeout(TimeSpan.Zero))
             .Throws<ArgumentOutOfRangeException>();
@@ -540,18 +540,18 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task AddRebalanceListener_AccumulatesWithoutReplacingConfiguredListener()
     {
-        var configured = Substitute.For<IRebalanceListener>();
-        var first = Substitute.For<IRebalanceListener>();
-        var second = Substitute.For<IRebalanceListener>();
-        var builder = Kafka.CreateConsumer<string, string>()
+        IRebalanceListener configured = Substitute.For<IRebalanceListener>();
+        IRebalanceListener first = Substitute.For<IRebalanceListener>();
+        IRebalanceListener second = Substitute.For<IRebalanceListener>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithRebalanceListener(configured);
 
-        var result = builder
+        ConsumerBuilder<string, string> result = builder
             .AddRebalanceListener(first)
             .AddRebalanceListener(second);
-        await using var consumer = result.Build();
-        var options = GetConsumerOptions(consumer);
+        await using IKafkaConsumer<string, string> consumer = result.Build();
+        ConsumerOptions options = GetConsumerOptions(consumer);
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(options.RebalanceListener).IsSameReferenceAs(configured);
@@ -563,7 +563,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task AddRebalanceListener_Null_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
         await Assert.That(() => builder.AddRebalanceListener(null!))
             .Throws<ArgumentNullException>();
@@ -572,41 +572,41 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task UseTls_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.UseTls();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.UseTls();
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithSaslPlain_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithSaslPlain("user", "pass");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithSaslPlain("user", "pass");
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithPartitionEof_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithPartitionEof();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithPartitionEof();
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithQueuedMinMessages_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithQueuedMinMessages(1000);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithQueuedMinMessages(1000);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task WithQueuedMinMessages_LessThan1_Throws()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var act = () => builder.WithQueuedMinMessages(0);
+        Func<ConsumerBuilder<string, string>> act = () => builder.WithQueuedMinMessages(0);
 
         await Assert.That(act).Throws<ArgumentOutOfRangeException>();
     }
@@ -618,23 +618,23 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.ForHighThroughput();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.ForHighThroughput();
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ForLowLatency_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.ForLowLatency();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.ForLowLatency();
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ForHighThroughput_ThenBuild_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .Build();
@@ -645,12 +645,12 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_DisablesCheckCrcs()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.CheckCrcs).IsFalse();
     }
@@ -658,12 +658,12 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_StartsWithTwoFetchConnections()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(3);
         await Assert.That(options.EnableAdaptiveConnections).IsTrue();
@@ -673,13 +673,13 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_PreservesConnectionInvariantAfterLowerAdaptiveMaximum()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAdaptiveConnections(2)
             .ForHighThroughput()
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(3);
         await Assert.That(options.MaxConnectionsPerBroker).IsEqualTo(3);
@@ -688,13 +688,13 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_ThenConnectionOverride_UsesOverride()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .WithConnectionsPerBroker(2)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.ConnectionsPerBroker).IsEqualTo(2);
     }
@@ -702,12 +702,12 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_AdaptiveFloorsMatchPresetFetchSizes()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
+        AdaptiveFetchSizingOptions options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
 
         await Assert.That(options.MinPartitionFetchBytes).IsEqualTo(4 * 1024 * 1024);
         await Assert.That(options.MinFetchMaxBytes).IsEqualTo(100 * 1024 * 1024);
@@ -716,12 +716,12 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_SizesFetchBufferForFullAdaptivePipeline()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.FetchBufferMemoryBytes).IsEqualTo(1000L * 1024 * 1024);
     }
@@ -729,12 +729,12 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task WithFetchBufferMemory_ConfiguresAggregateLimit()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithFetchBufferMemory(200L * 1024 * 1024)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.FetchBufferMemoryBytes).IsEqualTo(200L * 1024 * 1024);
     }
@@ -742,7 +742,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task Build_FetchBufferBelowFetchMaximum_Throws()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithFetchMaxBytes(64 * 1024 * 1024)
             .WithFetchBufferMemory(32 * 1024 * 1024);
@@ -755,14 +755,14 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_FetchOverridesUpdateAdaptiveBounds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .WithMaxPartitionFetchBytes(1024 * 1024)
             .WithFetchMaxBytes(8 * 1024 * 1024)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
+        AdaptiveFetchSizingOptions options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
 
         await Assert.That(options.MinPartitionFetchBytes).IsEqualTo(1024 * 1024);
         await Assert.That(options.InitialPartitionFetchBytes).IsEqualTo(1024 * 1024);
@@ -775,14 +775,14 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_TotalAdaptiveBoundsCoverOnePartition()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .WithFetchMaxBytes(8 * 1024 * 1024)
             .WithMaxPartitionFetchBytes(64 * 1024 * 1024)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
+        AdaptiveFetchSizingOptions options = ((KafkaConsumer<string, string>)consumer).Options.AdaptiveFetchSizingOptions!;
 
         await Assert.That(options.MinFetchMaxBytes).IsEqualTo(64 * 1024 * 1024);
         await Assert.That(options.InitialFetchMaxBytes).IsEqualTo(64 * 1024 * 1024);
@@ -792,13 +792,13 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForHighThroughput_ThenWithCheckCrcs_OverridesPreset()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForHighThroughput()
             .WithCheckCrcs(true)
             .Build();
 
-        var options = ((KafkaConsumer<string, string>)consumer).Options;
+        ConsumerOptions options = ((KafkaConsumer<string, string>)consumer).Options;
 
         await Assert.That(options.CheckCrcs).IsTrue();
     }
@@ -806,7 +806,7 @@ public class ConsumerBuilderValidationTests
     [Test]
     public async Task ForLowLatency_ThenBuild_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .ForLowLatency()
             .Build();

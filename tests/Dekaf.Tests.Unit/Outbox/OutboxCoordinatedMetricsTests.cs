@@ -20,10 +20,10 @@ public partial class OutboxMetricTests
             Acquired = bucket < 0 ? [] : new[] { bucket },
             Query = static (_, _) => new(new OutboxPendingMetrics(7, null))
         };
-        using var relay = CoordinatedRelay(store, time, coordinated);
+        using OutboxRelayService relay = CoordinatedRelay(store, time, coordinated);
         await BindCycle(relay)(default);
         using var cancellation = new CancellationTokenSource();
-        var sampling = StartSampling(relay, store, cancellation.Token);
+        Task sampling = StartSampling(relay, store, cancellation.Token);
         try
         {
             await Assert.That(store.Calls).IsEqualTo(expected);
@@ -43,10 +43,10 @@ public partial class OutboxMetricTests
         using var capture = new MetricCapture("coordinated");
         var time = new ManualTimeProvider();
         var store = new SamplingStore { Query = static (_, _) => new(new OutboxPendingMetrics(7, null)) };
-        using var relay = CoordinatedRelay(store, time, true);
+        using OutboxRelayService relay = CoordinatedRelay(store, time, true);
         using var cancellation = new CancellationTokenSource();
         // As in a starting host: the sampler runs before the first acquisition has returned.
-        var sampling = StartSampling(relay, store, cancellation.Token);
+        Task sampling = StartSampling(relay, store, cancellation.Token);
         try
         {
             await time.WaitForTimerAsync(TimeSpan.FromSeconds(30));
@@ -76,12 +76,12 @@ public partial class OutboxMetricTests
         using var capture = new MetricCapture("coordinated");
         var time = new ManualTimeProvider();
         var store = new SamplingStore { Query = static (_, _) => new(new OutboxPendingMetrics(7, null)) };
-        using var relay = CoordinatedRelay(store, time, true);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = CoordinatedRelay(store, time, true);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await cycle(default);
         time.Advance(TimeSpan.FromSeconds(61));
         using var cancellation = new CancellationTokenSource();
-        var sampling = StartSampling(relay, store, cancellation.Token);
+        Task sampling = StartSampling(relay, store, cancellation.Token);
         try
         {
             // The sampler found the expired lease and waits for a new one without a query.
@@ -114,11 +114,11 @@ public partial class OutboxMetricTests
         using var capture = new MetricCapture("coordinated");
         var time = new ManualTimeProvider();
         var store = new SamplingStore { Query = static (_, _) => new(new OutboxPendingMetrics(7, null)) };
-        using var relay = CoordinatedRelay(store, time, true);
+        using OutboxRelayService relay = CoordinatedRelay(store, time, true);
         await BindCycle(relay)(default);
         time.Advance(TimeSpan.FromSeconds(60));
         using var cancellation = new CancellationTokenSource();
-        var sampling = StartSampling(relay, store, cancellation.Token);
+        Task sampling = StartSampling(relay, store, cancellation.Token);
         try
         {
             // The sampler reads the lease at its exact expiry and waits without a query.
@@ -147,11 +147,11 @@ public partial class OutboxMetricTests
         var time = new ManualTimeProvider();
         var completion = new TaskCompletionSource<OutboxPendingMetrics?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new SamplingStore { Query = (_, token) => new(completion.Task.WaitAsync(token)) };
-        using var relay = CoordinatedRelay(store, time, true);
-        var cycle = BindCycle(relay);
+        using OutboxRelayService relay = CoordinatedRelay(store, time, true);
+        Func<CancellationToken, Task> cycle = BindCycle(relay);
         await cycle(default);
         using var cancellation = new CancellationTokenSource();
-        var sampling = StartSampling(relay, store, cancellation.Token);
+        Task sampling = StartSampling(relay, store, cancellation.Token);
         try
         {
             store.Acquired = [1];

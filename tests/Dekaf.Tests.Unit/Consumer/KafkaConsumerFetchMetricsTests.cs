@@ -17,7 +17,7 @@ public sealed class KafkaConsumerFetchMetricsTests
     [NotInParallel("MeterListener")]
     public async Task RecordFetchDuration_WhenDisabled_DoesNotCreateBrokerTags()
     {
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         InvokeRecordFetchDuration(consumer, brokerId: 7);
 
@@ -28,7 +28,7 @@ public sealed class KafkaConsumerFetchMetricsTests
     [NotInParallel("MeterListener")]
     public async Task RecordFetchDuration_WhenEnabled_ReusesBrokerTags()
     {
-        var expectedBrokerId = BitConverter.ToInt32(Guid.NewGuid().ToByteArray());
+        int expectedBrokerId = BitConverter.ToInt32(Guid.NewGuid().ToByteArray());
         double? duration = null;
         int? brokerId = null;
 
@@ -55,7 +55,7 @@ public sealed class KafkaConsumerFetchMetricsTests
 
         await Assert.That(DekafMetrics.FetchDuration.Enabled).IsTrue();
 
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
 
         InvokeRecordFetchDuration(consumer, expectedBrokerId);
         InvokeRecordFetchDuration(consumer, expectedBrokerId);
@@ -67,7 +67,7 @@ public sealed class KafkaConsumerFetchMetricsTests
 
     private static KafkaConsumer<string, string> CreateConsumer()
     {
-        var connectionPool = Substitute.For<IConnectionPool>();
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         var metadataManager = new MetadataManager(connectionPool, ["localhost:9092"]);
         return new KafkaConsumer<string, string>(
             new ConsumerOptions
@@ -85,7 +85,7 @@ public sealed class KafkaConsumerFetchMetricsTests
         KafkaConsumer<string, string> consumer,
         int brokerId)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "RecordFetchDuration",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("RecordFetchDuration method not found.");
@@ -96,7 +96,7 @@ public sealed class KafkaConsumerFetchMetricsTests
     private static ConcurrentDictionary<int, TagList> GetFetchDurationMetricTagsCache(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>).GetField(
+        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
             "_fetchDurationMetricTagsCache",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchDurationMetricTagsCache field not found.");
@@ -106,7 +106,7 @@ public sealed class KafkaConsumerFetchMetricsTests
 
     private static object? GetTag(ReadOnlySpan<KeyValuePair<string, object?>> tags, string key)
     {
-        foreach (var tag in tags)
+        foreach (KeyValuePair<string, object?> tag in tags)
         {
             if (tag.Key == key)
             {

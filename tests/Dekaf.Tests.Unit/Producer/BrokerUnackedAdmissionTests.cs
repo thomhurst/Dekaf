@@ -42,7 +42,7 @@ public sealed class BrokerUnackedAdmissionTests
     {
         const int batchSize = 1_024;
         const int connectionsPerBroker = 3;
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             capOverride: null,
             batchSize: batchSize,
             connectionsPerBroker: connectionsPerBroker);
@@ -50,7 +50,7 @@ public sealed class BrokerUnackedAdmissionTests
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
 
-        var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
         await Assert.That(budget.BudgetBytes).IsEqualTo(batchSize * connectionsPerBroker);
     }
@@ -59,7 +59,7 @@ public sealed class BrokerUnackedAdmissionTests
     public async Task ColdStartAdmission_ExplicitCapOverrideKeepsControllerWindow()
     {
         const int capOverride = 10_000;
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             capOverride,
             batchSize: 1_024,
             connectionsPerBroker: 3);
@@ -67,7 +67,7 @@ public sealed class BrokerUnackedAdmissionTests
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
 
-        var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
         await Assert.That(budget.BudgetBytes).IsEqualTo(capOverride);
     }
@@ -76,7 +76,7 @@ public sealed class BrokerUnackedAdmissionTests
     public async Task ColdStartAdmission_AcksNoneKeepsControllerWindow()
     {
         const int batchSize = 1_024;
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             capOverride: null,
             batchSize: batchSize,
             acks: Acks.None);
@@ -84,7 +84,7 @@ public sealed class BrokerUnackedAdmissionTests
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
 
-        var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
 
         await Assert.That(budget.BudgetBytes).IsEqualTo(batchSize * 16);
     }
@@ -98,7 +98,7 @@ public sealed class BrokerUnackedAdmissionTests
     private static async Task AppendUntilSealedAsync(
         RecordAccumulator accumulator, string topic, BrokerUnackedByteBudget? stopOnceCharged = null)
     {
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
             if (stopOnceCharged?.UnackedBytes > 0)
             {
@@ -106,7 +106,7 @@ public sealed class BrokerUnackedAdmissionTests
                 return;
             }
 
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 topic, 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None);
             if (!appended)
@@ -129,7 +129,7 @@ public sealed class BrokerUnackedAdmissionTests
         {
             var drainResult = new Dictionary<int, List<ReadyBatch>>();
             accumulator.Drain(metadataManager, [LeaderNodeId], int.MaxValue, drainResult, new Stack<List<ReadyBatch>>());
-            if (!drainResult.TryGetValue(LeaderNodeId, out var batches) || batches.Count == 0)
+            if (!drainResult.TryGetValue(LeaderNodeId, out List<ReadyBatch>? batches) || batches.Count == 0)
             {
                 return drained;
             }
@@ -147,7 +147,7 @@ public sealed class BrokerUnackedAdmissionTests
 
     private static async ValueTask SealAllAsync(RecordAccumulator accumulator)
     {
-        var method = typeof(RecordAccumulator).GetMethod(
+        System.Reflection.MethodInfo? method = typeof(RecordAccumulator).GetMethod(
             "SealBatchesAsync",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         var seal = (ValueTask)method!.Invoke(accumulator, [true, CancellationToken.None])!;
@@ -159,26 +159,26 @@ public sealed class BrokerUnackedAdmissionTests
     {
         // Keep enough initial controller credit to cover multiple sealed batches so this test
         // protects cumulative accounting instead of stopping after the first cold-start seal.
-        var options = CreateOptions(capOverride: 10_000);
+        ProducerOptions options = CreateOptions(capOverride: 10_000);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
-        var metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
 
         try
         {
             await AppendUntilSealedAsync(accumulator, "test-topic");
             await SealAllAsync(accumulator);
 
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId);
+            BrokerUnackedByteBudget? budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId);
             await Assert.That(budget).IsNotNull();
             await Assert.That(budget!.UnackedBytes).IsGreaterThan(0);
 
-            var batches = DrainSealedBatches(accumulator, metadataManager);
+            List<ReadyBatch> batches = DrainSealedBatches(accumulator, metadataManager);
             await Assert.That(batches.Count).IsGreaterThanOrEqualTo(2);
 
-            var chargedBytes = batches.Sum(b => (long)b.DataSize);
+            long chargedBytes = batches.Sum(b => (long)b.DataSize);
             await Assert.That(budget.UnackedBytes).IsEqualTo(chargedBytes);
 
-            foreach (var batch in batches)
+            foreach (ReadyBatch batch in batches)
             {
                 ExitAndReturn(accumulator, batch);
             }
@@ -196,18 +196,18 @@ public sealed class BrokerUnackedAdmissionTests
     public async Task FastPathAppends_AreBlocked_WhileBrokerOverBudget()
     {
         // Cap of 1 byte: the first sealed batch puts the broker over budget.
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await AppendUntilSealedAsync(accumulator, "test-topic", stopOnceCharged: budget);
             await Assert.That(budget.IsOverBudget()).IsTrue();
 
-            var completion = pool.Rent();
-            var accepted = accumulator.TryAppendWithCompletion(
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool accepted = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, completion);
 
@@ -225,29 +225,29 @@ public sealed class BrokerUnackedAdmissionTests
     [Timeout(30_000)]
     public async Task AsyncAppend_Unblocks_WhenChargedBatchExits(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
-        var metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await AppendUntilSealedAsync(accumulator, "test-topic", stopOnceCharged: budget);
             await Assert.That(budget.IsOverBudget()).IsTrue();
 
             // Gated append parks in the pending-append queue instead of completing.
-            var gatedAppend = accumulator.AppendAsync(
+            ValueTask<bool> gatedAppend = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
             await Assert.That(gatedAppend.IsCompleted).IsFalse();
 
             // Acking (exiting) the charged batches reopens the gate and serves the queue.
-            foreach (var batch in DrainSealedBatches(accumulator, metadataManager))
+            foreach (ReadyBatch batch in DrainSealedBatches(accumulator, metadataManager))
             {
                 ExitAndReturn(accumulator, batch);
             }
 
-            var appended = await gatedAppend;
+            bool appended = await gatedAppend;
             await Assert.That(appended).IsTrue();
         }
         finally
@@ -261,12 +261,12 @@ public sealed class BrokerUnackedAdmissionTests
     [Timeout(10_000)]
     public async Task AsyncAppend_Unblocks_WhenWindowBytesAreReleased(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 2_000_000);
+        ProducerOptions options = CreateOptions(capOverride: 2_000_000);
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
-        var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
-        var nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+        long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
         budget.OnAcked(
             ackedBytes: 1_000_000,
@@ -276,7 +276,7 @@ public sealed class BrokerUnackedAdmissionTests
         budget.CompleteAckedPass(nowTicks);
         budget.Charge(1_200_000);
 
-        var gatedAppend = accumulator.AppendAsync(
+        ValueTask<bool> gatedAppend = accumulator.AppendAsync(
             "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
 
@@ -292,13 +292,13 @@ public sealed class BrokerUnackedAdmissionTests
     public async Task AsyncAppend_SiblingUnblocks_WhenFirstWaiterIsCancelled(
         CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 2_000_000);
+        ProducerOptions options = CreateOptions(capOverride: 2_000_000);
         await using var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: (_, _) => LeaderNodeId);
         using var firstCancellation = new CancellationTokenSource();
-        var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
-        var nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+        long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
         budget.OnAcked(
             ackedBytes: 1_000_000,
@@ -308,10 +308,10 @@ public sealed class BrokerUnackedAdmissionTests
         budget.CompleteAckedPass(nowTicks);
         budget.Charge(1_200_000);
 
-        var firstAppend = accumulator.AppendAsync(
+        ValueTask<bool> firstAppend = accumulator.AppendAsync(
             "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null, PooledMemory.Null, null, 0, null, null, firstCancellation.Token);
-        var siblingAppend = accumulator.AppendAsync(
+        ValueTask<bool> siblingAppend = accumulator.AppendAsync(
             "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
 
@@ -330,26 +330,26 @@ public sealed class BrokerUnackedAdmissionTests
     [Timeout(30_000)]
     public async Task QueuedAppend_PreventsLaterFastPathBypass(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
-        var metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await AppendUntilSealedAsync(accumulator, "test-topic", stopOnceCharged: budget);
 
-            var first = accumulator.AppendAsync(
+            ValueTask<bool> first = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
             await Assert.That(first.IsCompleted).IsFalse();
 
             // Existing partition backlog must not hide continued gate pressure from
             // adaptive scale-down. Every blocked admission records another event.
-            var blockEvents = budget.AdmissionBlockEvents;
-            var blockedCompletion = pool.Rent();
-            var admittedWhileBlocked = accumulator.TryAppendWithCompletion(
+            long blockEvents = budget.AdmissionBlockEvents;
+            PooledValueTaskSource<RecordMetadata> blockedCompletion = pool.Rent();
+            bool admittedWhileBlocked = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, blockedCompletion);
             await Assert.That(admittedWhileBlocked).IsFalse();
@@ -358,10 +358,10 @@ public sealed class BrokerUnackedAdmissionTests
 
             // Model the race where an ack reopens the gate before its drain call wins.
             // A later hot-path append must not leapfrog the already queued record.
-            var chargedBytes = budget.UnackedBytes;
+            long chargedBytes = budget.UnackedBytes;
             budget.Release(chargedBytes);
-            var completion = pool.Rent();
-            var bypassed = accumulator.TryAppendWithCompletion(
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool bypassed = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, completion);
             await Assert.That(bypassed).IsFalse();
@@ -370,7 +370,7 @@ public sealed class BrokerUnackedAdmissionTests
             // Restore the real batch charge, then exit it through production cleanup. Its
             // release drains the original append without double-releasing the budget.
             budget.Charge(chargedBytes);
-            foreach (var batch in DrainSealedBatches(accumulator, metadataManager))
+            foreach (ReadyBatch batch in DrainSealedBatches(accumulator, metadataManager))
             {
                 ExitAndReturn(accumulator, batch);
             }
@@ -389,28 +389,28 @@ public sealed class BrokerUnackedAdmissionTests
     [Timeout(30_000)]
     public async Task BlockedBroker_DoesNotStallHealthyBroker(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options,
             resolveLeaderId: (_, partition) => partition == 0 ? 1 : 2);
-        var metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
 
         try
         {
-            var blockedBudget = accumulator.GetBrokerUnackedBudget(1)!;
+            BrokerUnackedByteBudget blockedBudget = accumulator.GetBrokerUnackedBudget(1)!;
             await AppendUntilSealedAsync(accumulator, "test-topic", stopOnceCharged: blockedBudget);
 
-            var blockedAppend = accumulator.AppendAsync(
+            ValueTask<bool> blockedAppend = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
             await Assert.That(blockedAppend.IsCompleted).IsFalse();
 
-            var healthyAppend = accumulator.AppendAsync(
+            ValueTask<bool> healthyAppend = accumulator.AppendAsync(
                 "test-topic", 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cancellationToken);
             await Assert.That(await healthyAppend).IsTrue();
             await Assert.That(blockedAppend.IsCompleted).IsFalse();
 
-            foreach (var batch in DrainSealedBatches(accumulator, metadataManager))
+            foreach (ReadyBatch batch in DrainSealedBatches(accumulator, metadataManager))
             {
                 ExitAndReturn(accumulator, batch);
             }
@@ -428,7 +428,7 @@ public sealed class BrokerUnackedAdmissionTests
     public async Task AsyncAppend_TimesOutWithMaxBlock_WhenGateStaysClosed()
     {
         // Generous MaxBlockMs for CI thread-pool starvation, same rationale as MaxBlockMsTests.
-        var options = CreateOptions(capOverride: 1, maxBlockMs: 2_000);
+        ProducerOptions options = CreateOptions(capOverride: 1, maxBlockMs: 2_000);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
 
         try
@@ -436,7 +436,7 @@ public sealed class BrokerUnackedAdmissionTests
             await AppendUntilSealedAsync(accumulator, "test-topic",
                 stopOnceCharged: accumulator.GetBrokerUnackedBudget(LeaderNodeId));
 
-            var ex = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
+            KafkaTimeoutException? ex = await Assert.ThrowsAsync<KafkaTimeoutException>(async () =>
                 await accumulator.AppendAsync(
                     "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None));
@@ -453,7 +453,7 @@ public sealed class BrokerUnackedAdmissionTests
     [Timeout(30_000)]
     public async Task AsyncAppend_HonorsCancellation_WhileGated(CancellationToken cancellationToken)
     {
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
@@ -462,7 +462,7 @@ public sealed class BrokerUnackedAdmissionTests
             await AppendUntilSealedAsync(accumulator, "test-topic",
                 stopOnceCharged: accumulator.GetBrokerUnackedBudget(LeaderNodeId));
 
-            var gatedAppend = accumulator.AppendAsync(
+            ValueTask<bool> gatedAppend = accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, cts.Token);
             await Assert.That(gatedAppend.IsCompleted).IsFalse();
@@ -480,7 +480,7 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task Gate_IsDisabled_WhenDeliveryLatencyTargetIsZero()
     {
-        var options = CreateOptions(capOverride: 1, deliveryLatencyTargetMs: 0);
+        ProducerOptions options = CreateOptions(capOverride: 1, deliveryLatencyTargetMs: 0);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -490,8 +490,8 @@ public sealed class BrokerUnackedAdmissionTests
 
             await Assert.That(accumulator.GetBrokerUnackedBudget(LeaderNodeId)).IsNull();
 
-            var completion = pool.Rent();
-            var accepted = accumulator.TryAppendWithCompletion(
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool accepted = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, completion);
             await Assert.That(accepted).IsTrue();
@@ -506,7 +506,7 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task Gate_NeverBinds_WhenLeaderIsUnknown()
     {
-        var options = CreateOptions(capOverride: 1);
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => -1);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -515,11 +515,11 @@ public sealed class BrokerUnackedAdmissionTests
             await AppendUntilSealedAsync(accumulator, "test-topic");
 
             // Sealed batches were not charged: the leader could not be resolved.
-            var budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
             await Assert.That(budget.UnackedBytes).IsEqualTo(0);
 
-            var completion = pool.Rent();
-            var accepted = accumulator.TryAppendWithCompletion(
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool accepted = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, completion);
             await Assert.That(accepted).IsTrue();
@@ -534,8 +534,8 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task Appends_ReuseCachedLeaderBudget_UntilRoutingBoundary()
     {
-        var options = CreateOptions(capOverride: null, batchSize: 16_384);
-        var resolveCount = 0;
+        ProducerOptions options = CreateOptions(capOverride: null, batchSize: 16_384);
+        int resolveCount = 0;
         var accumulator = new RecordAccumulator(
             options,
             resolveLeaderId: (_, _) =>
@@ -546,9 +546,9 @@ public sealed class BrokerUnackedAdmissionTests
 
         try
         {
-            for (var i = 0; i < 10; i++)
+            for (int i = 0; i < 10; i++)
             {
-                var appended = await accumulator.AppendAsync(
+                bool appended = await accumulator.AppendAsync(
                     "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None);
                 await Assert.That(appended).IsTrue();
@@ -565,16 +565,16 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task LeaderChange_ChargesSubsequentSeals_ToNewBrokerBudget()
     {
-        var options = CreateOptions(capOverride: 10_000);
-        var currentLeader = 1;
+        ProducerOptions options = CreateOptions(capOverride: 10_000);
+        int currentLeader = 1;
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => currentLeader);
 
         try
         {
             await AppendUntilSealedAsync(accumulator, "test-topic");
             await SealAllAsync(accumulator);
-            var broker1 = accumulator.GetBrokerUnackedBudget(1)!;
-            var broker1BytesAfterFirstSeals = broker1.UnackedBytes;
+            BrokerUnackedByteBudget broker1 = accumulator.GetBrokerUnackedBudget(1)!;
+            long broker1BytesAfterFirstSeals = broker1.UnackedBytes;
             await Assert.That(broker1BytesAfterFirstSeals).IsGreaterThan(0);
 
             currentLeader = 2;
@@ -582,7 +582,7 @@ public sealed class BrokerUnackedAdmissionTests
             await SealAllAsync(accumulator);
 
             // New seals charge broker 2; broker 1 keeps only its pre-move charges.
-            var broker2 = accumulator.GetBrokerUnackedBudget(2)!;
+            BrokerUnackedByteBudget broker2 = accumulator.GetBrokerUnackedBudget(2)!;
             await Assert.That(broker2.UnackedBytes).IsGreaterThan(0);
             await Assert.That(broker1.UnackedBytes).IsEqualTo(broker1BytesAfterFirstSeals);
         }
@@ -595,24 +595,24 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task LeaderChange_BeforeFlush_ChargesNewBrokerBudget()
     {
-        var options = CreateOptions(capOverride: null, batchSize: 16_384);
-        var currentLeader = 1;
+        ProducerOptions options = CreateOptions(capOverride: null, batchSize: 16_384);
+        int currentLeader = 1;
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => currentLeader);
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None);
             await Assert.That(appended).IsTrue();
 
-            var broker1 = accumulator.GetBrokerUnackedBudget(1)!;
+            BrokerUnackedByteBudget broker1 = accumulator.GetBrokerUnackedBudget(1)!;
             await Assert.That(broker1.UnackedBytes).IsGreaterThan(0);
 
             currentLeader = 2;
             await SealAllAsync(accumulator);
 
-            var broker2 = accumulator.GetBrokerUnackedBudget(2)!;
+            BrokerUnackedByteBudget broker2 = accumulator.GetBrokerUnackedBudget(2)!;
             await Assert.That(broker1.UnackedBytes).IsEqualTo(0);
             await Assert.That(broker2.UnackedBytes).IsGreaterThan(0);
         }
@@ -625,22 +625,22 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task LeaderChange_BeforeDrain_TransfersChargeToSelectedBroker()
     {
-        var options = CreateOptions(capOverride: null, batchSize: 16_384);
-        var currentLeader = 1;
+        ProducerOptions options = CreateOptions(capOverride: null, batchSize: 16_384);
+        int currentLeader = 1;
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => currentLeader);
-        var originalMetadata = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, nodeId: 1);
-        var newMetadata = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, nodeId: 2);
+        MetadataManager originalMetadata = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, nodeId: 1);
+        MetadataManager newMetadata = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, nodeId: 2);
 
         try
         {
-            var appended = await accumulator.AppendAsync(
+            bool appended = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None);
             await Assert.That(appended).IsTrue();
             await SealAllAsync(accumulator);
 
-            var broker1 = accumulator.GetBrokerUnackedBudget(1)!;
-            var batchBytes = broker1.UnackedBytes;
+            BrokerUnackedByteBudget broker1 = accumulator.GetBrokerUnackedBudget(1)!;
+            long batchBytes = broker1.UnackedBytes;
             await Assert.That(batchBytes).IsGreaterThan(0);
 
             var readyNodes = new HashSet<int>();
@@ -656,8 +656,8 @@ public sealed class BrokerUnackedAdmissionTests
             accumulator.Ready(newMetadata, readyNodes);
             accumulator.Drain(newMetadata, readyNodes, int.MaxValue, drainResult, new Stack<List<ReadyBatch>>());
 
-            var batch = drainResult[2].Single();
-            var broker2 = accumulator.GetBrokerUnackedBudget(2)!;
+            ReadyBatch batch = drainResult[2].Single();
+            BrokerUnackedByteBudget broker2 = accumulator.GetBrokerUnackedBudget(2)!;
             await Assert.That(broker1.UnackedBytes).IsEqualTo(0);
             await Assert.That(broker2.UnackedBytes).IsEqualTo(batchBytes);
 
@@ -674,27 +674,27 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task Reroute_TransfersExistingBatchCharge_ToNewBrokerBudget()
     {
-        var options = CreateOptions(capOverride: 10_000);
+        ProducerOptions options = CreateOptions(capOverride: 10_000);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => LeaderNodeId);
-        var metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
+        MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager("test-topic", 1, LeaderNodeId);
 
         try
         {
             await AppendUntilSealedAsync(accumulator, "test-topic");
             await SealAllAsync(accumulator);
-            var batches = DrainSealedBatches(accumulator, metadataManager);
-            var batch = batches[0];
-            var originalBudget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
-            var newBudget = accumulator.GetBrokerUnackedBudget(2)!;
-            var batchBytes = batch.DataSize;
-            var originalBytes = originalBudget.UnackedBytes;
+            List<ReadyBatch> batches = DrainSealedBatches(accumulator, metadataManager);
+            ReadyBatch batch = batches[0];
+            BrokerUnackedByteBudget originalBudget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            BrokerUnackedByteBudget newBudget = accumulator.GetBrokerUnackedBudget(2)!;
+            int batchBytes = batch.DataSize;
+            long originalBytes = originalBudget.UnackedBytes;
 
             accumulator.ReattributeUnackedBudget(batch, brokerId: 2);
 
             await Assert.That(originalBudget.UnackedBytes).IsEqualTo(originalBytes - batchBytes);
             await Assert.That(newBudget.UnackedBytes).IsEqualTo(batchBytes);
 
-            foreach (var drainedBatch in batches)
+            foreach (ReadyBatch drainedBatch in batches)
             {
                 ExitAndReturn(accumulator, drainedBatch);
             }
@@ -712,20 +712,20 @@ public sealed class BrokerUnackedAdmissionTests
     [Test]
     public async Task LeaderChange_DoesNotBlockOnPreviousLeaderBudget()
     {
-        var currentLeader = 1;
-        var options = CreateOptions(capOverride: 1);
+        int currentLeader = 1;
+        ProducerOptions options = CreateOptions(capOverride: 1);
         var accumulator = new RecordAccumulator(options, resolveLeaderId: (_, _) => currentLeader);
         var pool = new ValueTaskSourcePool<RecordMetadata>();
 
         try
         {
-            var oldBudget = accumulator.GetBrokerUnackedBudget(1)!;
+            BrokerUnackedByteBudget oldBudget = accumulator.GetBrokerUnackedBudget(1)!;
             await AppendUntilSealedAsync(accumulator, "test-topic", stopOnceCharged: oldBudget);
             await Assert.That(oldBudget.IsOverBudget()).IsTrue();
 
             currentLeader = 2;
-            var completion = pool.Rent();
-            var accepted = accumulator.TryAppendWithCompletion(
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            bool accepted = accumulator.TryAppendWithCompletion(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 PooledMemory.Null, PooledMemory.Null, null, 0, completion);
 

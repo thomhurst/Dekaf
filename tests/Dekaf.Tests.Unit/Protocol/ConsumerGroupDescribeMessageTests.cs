@@ -72,7 +72,7 @@ public sealed class ConsumerGroupDescribeMessageTests
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(25);
         await Assert.That(response.Groups.Count).IsEqualTo(1);
 
-        var group = response.Groups[0];
+        ConsumerGroupDescribeGroup group = response.Groups[0];
         await Assert.That(group.GroupId).IsEqualTo("consumer-group");
         await Assert.That(group.GroupState).IsEqualTo("Stable");
         await Assert.That(group.GroupEpoch).IsEqualTo(12);
@@ -80,7 +80,7 @@ public sealed class ConsumerGroupDescribeMessageTests
         await Assert.That(group.AssignorName).IsEqualTo("uniform");
         await Assert.That(group.AuthorizedOperations).IsEqualTo(0x1F);
 
-        var member = group.Members[0];
+        ConsumerGroupDescribeMember member = group.Members[0];
         await Assert.That(member.MemberId).IsEqualTo("member-1");
         await Assert.That(member.InstanceId).IsEqualTo("instance-1");
         await Assert.That(member.RackId).IsEqualTo("rack-a");

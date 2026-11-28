@@ -91,7 +91,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
 
     public async Task WaitForBlockedAssociationLookupAsync()
     {
-        var entered = _associationLookupEntered
+        TaskCompletionSource entered = _associationLookupEntered
             ?? throw new InvalidOperationException("No blocked association lookup was configured.");
         await entered.Task;
     }
@@ -111,7 +111,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
 
     public async Task WaitForBlockedGetSchemaAsync()
     {
-        var entered = _getSchemaEntered
+        TaskCompletionSource entered = _getSchemaEntered
             ?? throw new InvalidOperationException("No blocked GetSchemaAsync call was configured.");
 
         await entered.Task.ConfigureAwait(false);
@@ -155,7 +155,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
 
     public async Task WaitForBlockedGetOrRegisterSchemaAsync()
     {
-        var entered = _getOrRegisterSchemaEntered
+        TaskCompletionSource entered = _getOrRegisterSchemaEntered
             ?? throw new InvalidOperationException("No blocked GetOrRegisterSchemaAsync call was configured.");
 
         await entered.Task.ConfigureAwait(false);
@@ -172,19 +172,19 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
     {
         ThrowIfDisposed();
 
-        var id = _nextId++;
-        var guid = GuidFromId(id);
+        int id = _nextId++;
+        Guid guid = GuidFromId(id);
         _schemasById[id] = schema;
         _schemaGuidsById[id] = guid;
         _schemasByGuid[(guid, null)] = schema;
 
-        if (!_schemasBySubject.TryGetValue(subject, out var list))
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
             list = [];
             _schemasBySubject[subject] = list;
         }
 
-        var version = list.Count + 1;
+        int version = list.Count + 1;
         list.Add((version, id, schema));
 
         return Task.FromResult(id);
@@ -205,8 +205,8 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
 
     internal void AddSchemaSubject(int id, string subject)
     {
-        var schema = _schemasById[id];
-        if (!_schemasBySubject.TryGetValue(subject, out var list))
+        Schema schema = _schemasById[id];
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
             list = [];
             _schemasBySubject[subject] = list;
@@ -233,7 +233,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
             throw new SchemaRegistryException(50001, "Transient schema fetch failure");
         }
 
-        if (_schemasById.TryGetValue(id, out var schema))
+        if (_schemasById.TryGetValue(id, out Schema? schema))
         {
             return schema;
         }
@@ -249,14 +249,14 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         ThrowIfDisposed();
         LastGetSchemaByGuidCancellationToken = cancellationToken;
         cancellationToken.ThrowIfCancellationRequested();
-        if (Guid.TryParse(guid, out var parsedGuid))
+        if (Guid.TryParse(guid, out Guid parsedGuid))
         {
-            if (_schemasByGuid.TryGetValue((parsedGuid, format), out var cached))
+            if (_schemasByGuid.TryGetValue((parsedGuid, format), out Schema? cached))
             {
                 return Task.FromResult(cached);
             }
 
-            if (_schemasByGuid.TryGetValue((parsedGuid, null), out var schema))
+            if (_schemasByGuid.TryGetValue((parsedGuid, null), out Schema? schema))
             {
                 _schemasByGuid[(parsedGuid, format)] = schema;
                 return Task.FromResult(schema);
@@ -274,9 +274,9 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         ThrowIfDisposed();
         GetSchemaCallCount++;
 
-        if (_schemasBySubject.TryGetValue(subject, out var schemas))
+        if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? schemas))
         {
-            for (var i = 0; i < schemas.Count; i++)
+            for (int i = 0; i < schemas.Count; i++)
             {
                 if (schemas[i].Id == id)
                 {
@@ -316,9 +316,9 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
     {
         ThrowIfDisposed();
         TryGetCachedSchemaCallCount++;
-        if (_schemasBySubject.TryGetValue(subject, out var schemas))
+        if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? schemas))
         {
-            for (var i = 0; i < schemas.Count; i++)
+            for (int i = 0; i < schemas.Count; i++)
             {
                 if (schemas[i].Id == id)
                 {
@@ -336,12 +336,12 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
     {
         ThrowIfDisposed();
 
-        if (!_schemasBySubject.TryGetValue(subject, out var list) || list.Count == 0)
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list) || list.Count == 0)
         {
             throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
         }
 
-        var entry = version == "latest"
+        (int Version, int Id, Schema Schema) entry = version == "latest"
             ? list[^1]
             : list.FirstOrDefault(e => e.Version == int.Parse(version));
 
@@ -395,12 +395,12 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         ThrowIfDisposed();
         LookupSchemaCallCount++;
 
-        if (!_schemasBySubject.TryGetValue(subject, out var list))
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
             throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
         }
 
-        var entry = list.FirstOrDefault(candidate =>
+        (int Version, int Id, Schema Schema) entry = list.FirstOrDefault(candidate =>
             SchemasAreEquivalent(candidate.Schema, schema) &&
             (!LookupRequiresRuleSetPresenceMatch ||
              (candidate.Schema.RuleSet is null) == (schema.RuleSet is null)));
@@ -438,9 +438,9 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         }
 
         // Check whether an equivalent schema is already registered under this subject.
-        if (_schemasBySubject.TryGetValue(subject, out var list))
+        if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
-            var existing = list.FirstOrDefault(e => SchemasAreEquivalent(e.Schema, schema));
+            (int Version, int Id, Schema Schema) existing = list.FirstOrDefault(e => SchemasAreEquivalent(e.Schema, schema));
             if (existing != default)
             {
                 return existing.Id;
@@ -459,17 +459,17 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
             return false;
         }
 
-        var leftReferences = left.References ?? [];
-        var rightReferences = right.References ?? [];
+        IReadOnlyList<SchemaReference> leftReferences = left.References ?? [];
+        IReadOnlyList<SchemaReference> rightReferences = right.References ?? [];
         if (leftReferences.Count != rightReferences.Count)
         {
             return false;
         }
 
-        for (var index = 0; index < leftReferences.Count; index++)
+        for (int index = 0; index < leftReferences.Count; index++)
         {
-            var leftReference = leftReferences[index];
-            var rightReference = rightReferences[index];
+            SchemaReference leftReference = leftReferences[index];
+            SchemaReference rightReference = rightReferences[index];
             if (leftReference.Name != rightReference.Name ||
                 leftReference.Subject != rightReference.Subject ||
                 leftReference.Version != rightReference.Version)
@@ -491,7 +491,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
     {
         ThrowIfDisposed();
 
-        if (!_schemasBySubject.TryGetValue(subject, out var list))
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
             throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
         }
@@ -509,7 +509,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
     {
         ThrowIfDisposed();
 
-        if (!_schemasBySubject.TryGetValue(subject, out var list))
+        if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? list))
         {
             throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
         }
@@ -517,7 +517,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         var versions = list.Select(e => e.Version).ToList();
         _schemasBySubject.Remove(subject);
 
-        foreach (var entry in list)
+        foreach ((int Version, int Id, Schema Schema) entry in list)
         {
             if (IsSchemaIdReferenced(entry.Id))
             {
@@ -525,12 +525,12 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
             }
 
             _schemasById.Remove(entry.Id);
-            if (!_schemaGuidsById.Remove(entry.Id, out var guid))
+            if (!_schemaGuidsById.Remove(entry.Id, out Guid guid))
             {
                 continue;
             }
 
-            foreach (var key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
+            foreach ((Guid Guid, string? Format) key in _schemasByGuid.Keys.Where(key => key.Guid == guid).ToArray())
             {
                 _schemasByGuid.Remove(key);
             }
@@ -541,9 +541,9 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
 
     private bool IsSchemaIdReferenced(int id)
     {
-        foreach (var schemas in _schemasBySubject.Values)
+        foreach (List<(int Version, int Id, Schema Schema)> schemas in _schemasBySubject.Values)
         {
-            for (var index = 0; index < schemas.Count; index++)
+            for (int index = 0; index < schemas.Count; index++)
             {
                 if (schemas[index].Id == id)
                 {
@@ -600,7 +600,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
                 .Where(entry => entry.Key.Name == resourceName)
                 .SelectMany(static entry => entry.Value);
         }
-        else if (_associationsByResource.TryGetValue((resourceNamespace, resourceName), out var stored))
+        else if (_associationsByResource.TryGetValue((resourceNamespace, resourceName), out List<Association>? stored))
         {
             filtered = stored;
         }
@@ -645,17 +645,17 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         AssociationValidation.ValidateCreate(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var key = (request.ResourceNamespace, request.ResourceName);
-        if (!_associationsByResource.TryGetValue(key, out var stored))
+        (string ResourceNamespace, string ResourceName) key = (request.ResourceNamespace, request.ResourceName);
+        if (!_associationsByResource.TryGetValue(key, out List<Association>? stored))
         {
             stored = [];
             _associationsByResource[key] = stored;
         }
 
         var responseAssociations = new AssociationInfo[request.Associations.Count];
-        for (var index = 0; index < request.Associations.Count; index++)
+        for (int index = 0; index < request.Associations.Count; index++)
         {
-            var association = request.Associations[index];
+            AssociationCreateOrUpdateInfo association = request.Associations[index];
             stored.RemoveAll(existing =>
                 existing.Subject == association.Subject &&
                 existing.AssociationType == association.AssociationType);
@@ -702,7 +702,7 @@ internal sealed class MockSchemaRegistryClient : IFormattedSchemaRegistryClient,
         AssociationValidation.ValidateDelete(resourceId, resourceType, associationTypes);
         cancellationToken.ThrowIfCancellationRequested();
 
-        foreach (var stored in _associationsByResource.Values)
+        foreach (List<Association> stored in _associationsByResource.Values)
         {
             stored.RemoveAll(association =>
                 association.ResourceId == resourceId &&

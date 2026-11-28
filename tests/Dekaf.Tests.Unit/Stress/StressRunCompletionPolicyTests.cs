@@ -9,7 +9,7 @@ public sealed class StressRunCompletionPolicyTests
     {
         // Self-bounded scenarios (e.g. the steady round-trip produce window plus its
         // variable-length consume phase) define their own completion instead of --duration.
-        var endedEarly = StressRunCompletionPolicy.EndedEarly(
+        bool endedEarly = StressRunCompletionPolicy.EndedEarly(
             elapsedSeconds: 30,
             configuredDurationMinutes: 15,
             isSelfBounded: true);
@@ -20,7 +20,7 @@ public sealed class StressRunCompletionPolicyTests
     [Test]
     public async Task EndedEarly_DurationBoundedRun_RequiresNinetyPercentOfConfiguredDuration()
     {
-        var endedEarly = StressRunCompletionPolicy.EndedEarly(
+        bool endedEarly = StressRunCompletionPolicy.EndedEarly(
             elapsedSeconds: 809,
             configuredDurationMinutes: 15,
             isSelfBounded: false);
@@ -31,7 +31,7 @@ public sealed class StressRunCompletionPolicyTests
     [Test]
     public async Task EndedEarly_DurationBoundedRun_AfterThreshold_IsFalse()
     {
-        var endedEarly = StressRunCompletionPolicy.EndedEarly(
+        bool endedEarly = StressRunCompletionPolicy.EndedEarly(
             elapsedSeconds: 900,
             configuredDurationMinutes: 15,
             isSelfBounded: false);

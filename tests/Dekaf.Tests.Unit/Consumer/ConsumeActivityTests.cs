@@ -15,12 +15,12 @@ public sealed class ConsumeActivityTests
     [Test]
     public async Task StartConsumeActivity_ProcessSpan_TombstoneRecord_SetsConsumerKindAndTombstone()
     {
-        using var listener = CreateListener();
+        using ActivityListener listener = CreateListener();
 
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         using var pending = PendingFetchData.Create("orders", partitionIndex: 0, batches: Array.Empty<RecordBatch>());
 
-        using var activity = InvokeStartConsumeActivity(
+        using Activity? activity = InvokeStartConsumeActivity(
             consumer, pending, offset: 42, isTombstone: true, isProcessSpan: true);
 
         await Assert.That(activity).IsNotNull();
@@ -38,12 +38,12 @@ public sealed class ConsumeActivityTests
     [Test]
     public async Task StartConsumeActivity_ProcessSpan_RegularRecord_OmitsOptInBodySizeAndTombstone()
     {
-        using var listener = CreateListener();
+        using ActivityListener listener = CreateListener();
 
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         using var pending = PendingFetchData.Create("orders", partitionIndex: 0, batches: Array.Empty<RecordBatch>());
 
-        using var activity = InvokeStartConsumeActivity(
+        using Activity? activity = InvokeStartConsumeActivity(
             consumer, pending, offset: 7, isTombstone: false, isProcessSpan: true);
 
         await Assert.That(activity).IsNotNull();
@@ -56,12 +56,12 @@ public sealed class ConsumeActivityTests
     [Test]
     public async Task StartConsumeActivity_ReceiveSpan_UsesPollNameAndClientKind()
     {
-        using var listener = CreateListener();
+        using ActivityListener listener = CreateListener();
 
-        await using var consumer = CreateConsumer();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
         using var pending = PendingFetchData.Create("orders", partitionIndex: 3, batches: Array.Empty<RecordBatch>());
 
-        using var activity = InvokeStartConsumeActivity(
+        using Activity? activity = InvokeStartConsumeActivity(
             consumer, pending, offset: 9, isTombstone: false, isProcessSpan: false);
 
         await Assert.That(activity).IsNotNull();
@@ -107,7 +107,7 @@ public sealed class ConsumeActivityTests
         bool isTombstone,
         bool isProcessSpan)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo? method = typeof(KafkaConsumer<string, string>).GetMethod(
             "StartConsumeActivity",
             BindingFlags.NonPublic | BindingFlags.Instance);
 

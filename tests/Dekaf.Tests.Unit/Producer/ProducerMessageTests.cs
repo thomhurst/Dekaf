@@ -43,7 +43,7 @@ public class ProducerMessageTests
     [Test]
     public async Task Timestamp_CanBeSetViaInit()
     {
-        var timestamp = DateTimeOffset.UtcNow;
+        DateTimeOffset timestamp = DateTimeOffset.UtcNow;
         var message = new ProducerMessage<string, string> { Topic = "topic", Value = "value", Timestamp = timestamp };
         await Assert.That(message.Timestamp).IsEqualTo(timestamp);
     }
@@ -51,7 +51,7 @@ public class ProducerMessageTests
     [Test]
     public async Task Headers_CanBeSetViaInit()
     {
-        var headers = new Headers().Add("key", "val");
+        Headers headers = new Headers().Add("key", "val");
         var message = new ProducerMessage<string, string> { Topic = "topic", Value = "value", Headers = headers };
         await Assert.That(message.Headers).IsSameReferenceAs(headers);
     }

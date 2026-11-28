@@ -14,10 +14,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(true)]
     public async Task EnsureAssignmentAsync_SeekDuringBatchedResetWins(bool committed)
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(pool, connection);
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         SetupFindCoordinator(connection);
@@ -25,7 +25,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateOffsetFetchResponse((0, committed ? 10 : -1), (1, -1))));
-        await using var consumer = CreateGroupConsumer(pool, metadata, autoOffsetReset: AutoOffsetReset.Earliest);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(pool, metadata, autoOffsetReset: AutoOffsetReset.Earliest);
         consumer.Subscribe("test-topic");
         connection.SendAsync<ListOffsetsRequest, ListOffsetsResponse>(
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -49,10 +49,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ResolveSpecialOffsetsAsync_MissingLeadersRefreshDistinctTopicNamesTogether()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(pool, connection);
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         SetMetadataApiVersion(metadata);
         metadata.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
@@ -61,7 +61,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<MetadataRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var request = call.Arg<MetadataRequest>();
+                MetadataRequest request = call.Arg<MetadataRequest>();
                 metadataRequests.Add(request);
                 return ValueTask.FromResult(new MetadataResponse
                 {
@@ -86,7 +86,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 Arg.Any<ListOffsetsRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult(CreateOffsetResetResponse(call.Arg<ListOffsetsRequest>(),
                 static _ => (100, ErrorCode.None))));
-        await using var consumer = CreateGroupConsumer(pool, metadata, retryBackoffMs: 0, retryBackoffMaxMs: 0);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(pool, metadata, retryBackoffMs: 0, retryBackoffMaxMs: 0);
         var partitions = new List<TopicPartition>
         {
             new("missing-a", 0), new("missing-a", 1), new("missing-b", 0), new("test-topic", 0)
@@ -100,7 +100,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(metadataRequests[0].AllowAutoTopicCreation).IsTrue();
         await Assert.That(metadataRequests[0].Topics!.Select(topic => topic.Name!))
             .IsEquivalentTo(["missing-a", "missing-b"]);
-        foreach (var partition in partitions)
+        foreach (TopicPartition partition in partitions)
         {
             await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(100L);
         }
@@ -109,17 +109,17 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task ManualAssignmentInitialization_PositionRemovedDuringBatchedResetSkipsAbsentReset()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var connection = Substitute.For<IKafkaConnection>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         SetupConnectionPool(pool, connection);
-        await using var metadata = CreateMetadataManager(pool);
+        await using Dekaf.Metadata.MetadataManager metadata = CreateMetadataManager(pool);
         metadata.SetApiVersion(ApiKey.ListOffsets,
             ListOffsetsRequest.LowestSupportedVersion, ListOffsetsRequest.HighestSupportedVersion);
         SetupFindCoordinator(connection);
         connection.SendAsync<OffsetFetchRequest, OffsetFetchResponse>(
                 Arg.Any<OffsetFetchRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(CreateOffsetFetchResponse((0, -1), (1, -1))));
-        await using var consumer = CreateGroupConsumer(pool, metadata, autoOffsetReset: AutoOffsetReset.Earliest);
+        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(pool, metadata, autoOffsetReset: AutoOffsetReset.Earliest);
         var positioned = new TopicPartition("test-topic", 0);
         var reset = new TopicPartition("test-topic", 1);
         consumer.Assign(positioned, reset);
@@ -132,7 +132,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 return ValueTask.FromResult(CreateOffsetResetResponse(call.Arg<ListOffsetsRequest>(),
                     static _ => (100, ErrorCode.None)));
             });
-        var initialize = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo initialize = typeof(KafkaConsumer<string, string>).GetMethod(
             "InitializeManualAssignmentPositionsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         await (ValueTask)initialize.Invoke(consumer, [new List<TopicPartition> { positioned, reset }, CancellationToken.None])!;

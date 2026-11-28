@@ -15,7 +15,7 @@ public sealed class ClientDnsLookupTests
         var resolver = new ClientDnsEndpointResolver(new StubDnsLookup(
             addresses: [IPAddress.Parse("192.0.2.10"), IPAddress.Parse("192.0.2.11")]));
 
-        var endpoints = await resolver.ResolveAsync(
+        IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(
             "broker.example",
             9092,
             ClientDnsLookup.UseAllDnsIps,
@@ -35,7 +35,7 @@ public sealed class ClientDnsLookupTests
 
         resolver.MarkSuccessful("broker.example", 9092, ClientDnsLookup.UseAllDnsIps, secondAddress);
 
-        var endpoints = await resolver.ResolveAsync(
+        IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(
             "broker.example",
             9092,
             ClientDnsLookup.UseAllDnsIps,
@@ -54,7 +54,7 @@ public sealed class ClientDnsLookupTests
                 AddressList = [IPAddress.Parse("192.0.2.10")]
             }));
 
-        var endpoints = await resolver.ResolveAsync(
+        IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(
             "alias.example",
             9092,
             ClientDnsLookup.ResolveCanonicalBootstrapServersOnly,
@@ -68,8 +68,8 @@ public sealed class ClientDnsLookupTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var acceptTask = AcceptAndCompleteHandshakeAsync(listener);
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<Socket> acceptTask = AcceptAndCompleteHandshakeAsync(listener);
         // Listener is IPv4-only; IPv6 loopback fails quickly without depending on
         // platform-specific routing for aliases like 127.0.0.2.
         var resolver = new ClientDnsEndpointResolver(new StubDnsLookup(
@@ -85,8 +85,8 @@ public sealed class ClientDnsLookupTests
             });
 
         await connection.ConnectAsync();
-        using var accepted = await acceptTask.WaitAsync(TimeSpan.FromSeconds(5));
-        var endpoints = await resolver.ResolveAsync(
+        using Socket accepted = await acceptTask.WaitAsync(TimeSpan.FromSeconds(5));
+        IReadOnlyList<ClientDnsEndpoint> endpoints = await resolver.ResolveAsync(
             "multi.example",
             port,
             ClientDnsLookup.UseAllDnsIps,
@@ -107,7 +107,7 @@ public sealed class ClientDnsLookupTests
                 DnsResolver = new ClientDnsEndpointResolver(new ThrowingDnsLookup())
             });
 
-        var exception = await Assert.That(() => connection.ConnectAsync().AsTask())
+        DnsResolutionException? exception = await Assert.That(() => connection.ConnectAsync().AsTask())
             .Throws<DnsResolutionException>();
 
         await Assert.That(exception!.Host).IsEqualTo("missing.example");
@@ -150,13 +150,13 @@ public sealed class ClientDnsLookupTests
 
     private static async Task<Socket> AcceptAndCompleteHandshakeAsync(TcpListener listener)
     {
-        var socket = await listener.AcceptSocketAsync();
+        Socket socket = await listener.AcceptSocketAsync();
         try
         {
             var stream = new NetworkStream(socket, ownsSocket: false);
-            var length = new byte[sizeof(int)];
+            byte[] length = new byte[sizeof(int)];
             await stream.ReadExactlyAsync(length);
-            var request = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
+            byte[] request = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
             await stream.ReadExactlyAsync(request);
 
             var body = new ArrayBufferWriter<byte>();
@@ -170,7 +170,7 @@ public sealed class ClientDnsLookupTests
             writer.WriteInt32(0);
             writer.WriteEmptyTaggedFields();
 
-            var response = new byte[sizeof(int) * 2 + body.WrittenCount];
+            byte[] response = new byte[sizeof(int) * 2 + body.WrittenCount];
             BinaryPrimitives.WriteInt32BigEndian(response, response.Length - sizeof(int));
             BinaryPrimitives.WriteInt32BigEndian(
                 response.AsSpan(sizeof(int)),

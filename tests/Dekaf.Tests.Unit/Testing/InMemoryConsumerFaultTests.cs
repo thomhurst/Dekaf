@@ -15,19 +15,19 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_FetchFailurePreservesPositionForRetry()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var failure = new InvalidOperationException("fetch failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<Exception>(
+        Exception? actual = await Assert.ThrowsAsync<Exception>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
@@ -37,13 +37,13 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_ConsumeFailurePreservesPositionAndStoredOffset()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: true);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: true);
         var failure = new InvalidOperationException("delivery failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<Exception>(
+        Exception? actual = await Assert.ThrowsAsync<Exception>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await consumer.CommitAsync();
 
@@ -61,17 +61,17 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_ConsumesFetchAndConsumeFaultsInOperationOrder()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var fetchFailure = new InvalidOperationException("fetch");
         var consumeFailure = new InvalidOperationException("consume");
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Fetch), fetchFailure);
         cluster.FaultPlan.Fail(new KafkaFaultScope(KafkaFaultOperation.Consume), consumeFailure);
 
-        var first = await Assert.ThrowsAsync<Exception>(
+        Exception? first = await Assert.ThrowsAsync<Exception>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
-        var second = await Assert.ThrowsAsync<Exception>(
+        Exception? second = await Assert.ThrowsAsync<Exception>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(first).IsSameReferenceAs(fetchFailure);
         await Assert.That(second).IsSameReferenceAs(consumeFailure);
@@ -83,7 +83,7 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_UnrelatedSameGroupResourceCompletesSynchronously()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         cluster.FaultPlan.FailPersistently(
             new KafkaFaultScope(
                 KafkaFaultOperation.Fetch,
@@ -92,7 +92,7 @@ public sealed class InMemoryConsumerFaultTests
                 groupId: GroupId),
             new InvalidOperationException("unrelated"));
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(operation.IsCompletedSuccessfully).IsTrue();
         await Assert.That(operation.Result).IsNotNull();
@@ -121,11 +121,11 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "one"
         });
-        await using var first = CreateConsumer(cluster);
-        await using var second = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster);
         first.Subscribe(Topic);
         second.Subscribe(Topic);
-        var foreignPartition = second.Assignment.Single();
+        TopicPartition foreignPartition = second.Assignment.Single();
         innerPlan.FailPersistently(
             new KafkaFaultScope(
                 KafkaFaultOperation.Fetch,
@@ -134,7 +134,7 @@ public sealed class InMemoryConsumerFaultTests
                 GroupId),
             new InvalidOperationException("foreign partition"));
 
-        var result = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await first.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Partition).IsNotEqualTo(foreignPartition.Partition);
@@ -151,15 +151,15 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "first");
         await producer.ProduceAsync(Topic, "key", "second");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
         innerPlan.FailPersistently(
             new KafkaFaultScope(KafkaFaultOperation.Produce, Topic, 0),
             new InvalidOperationException("producer only"));
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var probeCount = faultPlan.PotentialProbeCount;
-        var second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        int probeCount = faultPlan.PotentialProbeCount;
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(first).IsNotNull();
         await Assert.That(second).IsNotNull();
@@ -189,7 +189,7 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "active"
         });
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         var pausedPartition = new TopicPartition(Topic, 0);
         consumer.Assign(pausedPartition, new TopicPartition(Topic, 1));
         consumer.Pause(pausedPartition);
@@ -198,7 +198,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId),
             failure);
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(operation.IsCompletedSuccessfully).IsTrue();
         await Assert.That(operation.Result).IsNotNull();
@@ -206,7 +206,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(faultPlan.MatchingProbeCount).IsEqualTo(0);
 
         consumer.Resume(pausedPartition);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -232,11 +232,11 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "one"
         });
-        await using var first = CreateConsumer(cluster);
-        var second = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster);
+        InMemoryConsumer<string, string> second = CreateConsumer(cluster);
         first.Subscribe(Topic);
         second.Subscribe(Topic);
-        var foreignPartition = second.Assignment.Single();
+        TopicPartition foreignPartition = second.Assignment.Single();
         var failure = new InvalidOperationException("newly owned partition");
         cluster.FaultPlan.FailPersistently(
             new KafkaFaultScope(
@@ -246,9 +246,9 @@ public sealed class InMemoryConsumerFaultTests
                 GroupId),
             failure);
 
-        var firstResult = await first.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? firstResult = await first.ConsumeOneAsync(TimeSpan.Zero);
         await second.DisposeAsync();
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(
             () => first.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(firstResult).IsNotNull();
@@ -279,19 +279,19 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "one"
         });
-        await using var first = CreateConsumer(cluster, memberId: "z-member");
+        await using InMemoryConsumer<string, string> first = CreateConsumer(cluster, memberId: "z-member");
         first.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(operation, Topic, 0, GroupId));
 
-        var firstConsume = first.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> firstConsume = first.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var second = CreateConsumer(cluster, memberId: "a-member");
+        await using InMemoryConsumer<string, string> second = CreateConsumer(cluster, memberId: "a-member");
         second.Subscribe(Topic);
         await Assert.That(barrier.Release()).IsTrue();
 
-        var firstResult = await firstConsume.WaitAsync(TimeSpan.FromSeconds(5));
-        var secondResult = await second.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? firstResult = await firstConsume.WaitAsync(TimeSpan.FromSeconds(5));
+        ConsumeResult<string, string>? secondResult = await second.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(firstResult).IsNotNull();
         await Assert.That(firstResult!.Value.Partition).IsEqualTo(1);
@@ -308,11 +308,11 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
 
         var records = new List<ConsumeResult<string, string>>();
-        await foreach (var record in consumer.ConsumeSnapshotAsync())
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeSnapshotAsync())
         {
             records.Add(record);
         }
@@ -324,12 +324,12 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_FetchBarrierCancellationPreservesPosition()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
-        var barrier = cluster.FaultPlan.PauseNext(
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, GroupId));
         using var cancellation = new CancellationTokenSource();
 
-        var operation = consumer
+        Task<ConsumeResult<string, string>?> operation = consumer
             .ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token)
             .AsTask();
         await barrier.WaitUntilEnteredAsync();
@@ -339,7 +339,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
         await Assert.That(barrier.Release()).IsTrue();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
@@ -348,11 +348,11 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task ConsumeOneAsync_FetchBarrierDisposalDoesNotPublishSelectedRecord()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
-        var barrier = cluster.FaultPlan.PauseNext(
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, GroupId));
 
-        var operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await consumer.DisposeAsync();
         await Assert.That(barrier.Release()).IsTrue();
@@ -363,14 +363,14 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_ResourceScopedFailurePreservesStoredOffsetForRetry()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var failure = new InvalidOperationException("commit failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<Exception>(() => consumer.CommitAsync().AsTask());
+        Exception? actual = await Assert.ThrowsAsync<Exception>(() => consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
@@ -387,7 +387,7 @@ public sealed class InMemoryConsumerFaultTests
         IKafkaFaultPlan faultPlan = new DelegatingFaultPlan(innerPlan);
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         consumer.Assign(Partition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var failure = new InvalidOperationException("resource commit failed");
@@ -395,7 +395,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -408,14 +408,14 @@ public sealed class InMemoryConsumerFaultTests
         var innerPlan = new KafkaFaultPlan();
         IKafkaFaultPlan faultPlan = new DelegatingFaultPlan(innerPlan);
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var otherPartition = new TopicPartition(Topic, 1);
         var failure = new InvalidOperationException("later resource commit failed");
         innerPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 1, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(
                 [
                     new TopicPartitionOffset(Topic, 0, 1),
@@ -432,7 +432,7 @@ public sealed class InMemoryConsumerFaultTests
         var innerPlan = new KafkaFaultPlan();
         IKafkaFaultPlan faultPlan = new DelegatingFaultPlan(innerPlan);
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var resourceFailure = new InvalidOperationException("resource commit failed");
         innerPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
@@ -441,7 +441,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             new InvalidOperationException("group commit failed"));
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync([new TopicPartitionOffset(Topic, 0, 1)]).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(resourceFailure);
@@ -454,7 +454,7 @@ public sealed class InMemoryConsumerFaultTests
     public async Task CommitAsync_ExplicitNegativeOffset_ThrowsBeforeFaultsOrCommit(bool withPendingFault)
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         if (withPendingFault)
         {
             cluster.FaultPlan.Fail(
@@ -473,7 +473,7 @@ public sealed class InMemoryConsumerFaultTests
     public async Task GetPosition_AfterSeekToNegativeSentinel_ReturnsNull()
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
 
         consumer.Seek(new TopicPartitionOffset(Topic, 0, TopicPartitionTimestamp.Latest));
 
@@ -484,20 +484,20 @@ public sealed class InMemoryConsumerFaultTests
     public async Task CommitAsync_ConcurrentCommitsReserveDistinctOrderedFaults()
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var firstConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
-        await using var secondConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        await using InMemoryConsumer<string, string> firstConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        await using InMemoryConsumer<string, string> secondConsumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var firstPartition = new TopicPartitionOffset(Topic, 0, 1);
         var secondPartition = new TopicPartitionOffset(Topic, 1, 1);
-        var firstBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier firstBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
         var secondFailure = new InvalidOperationException("second partition");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 1, GroupId),
             secondFailure);
 
-        var firstCommit = firstConsumer.CommitAsync([firstPartition, secondPartition]).AsTask();
+        Task firstCommit = firstConsumer.CommitAsync([firstPartition, secondPartition]).AsTask();
         await firstBarrier.WaitUntilEnteredAsync();
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             secondConsumer.CommitAsync([secondPartition]).AsTask());
         await Assert.That(firstBarrier.Release()).IsTrue();
         await firstCommit;
@@ -511,16 +511,16 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic, partitionCount: 2);
-        await using var firstConsumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> firstConsumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             groupId: "stored-a");
-        await using var secondConsumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> secondConsumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             groupId: "stored-b");
         var secondPartition = new TopicPartition(Topic, 1);
-        var offsets = new[]
+        TopicPartitionOffset[] offsets = new[]
         {
             new TopicPartitionOffset(Topic, 0, 1),
             new TopicPartitionOffset(Topic, 1, 1)
@@ -529,16 +529,16 @@ public sealed class InMemoryConsumerFaultTests
         secondConsumer.Assign([Partition, secondPartition]);
         firstConsumer.StoreOffsets(offsets);
         secondConsumer.StoreOffsets(offsets);
-        var firstBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier firstBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0));
         var secondFailure = new InvalidOperationException("second partition");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 1),
             secondFailure);
 
-        var firstCommit = firstConsumer.CommitAsync().AsTask();
+        Task firstCommit = firstConsumer.CommitAsync().AsTask();
         await firstBarrier.WaitUntilEnteredAsync();
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             secondConsumer.CommitAsync().AsTask());
         await Assert.That(firstBarrier.Release()).IsTrue();
         await firstCommit;
@@ -552,17 +552,17 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic, partitionCount: 2);
-        await using var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var secondPartition = new TopicPartition(Topic, 1);
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffsets([
             new TopicPartitionOffset(Topic, 0, 1),
             new TopicPartitionOffset(Topic, 1, 1)
         ]);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
 
-        var commit = consumer.CommitAsync().AsTask();
+        Task commit = consumer.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.IncrementalUnassign([Partition]);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
@@ -598,7 +598,7 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key-1",
             Value = "value-1"
         });
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -606,13 +606,13 @@ public sealed class InMemoryConsumerFaultTests
         var secondPartition = new TopicPartition(Topic, 1);
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
-        var first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(0);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
 
-        var commit = consumer.CommitAsync().AsTask();
+        Task commit = consumer.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.Pause(secondPartition);
         consumer.Resume(secondPartition);
@@ -625,7 +625,7 @@ public sealed class InMemoryConsumerFaultTests
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             new InvalidOperationException("already committed record was retried"));
-        var second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         cluster.FaultPlan.Clear();
 
         await Assert.That(second).IsNotNull();
@@ -637,18 +637,18 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             memberId: "z-member");
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var staleCommit = consumer.CommitAsync().AsTask();
+        Task staleCommit = consumer.CommitAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var newOwner = CreateConsumer(
+        await using InMemoryConsumer<string, string> newOwner = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             memberId: "a-member");
@@ -663,14 +663,14 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_BarrierCommitsExactCallerOffsets()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         TopicPartitionOffset[] offsets = [new(Topic, 0, 1)];
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
         cluster.FaultPlan.FaultConsumed += _ =>
             offsets[0] = new TopicPartitionOffset(Topic, 0, 9);
 
-        var commit = consumer.CommitAsync(offsets).AsTask();
+        Task commit = consumer.CommitAsync(offsets).AsTask();
         await barrier.WaitUntilEnteredAsync();
         offsets[0] = new TopicPartitionOffset(Topic, 0, 10);
         await Assert.That(barrier.Release()).IsTrue();
@@ -692,17 +692,17 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "value"
         });
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
         await Assert.That(barrier.Release()).IsTrue();
@@ -718,18 +718,18 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
             memberId: "z-member");
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var staleConsume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> staleConsume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var newOwner = CreateConsumer(
+        await using InMemoryConsumer<string, string> newOwner = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             memberId: "a-member");
@@ -754,17 +754,17 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "value"
         });
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.Pause(secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
@@ -805,7 +805,7 @@ public sealed class InMemoryConsumerFaultTests
                 groupId: GroupId),
             new InvalidOperationException("unrelated"));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
@@ -818,7 +818,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -831,7 +831,7 @@ public sealed class InMemoryConsumerFaultTests
         cluster.FaultPlan.FaultConsumed += _ =>
             reentrantResult = consumer.ConsumeOneAsync(TimeSpan.Zero).GetAwaiter().GetResult();
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -853,19 +853,19 @@ public sealed class InMemoryConsumerFaultTests
             Key = "key",
             Value = "value"
         });
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         var secondPartition = new TopicPartition(Topic, 1);
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
         cluster.FaultPlan.FaultConsumed += _ =>
             consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
@@ -880,7 +880,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -891,7 +891,7 @@ public sealed class InMemoryConsumerFaultTests
             failure);
         cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(Partition);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -904,16 +904,16 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         cluster.FaultPlan.FaultConsumed += _ => consumer.Pause(Partition);
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         await Assert.That(consumer.Paused).Contains(Partition);
@@ -928,12 +928,12 @@ public sealed class InMemoryConsumerFaultTests
         var failure = new InvalidOperationException("commit failed");
         using var probe = new UnobservedTaskExceptionProbe(failure);
 
-        var unobserved = await probe.RunAndCollectAsync(async () =>
+        bool unobserved = await probe.RunAndCollectAsync(async () =>
         {
             var cluster = new InMemoryKafkaCluster();
             var producer = new InMemoryProducer<string, string>(cluster);
             await producer.ProduceAsync(Topic, "key", "value");
-            var consumer = CreateConsumer(
+            InMemoryConsumer<string, string> consumer = CreateConsumer(
                 cluster,
                 enableAutoOffsetStore: true,
                 offsetCommitMode: OffsetCommitMode.Auto);
@@ -964,7 +964,7 @@ public sealed class InMemoryConsumerFaultTests
         IKafkaFaultPlan faultPlan = new DelegatingFaultPlan(innerPlan);
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         consumer.Assign(Partition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var resourceFailure = new InvalidOperationException("stored resource commit failed");
@@ -975,7 +975,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             new InvalidOperationException("stored group commit failed"));
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(resourceFailure);
@@ -986,13 +986,13 @@ public sealed class InMemoryConsumerFaultTests
     public async Task CommitAsync_EmptyListConsumesGroupFault()
     {
         var cluster = new InMemoryKafkaCluster();
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         var failure = new InvalidOperationException("empty commit failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(Array.Empty<TopicPartitionOffset>()).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1002,7 +1002,7 @@ public sealed class InMemoryConsumerFaultTests
     public async Task CommitAsync_EmptyListSkipsResourceFaultBeforeGroupFault()
     {
         var cluster = new InMemoryKafkaCluster();
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
             new InvalidOperationException("resource commit failed"));
@@ -1011,7 +1011,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             groupFailure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(Array.Empty<TopicPartitionOffset>()).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(groupFailure);
@@ -1021,14 +1021,14 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_ExplicitOffsetsConsumeResourceScopedFailure()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         TopicPartitionOffset[] offsets = [new(Topic, 0, 1)];
         var failure = new InvalidOperationException("commit failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(offsets).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1042,7 +1042,7 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_ExplicitOffsetsPreserveFaultScriptOrder()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         TopicPartitionOffset[] offsets =
         [
             new("payments", 0, 1),
@@ -1057,9 +1057,9 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             groupFailure);
 
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(offsets).AsTask());
-        var second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(offsets).AsTask());
 
         await Assert.That(first).IsSameReferenceAs(resourceFailure);
@@ -1072,7 +1072,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
         cluster.CreateTopic("payments");
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore: false);
         consumer.Subscribe(["payments", Topic]);
         consumer.StoreOffset(new TopicPartitionOffset("payments", 0, 1));
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
@@ -1085,9 +1085,9 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             groupFailure);
 
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? first = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
-        var second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
 
         await Assert.That(first).IsSameReferenceAs(resourceFailure);
@@ -1097,13 +1097,13 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_BarrierCancellationPreservesStoredOffsetForRetry()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         using var cancellation = new CancellationTokenSource();
 
-        var operation = consumer.CommitAsync(cancellation.Token).AsTask();
+        Task operation = consumer.CommitAsync(cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
 
@@ -1122,7 +1122,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -1132,14 +1132,14 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<Exception>(
+        Exception? actual = await Assert.ThrowsAsync<Exception>(
             () => consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
@@ -1152,22 +1152,22 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var result = await operation;
+        ConsumeResult<string, string>? result = await operation;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
@@ -1180,20 +1180,20 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var snapshotFetchBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier snapshotFetchBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, GroupId));
-        var concurrentCommitBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier concurrentCommitBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var snapshotMove = snapshot.MoveNextAsync().AsTask();
+        Task<bool> snapshotMove = snapshot.MoveNextAsync().AsTask();
         await snapshotFetchBarrier.WaitUntilEnteredAsync();
-        var concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await concurrentCommitBarrier.WaitUntilEnteredAsync();
         await Assert.That(snapshotFetchBarrier.Release()).IsTrue();
         await Assert.That(concurrentCommitBarrier.Release()).IsTrue();
@@ -1209,22 +1209,22 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var snapshotFetchBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier snapshotFetchBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, GroupId));
-        var concurrentCommitBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier concurrentCommitBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var snapshotMove = snapshot.MoveNextAsync().AsTask();
+        Task<bool> snapshotMove = snapshot.MoveNextAsync().AsTask();
         await snapshotFetchBarrier.WaitUntilEnteredAsync();
-        var concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await concurrentCommitBarrier.WaitUntilEnteredAsync();
-        var snapshotWaitEntered = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
+        Task snapshotWaitEntered = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
         await Assert.That(snapshotFetchBarrier.Release()).IsTrue();
         await snapshotWaitEntered;
 
@@ -1242,17 +1242,17 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var reservedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> reservedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var waitingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> waitingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await Assert.That(waitingConsume.IsCompleted).IsFalse();
 
         await consumer.CloseAsync();
@@ -1266,10 +1266,10 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task AutoCommitAdvancementWaitHook_IsReusableAndCloseCompletesIt()
     {
-        var consumer = CreateConsumer(new InMemoryKafkaCluster());
+        InMemoryConsumer<string, string> consumer = CreateConsumer(new InMemoryKafkaCluster());
 
-        var first = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
-        var second = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
+        Task first = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
+        Task second = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
 
         await Assert.That(second).IsSameReferenceAs(first);
         await consumer.CloseAsync();
@@ -1284,18 +1284,18 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
 
-        var actual = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() =>
             consumer.Seek(new TopicPartitionOffset(Topic, 0, 1)));
 
         await Assert.That(actual.Message).Contains("automatic commit fault");
@@ -1305,7 +1305,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var result = await operation;
+        ConsumeResult<string, string>? result = await operation;
 
         await Assert.That(result).IsNotNull();
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
@@ -1321,16 +1321,16 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         using var cancellation = new CancellationTokenSource();
 
-        var operation = consumer
+        Task<ConsumeResult<string, string>?> operation = consumer
             .ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token)
             .AsTask();
         await barrier.WaitUntilEnteredAsync();
@@ -1350,24 +1350,24 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         using var cancellation = new CancellationTokenSource();
 
-        var reservedConsume = consumer
+        Task<ConsumeResult<string, string>?> reservedConsume = consumer
             .ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token)
             .AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var waitingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> waitingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         cancellation.Cancel();
 
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => reservedConsume);
-        var result = await waitingConsume.WaitAsync(TimeSpan.FromSeconds(5));
+        ConsumeResult<string, string>? result = await waitingConsume.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key");
@@ -1380,16 +1380,16 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         using var cancellation = new CancellationTokenSource();
 
-        var reservedConsume = consumer
+        Task<ConsumeResult<string, string>?> reservedConsume = consumer
             .ConsumeOneAsync(Timeout.InfiniteTimeSpan, cancellation.Token)
             .AsTask();
         await barrier.WaitUntilEnteredAsync();
@@ -1402,7 +1402,7 @@ public sealed class InMemoryConsumerFaultTests
         cancellation.Cancel();
         _ = await Assert.ThrowsAsync<OperationCanceledException>(() => reservedConsume);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1416,14 +1416,14 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        var consumer = CreateAsyncConsumer(cluster, deserializer);
+        InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
         var failure = new InvalidOperationException("commit failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await deserializer.WaitUntilEnteredAsync();
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 1));
         deserializer.Release();
@@ -1433,7 +1433,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
 
         consumer.Seek(new TopicPartitionOffset(Topic, 0, 0));
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1446,14 +1446,14 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer);
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
         var failure = new InvalidOperationException("commit failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await deserializer.WaitUntilEnteredAsync();
         consumer.Pause(Partition);
         deserializer.Release();
@@ -1461,7 +1461,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(await operation).IsNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
         consumer.Resume(Partition);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1474,22 +1474,22 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer, "z-member");
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer, "z-member");
         consumer.Subscribe(Topic);
         var failure = new InvalidOperationException("consume failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId),
             failure);
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await deserializer.WaitUntilEnteredAsync();
-        await using var joiningConsumer = CreateConsumer(cluster, memberId: "a-member");
+        await using InMemoryConsumer<string, string> joiningConsumer = CreateConsumer(cluster, memberId: "a-member");
         joiningConsumer.Subscribe(Topic);
         deserializer.Release();
 
         await Assert.That(await operation).IsNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             joiningConsumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
         await Assert.That(actual).IsSameReferenceAs(failure);
     }
@@ -1517,7 +1517,7 @@ public sealed class InMemoryConsumerFaultTests
         {
             consumer.Subscribe(Topic);
 
-            var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+            ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
             await Assert.That(result).IsNull();
             await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
@@ -1535,7 +1535,7 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new AsyncStringDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer, "z-member");
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer, "z-member");
         consumer.Subscribe(Topic);
         var commitFailure = new InvalidOperationException("commit failed");
         var commitScope = new KafkaFaultScope(
@@ -1549,17 +1549,17 @@ public sealed class InMemoryConsumerFaultTests
             joiningConsumer.Subscribe(Topic);
         });
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNull();
         await Assert.That(consumer.GetPosition(Partition)).IsNull();
         await Assert.That(joiningConsumer).IsNotNull();
         await Assert.That(innerPlan.Count).IsEqualTo(1);
         await Assert.That(innerPlan.Clear(commitScope)).IsEqualTo(1);
-        var reassignedConsumer = joiningConsumer!;
+        InMemoryConsumer<string, string> reassignedConsumer = joiningConsumer!;
         await using (reassignedConsumer)
         {
-            var reassignedResult = await reassignedConsumer.ConsumeOneAsync(TimeSpan.Zero);
+            ConsumeResult<string, string>? reassignedResult = await reassignedConsumer.ConsumeOneAsync(TimeSpan.Zero);
             await Assert.That(reassignedResult).IsNotNull();
             await Assert.That(reassignedResult!.Value.Offset).IsEqualTo(0);
         }
@@ -1572,15 +1572,15 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        var consumer = CreateAsyncConsumer(cluster, deserializer);
+        InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId),
             new InvalidOperationException("consume failed"));
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await deserializer.WaitUntilEnteredAsync();
-        var disposal = consumer.DisposeAsync().AsTask();
+        Task disposal = consumer.DisposeAsync().AsTask();
         deserializer.Release();
 
         _ = await Assert.ThrowsAsync<ObjectDisposedException>(() => operation);
@@ -1598,7 +1598,7 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer);
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
         var failure = new InvalidOperationException("record fault failed");
         cluster.FaultPlan.Fail(
@@ -1606,15 +1606,15 @@ public sealed class InMemoryConsumerFaultTests
                 ? new KafkaFaultScope(operation, Topic, 0, GroupId)
                 : new KafkaFaultScope(operation, groupId: GroupId),
             failure);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilEnteredAsync();
-        await using var joiningConsumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> joiningConsumer = CreateConsumer(cluster);
         joiningConsumer.Subscribe(Topic);
         deserializer.Release();
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
 
         await Assert.That(actual).IsNotSameReferenceAs(failure);
         await Assert.That(actual!.Message).Contains("snapshot enumeration");
@@ -1627,7 +1627,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var joiningConsumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> joiningConsumer = CreateConsumer(cluster);
         var deserializer = new CallbackOnceDeserializer(() => joiningConsumer.Subscribe(Topic));
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
@@ -1649,9 +1649,9 @@ public sealed class InMemoryConsumerFaultTests
             0,
             GroupId);
         cluster.FaultPlan.Fail(faultScope, failure);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             snapshot.MoveNextAsync().AsTask());
 
         await Assert.That(actual).IsNotSameReferenceAs(failure);
@@ -1665,17 +1665,17 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var completion = snapshot.MoveNextAsync().AsTask();
+        Task<bool> completion = snapshot.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 9));
         await Assert.That(barrier.Release()).IsTrue();
@@ -1692,23 +1692,23 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
             memberId: retainsOwnership ? "a-member" : "z-member");
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var joiningConsumer = CreateConsumer(cluster, memberId: retainsOwnership ? "z-member" : "a-member");
+        await using InMemoryConsumer<string, string> joiningConsumer = CreateConsumer(cluster, memberId: retainsOwnership ? "z-member" : "a-member");
         joiningConsumer.Subscribe(Topic);
         await Assert.That(barrier.Release()).IsTrue();
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
 
         await Assert.That(actual!.Message).Contains("snapshot enumeration");
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(retainsOwnership ? (long?)0 : null);
@@ -1722,21 +1722,21 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         var failure = new InvalidOperationException("commit failed");
         var faultScope = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId);
         cluster.FaultPlan.Fail(faultScope, failure);
-        await using var joiningConsumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> joiningConsumer = CreateConsumer(cluster);
         joiningConsumer.Subscribe(Topic);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             snapshot.MoveNextAsync().AsTask());
 
         await Assert.That(actual).IsNotSameReferenceAs(failure);
@@ -1753,16 +1753,16 @@ public sealed class InMemoryConsumerFaultTests
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
         var deserializer = new FirstCallBlockingAsyncDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer);
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
-        var snapshotMove = snapshot.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        Task<bool> snapshotMove = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilEnteredAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        var commitBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier commitBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        var concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> concurrentConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await commitBarrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-        var waitEntered = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
+        Task waitEntered = consumer.WaitUntilAutoCommitAdvancementWaiterEnteredAsync();
         deserializer.Release();
         await waitEntered.WaitAsync(TimeSpan.FromSeconds(5));
         var failure = new InvalidOperationException("consume failed");
@@ -1772,7 +1772,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That(commitBarrier.Release()).IsTrue();
 
         await Assert.That(await concurrentConsume.WaitAsync(TimeSpan.FromSeconds(5))).IsNotNull();
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => snapshotMove);
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => snapshotMove);
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(0);
@@ -1785,9 +1785,9 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         var failure = new InvalidOperationException("consume failed");
@@ -1795,7 +1795,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId),
             failure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             snapshot.MoveNextAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1809,11 +1809,11 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
         var deserializer = new BlockingAsyncDeserializer();
-        await using var consumer = CreateAsyncConsumer(cluster, deserializer);
+        await using InMemoryConsumer<string, string> consumer = CreateAsyncConsumer(cluster, deserializer);
         consumer.Subscribe(Topic);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilEnteredAsync();
         var failure = new InvalidOperationException("consume failed");
         cluster.FaultPlan.Fail(
@@ -1821,12 +1821,12 @@ public sealed class InMemoryConsumerFaultTests
             failure);
         deserializer.Release();
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() => moveNext);
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
 
-        var retry = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(retry).IsNotNull();
         await Assert.That(retry!.Value.Offset).IsEqualTo(0);
@@ -1841,17 +1841,17 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        await using var consumer = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
-        var barrier = innerPlan.PauseNext(
+        KafkaFaultBarrier barrier = innerPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Consume, Topic, 0, GroupId));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
 
-        var firstMove = snapshot.MoveNextAsync().AsTask();
+        Task<bool> firstMove = snapshot.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(barrier.Release()).IsTrue();
         await Assert.That(await firstMove).IsTrue();
-        var probesAfterFault = faultPlan.MatchingProbeCount;
+        int probesAfterFault = faultPlan.MatchingProbeCount;
 
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
@@ -1864,7 +1864,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -1874,14 +1874,14 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
 
         consumer.StoreOffset(result!.Value);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync().AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1910,12 +1910,12 @@ public sealed class InMemoryConsumerFaultTests
             });
         consumer.Subscribe(Topic);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(0);
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0);
     }
@@ -1928,7 +1928,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster(new InMemoryKafkaClusterOptions(), faultPlan);
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Manual);
@@ -1937,7 +1937,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             new InvalidOperationException("commit failed"));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(faultPlan.MatchingProbeCount).IsEqualTo(0);
@@ -1953,7 +1953,7 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -1963,15 +1963,15 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             failure);
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ValueTask<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(operation.IsCompletedSuccessfully).IsTrue();
-        var result = operation.Result;
+        ConsumeResult<string, string>? result = operation.Result;
         await Assert.That(result).IsNotNull();
         await Assert.That(faultPlan.MatchingProbeCount).IsEqualTo(0);
 
         consumer.StoreOffset(result!.Value);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
@@ -1983,7 +1983,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -1994,17 +1994,17 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId),
             failure);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
 
-        var next = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(next).IsNull();
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsEqualTo(1);
@@ -2017,26 +2017,26 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
             offsetStoreTiming: OffsetStoreTiming.AfterProcessing);
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var reservedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> reservedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var concurrentResult = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? concurrentResult = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(concurrentResult).IsNull();
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(1);
         await Assert.That(await consumer.GetCommittedOffsetAsync(Partition)).IsNull();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var result = await reservedConsume;
+        ConsumeResult<string, string>? result = await reservedConsume;
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("key-1");
         await Assert.That(consumer.GetPosition(Partition)).IsEqualTo(2);
@@ -2050,7 +2050,7 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -2058,12 +2058,12 @@ public sealed class InMemoryConsumerFaultTests
             memberId: "z-member");
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var staleConsume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> staleConsume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var newOwner = CreateConsumer(
+        await using InMemoryConsumer<string, string> newOwner = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             memberId: "a-member");
@@ -2082,14 +2082,14 @@ public sealed class InMemoryConsumerFaultTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key-0", "value-0");
         await producer.ProduceAsync(Topic, "key-1", "value-1");
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
             offsetStoreTiming: OffsetStoreTiming.AfterProcessing);
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         Task? closeTask = null;
         cluster.FaultPlan.FaultConsumed += observation =>
@@ -2100,7 +2100,7 @@ public sealed class InMemoryConsumerFaultTests
             }
         };
 
-        var consume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
 
         try
         {
@@ -2128,7 +2128,7 @@ public sealed class InMemoryConsumerFaultTests
             Value = "value",
             Partition = 0
         });
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -2137,12 +2137,12 @@ public sealed class InMemoryConsumerFaultTests
         consumer.Assign(Partition, secondPartition);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 1));
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
         cluster.FaultPlan.FaultConsumed += _ =>
             consumer.StoreOffset(new TopicPartitionOffset(Topic, 1, 9));
 
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(barrier.Release()).IsTrue();
         _ = await consume;
@@ -2173,16 +2173,16 @@ public sealed class InMemoryConsumerFaultTests
             });
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var sharedWaiter = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> sharedWaiter = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await Assert.That(sharedWaiter.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var results = await Task.WhenAll(provingConsume, sharedWaiter);
+        ConsumeResult<string, string>?[] results = await Task.WhenAll(provingConsume, sharedWaiter);
 
         await Assert.That(results.Count(static result => result is not null)).IsEqualTo(1);
         await Assert.That(results.Single(static result => result is not null)!.Value.Key)
@@ -2193,7 +2193,7 @@ public sealed class InMemoryConsumerFaultTests
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             commitFault);
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(commitFault);
@@ -2221,19 +2221,19 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
         consumer.Subscribe(Topic);
-        await using var stream = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> stream = consumer.ConsumeAsync().GetAsyncEnumerator();
         await Assert.That(await stream.MoveNextAsync()).IsTrue();
         await Assert.That(stream.Current.Key).IsEqualTo("key-0");
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var sharedMove = stream.MoveNextAsync().AsTask();
+        Task<bool> sharedMove = stream.MoveNextAsync().AsTask();
         await Assert.That(sharedMove.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var concurrent = await provingConsume;
+        ConsumeResult<string, string>? concurrent = await provingConsume;
         await Assert.That(concurrent).IsNotNull();
         await Assert.That(concurrent!.Value.Key).IsEqualTo("key-1");
         await Assert.That(sharedMove.IsCompleted).IsFalse();
@@ -2268,17 +2268,17 @@ public sealed class InMemoryConsumerFaultTests
             });
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var ownerConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> ownerConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var stream = consumer.ConsumeAsync().GetAsyncEnumerator();
-        var sharedMove = stream.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> stream = consumer.ConsumeAsync().GetAsyncEnumerator();
+        Task<bool> sharedMove = stream.MoveNextAsync().AsTask();
         await Assert.That(sharedMove.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var ownerResult = await ownerConsume;
+        ConsumeResult<string, string>? ownerResult = await ownerConsume;
         await Assert.That(ownerResult).IsNotNull();
         await Assert.That(ownerResult!.Value.Key).IsEqualTo("key-1");
         await Assert.That(sharedMove.IsCompleted).IsFalse();
@@ -2311,16 +2311,16 @@ public sealed class InMemoryConsumerFaultTests
             });
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         using var ownerCancellation = new CancellationTokenSource();
 
-        var ownerConsume = consumer.ConsumeOneAsync(
+        Task<ConsumeResult<string, string>?> ownerConsume = consumer.ConsumeOneAsync(
             Timeout.InfiniteTimeSpan,
             ownerCancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var stream = consumer.ConsumeAsync().GetAsyncEnumerator();
-        var sharedMove = stream.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> stream = consumer.ConsumeAsync().GetAsyncEnumerator();
+        Task<bool> sharedMove = stream.MoveNextAsync().AsTask();
         await Assert.That(sharedMove.IsCompleted).IsFalse();
         ownerCancellation.Cancel();
 
@@ -2352,14 +2352,14 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
         consumer.Subscribe(Topic);
-        await using var stream = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> stream = consumer.ConsumeAsync().GetAsyncEnumerator();
         await Assert.That(await stream.MoveNextAsync()).IsTrue();
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var ownerMove = stream.MoveNextAsync().AsTask();
+        Task<bool> ownerMove = stream.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var sharedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> sharedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await Assert.That(sharedConsume.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
@@ -2389,14 +2389,14 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
         consumer.Subscribe(Topic);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var ownerMove = snapshot.MoveNextAsync().AsTask();
+        Task<bool> ownerMove = snapshot.MoveNextAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var sharedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> sharedConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await Assert.That(sharedConsume.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
@@ -2446,27 +2446,27 @@ public sealed class InMemoryConsumerFaultTests
                 OffsetStoreTiming = OffsetStoreTiming.AfterProcessing
             });
         consumer.Assign(Partition, new TopicPartition(Topic, 1));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
         await Assert.That(snapshot.Current.Key).IsEqualTo("snapshot-0");
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
+        Task<ConsumeResult<string, string>?> provingConsume = consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan).AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var sharedMove = snapshot.MoveNextAsync().AsTask();
+        Task<bool> sharedMove = snapshot.MoveNextAsync().AsTask();
         await Assert.That(sharedMove.IsCompleted).IsFalse();
         await Assert.That(barrier.Release()).IsTrue();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => sharedMove);
-        var concurrent = await provingConsume;
+        InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(() => sharedMove);
+        ConsumeResult<string, string>? concurrent = await provingConsume;
 
         await Assert.That(failure!.Message).Contains("snapshot enumeration");
         await Assert.That(concurrent).IsNotNull();
         await Assert.That(concurrent!.Value.Key).IsEqualTo("concurrent");
         await consumer.CommitAsync();
         var remaining = new List<string>();
-        await foreach (var record in consumer.ConsumeSnapshotAsync())
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeSnapshotAsync())
         {
             remaining.Add(record.Key!);
         }
@@ -2480,7 +2480,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -2488,10 +2488,10 @@ public sealed class InMemoryConsumerFaultTests
         consumer.Subscribe(Topic);
         _ = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         consumer.Pause(Partition);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> operation = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await barrier.WaitUntilEnteredAsync();
         await Assert.That(barrier.Release()).IsTrue();
 
@@ -2506,7 +2506,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto,
@@ -2515,7 +2515,7 @@ public sealed class InMemoryConsumerFaultTests
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             new InvalidOperationException("commit failed"));
-        await using var records = consumer.ConsumeAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync().GetAsyncEnumerator();
 
         await Assert.That(await records.MoveNextAsync()).IsTrue();
         await consumer.CloseAsync();
@@ -2532,13 +2532,13 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var attempts = 0;
+        int attempts = 0;
         cluster.FaultPlan.FaultConsumed += _ => attempts++;
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
@@ -2572,7 +2572,7 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -2603,7 +2603,7 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -2611,14 +2611,14 @@ public sealed class InMemoryConsumerFaultTests
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
         var scope = new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId);
         cluster.FaultPlan.Fail(scope, new InvalidOperationException("commit failed"));
-        var barrier = cluster.FaultPlan.PauseNext(scope);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
         cluster.FaultPlan.Fail(scope, new InvalidOperationException("must not retry cancellation"));
         using var cancellation = new CancellationTokenSource();
 
-        var close = consumer.CloseAsync(cancellation.Token).AsTask();
+        Task close = consumer.CloseAsync(cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync();
         cancellation.Cancel();
-        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() => close);
+        OperationCanceledException? failure = await Assert.ThrowsAsync<OperationCanceledException>(() => close);
 
         await Assert.That(failure!.CancellationToken).IsEqualTo(cancellation.Token);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
@@ -2633,7 +2633,7 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
@@ -2656,18 +2656,18 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var firstClose = consumer.CloseAsync().AsTask();
+        Task firstClose = consumer.CloseAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        var secondClose = consumer.CloseAsync().AsTask();
+        Task secondClose = consumer.CloseAsync().AsTask();
 
         await Assert.That(secondClose).IsSameReferenceAs(firstClose);
         await Assert.That(secondClose.IsCompleted).IsFalse();
@@ -2683,16 +2683,16 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, Topic, 0, GroupId));
 
-        var close = consumer.CloseAsync().AsTask();
+        Task close = consumer.CloseAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 9));
         await Assert.That(barrier.Release()).IsTrue();
@@ -2706,19 +2706,19 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(
+        InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             offsetCommitMode: OffsetCommitMode.Auto,
             memberId: "z-member");
         consumer.Subscribe(Topic);
         consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1));
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
 
-        var staleClose = consumer.CloseAsync().AsTask();
+        Task staleClose = consumer.CloseAsync().AsTask();
         await barrier.WaitUntilEnteredAsync();
-        await using var newOwner = CreateConsumer(
+        await using InMemoryConsumer<string, string> newOwner = CreateConsumer(
             cluster,
             enableAutoOffsetStore: false,
             memberId: "a-member");
@@ -2733,9 +2733,9 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_SnapshotsLazyOffsetsBeforeFaultObserver()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var offsets = new List<TopicPartitionOffset> { new(Topic, 0, 1) };
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
         cluster.FaultPlan.FaultConsumed += _ =>
         {
@@ -2751,7 +2751,7 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_LazyOffsetsPreserveResourceRuleOrder()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var resourceFailure = new InvalidOperationException("resource failed");
         var groupFailure = new InvalidOperationException("group failed");
         cluster.FaultPlan.Fail(
@@ -2761,7 +2761,7 @@ public sealed class InMemoryConsumerFaultTests
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId),
             groupFailure);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        InvalidOperationException? actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             consumer.CommitAsync(YieldOffset(new TopicPartitionOffset(Topic, 0, 1))).AsTask());
 
         await Assert.That(actual).IsSameReferenceAs(resourceFailure);
@@ -2777,7 +2777,7 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task CommitAsync_ReadOnlyListUsesIndexedCommitPath()
     {
-        var (_, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster _, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var offsets = new IndexOnlyOffsets(new TopicPartitionOffset(Topic, 0, 1));
 
         await consumer.CommitAsync(offsets);
@@ -2788,13 +2788,13 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task StoreOffset_FailureDoesNotMutateStoredOffsets()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         var failure = new InvalidOperationException("store failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.StoreOffset, Topic, 0, GroupId),
             failure);
 
-        var actual = Assert.Throws<InvalidOperationException>(
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(
             () => consumer.StoreOffset(new TopicPartitionOffset(Topic, 0, 1)));
         await consumer.CommitAsync();
 
@@ -2810,7 +2810,7 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task StoreOffset_UnrelatedRuleRemainsQueued()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         cluster.FaultPlan.FailPersistently(
             new KafkaFaultScope(
                 KafkaFaultOperation.StoreOffset,
@@ -2829,9 +2829,9 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task StoreOffsets_FaultObserverCannotMutateValidatedBatch()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         TopicPartitionOffset[] offsets = [new(Topic, 0, 1)];
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.StoreOffset, Topic, 0, GroupId));
         cluster.FaultPlan.FaultConsumed += _ =>
         {
@@ -2852,10 +2852,10 @@ public sealed class InMemoryConsumerFaultTests
     public async Task StoreOffsets_FaultObserverClosePreventsDisposedMutationAndLaterFaultConsumption(
         string overload)
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync(enableAutoOffsetStore: false);
         var firstOffset = new TopicPartitionOffset(Topic, 0, 1);
         var secondOffset = new TopicPartitionOffset(Topic, 1, 2);
-        var firstBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier firstBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.StoreOffset, Topic, 0, GroupId));
         if (overload != "Single")
         {
@@ -2892,16 +2892,16 @@ public sealed class InMemoryConsumerFaultTests
         cluster.CreateTopic("payments");
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var commitBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier commitBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        var consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
+        Task<ConsumeResult<string, string>?> consume = consumer.ConsumeOneAsync(TimeSpan.Zero).AsTask();
         await commitBarrier.WaitUntilEnteredAsync();
-        var groupOperation = transition == "Unsubscribe"
+        KafkaFaultOperation groupOperation = transition == "Unsubscribe"
             ? KafkaFaultOperation.Rebalance
             : KafkaFaultOperation.JoinGroup;
         var groupFailure = new InvalidOperationException("group transition failed");
@@ -2916,14 +2916,14 @@ public sealed class InMemoryConsumerFaultTests
             _ => throw new ArgumentOutOfRangeException(nameof(transition))
         };
 
-        var pending = Assert.Throws<InvalidOperationException>(transitionAction);
+        InvalidOperationException pending = Assert.Throws<InvalidOperationException>(transitionAction);
 
         await Assert.That(pending.Message).Contains("automatic commit fault");
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
         await Assert.That(commitBarrier.Release()).IsTrue();
         _ = await consume;
 
-        var actual = Assert.Throws<InvalidOperationException>(transitionAction);
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(transitionAction);
 
         await Assert.That(actual).IsSameReferenceAs(groupFailure);
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(0);
@@ -2941,14 +2941,14 @@ public sealed class InMemoryConsumerFaultTests
         cluster.CreateTopic("payments");
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        await using var consumer = CreateConsumer(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(
             cluster,
             enableAutoOffsetStore: true,
             offsetCommitMode: OffsetCommitMode.Auto);
         consumer.Subscribe(Topic);
-        var commitBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier commitBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.Commit, groupId: GroupId));
-        var transitionBarrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier transitionBarrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(operation, groupId: GroupId));
         await Assert.That(transitionBarrier.Release()).IsTrue();
         Task<ConsumeResult<string, string>?>? consume = null;
@@ -2960,7 +2960,7 @@ public sealed class InMemoryConsumerFaultTests
             }
         };
 
-        var actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("payments"));
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("payments"));
 
         await Assert.That(actual.Message).Contains("automatic commit fault");
         await Assert.That(consume is not null).IsTrue();
@@ -2976,9 +2976,9 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
         cluster.CreateTopic("payments");
-        await using var consumer = CreateConsumer(cluster);
-        var topics = new[] { Topic };
-        var barrier = cluster.FaultPlan.PauseNext(
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
+        string[] topics = new[] { Topic };
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.JoinGroup, groupId: GroupId));
         await Assert.That(barrier.Release()).IsTrue();
         cluster.FaultPlan.FaultConsumed += observation =>
@@ -3004,9 +3004,9 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
         cluster.CreateTopic("payments");
-        var consumer = CreateConsumer(cluster);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
-        var barrier = cluster.FaultPlan.PauseNext(
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(
             new KafkaFaultScope(KafkaFaultOperation.JoinGroup, groupId: GroupId));
         await Assert.That(barrier.Release()).IsTrue();
         Task? closeTask = null;
@@ -3020,7 +3020,7 @@ public sealed class InMemoryConsumerFaultTests
         await Assert.That((object?)closeTask).IsNotNull();
         await closeTask!;
         await Assert.That(consumer.Assignment).IsEmpty();
-        await using var replacement = CreateConsumer(cluster);
+        await using InMemoryConsumer<string, string> replacement = CreateConsumer(cluster);
         replacement.Subscribe("payments");
         await Assert.That(replacement.Assignment)
             .IsEquivalentTo([new TopicPartition("payments", 0)]);
@@ -3036,12 +3036,12 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic, partitionCount: 1);
         cluster.CreateTopic("payments", partitionCount: 1);
-        var consumer = CreateConsumer(cluster);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         consumer.Subscribe(Topic);
         var failure = new InvalidOperationException(operation.ToString());
         cluster.FaultPlan.Fail(new KafkaFaultScope(operation, groupId: GroupId), failure);
 
-        var actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("payments"));
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("payments"));
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(consumer.Subscription).IsEquivalentTo([Topic]);
@@ -3058,13 +3058,13 @@ public sealed class InMemoryConsumerFaultTests
     public async Task Subscribe_GroupTransitionFailureDoesNotAutoCreateTopic()
     {
         var cluster = new InMemoryKafkaCluster();
-        var consumer = CreateConsumer(cluster);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         var failure = new InvalidOperationException("join failed");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.JoinGroup, groupId: GroupId),
             failure);
 
-        var actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("missing"));
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() => consumer.Subscribe("missing"));
 
         await Assert.That(actual).IsSameReferenceAs(failure);
         await Assert.That(cluster.ListTopics()).IsEmpty();
@@ -3075,7 +3075,7 @@ public sealed class InMemoryConsumerFaultTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic(Topic);
-        var consumer = CreateConsumer(cluster);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster);
         var failure = new InvalidOperationException("group transition");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.JoinGroup, groupId: GroupId),
@@ -3098,13 +3098,13 @@ public sealed class InMemoryConsumerFaultTests
     [Test]
     public async Task FaultSelectors_DoNotConsumeRuleForDifferentGroup()
     {
-        var (cluster, consumer) = await CreateConsumerWithRecordAsync();
+        (InMemoryKafkaCluster cluster, InMemoryConsumer<string, string> consumer) = await CreateConsumerWithRecordAsync();
         var failure = new InvalidOperationException("other group");
         cluster.FaultPlan.Fail(
             new KafkaFaultScope(KafkaFaultOperation.Fetch, Topic, 0, "other-workers"),
             failure);
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(cluster.FaultPlan.Count).IsEqualTo(1);
@@ -3116,7 +3116,7 @@ public sealed class InMemoryConsumerFaultTests
         var cluster = new InMemoryKafkaCluster();
         var producer = new InMemoryProducer<string, string>(cluster);
         await producer.ProduceAsync(Topic, "key", "value");
-        var consumer = CreateConsumer(cluster, enableAutoOffsetStore);
+        InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, enableAutoOffsetStore);
         consumer.Subscribe(Topic);
         return (cluster, consumer);
     }

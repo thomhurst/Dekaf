@@ -13,14 +13,14 @@ public class EfCoreOutboxStoreTests
     [Test]
     public async Task PendingProbe_CompiledQueryIsIsolatedForEachModelOfTheSameContextType()
     {
-        foreach (var prefix in new[] { "first", "second" })
+        foreach (string prefix in new[] { "first", "second" })
         {
             using var connection = new SqliteConnection("Data Source=:memory:");
             connection.Open();
-            var options = new DbContextOptionsBuilder<MappedContext>().UseSqlite(connection)
+            DbContextOptions<MappedContext> options = new DbContextOptionsBuilder<MappedContext>().UseSqlite(connection)
                 .ReplaceService<IModelCacheKeyFactory, MappedModelCacheKeyFactory>().Options;
             var factory = new MappedContextFactory(options, prefix);
-            await using var context = factory.CreateDbContext();
+            await using MappedContext context = factory.CreateDbContext();
             await context.Database.EnsureCreatedAsync();
             context.AddOutboxMessage(NewRow(0, prefix));
             await context.SaveChangesAsync();
@@ -65,17 +65,17 @@ public class EfCoreOutboxStoreTests
     {
         var commands = new ProbeCommands();
         using var db = new SqliteOutboxDatabase(commands);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
         var rows = new OutboxMessage[1000];
-        for (var index = 0; index < rows.Length; index++)
+        for (int index = 0; index < rows.Length; index++)
         {
             rows[index] = NewRow(index % 4, "payload");
         }
 
         await db.InsertRowsAsync(rows);
         commands.Count = 0;
-        var pending = await store.GetBucketsWithPendingAsync([0, 2, 2]);
+        IReadOnlyList<int> pending = await store.GetBucketsWithPendingAsync([0, 2, 2]);
         await Assert.That(pending).IsEquivalentTo(BucketsZeroAndTwo);
         await Assert.That(commands.Count).IsEqualTo(1);
         await Assert.That(commands.LastSql).Contains("EXISTS");
@@ -106,18 +106,18 @@ public class EfCoreOutboxStoreTests
     [Test]
     public async Task PendingMetrics_NonSqliteProviderReturnsOldestTimestampWithoutChangingRows()
     {
-        var options = new DbContextOptionsBuilder<OutboxTestContext>()
+        DbContextOptions<OutboxTestContext> options = new DbContextOptionsBuilder<OutboxTestContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var factory = new PooledDbContextFactory<OutboxTestContext>(options);
         var store = new EfCoreOutboxStore<OutboxTestContext>(factory);
-        var empty = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? empty = await store.GetPendingMetricsAsync();
         await Assert.That(empty!.PendingCount).IsEqualTo(0);
         await Assert.That(empty.OldestCreatedAtUtc).IsNull();
 
         var oldest = new DateTimeOffset(2026, 9, 1, 8, 0, 0, TimeSpan.Zero);
-        await using var context = await factory.CreateDbContextAsync();
-        foreach (var timestamp in new[] { oldest.AddHours(2), oldest, oldest.AddHours(1) })
+        await using OutboxTestContext context = await factory.CreateDbContextAsync();
+        foreach (DateTimeOffset timestamp in new[] { oldest.AddHours(2), oldest, oldest.AddHours(1) })
         {
             context.AddOutboxMessage(new OutboxMessage
             {
@@ -131,7 +131,7 @@ public class EfCoreOutboxStoreTests
 
         await context.SaveChangesAsync();
 
-        var pending = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? pending = await store.GetPendingMetricsAsync();
         await Assert.That(pending!.PendingCount).IsEqualTo(3);
         await Assert.That(pending.OldestCreatedAtUtc).IsEqualTo(oldest);
         await Assert.That(await context.Set<OutboxMessage>().CountAsync()).IsEqualTo(3);
@@ -141,16 +141,16 @@ public class EfCoreOutboxStoreTests
     public async Task PendingMetrics_ReportsEmptyAndNonemptyCountsWithoutChangingRows()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
-        var empty = await store.GetPendingMetricsAsync();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        OutboxPendingMetrics? empty = await store.GetPendingMetricsAsync();
         await Assert.That(empty!.PendingCount).IsEqualTo(0);
         await Assert.That(empty.OldestCreatedAtUtc).IsNull();
         await db.InsertRowsAsync(NewRow(0, "first"), NewRow(2, "second"));
-        var pending = await store.GetPendingMetricsAsync();
+        OutboxPendingMetrics? pending = await store.GetPendingMetricsAsync();
         await Assert.That(pending!.PendingCount).IsEqualTo(2);
         // Native SQLite DateTimeOffset mapping cannot compute a server-side minimum.
         await Assert.That(pending.OldestCreatedAtUtc).IsNull();
-        await using var context = db.CreateContext();
+        await using OutboxTestContext context = db.CreateContext();
         await Assert.That(await context.Set<OutboxMessage>().CountAsync()).IsEqualTo(2);
     }
 
@@ -161,12 +161,12 @@ public class EfCoreOutboxStoreTests
     public async Task ActivePublishRenewal_DoesNotReleaseBucketsToNewPeer()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
-        var request = Request("relay-a");
-        var owned = await store.AcquireBucketLeasesAsync(request);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        OutboxLeaseRequest request = Request("relay-a");
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(request);
         await store.AcquireBucketLeasesAsync(Request("relay-b"));
         db.Time.Advance(TimeSpan.FromSeconds(20));
-        var renewed = await ((IOutboxLeaseRenewalStore)store).RenewBucketLeasesAsync(request, owned);
+        bool renewed = await ((IOutboxLeaseRenewalStore)store).RenewBucketLeasesAsync(request, owned);
         await Assert.That(renewed).IsTrue();
         db.Time.Advance(TimeSpan.FromSeconds(20));
         await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEmpty();
@@ -180,9 +180,9 @@ public class EfCoreOutboxStoreTests
     public async Task ActivePublishRenewal_DoesNotResurrectExpiredOrStolenLease(bool takeover)
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
-        var request = Request("relay-a");
-        var owned = await store.AcquireBucketLeasesAsync(request);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        OutboxLeaseRequest request = Request("relay-a");
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(request);
         db.Time.Advance(TimeSpan.FromSeconds(61));
         if (takeover)
         {
@@ -196,11 +196,11 @@ public class EfCoreOutboxStoreTests
     public async Task Release_SurvivorClaimsEveryBucketOnItsNextAcquisition()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await store.AcquireBucketLeasesAsync(Request("relay-b"));
         db.Time.Advance(TimeSpan.FromSeconds(10));
-        var kept = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> kept = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That((await store.AcquireBucketLeasesAsync(Request("relay-b"))).Count).IsEqualTo(2);
 
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), kept);
@@ -214,7 +214,7 @@ public class EfCoreOutboxStoreTests
     public async Task Release_StaleHint_StillFreesEveryLeaseOfTheOwner()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), []);
@@ -226,17 +226,17 @@ public class EfCoreOutboxStoreTests
     public async Task Release_AfterPeerTakeover_LeavesPeerLeasesAndHeartbeatAlone()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
-        var stalled = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        IReadOnlyList<int> stalled = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         db.Time.Advance(TimeSpan.FromSeconds(61));
-        var takenOver = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> takenOver = await store.AcquireBucketLeasesAsync(Request("relay-b"));
 
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), stalled);
 
         // Checked before any other store call: renewal and acquisition rewrite the heartbeat.
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
-            var running = await context.Set<OutboxRelayInstance>().Where(relay => relay.StoppedAtUtc == null)
+            List<string> running = await context.Set<OutboxRelayInstance>().Where(relay => relay.StoppedAtUtc == null)
                 .Select(relay => relay.RelayId).ToListAsync();
             await Assert.That(string.Join(',', running)).IsEqualTo("relay-b");
         }
@@ -250,15 +250,15 @@ public class EfCoreOutboxStoreTests
     {
         var straggler = new StragglingStatement();
         using var db = new SqliteOutboxDatabase(straggler);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             // The claim of the round the stop cancelled, run by the server after the release
             // freed the lease it names: a provider that breaks the connection on a slow
             // cancellation leaves such a statement behind.
-            var leases = context.Model.FindEntityType(typeof(OutboxLease))!.GetTableName()!;
-            var expiryTicks = (db.Time.GetUtcNow() + TimeSpan.FromSeconds(30)).UtcTicks;
+            string leases = context.Model.FindEntityType(typeof(OutboxLease))!.GetTableName()!;
+            long expiryTicks = (db.Time.GetUtcNow() + TimeSpan.FromSeconds(30)).UtcTicks;
             straggler.Arm(
                 leases,
                 $"UPDATE \"{leases}\" SET \"Owner\" = 'relay-a', \"ExpiresAtUtc\" = {expiryTicks} WHERE \"Bucket\" = 0");
@@ -267,7 +267,7 @@ public class EfCoreOutboxStoreTests
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
 
         await Assert.That(straggler.Landed).IsTrue();
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner == "relay-a")).IsEqualTo(0);
         }
@@ -277,14 +277,14 @@ public class EfCoreOutboxStoreTests
     public async Task Release_StampsTheRelayStopped_AndPeersStopCountingItAtOnce()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
 
         // Stamped one tick past the heartbeat sent in the same tick, so that heartbeat, run
         // late, is refused.
-        var stopped = await RelayAsync(db, "relay-a");
+        OutboxRelayInstance stopped = await RelayAsync(db, "relay-a");
         await Assert.That(stopped.StoppedAtUtc).IsEqualTo(db.Time.GetUtcNow().AddTicks(1));
         await Assert.That(stopped.LastSeenUtc).IsEqualTo(stopped.StoppedAtUtc!.Value);
         await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(AllBuckets);
@@ -295,12 +295,12 @@ public class EfCoreOutboxStoreTests
     {
         var gate = new GatedStatement();
         using var db = new SqliteOutboxDatabase(gate);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         // The first round's claim is held back until after the release, as the server runs a
         // statement that a provider which breaks the connection on cancellation left behind.
         gate.Arm(IsClaim);
-        var cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
+        Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
         await gate.Held;
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), []);
         gate.Open();
@@ -315,13 +315,13 @@ public class EfCoreOutboxStoreTests
     {
         var gate = new GatedStatement();
         using var db = new SqliteOutboxDatabase(gate);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         // Same tick as the release: only the stamp's extra tick refuses the heartbeat.
         gate.Arm(command => command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
             && command.CommandText.Contains(RelaysTable, StringComparison.Ordinal));
-        var cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
+        Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
         await gate.Held;
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
         gate.Open();
@@ -336,13 +336,13 @@ public class EfCoreOutboxStoreTests
     {
         var gate = new GatedStatement();
         using var db = new SqliteOutboxDatabase(gate);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         // The relay's very first round, stopped before its heartbeat row existed: the release
         // inserts the stopped row, and the late insert loses to it.
         gate.Arm(command => command.CommandText.Contains("INSERT", StringComparison.Ordinal)
             && command.CommandText.Contains(RelaysTable, StringComparison.Ordinal));
-        var cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
+        Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
         await gate.Held;
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), []);
         gate.Open();
@@ -356,18 +356,18 @@ public class EfCoreOutboxStoreTests
     {
         var gate = new GatedStatement();
         using var db = new SqliteOutboxDatabase(gate);
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         gate.Arm(IsClaim);
-        var cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
+        Task<IReadOnlyList<int>> cancelledRound = store.AcquireBucketLeasesAsync(Request("relay-a")).AsTask();
         await gate.Held;
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), []);
 
         // A process restarted under the same id heartbeats, which clears the stopped mark.
         // Written directly so that the restart itself claims nothing the straggler could lose to.
         db.Time.Advance(TimeSpan.FromSeconds(1));
-        var restartedAt = db.Time.GetUtcNow();
-        await using (var context = db.CreateContext())
+        DateTimeOffset restartedAt = db.Time.GetUtcNow();
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await context.Set<OutboxRelayInstance>().Where(r => r.RelayId == "relay-a")
                 .ExecuteUpdateAsync(setters => setters
@@ -379,7 +379,7 @@ public class EfCoreOutboxStoreTests
 
         await Assert.That(await cancelledRound).IsEmpty();
         await Assert.That(gate.Affected).IsEqualTo(0);
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner != null)).IsEqualTo(0);
         }
@@ -394,7 +394,7 @@ public class EfCoreOutboxStoreTests
 
         // A new process under the same id: the stopped mark refuses stragglers, not a restart.
         db.Time.Advance(TimeSpan.FromSeconds(1));
-        var restarted = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> restarted = db.CreateStore();
 
         await Assert.That(await restarted.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(AllBuckets);
         await Assert.That((await RelayAsync(db, "relay-a")).StoppedAtUtc).IsNull();
@@ -404,21 +404,21 @@ public class EfCoreOutboxStoreTests
     public async Task StoppedRelay_IsPrunedOnceItCouldNoLongerCountAsActive()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await store.ReleaseBucketLeasesAsync(Request("relay-a"), AllBuckets);
         await store.AcquireBucketLeasesAsync(Request("relay-b"));
 
         // Pruning runs every tenth heartbeat of a store; a dead relay's row would stay for ten
         // lease durations, a stopped one only for one.
-        for (var round = 0; round < 10; round++)
+        for (int round = 0; round < 10; round++)
         {
             db.Time.Advance(TimeSpan.FromSeconds(4));
             await store.AcquireBucketLeasesAsync(Request("relay-b"));
         }
 
-        await using var context = db.CreateContext();
-        var relays = await context.Set<OutboxRelayInstance>().Select(relay => relay.RelayId).ToListAsync();
+        await using OutboxTestContext context = db.CreateContext();
+        List<string> relays = await context.Set<OutboxRelayInstance>().Select(relay => relay.RelayId).ToListAsync();
         await Assert.That(string.Join(',', relays)).IsEqualTo("relay-b");
     }
 
@@ -433,7 +433,7 @@ public class EfCoreOutboxStoreTests
 
     private static async Task<OutboxRelayInstance> RelayAsync(SqliteOutboxDatabase db, string relayId)
     {
-        await using var context = db.CreateContext();
+        await using OutboxTestContext context = db.CreateContext();
         return await context.Set<OutboxRelayInstance>().AsNoTracking().SingleAsync(r => r.RelayId == relayId);
     }
 
@@ -445,7 +445,7 @@ public class EfCoreOutboxStoreTests
         SqliteOutboxDatabase db, EfCoreOutboxStore<OutboxTestContext> store)
     {
         await Assert.That((await RelayAsync(db, "relay-a")).StoppedAtUtc).IsNotNull();
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner == "relay-a")).IsEqualTo(0);
         }
@@ -525,13 +525,13 @@ public class EfCoreOutboxStoreTests
     public async Task ClockSetBack_DoesNotShortenALease_AndDoesNotReportItOwned()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        var written = await LeaseExpiriesAsync(db);
+        List<DateTimeOffset> written = await LeaseExpiriesAsync(db);
 
         // The host's clock is corrected backwards by more than a renew interval.
         db.Time.Advance(TimeSpan.FromSeconds(-25));
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         // The relay trusts what it is told for a whole lease duration from now. The expiry
         // left in place cannot promise that on a peer's clock, so nothing is reported, and
@@ -547,9 +547,9 @@ public class EfCoreOutboxStoreTests
     public async Task ClockSetBack_ClaimsNoFreeBucket()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await context.Set<OutboxLease>().Where(lease => lease.Bucket >= 2)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(lease => lease.Owner, (string?)null));
@@ -558,10 +558,10 @@ public class EfCoreOutboxStoreTests
         // Behind its own heartbeat, the expiry this host computes is too early: a peer could
         // take a bucket claimed now while this relay still counted a whole lease duration.
         db.Time.Advance(TimeSpan.FromSeconds(-25));
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         await Assert.That(owned).IsEmpty();
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             await Assert.That(await context.Set<OutboxLease>().CountAsync(lease => lease.Owner == null)).IsEqualTo(2);
         }
@@ -574,12 +574,12 @@ public class EfCoreOutboxStoreTests
     public async Task ClockSetBack_RenewalDoesNotShortenALease_AndReportsTheBucketsLost()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        var written = await LeaseExpiriesAsync(db);
+        List<DateTimeOffset> written = await LeaseExpiriesAsync(db);
 
         db.Time.Advance(TimeSpan.FromSeconds(-25));
-        var renewed = await store.RenewBucketLeasesAsync(Request("relay-a"), AllBuckets);
+        bool renewed = await store.RenewBucketLeasesAsync(Request("relay-a"), AllBuckets);
 
         // The relay reacquires instead of publishing under a lease it believes is longer
         // than the one its peers read.
@@ -591,22 +591,22 @@ public class EfCoreOutboxStoreTests
     public async Task Heartbeat_OnlyMovesForward()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        var recorded = db.Time.GetUtcNow();
+        DateTimeOffset recorded = db.Time.GetUtcNow();
 
         // A statement of an earlier round that the server runs late carries an earlier time.
         db.Time.Advance(TimeSpan.FromSeconds(-25));
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
-        await using var context = db.CreateContext();
-        var heartbeat = await context.Set<OutboxRelayInstance>().SingleAsync();
+        await using OutboxTestContext context = db.CreateContext();
+        OutboxRelayInstance heartbeat = await context.Set<OutboxRelayInstance>().SingleAsync();
         await Assert.That(heartbeat.LastSeenUtc).IsEqualTo(recorded);
     }
 
     private static async Task<List<DateTimeOffset>> LeaseExpiriesAsync(SqliteOutboxDatabase db)
     {
-        await using var context = db.CreateContext();
+        await using OutboxTestContext context = db.CreateContext();
         return await context.Set<OutboxLease>().OrderBy(lease => lease.Bucket)
             .Select(lease => lease.ExpiresAtUtc).ToListAsync();
     }
@@ -636,7 +636,7 @@ public class EfCoreOutboxStoreTests
                 && command.CommandText.Contains(_table!, StringComparison.Ordinal)
                 && Interlocked.Exchange(ref _landed, 1) == 0)
             {
-                using var straggler = command.Connection!.CreateCommand();
+                using System.Data.Common.DbCommand straggler = command.Connection!.CreateCommand();
                 straggler.CommandText = statement;
                 await straggler.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -649,9 +649,9 @@ public class EfCoreOutboxStoreTests
     public async Task OwnershipAcquisition_MatchesLegacyAcquisition()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
-        var owned = await ((IOutboxLeaseOwnershipStore)store).AcquireBucketLeasesAsync(Request("relay-a"), [2]);
+        IReadOnlyList<int> owned = await ((IOutboxLeaseOwnershipStore)store).AcquireBucketLeasesAsync(Request("relay-a"), [2]);
 
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
@@ -670,9 +670,9 @@ public class EfCoreOutboxStoreTests
     public async Task SingleRelay_AcquiresAllBuckets()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
@@ -681,18 +681,18 @@ public class EfCoreOutboxStoreTests
     public async Task Renewal_KeepsOwnershipAndExtendsExpiry()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
         db.Time.Advance(TimeSpan.FromSeconds(20));
-        var renewed = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> renewed = await store.AcquireBucketLeasesAsync(Request("relay-a"));
 
         await Assert.That(renewed).IsEquivalentTo(AllBuckets);
 
         // 25 more seconds: past the original expiry but inside the renewed lease, so a
         // second relay can register but must not steal anything yet.
         db.Time.Advance(TimeSpan.FromSeconds(25));
-        var stolen = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> stolen = await store.AcquireBucketLeasesAsync(Request("relay-b"));
         await Assert.That(stolen).IsEmpty();
     }
 
@@ -700,14 +700,14 @@ public class EfCoreOutboxStoreTests
     public async Task ExpiredLeases_AreClaimedByNewRelay()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
         // Past lease expiry AND past relay-a's heartbeat activity window: relay-a is
         // considered dead, so relay-b's fair share is the whole table.
         db.Time.Advance(TimeSpan.FromSeconds(61));
 
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-b"));
 
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
@@ -716,25 +716,25 @@ public class EfCoreOutboxStoreTests
     public async Task TwoActiveRelays_ConvergeToFairShare()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
-        var first = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> first = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That(first.Count).IsEqualTo(4);
 
         // relay-b comes up: it registers a heartbeat but everything is validly leased.
-        var second = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> second = await store.AcquireBucketLeasesAsync(Request("relay-b"));
         await Assert.That(second).IsEmpty();
 
         // relay-a's next renewal sees two active relays and releases down to its fair share.
         db.Time.Advance(TimeSpan.FromSeconds(10));
-        var rebalanced = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> rebalanced = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That(rebalanced.Count).IsEqualTo(2);
 
         // relay-b now claims the released buckets.
-        var claimed = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> claimed = await store.AcquireBucketLeasesAsync(Request("relay-b"));
         await Assert.That(claimed.Count).IsEqualTo(2);
 
-        var overlap = rebalanced.Intersect(claimed).ToArray();
+        int[] overlap = rebalanced.Intersect(claimed).ToArray();
         await Assert.That(overlap).IsEmpty();
     }
 
@@ -742,11 +742,11 @@ public class EfCoreOutboxStoreTests
     public async Task JoinerIntoAFleetWithMoreRelaysThanBuckets_TakesNothing_WhateverItsId()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         string[] incumbents = ["relay-m", "relay-n"];
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
-            foreach (var relay in incumbents)
+            foreach (string relay in incumbents)
             {
                 await store.AcquireBucketLeasesAsync(Request(relay, bucketCount: 2));
             }
@@ -756,10 +756,10 @@ public class EfCoreOutboxStoreTests
 
         // "relay-a" sorts first. Ranked by id alone it would be given a bucket, and
         // "relay-n" would hand over one that it is publishing.
-        for (var round = 0; round < 3; round++)
+        for (int round = 0; round < 3; round++)
         {
             await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a", bucketCount: 2))).IsEmpty();
-            foreach (var relay in incumbents)
+            foreach (string relay in incumbents)
             {
                 await Assert.That((await store.AcquireBucketLeasesAsync(Request(relay, bucketCount: 2))).Count).IsEqualTo(1);
             }
@@ -773,9 +773,9 @@ public class EfCoreOutboxStoreTests
     {
         using var db = new SqliteOutboxDatabase();
         // One store per relay, as in separate pods: the standby rests inside its own store.
-        var owner = db.CreateStore();
-        var next = db.CreateStore();
-        var distant = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> owner = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> next = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> distant = db.CreateStore();
 
         async Task RoundAsync()
         {
@@ -787,7 +787,7 @@ public class EfCoreOutboxStoreTests
 
         // "relay-b" is the one standby the bucket needs next in line; "relay-c" is behind it.
         await RoundAsync();
-        var full = await HeartbeatAsync(db, "relay-c");
+        DateTimeOffset full = await HeartbeatAsync(db, "relay-c");
         await RoundAsync();
         await Assert.That(await HeartbeatAsync(db, "relay-c")).IsEqualTo(full);
         await RoundAsync();
@@ -796,7 +796,7 @@ public class EfCoreOutboxStoreTests
 
         // Everybody ahead of it is gone: it moves up and takes the bucket once the lease lapses.
         IReadOnlyList<int> owned = [];
-        for (var round = 0; round < 6 && owned.Count == 0; round++)
+        for (int round = 0; round < 6 && owned.Count == 0; round++)
         {
             db.Time.Advance(TimeSpan.FromSeconds(10));
             owned = await distant.AcquireBucketLeasesAsync(Request("relay-c", bucketCount: 1));
@@ -807,7 +807,7 @@ public class EfCoreOutboxStoreTests
 
     private static async Task<DateTimeOffset> HeartbeatAsync(SqliteOutboxDatabase db, string relayId)
     {
-        await using var context = db.CreateContext();
+        await using OutboxTestContext context = db.CreateContext();
         return (await context.Set<OutboxRelayInstance>().AsNoTracking().SingleAsync(r => r.RelayId == relayId)).LastSeenUtc;
     }
 
@@ -815,14 +815,14 @@ public class EfCoreOutboxStoreTests
     public async Task GetNextBatch_ReturnsOldestRowsForBucketOnly()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await db.InsertRowsAsync(
             NewRow(bucket: 0, value: "a"),
             NewRow(bucket: 1, value: "other-bucket"),
             NewRow(bucket: 0, value: "b"),
             NewRow(bucket: 0, value: "c"));
 
-        var batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 2);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 2);
 
         await Assert.That(batch.Count).IsEqualTo(2);
         await Assert.That(batch[0].Id).IsLessThan(batch[1].Id);
@@ -836,7 +836,7 @@ public class EfCoreOutboxStoreTests
     public async Task GetBucketsWithPending_ReturnsOnlyRequestedBucketsWithRows(bool acquireFirst)
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await db.InsertRowsAsync(
             NewRow(bucket: 0, value: "a"),
             NewRow(bucket: 2, value: "b"),
@@ -847,9 +847,9 @@ public class EfCoreOutboxStoreTests
             await store.AcquireBucketLeasesAsync(Request("relay-a"));
         }
 
-        var pending = await store.GetBucketsWithPendingAsync([0, 1, 2]);
+        IReadOnlyList<int> pending = await store.GetBucketsWithPendingAsync([0, 1, 2]);
 
-        var sorted = pending.Order().ToArray();
+        int[] sorted = pending.Order().ToArray();
         await Assert.That(sorted).IsEquivalentTo(BucketsZeroAndTwo);
         await Assert.That(await store.GetBucketsWithPendingAsync([])).IsEmpty();
     }
@@ -858,7 +858,7 @@ public class EfCoreOutboxStoreTests
     public async Task AcquireBucketLeases_RowsBeyondBucketCount_Throws()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         // A writer configured with a larger bucket count than this relay: its rows would
         // silently never publish, so lease acquisition must fail loudly instead.
         await db.InsertRowsAsync(NewRow(bucket: 7, value: "orphan"));
@@ -871,7 +871,7 @@ public class EfCoreOutboxStoreTests
     public async Task ThreeRelays_NewJoinerIsNotStarved()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         // a and b converge to 2 buckets each.
         await store.AcquireBucketLeasesAsync(Request("relay-a"));
@@ -883,18 +883,18 @@ public class EfCoreOutboxStoreTests
         // c joins: with a uniform ceiling share (ceil(4/3) = 2) neither incumbent would ever
         // release and c would starve forever. Rank-based shares sum to exactly 4 (2/1/1),
         // so one incumbent releases and c claims.
-        var firstTry = await store.AcquireBucketLeasesAsync(Request("relay-c"));
+        IReadOnlyList<int> firstTry = await store.AcquireBucketLeasesAsync(Request("relay-c"));
         await Assert.That(firstTry).IsEmpty();
 
         db.Time.Advance(TimeSpan.FromSeconds(10));
-        var a = await store.AcquireBucketLeasesAsync(Request("relay-a"));
-        var b = await store.AcquireBucketLeasesAsync(Request("relay-b"));
-        var c = await store.AcquireBucketLeasesAsync(Request("relay-c"));
+        IReadOnlyList<int> a = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> b = await store.AcquireBucketLeasesAsync(Request("relay-b"));
+        IReadOnlyList<int> c = await store.AcquireBucketLeasesAsync(Request("relay-c"));
 
         await Assert.That(a.Count).IsEqualTo(2);
         await Assert.That(b.Count).IsEqualTo(1);
         await Assert.That(c.Count).IsEqualTo(1);
-        var union = a.Concat(b).Concat(c).Order().ToArray();
+        int[] union = a.Concat(b).Concat(c).Order().ToArray();
         await Assert.That(union).IsEquivalentTo(AllBuckets);
     }
 
@@ -904,9 +904,9 @@ public class EfCoreOutboxStoreTests
         using var db = new SqliteOutboxDatabase();
         // Leftovers from a previous 12-bucket deployment: stale lease rows 8..11, some
         // still "owned". They must neither count toward this relay's share nor be renewed.
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
-            for (var bucket = 8; bucket < 12; bucket++)
+            for (int bucket = 8; bucket < 12; bucket++)
             {
                 context.Set<OutboxLease>().Add(new OutboxLease
                 {
@@ -919,8 +919,8 @@ public class EfCoreOutboxStoreTests
             await context.SaveChangesAsync();
         }
 
-        var store = db.CreateStore();
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a", bucketCount: 4));
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a", bucketCount: 4));
 
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
@@ -932,12 +932,12 @@ public class EfCoreOutboxStoreTests
         // concurrent-insert race: the store verifies and rethrows, and the next attempt
         // (relay backoff) proceeds normally. Save call 1 = the heartbeat insert.
         using var db = new SqliteOutboxDatabase(new FailingSaveInterceptor(failOnCallNumber: 1));
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         await Assert.That(async () => await store.AcquireBucketLeasesAsync(Request("relay-a")))
             .Throws<DbUpdateException>();
 
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
 
@@ -948,12 +948,12 @@ public class EfCoreOutboxStoreTests
         // A seeding failure must rethrow rather than latch _leasesSeeded, or buckets would
         // stay unclaimable forever.
         using var db = new SqliteOutboxDatabase(new FailingSaveInterceptor(failOnCallNumber: 2));
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
 
         await Assert.That(async () => await store.AcquireBucketLeasesAsync(Request("relay-a")))
             .Throws<DbUpdateException>();
 
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
     }
 
@@ -961,17 +961,17 @@ public class EfCoreOutboxStoreTests
     public async Task MarkPublished_DeletesOnlyGivenIdsInBucket()
     {
         using var db = new SqliteOutboxDatabase();
-        var store = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
         await db.InsertRowsAsync(
             NewRow(bucket: 0, value: "a"),
             NewRow(bucket: 0, value: "b"),
             NewRow(bucket: 1, value: "keep"));
 
-        var batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
         await store.MarkPublishedAsync(0, [batch[0]]);
 
-        var remaining0 = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
-        var remaining1 = await store.GetNextBatchAsync(bucket: 1, maxCount: 10);
+        IReadOnlyList<OutboxMessage> remaining0 = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
+        IReadOnlyList<OutboxMessage> remaining1 = await store.GetNextBatchAsync(bucket: 1, maxCount: 10);
         await Assert.That(remaining0.Count).IsEqualTo(1);
         await Assert.That(remaining0[0].Value).IsEquivalentTo("b"u8.ToArray());
         await Assert.That(remaining1.Count).IsEqualTo(1);
@@ -982,7 +982,7 @@ public class EfCoreOutboxStoreTests
     {
         using var db = new SqliteOutboxDatabase();
 
-        await using (var context = db.CreateContext())
+        await using (OutboxTestContext context = db.CreateContext())
         {
             context.AddOutboxMessage(
                 "orders", "order-1", "payload",
@@ -992,15 +992,15 @@ public class EfCoreOutboxStoreTests
             await context.SaveChangesAsync();
         }
 
-        var store = db.CreateStore();
-        var expectedBucket = OutboxBucket.Compute("order-1"u8.ToArray(), Guid.Empty, 4);
-        var batch = await store.GetNextBatchAsync(expectedBucket, maxCount: 10);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        int expectedBucket = OutboxBucket.Compute("order-1"u8.ToArray(), Guid.Empty, 4);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(expectedBucket, maxCount: 10);
 
         await Assert.That(batch.Count).IsEqualTo(1);
         await Assert.That(batch[0].Topic).IsEqualTo("orders");
         await Assert.That(batch[0].Key).IsEquivalentTo("order-1"u8.ToArray());
         await Assert.That(batch[0].Value).IsEquivalentTo("payload"u8.ToArray());
-        var headers = OutboxHeaderCodec.Decode(batch[0].Headers)!;
+        Headers headers = OutboxHeaderCodec.Decode(batch[0].Headers)!;
         await Assert.That(headers[0].Key).IsEqualTo("trace");
     }
 
@@ -1009,7 +1009,7 @@ public class EfCoreOutboxStoreTests
     {
         using var connection = new SqliteConnection("DataSource=:memory:");
         connection.Open();
-        var contextOptions = new DbContextOptionsBuilder<CustomNamesContext>()
+        DbContextOptions<CustomNamesContext> contextOptions = new DbContextOptionsBuilder<CustomNamesContext>()
             .UseSqlite(connection)
             .Options;
         await using (var context = new CustomNamesContext(contextOptions))
@@ -1020,10 +1020,10 @@ public class EfCoreOutboxStoreTests
         }
 
         var tables = new List<string>();
-        using (var command = connection.CreateCommand())
+        using (SqliteCommand command = connection.CreateCommand())
         {
             command.CommandText = "SELECT name FROM sqlite_master WHERE type='table'";
-            using var reader = await command.ExecuteReaderAsync();
+            using SqliteDataReader reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
                 tables.Add(reader.GetString(0));
@@ -1036,10 +1036,10 @@ public class EfCoreOutboxStoreTests
         await Assert.That(tables).DoesNotContain(OutboxModelOptions.DefaultMessagesTableName);
 
         var store = new EfCoreOutboxStore<CustomNamesContext>(new CustomNamesFactory(contextOptions));
-        var owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
         await Assert.That(owned).IsEquivalentTo(AllBuckets);
 
-        var batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
+        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 10);
         await Assert.That(batch.Count).IsEqualTo(1);
         await store.MarkPublishedAsync(0, [batch[0]]);
         await Assert.That(await store.GetBucketsWithPendingAsync([0])).IsEmpty();
@@ -1118,7 +1118,7 @@ public class EfCoreOutboxStoreTests
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
-            var builder = new DbContextOptionsBuilder<OutboxTestContext>()
+            DbContextOptionsBuilder<OutboxTestContext> builder = new DbContextOptionsBuilder<OutboxTestContext>()
                 .UseSqlite(_connection);
             if (interceptor is not null)
             {
@@ -1128,7 +1128,7 @@ public class EfCoreOutboxStoreTests
             _options = builder.Options;
             // A SaveChanges interceptor never fires during EnsureCreated (DDL only), so the
             // shared options are safe here.
-            using var context = CreateContext();
+            using OutboxTestContext context = CreateContext();
             context.Database.EnsureCreated();
         }
 
@@ -1149,8 +1149,8 @@ public class EfCoreOutboxStoreTests
 
         public async Task InsertRowsAsync(params OutboxMessage[] rows)
         {
-            await using var context = CreateContext();
-            foreach (var row in rows)
+            await using OutboxTestContext context = CreateContext();
+            foreach (OutboxMessage row in rows)
             {
                 context.AddOutboxMessage(row);
             }

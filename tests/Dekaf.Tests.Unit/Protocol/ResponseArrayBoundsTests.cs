@@ -66,7 +66,7 @@ public sealed class ResponseArrayBoundsTests
     {
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
-        var hostileCount = MetadataResponse.MaxBrokerCount + 1;
+        int hostileCount = MetadataResponse.MaxBrokerCount + 1;
         writer.WriteInt32(0); // throttle time
         writer.WriteUnsignedVarInt(hostileCount + 1);
         writer.WriteRawBytes(new byte[hostileCount * 11]);
@@ -116,7 +116,7 @@ public sealed class ResponseArrayBoundsTests
         writer.WriteInt32(0);  // partition index
         writer.WriteInt32(-1); // leader ID
         writer.WriteInt32(-1); // leader epoch
-        for (var i = 0; i < arrayIndex; i++)
+        for (int i = 0; i < arrayIndex; i++)
         {
             writer.WriteUnsignedVarInt(1);
         }
@@ -403,7 +403,7 @@ public sealed class ResponseArrayBoundsTests
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteInt32(0);
         WriteHostileCompactArray(ref writer);
-        var sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 5);
+        ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 5);
 
         await AssertMinimumSizeRejected(() => ReadDescribeGroupsResponse(sequence));
     }
@@ -537,7 +537,7 @@ public sealed class ResponseArrayBoundsTests
 
     private static async Task AssertMinimumSizeRejected(Action read)
     {
-        var exception = Assert.Throws<MalformedProtocolDataException>(read);
+        MalformedProtocolDataException exception = Assert.Throws<MalformedProtocolDataException>(read);
         await Assert.That(exception.Message)
             .IsEqualTo(
                 $"Invalid protocol data: claimed length {HostileElementCount} exceeds remaining data {HostilePayloadLength}");
@@ -545,7 +545,7 @@ public sealed class ResponseArrayBoundsTests
 
     private static async Task AssertMaximumRejected(Action read, int count, int maxCount)
     {
-        var exception = Assert.Throws<MalformedProtocolDataException>(read);
+        MalformedProtocolDataException exception = Assert.Throws<MalformedProtocolDataException>(read);
         await Assert.That(exception.Message)
             .IsEqualTo($"Invalid protocol data: claimed element count {count} exceeds maximum {maxCount}");
     }

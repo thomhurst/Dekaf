@@ -19,8 +19,8 @@ public sealed class PreCompressionBufferTests
     [Arguments(CompressionType.Snappy, true)]
     public async Task PreCompress_LargeCompressibleBatch_RetainsPoolSizedOutput(CompressionType compression, bool preEncoded)
     {
-        var registry = CreateRegistry();
-        var value = new byte[5 * 1024 * 1024];
+        CompressionCodecRegistry registry = CreateRegistry();
+        byte[] value = new byte[5 * 1024 * 1024];
         using var batch = new RecordBatch { Records = [new Record { Value = value }] };
         if (preEncoded)
         {
@@ -47,8 +47,8 @@ public sealed class PreCompressionBufferTests
     [Arguments(CompressionType.Snappy)]
     public async Task PreCompress_StaleEstimate_GrowsWithoutLosingData(CompressionType compression)
     {
-        var registry = CreateRegistry();
-        var value = new byte[1024 * 1024];
+        CompressionCodecRegistry registry = CreateRegistry();
+        byte[] value = new byte[1024 * 1024];
         new Random(3827).NextBytes(value);
         using var batch = new RecordBatch();
         batch.SetPreEncodedRecords(value);

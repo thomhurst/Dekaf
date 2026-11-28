@@ -41,7 +41,7 @@ public sealed partial class ShareConsumerRenewalTests
         };
         var leaseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseLease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var fixture = CreateFixture(connection, leaseHandler: subscribeDuringLease
+        await using Fixture fixture = CreateFixture(connection, leaseHandler: subscribeDuringLease
             ? async token =>
             {
                 leaseEntered.TrySetResult();
@@ -49,15 +49,15 @@ public sealed partial class ShareConsumerRenewalTests
                 return connection;
             }
         : null);
-        var metrics = EnableShareTelemetry(fixture.Consumer);
+        Dekaf.Telemetry.ShareConsumerTelemetryMetrics metrics = EnableShareTelemetry(fixture.Consumer);
         if (subscribeDuringLease)
         {
             metrics.Disable();
         }
 
         using var requestCancellation = new CancellationTokenSource();
-        var request = InvokeTelemetryRequest(fixture.Consumer, kind, requestCancellation.Token);
-        var canceled = false;
+        Task request = InvokeTelemetryRequest(fixture.Consumer, kind, requestCancellation.Token);
+        bool canceled = false;
         try
         {
             if (subscribeDuringLease)
@@ -92,8 +92,8 @@ public sealed partial class ShareConsumerRenewalTests
             await Assert.That(canceled).IsTrue();
         }
 
-        var fetches = kind == TelemetryRequestKind.StandaloneAcknowledgements ? 0d : 1d;
-        var acknowledgements = kind is TelemetryRequestKind.InlineAcknowledgements
+        double fetches = kind == TelemetryRequestKind.StandaloneAcknowledgements ? 0d : 1d;
+        double acknowledgements = kind is TelemetryRequestKind.InlineAcknowledgements
             or TelemetryRequestKind.StandaloneAcknowledgements ? 2d : 0d;
         await Assert.That(connection.SendCount).IsEqualTo(afterWrite ? 1 : 0);
         await Assert.That(ShareMetricValue(metrics, "fetch.total")).IsEqualTo(afterWrite ? fetches : 0d);
@@ -132,18 +132,18 @@ public sealed partial class ShareConsumerRenewalTests
             }
         };
         var failures = new List<Exception?>();
-        await using var fixture = CreateFixture(connection, acknowledgementCommitCallback: results =>
+        await using Fixture fixture = CreateFixture(connection, acknowledgementCommitCallback: results =>
         {
-            foreach (ref readonly var result in results)
+            foreach (ref readonly ShareAcknowledgementCommitResult result in results)
             {
                 failures.Add(result.Exception);
             }
         });
-        var metrics = EnableShareTelemetry(fixture.Consumer);
+        Dekaf.Telemetry.ShareConsumerTelemetryMetrics metrics = EnableShareTelemetry(fixture.Consumer);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Acknowledge(CreateRecord(), AcknowledgeType.Accept);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var commit = fixture.Consumer.CommitAsync(caller.Token).AsTask();
+        Task commit = fixture.Consumer.CommitAsync(caller.Token).AsTask();
         try
         {
             await gate.Entered.Task.WaitAsync(cancellationToken);

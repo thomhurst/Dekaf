@@ -31,14 +31,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_AesGcm_EncryptsWithRegisteredDekAndDecrypts()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
-        var payload = "plain payload"u8.ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
+        byte[] payload = "plain payload"u8.ToArray();
 
-        var encrypted1 = handler.TransformSerializedPayload(payload, context);
-        var encrypted2 = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted1, context);
+        ReadOnlyMemory<byte> encrypted1 = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> encrypted2 = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted1, context);
 
         await Assert.That(encrypted1.ToArray()).IsNotEquivalentTo(payload);
         await Assert.That(encrypted1.ToArray()).IsNotEquivalentTo(encrypted2.ToArray());
@@ -50,8 +50,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_AesGcm_IsCompatibleWithPlatformImplementation()
     {
-        var key = Enumerable.Range(0, 32).Select(static value => (byte)value).ToArray();
-        var client = CreateDekClient();
+        byte[] key = Enumerable.Range(0, 32).Select(static value => (byte)value).ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddDek(new Dek
         {
             KekName = "payments-kek",
@@ -60,12 +60,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Algorithm = DekAlgorithm.Aes256Gcm,
             KeyMaterial = Convert.ToBase64String(key)
         });
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
-        var payload = "platform-compatible payload"u8.ToArray();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
+        byte[] payload = "platform-compatible payload"u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
-        var platformPlaintext = new byte[payload.Length];
+        byte[] encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
+        byte[] platformPlaintext = new byte[payload.Length];
         using (var aes = new AesGcm(key, 16))
         {
             aes.Decrypt(
@@ -75,7 +75,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 platformPlaintext);
         }
 
-        var platformCiphertext = new byte[12 + payload.Length + 16];
+        byte[] platformCiphertext = new byte[12 + payload.Length + 16];
         RandomNumberGenerator.Fill(platformCiphertext.AsSpan(0, 12));
         using (var aes = new AesGcm(key, 16))
         {
@@ -86,7 +86,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 platformCiphertext.AsSpan(12 + payload.Length, 16));
         }
 
-        var handlerPlaintext = handler.TransformDeserializedPayload(platformCiphertext, context);
+        ReadOnlyMemory<byte> handlerPlaintext = handler.TransformDeserializedPayload(platformCiphertext, context);
 
         await Assert.That(platformPlaintext).IsEquivalentTo(payload);
         await Assert.That(handlerPlaintext.ToArray()).IsEquivalentTo(payload);
@@ -95,19 +95,19 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_TaggedJsonField_EncryptsOnlyTaggedString()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var schema = CreateTaggedSchema(rule);
-        var context = CreateHandlerContext(rule, schema);
-        var payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        Schema schema = CreateTaggedSchema(rule);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         using var encryptedJson = JsonDocument.Parse(encrypted);
-        var root = encryptedJson.RootElement;
-        var encryptedSsn = root.GetProperty("ssn").GetString();
+        JsonElement root = encryptedJson.RootElement;
+        string? encryptedSsn = root.GetProperty("ssn").GetString();
         await Assert.That(root.GetProperty("name").GetString()).IsEqualTo("Ada");
         await Assert.That(encryptedSsn).DoesNotStartWith("__dekaf_csfle:");
         await Assert.That(encryptedSsn).DoesNotContain("123-45-6789");
@@ -118,15 +118,15 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_TaggedJsonField_PreservesNull()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var schema = CreateTaggedSchema(rule);
-        var context = CreateHandlerContext(rule, schema);
-        var payload = """{"name":"Ada","ssn":null}"""u8.ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        Schema schema = CreateTaggedSchema(rule);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = """{"name":"Ada","ssn":null}"""u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         using var encryptedJson = JsonDocument.Parse(encrypted);
         await Assert.That(encryptedJson.RootElement.GetProperty("ssn").ValueKind).IsEqualTo(JsonValueKind.Null);
@@ -170,8 +170,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ]
             }
             """;
-        var client = CreateDekClient();
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var registeredSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -234,7 +234,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(buffer.WrittenSpan.IndexOf("Ada"u8)).IsGreaterThanOrEqualTo(0);
         await Assert.That(buffer.WrittenSpan.IndexOf("public-profile"u8)).IsGreaterThanOrEqualTo(0);
         using var encryptedPayload = new MemoryStream(buffer.WrittenMemory[5..].ToArray());
-        var encryptedRecord = new GenericDatumReader<GenericRecord>(avroSchema, avroSchema)
+        GenericRecord encryptedRecord = new GenericDatumReader<GenericRecord>(avroSchema, avroSchema)
             .Read(new GenericRecord(avroSchema), new BinaryDecoder(encryptedPayload));
         await Assert.That((int)encryptedRecord["id"]!).IsEqualTo(42);
         await Assert.That((string)encryptedRecord["name"]!).IsEqualTo("Ada");
@@ -247,7 +247,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That((string)encryptedProfile["secret"]!).IsNotEqualTo("nested-secret");
         await Assert.That((Avro.AvroDecimal)encryptedRecord["amount"]!).IsNotEqualTo(amount);
 
-        var roundTripped = deserializer.Deserialize(buffer.WrittenMemory, serializationContext);
+        GenericRecord roundTripped = deserializer.Deserialize(buffer.WrittenMemory, serializationContext);
         await Assert.That((int)roundTripped["id"]!).IsEqualTo(42);
         await Assert.That((string)roundTripped["name"]!).IsEqualTo("Ada");
         await Assert.That(((GenericEnum)roundTripped["status"]!).Value).IsEqualTo("OPEN");
@@ -283,7 +283,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             ["test.MutablePayment.account"] = new HashSet<string>(StringComparer.Ordinal) { "ACCOUNT" }
         };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -294,7 +294,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         _ = await client.RegisterSchemaAsync("mutable-payments-value", schema);
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -391,7 +391,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             ["test.SecretItem.secret"] = new HashSet<string>(StringComparer.Ordinal) { "ACCOUNT" }
         };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -402,7 +402,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         _ = await client.RegisterSchemaAsync("optional-secrets-value", schema);
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
@@ -473,8 +473,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
             """;
-        var client = CreateDekClient();
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         _ = await client.RegisterSchemaAsync("latest-tagged-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -509,8 +509,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var client = CreateDekClient();
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         _ = await client.RegisterSchemaAsync("oversized-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -538,7 +538,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await Assert.That(GetAvroWorkspaceOutputs().Where(static buffer => buffer is not null).All(
             buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
 
-        var roundTripped = deserializer.Deserialize(output.WrittenMemory, context);
+        GenericRecord roundTripped = deserializer.Deserialize(output.WrittenMemory, context);
         await Assert.That(((byte[])roundTripped["secret"]!).Length).IsEqualTo(maxRetainedBufferSize + 1);
         await Assert.That(GetAvroWorkspaceOutputs().Where(static buffer => buffer is not null).All(
             buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
@@ -552,7 +552,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"secret","type":"bytes","confluent:tags":["PII"]}
             ]}
             """;
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         var rule = new SchemaRule
         {
             Name = "encryptPii",
@@ -583,10 +583,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             client,
             new AvroDeserializerConfig { RuleExecutor = executor });
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var outerSecret = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
+        byte[] outerSecret = Enumerable.Range(0, 64).Select(static value => (byte)value).ToArray();
         var outerRecord = new GenericRecord(avroSchema);
         outerRecord.Add("secret", outerSecret);
-        var innerSecret = new byte[] { 0xA5, 0x5A };
+        byte[] innerSecret = new byte[] { 0xA5, 0x5A };
         var innerRecord = new GenericRecord(avroSchema);
         innerRecord.Add("secret", innerSecret);
         var outerContext = new SerializationContext
@@ -605,8 +605,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         serializer.Serialize(outerRecord, ref outerOutput, outerContext);
 
-        var outerRoundTrip = deserializer.Deserialize(outerOutput.WrittenMemory, outerContext);
-        var innerRoundTrip = deserializer.Deserialize(innerOutput.WrittenMemory, innerContext);
+        GenericRecord outerRoundTrip = deserializer.Deserialize(outerOutput.WrittenMemory, outerContext);
+        GenericRecord innerRoundTrip = deserializer.Deserialize(innerOutput.WrittenMemory, innerContext);
         await Assert.That((byte[])outerRoundTrip["secret"]!).IsEquivalentTo(outerSecret);
         await Assert.That((byte[])innerRoundTrip["secret"]!).IsEquivalentTo(innerSecret);
     }
@@ -616,11 +616,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     public async Task AvroTaggedEncryption_ReturnsOversizedFieldBufferAfterWalkerCopiesIt()
     {
         const int maxRetainedBufferSize = 1024 * 1024;
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var transformer = new CapturingTaggedFieldTransformer();
-        var schema = CreateRuleSchema(rule);
+        Schema schema = CreateRuleSchema(rule);
         var payloadContext = new SchemaRegistryRuleContext
         {
             Topic = "orders",
@@ -637,10 +637,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Rule = rule,
             Direction = SchemaRegistryRuleDirection.Write
         };
-        var payload = new byte[maxRetainedBufferSize + 1];
+        byte[] payload = new byte[maxRetainedBufferSize + 1];
         payload.AsSpan().Fill(0xA5);
 
-        var transformed = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> transformed = handler.TransformSerializedPayload(payload, context);
 
         await Assert.That(transformer.CapturedOutput).IsNotNull();
         await Assert.That(transformer.CapturedOutput!.AsSpan().IndexOfAnyExcept((byte)0)).IsEqualTo(-1);
@@ -656,7 +656,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var ruleTags = new HashSet<string>(StringComparer.Ordinal) { "PUBLIC" };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -665,20 +665,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         };
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var context = CreateHandlerContext(rule, schema);
-        var payload = WriteAvroRecord(avroSchema, [1]);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = WriteAvroRecord(avroSchema, [1]);
         byte[] replacement = [2];
 
         await Assert.That(() => Transform()).Throws<SchemaRegistryRuleException>();
         ruleTags.Clear();
         ruleTags.Add("PII");
-        var failures = 0;
+        int failures = 0;
 
         Parallel.For(0, 10_000, _ =>
         {
             try
             {
-                var transformed = Transform();
+                ReadOnlyMemory<byte> transformed = Transform();
                 if (!ReadAvroBytes(avroSchema, transformed).AsSpan().SequenceEqual(replacement))
                 {
                     Interlocked.Increment(ref failures);
@@ -715,7 +715,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -723,10 +723,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var payload = WriteCollectionPayload([1], long.MaxValue);
-        var expected = WriteCollectionPayload([2], long.MaxValue);
+        byte[] payload = WriteCollectionPayload([1], long.MaxValue);
+        byte[] expected = WriteCollectionPayload([2], long.MaxValue);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             payload,
             CreateHandlerContext(rule, schema),
             new byte[] { 2 },
@@ -749,7 +749,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             """;
         const int itemCount = 1_000_000;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -757,11 +757,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var trailingSecret = new byte[itemCount + 1];
-        var payload = WriteZeroWidthArrayThenSecret(itemCount, trailingSecret);
-        var expected = WriteZeroWidthArrayThenSecret(itemCount, [2]);
+        byte[] trailingSecret = new byte[itemCount + 1];
+        byte[] payload = WriteZeroWidthArrayThenSecret(itemCount, trailingSecret);
+        byte[] expected = WriteZeroWidthArrayThenSecret(itemCount, [2]);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             payload,
             CreateHandlerContext(rule, schema),
             new byte[] { 2 },
@@ -783,7 +783,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -816,9 +816,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"items","type":{"type":"map","values":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        var schemaText = map ? mapSchemaText : arraySchemaText;
+        string schemaText = map ? mapSchemaText : arraySchemaText;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -826,10 +826,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var payload = WriteBytesCollectionPayload(map, negativeCount: true, [1], [2]);
-        var expected = WriteBytesCollectionPayload(map, negativeCount: false, [3], [3]);
+        byte[] payload = WriteBytesCollectionPayload(map, negativeCount: true, [1], [2]);
+        byte[] expected = WriteBytesCollectionPayload(map, negativeCount: false, [3], [3]);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             payload,
             CreateHandlerContext(rule, schema),
             new byte[] { 3 },
@@ -857,9 +857,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"items","type":{"type":"map","values":"bytes"},"confluent:tags":["PII"]}
             ]}
             """;
-        var schemaText = map ? mapSchemaText : arraySchemaText;
+        string schemaText = map ? mapSchemaText : arraySchemaText;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -867,8 +867,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             RuleSet = new SchemaRuleSet { DomainRules = [rule], HasFixedRuleCollections = true }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var payload = WriteInvalidNegativeCollectionBlock(truncatedSize);
-        var expectedMessage = truncatedSize
+        byte[] payload = WriteInvalidNegativeCollectionBlock(truncatedSize);
+        string expectedMessage = truncatedSize
             ? "ended inside a variable-length integer"
             : "invalid Avro collection block";
 
@@ -902,7 +902,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ("other.**", "test.Profile.secret", false)
         };
 
-        foreach (var (pattern, value, expected) in cases)
+        foreach ((string pattern, string value, bool expected) in cases)
         {
             await Assert.That(AvroTaggedFieldTransformer.GlobMatches(pattern, value))
                 .IsEqualTo(expected);
@@ -915,7 +915,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var pattern = string.Concat(Enumerable.Repeat("*a", 20)) + "b";
+        string pattern = string.Concat(Enumerable.Repeat("*a", 20)) + "b";
 
         await Assert.That(AvroTaggedFieldTransformer.GlobMatches(pattern, new string('a', 64))).IsFalse();
     }
@@ -929,7 +929,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new UntrackableTagSet("PII"));
+        SchemaRule rule = CreateRule(tags: new UntrackableTagSet("PII"));
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -956,7 +956,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -968,20 +968,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var handlerContext = CreateHandlerContext(rule, schema);
-        var payload = WriteAvroRecord(avroSchema, "initial"u8.ToArray());
+        SchemaRegistryRuleHandlerContext handlerContext = CreateHandlerContext(rule, schema);
+        byte[] payload = WriteAvroRecord(avroSchema, "initial"u8.ToArray());
 
-        var first = transformer.Transform(
+        ReadOnlyMemory<byte> first = transformer.Transform(
             payload,
             handlerContext,
             "first"u8.ToArray(),
             static (_, _, replacement) => replacement);
-        var second = transformer.Transform(
+        ReadOnlyMemory<byte> second = transformer.Transform(
             first,
             handlerContext,
             "second"u8.ToArray(),
             static (_, _, replacement) => replacement);
-        var result = ReadAvroBytes(avroSchema, second);
+        byte[] result = ReadAvroBytes(avroSchema, second);
 
         await Assert.That(result).IsEquivalentTo("second"u8.ToArray());
     }
@@ -996,7 +996,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -1008,21 +1008,21 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var provider = new AvroTaggedFieldTransformerProvider();
-        var transformer = provider.Get(schema, avroSchema);
-        var context = CreateHandlerContext(rule, schema);
-        var transformed = transformer.Transform(
+        AvroTaggedFieldTransformer transformer = provider.Get(schema, avroSchema);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             WriteAvroRecord(avroSchema, [1]),
             context,
             new byte[maxRetainedBufferSize + 1],
             static (_, _, replacement) => replacement);
-        var consumed = transformer.Transform(
+        ReadOnlyMemory<byte> consumed = transformer.Transform(
             transformed,
             context,
             new byte[] { 2 },
             static (_, _, replacement) => replacement);
         await Assert.That(ReadAvroBytes(avroSchema, consumed)).IsEquivalentTo(new byte[] { 2 });
         AvroTaggedFieldTransformerProvider.ReleaseOversizedOutputs();
-        var outputs = GetAvroWorkspaceOutputs();
+        byte[]?[] outputs = GetAvroWorkspaceOutputs();
 
         await Assert.That(outputs.Where(static output => output is not null).All(
             output => output!.Length <= maxRetainedBufferSize)).IsTrue();
@@ -1067,7 +1067,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var replacement = new byte[maxRetainedBufferSize + 1];
+        byte[] replacement = new byte[maxRetainedBufferSize + 1];
         replacement.AsSpan().Fill(0xA5);
         var executor = new SchemaRegistryRuleExecutor(
         [
@@ -1077,7 +1077,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         try
         {
-            var transformed = executor.TransformSerializedPayload(
+            ReadOnlyMemory<byte> transformed = executor.TransformSerializedPayload(
                 WriteAvroRecord(avroSchema, [1]),
                 CreateRuleContext(schema));
 
@@ -1099,7 +1099,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ]}
             """;
         var avroSchema = (Avro.RecordSchema)AvroSchema.Parse(schemaText);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -1111,15 +1111,15 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var transformer = AvroTaggedFieldTransformer.Get(avroSchema, schema);
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             WriteAvroStringRecord(avroSchema, "initial"),
             CreateHandlerContext(rule, schema),
             new byte[maxRetainedBufferSize + 1],
             static (_, _, replacement) => replacement);
-        var workspace = typeof(AvroTaggedFieldTransformer)
+        object workspace = typeof(AvroTaggedFieldTransformer)
             .GetField("t_workspace", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
-        var temporary = (byte[]?)workspace.GetType()
+        byte[]? temporary = (byte[]?)workspace.GetType()
             .GetField("_temporary", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(workspace);
 
@@ -1143,14 +1143,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var first = new Schema { SchemaType = SchemaType.Avro, SchemaString = firstSchemaText };
         var second = new Schema { SchemaType = SchemaType.Avro, SchemaString = secondSchemaText };
         var provider = new AvroTaggedFieldTransformerProvider();
-        var registrySchemaField = typeof(AvroTaggedFieldTransformer)
+        FieldInfo registrySchemaField = typeof(AvroTaggedFieldTransformer)
             .GetField("_registrySchema", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var mismatches = 0;
+        int mismatches = 0;
 
         Parallel.For(0, 100_000, index =>
         {
-            var expected = (index & 1) == 0 ? first : second;
-            var transformer = provider.Get(expected);
+            Schema expected = (index & 1) == 0 ? first : second;
+            ISchemaRegistryTaggedFieldTransformer transformer = provider.Get(expected);
             var actual = (Schema)registrySchemaField.GetValue(transformer)!;
             if (!ReferenceEquals(expected, actual))
             {
@@ -1188,22 +1188,22 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         _ = provider.Get(first, firstAvro);
         _ = provider.Get(second, secondAvro);
         // Cross the tiered-call-count threshold before the exact allocation window.
-        for (var i = 0; i < 10_000; i++)
+        for (int i = 0; i < 10_000; i++)
         {
             _ = (i & 1) == 0
                 ? provider.Get(first, firstAvro)
                 : provider.Get(second, secondAvro);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 10_000; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10_000; i++)
         {
             _ = (i & 1) == 0
                 ? provider.Get(first, firstAvro)
                 : provider.Get(second, secondAvro);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1222,7 +1222,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"renamed_secret","aliases":["secret"],"type":"bytes"}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -1247,9 +1247,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             }
         };
         var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             WriteAvroRecord(avroPayloadSchema, [1]),
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 2 },
@@ -1279,7 +1279,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }]}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
         var ownerSchema = new Schema
         {
@@ -1291,9 +1291,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             new byte[] { 2, 2, 1 },
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 2 },
@@ -1323,7 +1323,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }]}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
         var ownerSchema = new Schema
         {
@@ -1335,9 +1335,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             new byte[] { 2, 1 },
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 2 },
@@ -1367,7 +1367,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 }}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
         var ownerSchema = new Schema
         {
@@ -1379,9 +1379,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             new byte[] { 2, 2, 1 },
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 2 },
@@ -1408,7 +1408,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ]}}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
         var ownerSchema = new Schema
         {
@@ -1420,7 +1420,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
         var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
         var sharedSchema = (Avro.RecordSchema)avroPayloadSchema["removed"].Schema;
         var removed = new GenericRecord(sharedSchema);
@@ -1435,13 +1435,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         new GenericDatumWriter<GenericRecord>(avroPayloadSchema).Write(payload, encoder);
         encoder.Flush();
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             encoded.ToArray(),
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 9 },
             static (_, _, replacement) => replacement);
         using var decoded = new MemoryStream(transformed.ToArray());
-        var result = new GenericDatumReader<GenericRecord>(avroPayloadSchema, avroPayloadSchema)
+        GenericRecord result = new GenericDatumReader<GenericRecord>(avroPayloadSchema, avroPayloadSchema)
             .Read(new GenericRecord(avroPayloadSchema), new BinaryDecoder(decoded));
         var transformedRemoved = (GenericRecord)result["removed"]!;
         var transformedKept = (GenericRecord)result["kept"]!;
@@ -1471,7 +1471,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ]}}
             ]}
             """;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var payloadSchema = new Schema { SchemaType = SchemaType.Avro, SchemaString = payloadSchemaText };
         var ownerSchema = new Schema
         {
@@ -1483,7 +1483,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 HasFixedRuleCollections = true
             }
         };
-        var transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
+        ISchemaRegistryTaggedFieldTransformer transformer = new AvroTaggedFieldTransformerProvider().Get(payloadSchema, ownerSchema);
         var avroPayloadSchema = (Avro.RecordSchema)AvroSchema.Parse(payloadSchemaText);
         var sharedSchema = (Avro.RecordSchema)avroPayloadSchema["first"].Schema;
         var first = new GenericRecord(sharedSchema);
@@ -1498,13 +1498,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         new GenericDatumWriter<GenericRecord>(avroPayloadSchema).Write(payload, encoder);
         encoder.Flush();
 
-        var transformed = transformer.Transform(
+        ReadOnlyMemory<byte> transformed = transformer.Transform(
             encoded.ToArray(),
             CreateHandlerContext(rule, ownerSchema),
             new byte[] { 9 },
             static (_, _, replacement) => replacement);
         using var decoded = new MemoryStream(transformed.ToArray());
-        var result = new GenericDatumReader<GenericRecord>(avroPayloadSchema, avroPayloadSchema)
+        GenericRecord result = new GenericDatumReader<GenericRecord>(avroPayloadSchema, avroPayloadSchema)
             .Read(new GenericRecord(avroPayloadSchema), new BinaryDecoder(decoded));
         var transformedFirst = (GenericRecord)result["first"]!;
         var transformedSecond = (GenericRecord)result["second"]!;
@@ -1525,11 +1525,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ("\"double\"", "Double", [0, 0, 0, 0, 0, 0, 240, 63]),
             ("{\"type\":\"enum\",\"name\":\"Status\",\"symbols\":[\"OPEN\"]}", "Enumeration", [0])
         };
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
 
-        foreach (var (type, expectedType, payload) in cases)
+        foreach ((string type, string expectedType, byte[] payload) in cases)
         {
-            var schemaText = $$"""
+            string schemaText = $$"""
                 {"type":"record","name":"PrimitivePayload","fields":[
                     {"name":"secret","type":{{type}},"confluent:tags":["PII"]}
                 ]}
@@ -1571,11 +1571,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 {"name":"secret","type":"string","confluent:tags":["PII"]}
             ]}
             """;
-        var client = CreateDekClient();
-        var writerRule = CreateRule(
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule writerRule = CreateRule(
             mode: SchemaRuleMode.Write,
             tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var readerRule = CreateRule(
+        SchemaRule readerRule = CreateRule(
             mode: SchemaRuleMode.Read,
             tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         _ = await client.RegisterSchemaAsync("versioned-payments-value", new Schema
@@ -1608,7 +1608,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig { UseLatestVersion = true, RuleExecutor = executor });
-        var result = deserializer.Deserialize(output.WrittenMemory, context);
+        GenericRecord result = deserializer.Deserialize(output.WrittenMemory, context);
 
         await Assert.That((string)result["prefix"]!).IsEqualTo("");
         await Assert.That((string)result["secret"]!).IsEqualTo("versioned-secret");
@@ -1637,8 +1637,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 ]
             }
             """;
-        var client = CreateDekClient();
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         _ = await client.RegisterSchemaAsync("fixed-payments-value", new Schema
         {
             SchemaType = SchemaType.Avro,
@@ -1675,7 +1675,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             ["$.ssn"] = new HashSet<string>(StringComparer.Ordinal) { "PII" }
         };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1683,9 +1683,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Metadata = new SchemaMetadata { Tags = metadataTags },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, schema);
-        var payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
 
         _ = handler.TransformSerializedPayload(payload, context);
         metadataTags["$.ssn"] = new HashSet<string>(StringComparer.Ordinal) { "PUBLIC" };
@@ -1699,7 +1699,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         metadataTags.Remove("$.ssn");
         metadataTags["$.name"] = new HashSet<string>(StringComparer.Ordinal) { "PUBLIC" };
 
-        var encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
+        byte[] encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
         using var document = JsonDocument.Parse(encrypted);
         await Assert.That(document.RootElement.GetProperty("name").GetString()).IsNotEqualTo("Ada");
         await Assert.That(document.RootElement.GetProperty("ssn").GetString()).IsEqualTo("123-45-6789");
@@ -1710,7 +1710,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     {
         var ruleTags = new SortedSet<string>(StringComparer.Ordinal) { "PII" };
         var fieldTags = new SortedSet<string>(StringComparer.Ordinal) { "PII" };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1724,9 +1724,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, schema);
-        var payload = """{"ssn":"123-45-6789"}"""u8.ToArray();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = """{"ssn":"123-45-6789"}"""u8.ToArray();
 
         _ = handler.TransformSerializedPayload(payload, context);
         fieldTags.Clear();
@@ -1738,7 +1738,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         ruleTags.Clear();
         ruleTags.Add("PUBLIC");
-        var encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
 
         using var document = JsonDocument.Parse(encrypted);
         await Assert.That(document.RootElement.GetProperty("ssn").GetString()).IsNotEqualTo("123-45-6789");
@@ -1752,7 +1752,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         {
             ["$.ssn"] = new HashSet<string>(StringComparer.Ordinal) { "PII" }
         };
-        var rule = CreateRule(tags: ruleTags);
+        SchemaRule rule = CreateRule(tags: ruleTags);
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1760,15 +1760,15 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Metadata = new SchemaMetadata { Tags = metadataTags },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, schema);
-        var payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = """{"name":"Ada","ssn":"123-45-6789"}"""u8.ToArray();
 
         _ = handler.TransformSerializedPayload(payload, context);
         metadataTags.Remove("$.ssn");
         metadataTags["$.name"] = new HashSet<string>(StringComparer.Ordinal) { "PII" };
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
 
         using var document = JsonDocument.Parse(encrypted);
         await Assert.That(document.RootElement.GetProperty("name").GetString()).IsNotEqualTo("Ada");
@@ -1778,9 +1778,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_UntrackableCallerOwnedTags_FailsClosed()
     {
-        var rule = CreateRule(tags: new UntrackableTagSet("PII"));
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, CreateTaggedSchema(rule));
+        SchemaRule rule = CreateRule(tags: new UntrackableTagSet("PII"));
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, CreateTaggedSchema(rule));
 
         await Assert.That(() => handler.TransformSerializedPayload("""{"ssn":"secret"}"""u8.ToArray(), context))
             .Throws<SchemaRegistryRuleException>()
@@ -1790,7 +1790,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_UntrackableMetadataMap_FailsClosed()
     {
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1804,8 +1804,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, schema);
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
 
         await Assert.That(() => handler.TransformSerializedPayload("""{"ssn":"secret"}"""u8.ToArray(), context))
             .Throws<SchemaRegistryRuleException>()
@@ -1816,14 +1816,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     public async Task TransformSerializedPayload_OversizedWorkspaceBuffers_AreNotRetained()
     {
         const int maxRetainedBufferSize = 1024 * 1024;
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, CreateTaggedSchema(rule));
-        var value = new string('x', maxRetainedBufferSize + 1);
-        var payload = Encoding.UTF8.GetBytes($"{{\"ssn\":\"{value}\"}}");
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, CreateTaggedSchema(rule));
+        string value = new string('x', maxRetainedBufferSize + 1);
+        byte[] payload = Encoding.UTF8.GetBytes($"{{\"ssn\":\"{value}\"}}");
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var (outputs, temporaries) = GetWorkspaceBuffers(handler);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        (byte[]?[] outputs, byte[]?[] temporaries) = GetWorkspaceBuffers(handler);
 
         await Assert.That(outputs.Where(static buffer => buffer is not null).All(
             buffer => buffer!.Length <= maxRetainedBufferSize)).IsTrue();
@@ -1835,9 +1835,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_TaggedNestedArrayField_PreservesEscapedUtf8()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1851,11 +1851,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var context = CreateHandlerContext(rule, schema);
-        var payload = "{\"items\":[{\"secret\":\"plain\"},{\"secret\":\"line\\n\\\"雪\"}]}"u8.ToArray();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
+        byte[] payload = "{\"items\":[{\"secret\":\"plain\"},{\"secret\":\"line\\n\\\"雪\"}]}"u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         using var encryptedJson = JsonDocument.Parse(encrypted);
         using var decryptedJson = JsonDocument.Parse(decrypted);
@@ -1870,7 +1870,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_TaggedObject_ThrowsRuleException()
     {
-        var rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
+        SchemaRule rule = CreateRule(tags: new HashSet<string>(StringComparer.Ordinal) { "PII" });
         var schema = new Schema
         {
             SchemaType = SchemaType.Json,
@@ -1884,8 +1884,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             },
             RuleSet = new SchemaRuleSet { DomainRules = [rule] }
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(rule, schema);
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
 
         await Assert.That(() => handler.TransformSerializedPayload("{}"u8.ToArray(), context))
             .Throws<SchemaRegistryRuleException>()
@@ -1895,20 +1895,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_AesSiv_IsDeterministicAndDecrypts()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["encrypt.kek.name"] = "payments-kek",
                 ["encrypt.dek.algorithm"] = "AES256_SIV",
                 ["encrypt.dek.expiry.days"] = "1"
             }));
-        var payload = "deterministic payload"u8.ToArray();
+        byte[] payload = "deterministic payload"u8.ToArray();
 
-        var encrypted1 = handler.TransformSerializedPayload(payload, context);
-        var encrypted2 = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted1, context);
+        ReadOnlyMemory<byte> encrypted1 = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> encrypted2 = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted1, context);
 
         await Assert.That(encrypted1.ToArray()).IsEquivalentTo(encrypted2.ToArray());
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
@@ -1917,18 +1917,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_DekExpiry_AddsConfluentVersionPrefix()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["encrypt.kek.name"] = "payments-kek",
                 ["encrypt.dek.expiry.days"] = "1"
             }));
-        var payload = "versioned payload"u8.ToArray();
+        byte[] payload = "versioned payload"u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(encrypted.Span[0]).IsEqualTo((byte)0);
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(encrypted.Span[1..5])).IsEqualTo(1);
@@ -1943,8 +1943,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ["encrypt.kek.name"] = "payments-kek",
             ["encrypt.dek.algorithm"] = "AES256_GCM"
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(CreateRule(parameters: parameters));
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule(parameters: parameters));
 
         _ = handler.TransformSerializedPayload("payload"u8.ToArray(), context);
         parameters["encrypt.dek.algorithm"] = "unsupported";
@@ -1962,8 +1962,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             ["encrypt.kek.name"] = "payments-kek",
             ["encrypt.dek.algorithm"] = " "
         };
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(CreateRule(parameters: parameters));
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule(parameters: parameters));
 
         _ = handler.TransformSerializedPayload("payload"u8.ToArray(), context);
         parameters["encrypt.dek.algorithm"] = "unsupported";
@@ -1976,12 +1976,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_ConcurrentFirstUse_RegistersDekOnce()
     {
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         client.RegisterDekDelay = TimeSpan.FromMilliseconds(50);
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
 
-        var tasks = Enumerable.Range(0, 16)
+        Task<ReadOnlyMemory<byte>>[] tasks = Enumerable.Range(0, 16)
             .Select(i => Task.Run(() => handler.TransformSerializedPayload(Encoding.UTF8.GetBytes("payload-" + i), context)))
             .ToArray();
 
@@ -1993,21 +1993,21 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformDeserializedPayload_ConcurrentFirstRead_GetsDekOnce()
     {
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
-        var payload = "payload"u8.ToArray();
-        var encrypted = handler.TransformSerializedPayload(payload, context);
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
+        byte[] payload = "payload"u8.ToArray();
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
         client.ResetGetDekCallCount();
         client.GetDekDelay = TimeSpan.FromMilliseconds(50);
 
-        var tasks = Enumerable.Range(0, 16)
+        Task<ReadOnlyMemory<byte>>[] tasks = Enumerable.Range(0, 16)
             .Select(_ => Task.Run(() => handler.TransformDeserializedPayload(encrypted, context)))
             .ToArray();
 
         await Task.WhenAll(tasks);
 
-        foreach (var task in tasks)
+        foreach (Task<ReadOnlyMemory<byte>> task in tasks)
         {
             await Assert.That(task.Result.ToArray()).IsEquivalentTo(payload);
         }
@@ -2019,16 +2019,16 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     public async Task TransformPayload_RotatingSubjects_BoundsDekCachesAndClearsEvictedKeys()
     {
         const int subjectCount = 257;
-        var client = CreateDekClient();
-        var handler = CreateHandler(client);
-        var payload = "payload"u8.ToArray();
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        byte[] payload = "payload"u8.ToArray();
         byte[]? firstWriteKey = null;
         byte[]? firstReadKey = null;
 
-        for (var i = 0; i < subjectCount; i++)
+        for (int i = 0; i < subjectCount; i++)
         {
-            var subject = $"orders-{i}-value";
-            var key = new byte[32];
+            string subject = $"orders-{i}-value";
+            byte[] key = new byte[32];
             BinaryPrimitives.WriteInt32BigEndian(key, i + 1);
             client.AddDek(new Dek
             {
@@ -2039,10 +2039,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
                 KeyMaterial = Convert.ToBase64String(key)
             });
 
-            var rule = CreateRule();
-            var context = CreateHandlerContext(rule, subject: subject);
-            var encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
-            var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+            SchemaRule rule = CreateRule();
+            SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, subject: subject);
+            byte[] encrypted = handler.TransformSerializedPayload(payload, context).ToArray();
+            ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
             await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
             if (i == 0)
@@ -2067,18 +2067,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     public async Task TransformSerializedPayload_ConfluentKekAndDekNotFoundCodes_AutoRegisters()
     {
         var client = new FakeDekRegistryClient();
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["encrypt.kek.name"] = "payments-kek",
                 ["encrypt.kms.type"] = LocalKmsProvider.DefaultType,
                 ["encrypt.kms.key.id"] = "local://payments"
             }));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
@@ -2087,9 +2087,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_ConcurrentFirstDekRegistration_UsesRegisteredDek()
     {
-        var client = CreateDekClient();
-        var writer = CreateHandler(client);
-        var context = CreateHandlerContext(CreateRule());
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(CreateRule());
         client.BeforeRegisterDek = () => client.AddDek(new Dek
         {
             KekName = "payments-kek",
@@ -2099,10 +2099,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KeyMaterial = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray()),
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         });
-        var payload = "raced payload"u8.ToArray();
+        byte[] payload = "raced payload"u8.ToArray();
 
-        var encrypted = writer.TransformSerializedPayload(payload, context);
-        var decrypted = CreateHandler(client).TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = writer.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = CreateHandler(client).TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
@@ -2111,7 +2111,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_ConcurrentDekRotation_UsesRegisteredVersion()
     {
-        var client = CreateDekClient();
+        FakeDekRegistryClient client = CreateDekClient();
         client.AddDek(new Dek
         {
             KekName = "payments-kek",
@@ -2130,17 +2130,17 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KeyMaterial = Convert.ToBase64String(Enumerable.Repeat((byte)2, 32).ToArray()),
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         });
-        var writer = CreateHandler(client);
-        var context = CreateHandlerContext(
+        SchemaRegistryCsfleRuleHandler writer = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["encrypt.kek.name"] = "payments-kek",
                 ["encrypt.dek.expiry.days"] = "1"
             }));
-        var payload = "rotated payload"u8.ToArray();
+        byte[] payload = "rotated payload"u8.ToArray();
 
-        var encrypted = writer.TransformSerializedPayload(payload, context);
-        var decrypted = CreateHandler(client).TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = writer.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = CreateHandler(client).TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(encrypted.Span[1..5])).IsEqualTo(2);
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
@@ -2157,18 +2157,18 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KmsType = LocalKmsProvider.DefaultType,
             KmsKeyId = "local://payments"
         });
-        var handler = CreateHandler(client);
-        var context = CreateHandlerContext(
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(client);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["encrypt.kek.name"] = "payments-kek",
                 ["encrypt.kms.type"] = LocalKmsProvider.DefaultType,
                 ["encrypt.kms.key.id"] = "local://payments"
             }));
-        var payload = "payload"u8.ToArray();
+        byte[] payload = "payload"u8.ToArray();
 
-        var encrypted = handler.TransformSerializedPayload(payload, context);
-        var decrypted = handler.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> decrypted = handler.TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
         await Assert.That(client.RegisterDekCallCount).IsEqualTo(1);
@@ -2177,9 +2177,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task SchemaRegistrySerializerDeserializer_AppliesCsfleRuleHooks()
     {
-        var client = CreateDekClient();
-        var rule = CreateRule();
-        var schema = CreateRuleSchema(rule);
+        FakeDekRegistryClient client = CreateDekClient();
+        SchemaRule rule = CreateRule();
+        Schema schema = CreateRuleSchema(rule);
         var executor = new SchemaRegistryRuleExecutor([CreateHandler(client)]);
         var serializer = new SchemaRegistrySerializer<string>(
             client,
@@ -2198,7 +2198,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         var buffer = new ArrayBufferWriter<byte>();
 
         serializer.Serialize("payload", ref buffer, context);
-        var roundTripped = deserializer.Deserialize(buffer.WrittenMemory, context);
+        string roundTripped = deserializer.Deserialize(buffer.WrittenMemory, context);
 
         await Assert.That(roundTripped).IsEqualTo("payload");
         await Assert.That(buffer.WrittenMemory.Length).IsGreaterThan(5);
@@ -2218,7 +2218,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             KmsType = AliCloudKmsProvider.DefaultType,
             KmsKeyId = "alicloud-kms://cn-chengdu/alias%2Fcsfle"
         });
-        var rule = CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
+        SchemaRule rule = CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["encrypt.kek.name"] = "alicloud-kek"
         });
@@ -2228,20 +2228,20 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             SchemaString = "{}",
             RuleSet = new SchemaRuleSet { EncodingRules = [rule] }
         };
-        var context = CreateHandlerContext(rule, schema);
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule, schema);
         // Rule handlers receive bytes after format serialization. This verifies AliCloud provider
         // dispatch remains independent of schema type; serializer hooks are covered above.
-        var payload = "format-independent-secret"u8.ToArray();
+        byte[] payload = "format-independent-secret"u8.ToArray();
         var factory = new AliCloudTestClientFactory();
         var writer = new SchemaRegistryCsfleRuleHandler(
             client,
             [new AliCloudKmsProvider(factory)]);
 
-        var encrypted = writer.TransformSerializedPayload(payload, context);
+        ReadOnlyMemory<byte> encrypted = writer.TransformSerializedPayload(payload, context);
         var reader = new SchemaRegistryCsfleRuleHandler(
             client,
             [new AliCloudKmsProvider(factory)]);
-        var decrypted = reader.TransformDeserializedPayload(encrypted, context);
+        ReadOnlyMemory<byte> decrypted = reader.TransformDeserializedPayload(encrypted, context);
 
         await Assert.That(decrypted.ToArray()).IsEquivalentTo(payload);
         await Assert.That(encrypted.ToArray()).IsNotEquivalentTo(payload);
@@ -2252,8 +2252,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformSerializedPayload_MissingKekName_ThrowsRuleException()
     {
-        var handler = CreateHandler(CreateDekClient());
-        var context = CreateHandlerContext(
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(CreateDekClient());
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(
             CreateRule(parameters: new Dictionary<string, string>(StringComparer.Ordinal)));
 
         await Assert.That(() => handler.TransformSerializedPayload("payload"u8.ToArray(), context))
@@ -2275,9 +2275,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         [
             new SchemaRegistryCsfleRuleHandler(client, [])
         ]);
-        var schema = CreateRuleSchema(CreateRule());
+        Schema schema = CreateRuleSchema(CreateRule());
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryRuleException>(
+        SchemaRegistryRuleException? exception = await Assert.ThrowsAsync<SchemaRegistryRuleException>(
             () => Task.Run(() => executor.TransformSerializedPayload(
                 "super-secret-payload"u8.ToArray(),
                 CreateRuleContext(schema))));
@@ -2289,13 +2289,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     [Test]
     public async Task TransformDeserializedPayload_InvalidDekMaterial_ThrowsRuleException()
     {
-        var goodClient = CreateDekClient();
-        var handler = CreateHandler(goodClient);
-        var rule = CreateRule();
-        var context = CreateHandlerContext(rule);
-        var encrypted = handler.TransformSerializedPayload("payload"u8.ToArray(), context);
+        FakeDekRegistryClient goodClient = CreateDekClient();
+        SchemaRegistryCsfleRuleHandler handler = CreateHandler(goodClient);
+        SchemaRule rule = CreateRule();
+        SchemaRegistryRuleHandlerContext context = CreateHandlerContext(rule);
+        ReadOnlyMemory<byte> encrypted = handler.TransformSerializedPayload("payload"u8.ToArray(), context);
 
-        var badClient = CreateDekClient();
+        FakeDekRegistryClient badClient = CreateDekClient();
         badClient.AddDek(new Dek
         {
             KekName = "payments-kek",
@@ -2304,9 +2304,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             Algorithm = DekAlgorithm.Aes256Gcm,
             KeyMaterial = Convert.ToBase64String([1, 2, 3])
         });
-        var badHandler = CreateHandler(badClient);
+        SchemaRegistryCsfleRuleHandler badHandler = CreateHandler(badClient);
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryRuleException>(
+        SchemaRegistryRuleException? exception = await Assert.ThrowsAsync<SchemaRegistryRuleException>(
             () => Task.Run(() => badHandler.TransformDeserializedPayload(encrypted, context)));
 
         await Assert.That(exception!.Message).Contains("invalid DEK material length");
@@ -2321,10 +2321,10 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         [
             new SchemaRegistryCsfleRuleHandler(client, [])
         ]);
-        var schema = CreateRuleSchema(CreateRule(mode: SchemaRuleMode.Upgrade));
-        var payload = "payload"u8.ToArray();
+        Schema schema = CreateRuleSchema(CreateRule(mode: SchemaRuleMode.Upgrade));
+        byte[] payload = "payload"u8.ToArray();
 
-        var result = executor.TransformSerializedPayload(payload, CreateRuleContext(schema));
+        ReadOnlyMemory<byte> result = executor.TransformSerializedPayload(payload, CreateRuleContext(schema));
 
         await Assert.That(result.ToArray()).IsEquivalentTo(payload);
         await Assert.That(client.GetKekCallCount).IsEqualTo(0);
@@ -2372,8 +2372,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         private static byte[] Transform(ReadOnlySpan<byte> input)
         {
-            var output = input.ToArray();
-            for (var index = 0; index < output.Length; index++)
+            byte[] output = input.ToArray();
+            for (int index = 0; index < output.Length; index++)
             {
                 output[index] ^= 0x5a;
             }
@@ -2445,8 +2445,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             TState state,
             SchemaRegistryFieldTransform<TState> transform)
         {
-            var transformed = transform(payload, context, state);
-            if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(transformed, out var segment))
+            ReadOnlyMemory<byte> transformed = transform(payload, context, state);
+            if (!System.Runtime.InteropServices.MemoryMarshal.TryGetArray(transformed, out ArraySegment<byte> segment))
             {
                 throw new InvalidOperationException("Expected an array-backed CSFLE field output.");
             }
@@ -2593,7 +2593,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         blockEncoder.WriteBytes(second);
         blockEncoder.Flush();
-        var block = blockStream.ToArray();
+        byte[] block = blockStream.ToArray();
 
         using var stream = new MemoryStream();
         var encoder = new BinaryEncoder(stream);
@@ -2649,14 +2649,14 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     private static byte[] ReadAvroBytes(Avro.RecordSchema schema, ReadOnlyMemory<byte> payload)
     {
         using var stream = new MemoryStream(payload.ToArray());
-        var record = new GenericDatumReader<GenericRecord>(schema, schema)
+        GenericRecord record = new GenericDatumReader<GenericRecord>(schema, schema)
             .Read(new GenericRecord(schema), new BinaryDecoder(stream));
         return (byte[])record["secret"]!;
     }
 
     private static void WriteUtf8(string value, IBufferWriter<byte> writer)
     {
-        var bytes = Encoding.UTF8.GetBytes(value);
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
         bytes.CopyTo(writer.GetSpan(bytes.Length));
         writer.Advance(bytes.Length);
     }
@@ -2664,8 +2664,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
     private static (byte[]?[] Outputs, byte[]?[] Temporaries) GetWorkspaceBuffers(
         SchemaRegistryCsfleRuleHandler handler)
     {
-        var workspace = GetWorkspace(handler);
-        var workspaceType = workspace.GetType();
+        object workspace = GetWorkspace(handler);
+        Type workspaceType = workspace.GetType();
         return (
             (byte[]?[])workspaceType.GetField("_outputs", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(workspace)!,
             (byte[]?[])workspaceType.GetField("_temporaries", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(workspace)!);
@@ -2673,7 +2673,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
     private static byte[]?[] GetAvroWorkspaceOutputs()
     {
-        var workspace = typeof(AvroTaggedFieldTransformer)
+        object workspace = typeof(AvroTaggedFieldTransformer)
             .GetField("t_workspace", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
         return (byte[]?[])workspace.GetType()
@@ -2683,11 +2683,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
     private static object GetWorkspace(SchemaRegistryCsfleRuleHandler handler)
     {
-        var workspaces = typeof(SchemaRegistryCsfleRuleHandler)
+        object workspaces = typeof(SchemaRegistryCsfleRuleHandler)
             .GetField("t_workspaces", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;
-        var arguments = new object?[] { handler, null };
-        var found = (bool)workspaces.GetType().GetMethod("TryGetValue")!.Invoke(workspaces, arguments)!;
+        object?[] arguments = new object?[] { handler, null };
+        bool found = (bool)workspaces.GetType().GetMethod("TryGetValue")!.Invoke(workspaces, arguments)!;
         if (!found)
         {
             throw new InvalidOperationException("CSFLE workspace was not created.");
@@ -2698,7 +2698,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
     private static int GetCachedDekCount(SchemaRegistryCsfleRuleHandler handler, string fieldName)
     {
-        var cache = typeof(SchemaRegistryCsfleRuleHandler)
+        object cache = typeof(SchemaRegistryCsfleRuleHandler)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(handler)!;
         return (int)cache.GetType().GetProperty("Count")!.GetValue(cache)!;
@@ -2708,8 +2708,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         SchemaRegistryCsfleRuleHandler handler,
         string fieldName)
     {
-        var workspace = GetWorkspace(handler);
-        var cache = workspace.GetType()
+        object workspace = GetWorkspace(handler);
+        object cache = workspace.GetType()
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(workspace)!;
         return (int)cache.GetType().GetProperty("Count")!.GetValue(cache)!;
@@ -2719,13 +2719,13 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         SchemaRegistryCsfleRuleHandler handler,
         string fieldName)
     {
-        var cache = typeof(SchemaRegistryCsfleRuleHandler)
+        object cache = typeof(SchemaRegistryCsfleRuleHandler)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(handler)!;
         var values = (System.Collections.IEnumerable)cache.GetType().GetProperty("Values")!.GetValue(cache)!;
-        var entry = values.Cast<object>().Single();
-        var lazy = entry.GetType().GetField("_value", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(entry)!;
-        var resolved = lazy.GetType().GetProperty("Value")!.GetValue(lazy)!;
+        object entry = values.Cast<object>().Single();
+        object lazy = entry.GetType().GetField("_value", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(entry)!;
+        object resolved = lazy.GetType().GetProperty("Value")!.GetValue(lazy)!;
         return (byte[])resolved.GetType().GetProperty("KeyMaterial")!.GetValue(resolved)!;
     }
 
@@ -2884,8 +2884,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
         private void AddDekCore(Dek dek)
         {
             _deksByVersion[(dek.KekName, dek.Subject, dek.Version, dek.Algorithm)] = dek;
-            var key = (dek.KekName, dek.Subject, dek.Algorithm);
-            if (!_latestDeks.TryGetValue(key, out var latest) || dek.Version >= latest.Version)
+            (string KekName, string Subject, DekAlgorithm Algorithm) key = (dek.KekName, dek.Subject, dek.Algorithm);
+            if (!_latestDeks.TryGetValue(key, out Dek? latest) || dek.Version >= latest.Version)
             {
                 _latestDeks[key] = dek;
             }
@@ -2899,7 +2899,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             lock (_gate)
             {
                 _getKekCallCount++;
-                if (_keks.TryGetValue(name, out var kek) && (deleted || !kek.Deleted))
+                if (_keks.TryGetValue(name, out Kek? kek) && (deleted || !kek.Deleted))
                 {
                     return Task.FromResult(kek);
                 }
@@ -2969,8 +2969,8 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             lock (_gate)
             {
                 _getDekCallCount++;
-                var found = version == -1
-                    ? _latestDeks.TryGetValue((kekName, subject, algorithm), out var dek)
+                bool found = version == -1
+                    ? _latestDeks.TryGetValue((kekName, subject, algorithm), out Dek? dek)
                     : _deksByVersion.TryGetValue((kekName, subject, version, algorithm), out dek);
                 if (found && (deleted || !dek!.Deleted))
                 {
@@ -2996,7 +2996,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             lock (_gate)
             {
                 _registerDekCallCount++;
-                var algorithm = request.Algorithm ?? DekAlgorithm.Aes256Gcm;
+                DekAlgorithm algorithm = request.Algorithm ?? DekAlgorithm.Aes256Gcm;
                 if (_deksByVersion.ContainsKey((kekName, request.Subject, request.Version ?? 1, algorithm)))
                 {
                     throw new SchemaRegistryException(40972, $"DEK for subject '{request.Subject}' already exists");
@@ -3019,9 +3019,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public Task<int> RegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {
-            var id = _nextSchemaId++;
+            int id = _nextSchemaId++;
             _schemasById[id] = schema;
-            if (!_schemasBySubject.TryGetValue(subject, out var versions))
+            if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? versions))
             {
                 versions = [];
                 _schemasBySubject[subject] = versions;
@@ -3033,7 +3033,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public Task<Schema> GetSchemaAsync(int id, CancellationToken cancellationToken = default)
         {
-            if (_schemasById.TryGetValue(id, out var schema))
+            if (_schemasById.TryGetValue(id, out Schema? schema))
             {
                 return Task.FromResult(schema);
             }
@@ -3046,9 +3046,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             string subject,
             CancellationToken cancellationToken = default)
         {
-            if (_schemasBySubject.TryGetValue(subject, out var schemas))
+            if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? schemas))
             {
-                for (var i = 0; i < schemas.Count; i++)
+                for (int i = 0; i < schemas.Count; i++)
                 {
                     if (schemas[i].Id == id)
                     {
@@ -3065,12 +3065,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             string version = "latest",
             CancellationToken cancellationToken = default)
         {
-            if (!_schemasBySubject.TryGetValue(subject, out var versions) || versions.Count == 0)
+            if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? versions) || versions.Count == 0)
             {
                 throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
             }
 
-            var entry = version == "latest"
+            (int Version, int Id, Schema Schema) entry = version == "latest"
                 ? versions[^1]
                 : versions.First(item => item.Version == int.Parse(version, System.Globalization.CultureInfo.InvariantCulture));
             return Task.FromResult(new RegisteredSchema
@@ -3089,11 +3089,11 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             bool normalize = false,
             CancellationToken cancellationToken = default)
         {
-            if (_schemasBySubject.TryGetValue(subject, out var versions))
+            if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? versions))
             {
-                for (var i = 0; i < versions.Count; i++)
+                for (int i = 0; i < versions.Count; i++)
                 {
-                    var entry = versions[i];
+                    (int Version, int Id, Schema Schema) entry = versions[i];
                     if (!ReferenceEquals(entry.Schema, schema)
                         && !SchemasAreEquivalent(entry.Schema, schema))
                     {
@@ -3145,9 +3145,9 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public Task<int> GetOrRegisterSchemaAsync(string subject, Schema schema, CancellationToken cancellationToken = default)
         {
-            if (_schemasBySubject.TryGetValue(subject, out var versions))
+            if (_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? versions))
             {
-                var existing = versions.FirstOrDefault(item => item.Schema.SchemaString == schema.SchemaString);
+                (int Version, int Id, Schema Schema) existing = versions.FirstOrDefault(item => item.Schema.SchemaString == schema.SchemaString);
                 if (existing != default)
                 {
                     return Task.FromResult(existing.Id);
@@ -3164,7 +3164,7 @@ public sealed partial class SchemaRegistryCsfleRuleTests
 
         public Task<IReadOnlyList<int>> GetVersionsAsync(string subject, CancellationToken cancellationToken = default)
         {
-            if (!_schemasBySubject.TryGetValue(subject, out var versions))
+            if (!_schemasBySubject.TryGetValue(subject, out List<(int Version, int Id, Schema Schema)>? versions))
             {
                 throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
             }
@@ -3186,12 +3186,12 @@ public sealed partial class SchemaRegistryCsfleRuleTests
             bool permanent = false,
             CancellationToken cancellationToken = default)
         {
-            if (!_schemasBySubject.Remove(subject, out var versions))
+            if (!_schemasBySubject.Remove(subject, out List<(int Version, int Id, Schema Schema)>? versions))
             {
                 throw new SchemaRegistryException(40401, $"Subject '{subject}' not found");
             }
 
-            foreach (var (_, id, _) in versions)
+            foreach ((int _, int id, Schema _) in versions)
             {
                 _schemasById.Remove(id);
             }

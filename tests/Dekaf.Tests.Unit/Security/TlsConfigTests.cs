@@ -45,8 +45,8 @@ public class TlsConfigTests
     [Test]
     public async Task CreateMutualTls_WithCertificateObjects_SetsCorrectProperties()
     {
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
-        using var caCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
+        using X509Certificate2 caCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA");
 
         var config = TlsConfig.CreateMutualTls(clientCert, caCert);
 
@@ -58,7 +58,7 @@ public class TlsConfigTests
     [Test]
     public async Task CreateMutualTls_WithNullCaCertificate_AllowsNull()
     {
-        using var clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
+        using X509Certificate2 clientCert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=Client");
 
         var config = TlsConfig.CreateMutualTls(clientCert, caCertificate: null);
 
@@ -69,8 +69,8 @@ public class TlsConfigTests
     [Test]
     public async Task Config_CanSetCaCertificateCollection()
     {
-        using var cert1 = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA1");
-        using var cert2 = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA2");
+        using X509Certificate2 cert1 = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA1");
+        using X509Certificate2 cert2 = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA2");
         var collection = new X509Certificate2Collection { cert1, cert2 };
 
         var config = new TlsConfig
@@ -150,7 +150,7 @@ public class TlsConfigTests
         await Assert.That(pathConfig.CaCertificateCollection).IsNull();
 
         // Object only
-        using var cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA");
+        using X509Certificate2 cert = TestCertificateHelper.CreateSelfSignedCertificateWithKey("CN=CA");
         var objectConfig = new TlsConfig { CaCertificateObject = cert };
         await Assert.That(objectConfig.CaCertificatePath).IsNull();
         await Assert.That(objectConfig.CaCertificateObject).IsNotNull();

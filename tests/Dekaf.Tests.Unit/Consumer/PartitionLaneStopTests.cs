@@ -16,12 +16,12 @@ public sealed class PartitionLaneStopTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stopCancellation = new CancellationTokenSource();
         using var releaseCallback = new ManualResetEventSlim();
-        var started = NewSignal();
-        var callbackEntered = NewSignal();
-        var callbackExited = NewSignal();
-        var releaseProcessor = NewSignal();
-        var processorExited = NewSignal();
-        var lane = CreateLane();
+        TaskCompletionSource started = NewSignal();
+        TaskCompletionSource callbackEntered = NewSignal();
+        TaskCompletionSource callbackExited = NewSignal();
+        TaskCompletionSource releaseProcessor = NewSignal();
+        TaskCompletionSource processorExited = NewSignal();
+        PartitionLane<string, string> lane = CreateLane();
         CancellationTokenRegistration registration = default;
         lane.Start(async (_, token) =>
         {
@@ -60,7 +60,7 @@ public sealed class PartitionLaneStopTests
                 await stopCancellation.CancelAsync();
             }
 
-            var exception = await stopping.WaitAsync(deadline.Token);
+            Exception? exception = await stopping.WaitAsync(deadline.Token);
             await Assert.That(exception).IsTypeOf<TimeoutException>();
             await Assert.That(callbackExited.Task.IsCompleted).IsFalse();
             await Assert.That(processorExited.Task.IsCompleted).IsEqualTo(processorExits);
@@ -84,14 +84,14 @@ public sealed class PartitionLaneStopTests
     public async Task StopAsync_WaitsForCancellationCallbacksWithinBudget()
     {
         using var releaseCallback = new ManualResetEventSlim();
-        var callbackEntered = NewSignal();
-        var lane = CreateLane();
-        using var registration = lane.StoppingToken.Register(() =>
+        TaskCompletionSource callbackEntered = NewSignal();
+        PartitionLane<string, string> lane = CreateLane();
+        using CancellationTokenRegistration registration = lane.StoppingToken.Register(() =>
         {
             callbackEntered.TrySetResult();
             releaseCallback.Wait();
         });
-        var stopping = lane.StopAsync(PartitionStopPolicy.Cancel, Timeout.InfiniteTimeSpan).AsTask();
+        Task<Exception?> stopping = lane.StopAsync(PartitionStopPolicy.Cancel, Timeout.InfiniteTimeSpan).AsTask();
         try
         {
             await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -108,11 +108,11 @@ public sealed class PartitionLaneStopTests
     [Test]
     public async Task StopAsync_ReportsCancellationCallbackFailure()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         var failure = new InvalidOperationException("callback failed");
-        using var registration = lane.StoppingToken.Register(() => throw failure);
+        using CancellationTokenRegistration registration = lane.StoppingToken.Register(() => throw failure);
 
-        var exception = await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromSeconds(10));
+        Exception? exception = await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromSeconds(10));
 
         await Assert.That(exception).IsTypeOf<AggregateException>();
         await Assert.That(((AggregateException)exception!).InnerExceptions).Contains(failure);
@@ -131,16 +131,16 @@ public sealed class PartitionLaneStopTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var stop = new CancellationTokenSource();
         using var releaseCallback = new ManualResetEventSlim();
-        var started = new[] { NewSignal(), NewSignal() };
-        var cancelled = new[] { NewSignal(), NewSignal() };
-        var exited = new[] { NewSignal(), NewSignal() };
-        var releaseProcessor = NewSignal();
-        var running = consumer.RunPartitionedAsync(async (context, token) =>
+        TaskCompletionSource[] started = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource[] cancelled = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource[] exited = new[] { NewSignal(), NewSignal() };
+        TaskCompletionSource releaseProcessor = NewSignal();
+        Task running = consumer.RunPartitionedAsync(async (context, token) =>
         {
-            var partition = context.TopicPartition.Partition;
+            int partition = context.TopicPartition.Partition;
             try
             {
-                using var registration = token.Register(() =>
+                using CancellationTokenRegistration registration = token.Register(() =>
                 {
                     cancelled[partition].TrySetResult();
                     if (partition == 0)

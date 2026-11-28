@@ -11,25 +11,25 @@ public class PartitionedCompletionStorageTests
     [NotInParallel]
     public async Task UnmarkedDiscardedRecords_RetainOnlyMostRecentPair()
     {
-        var lane = CreateLane();
-        var references = PublishAndDiscardWithoutCompletion(lane);
+        PartitionLane<string, string> lane = CreateLane();
+        WeakReference<object>[] references = PublishAndDiscardWithoutCompletion(lane);
         try
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
-            for (var index = 0; index < references.Length - 2; index++)
+            for (int index = 0; index < references.Length - 2; index++)
             {
                 await Assert.That(IsAlive(references[index])).IsFalse();
             }
 
             await Assert.That(IsAlive(references[^2])).IsTrue();
             await Assert.That(IsAlive(references[^1])).IsTrue();
-            var identity = GetCompletionIdentity(lane);
+            CompletedOffsetRanges identity = GetCompletionIdentity(lane);
             var handles = (GCHandle[]?)typeof(CompletedOffsetRanges)
                 .GetField("_weakReservations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(identity);
             await Assert.That(handles).IsNotNull();
-            foreach (var handle in handles!)
+            foreach (GCHandle handle in handles!)
             {
                 await Assert.That(handle.IsAllocated).IsFalse();
             }
@@ -54,8 +54,8 @@ public class PartitionedCompletionStorageTests
     [NotInParallel]
     public async Task Retirement_WithFinalizersPending_ReleasesAllReservations()
     {
-        var lane = CreateLane();
-        var identity = GetCompletionIdentity(lane);
+        PartitionLane<string, string> lane = CreateLane();
+        CompletedOffsetRanges identity = GetCompletionIdentity(lane);
         WeakReference<object>[] references;
         lock (identity)
         {
@@ -68,7 +68,7 @@ public class PartitionedCompletionStorageTests
 
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        foreach (var reference in references)
+        foreach (WeakReference<object> reference in references)
         {
             await Assert.That(IsAlive(reference)).IsFalse();
         }
@@ -85,11 +85,11 @@ public class PartitionedCompletionStorageTests
     [Arguments(true)]
     public async Task UnreachableLane_WithCompletedRanges_DoesNotEnterSharedPool(bool pairReservations)
     {
-        var references = CreateUnreachableFragmentedLane(pairReservations);
+        WeakReference<object>[] references = CreateUnreachableFragmentedLane(pairReservations);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        foreach (var reference in references)
+        foreach (WeakReference<object> reference in references)
         {
             await Assert.That(IsAlive(reference)).IsFalse();
         }
@@ -98,14 +98,14 @@ public class PartitionedCompletionStorageTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static WeakReference<object>[] CreateUnreachableFragmentedLane(bool pairReservations)
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(2)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(2)!;
         _ = Deliver(lane, batch, 10);
         lane.MarkProcessed(Deliver(lane, batch, 12));
         lane.EndBatch(batch, 2);
         if (pairReservations)
         {
-            var later = lane.CreateCompletionBatch(1)!;
+            OffsetCompletionBatch later = lane.CreateCompletionBatch(1)!;
             _ = Deliver(lane, later, 14);
             lane.EndBatch(later, 1);
         }
@@ -124,8 +124,8 @@ public class PartitionedCompletionStorageTests
     [NotInParallel]
     public async Task RetainedRecord_KeepsDelayedCompletionButReleasesCompletedPairMembership()
     {
-        var lane = CreateLane();
-        var (first, peer) = PublishRetainedRecordAndDiscardLaterBatches(lane);
+        PartitionLane<string, string> lane = CreateLane();
+        (ConsumeResult<string, string> first, WeakReference<object> peer) = PublishRetainedRecordAndDiscardLaterBatches(lane);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
@@ -154,14 +154,14 @@ public class PartitionedCompletionStorageTests
     private static (ConsumeResult<string, string>, WeakReference<object>)
         PublishRetainedRecordAndDiscardLaterBatches(PartitionLane<string, string> lane)
     {
-        var batch = lane.CreateCompletionBatch(1)!;
-        var first = Deliver(lane, batch, 10);
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> first = Deliver(lane, batch, 10);
         lane.EndBatch(batch, 1);
-        var second = lane.CreateCompletionBatch(1)!;
+        OffsetCompletionBatch second = lane.CreateCompletionBatch(1)!;
         _ = Deliver(lane, second, 12);
         lane.EndBatch(second, 1);
         var peer = new WeakReference<object>(second);
-        for (var index = 0; index < 128; index++)
+        for (int index = 0; index < 128; index++)
         {
             batch = lane.CreateCompletionBatch(1)!;
             _ = Deliver(lane, batch, 14 + index * 2L);
@@ -174,17 +174,17 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task PartialPair_ReusesVacantMemberAndCompletesAcrossLaterReservations()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         var batches = new OffsetCompletionBatch[4];
         var records = new ConsumeResult<string, string>[4];
-        for (var index = 0; index < batches.Length; index++)
+        for (int index = 0; index < batches.Length; index++)
         {
             if (index == 2)
             {
                 lane.MarkProcessed(records[0]);
             }
 
-            var batch = batches[index] = lane.CreateCompletionBatch(1)!;
+            OffsetCompletionBatch batch = batches[index] = lane.CreateCompletionBatch(1)!;
             records[index] = Deliver(lane, batch, 10 + index * 2L);
             lane.EndBatch(batch, 1);
         }
@@ -194,7 +194,7 @@ public class PartitionedCompletionStorageTests
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(11);
         lane.MarkProcessed(records[1]);
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(17);
-        foreach (var batch in batches)
+        foreach (OffsetCompletionBatch batch in batches)
         {
             await Assert.That(batch.Nodes).IsNull();
         }
@@ -206,10 +206,10 @@ public class PartitionedCompletionStorageTests
     private static WeakReference<object>[] PublishAndDiscardWithoutCompletion(PartitionLane<string, string> lane)
     {
         var references = new WeakReference<object>[128];
-        for (var index = 0; index < references.Length; index++)
+        for (int index = 0; index < references.Length; index++)
         {
-            var batch = lane.CreateCompletionBatch(1)!;
-            var record = Deliver(lane, batch, 10 + index * 2L);
+            OffsetCompletionBatch batch = lane.CreateCompletionBatch(1)!;
+            ConsumeResult<string, string> record = Deliver(lane, batch, 10 + index * 2L);
             lane.EndBatch(batch, 1);
             references[index] = new WeakReference<object>(record.ProcessingBatch!);
         }
@@ -220,9 +220,9 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task Reservation_RejectsPoolPaddingBeyondRequestedCapacity()
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(1)!;
-        var record = Deliver(lane, batch, 10);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> record = Deliver(lane, batch, 10);
         try
         {
             await Assert.That(() => batch.PrepareRecord(10, 2)).Throws<ArgumentOutOfRangeException>();
@@ -237,7 +237,7 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task PubliclyConstructedResult_ExplainsMissingCompletionOwnership()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         var message = new ConsumeResult<string, string>("completion", 0, 10,
             "key"u8.ToArray(), false, "value"u8.ToArray(), false, null, 0,
             TimestampType.CreateTime, 1, Dekaf.Serialization.Serializers.String, Dekaf.Serialization.Serializers.String);
@@ -250,10 +250,10 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task KeyDispatcherFailure_RetiresActiveAndQueuedReservations()
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(5)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(5)!;
         lane.MarkProcessed(Deliver(lane, batch, 10));
-        for (var index = 1; index < 5; index++)
+        for (int index = 1; index < 5; index++)
         {
             var message = new ConsumeResult<string, string>("completion", 0, 10 + index * 2L,
                 "key", "value", null, 0, TimestampType.CreateTime, 1);
@@ -291,7 +291,7 @@ public class PartitionedCompletionStorageTests
         finally
         {
             release.TrySetResult();
-            var stopped = await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
+            Exception? stopped = await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
             await Assert.That(stopped).IsSameReferenceAs(failure);
         }
 
@@ -302,39 +302,39 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task ReservationGrowth_RemovesCompletedBatchesBeforeProcessorExit()
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         var batches = new OffsetCompletionBatch[65];
         var records = new ConsumeResult<string, string>[batches.Length];
-        for (var index = 0; index < batches.Length; index++)
+        for (int index = 0; index < batches.Length; index++)
         {
-            var batch = batches[index] = lane.CreateCompletionBatch(1)!;
+            OffsetCompletionBatch batch = batches[index] = lane.CreateCompletionBatch(1)!;
             records[index] = Deliver(lane, batch, 10 + index * 2L);
             lane.EndBatch(batch, 1);
         }
         // Completion removes entries from the beginning, middle, and end of the
         // retained set as it collapses fragmented ranges across many reservations.
-        for (var index = 1; index < records.Length; index += 2)
+        for (int index = 1; index < records.Length; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
 
-        for (var index = 0; index < records.Length; index += 2)
+        for (int index = 0; index < records.Length; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
 
-        foreach (var batch in batches)
+        foreach (OffsetCompletionBatch batch in batches)
         {
             await Assert.That(batch.Nodes).IsNull();
         }
 
-        var expectedOffset = records[^1].Offset + 1;
+        long expectedOffset = records[^1].Offset + 1;
         await Assert.That(lane.GetCommitOffset()?.Offset).IsEqualTo(expectedOffset);
         lane.Start(static (_, _) => default);
         await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10));
         // A publisher can race processor exit. Its rejected reservation remains
         // owned by publication until EndBatch, then returns without registration.
-        var lateBatch = lane.CreateCompletionBatch(1)!;
+        OffsetCompletionBatch lateBatch = lane.CreateCompletionBatch(1)!;
         await Assert.That(lane.TryEnqueue(records[^1], lateBatch)).IsFalse();
         lane.EndBatch(lateBatch, 0);
         await Assert.That(lateBatch.Nodes).IsNull();
@@ -348,14 +348,14 @@ public class PartitionedCompletionStorageTests
     [Arguments("fail", true)]
     public async Task ProcessorExit_RetiresDispatchedReservationsAndCompletedRanges(string exit, bool publishing)
     {
-        var lane = CreateLane();
-        var firstBatch = lane.CreateCompletionBatch(2)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch firstBatch = lane.CreateCompletionBatch(2)!;
         lane.MarkProcessed(Deliver(lane, firstBatch, 10));
-        var abandoned = Deliver(lane, firstBatch, 12);
+        ConsumeResult<string, string> abandoned = Deliver(lane, firstBatch, 12);
         lane.EndBatch(firstBatch, 2);
-        var laterBatch = lane.CreateCompletionBatch(2)!;
+        OffsetCompletionBatch laterBatch = lane.CreateCompletionBatch(2)!;
         lane.MarkProcessed(Deliver(lane, laterBatch, 14));
-        var laterAbandoned = Deliver(lane, laterBatch, 16);
+        ConsumeResult<string, string> laterAbandoned = Deliver(lane, laterBatch, 16);
         if (!publishing)
         {
             lane.EndBatch(laterBatch, 2);
@@ -379,7 +379,7 @@ public class PartitionedCompletionStorageTests
             release.TrySetResult();
         }
 
-        var stopped = await lane.StopAsync(
+        Exception? stopped = await lane.StopAsync(
             exit == "cancel" ? PartitionStopPolicy.Cancel : PartitionStopPolicy.Drain,
             TimeSpan.FromSeconds(10));
         if (exit == "fail")
@@ -415,10 +415,10 @@ public class PartitionedCompletionStorageTests
     [Arguments("cancel", true)]
     public async Task ProcessorExit_RetiresQueuedReservationsWithoutAdvancingProgress(string exit, bool publishing)
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(32)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(32)!;
         lane.MarkProcessed(Deliver(lane, batch, 10));
-        for (var index = 1; index < 32; index++)
+        for (int index = 1; index < 32; index++)
         {
             var message = new ConsumeResult<string, string>("completion", 0, 10 + index * 2L,
                 "key", "value", null, 0, TimestampType.CreateTime, 1);
@@ -449,7 +449,7 @@ public class PartitionedCompletionStorageTests
             release.TrySetResult();
         }
 
-        var stopped = await lane.StopAsync(
+        Exception? stopped = await lane.StopAsync(
             exit == "cancel" ? PartitionStopPolicy.Cancel : PartitionStopPolicy.Drain,
             TimeSpan.FromSeconds(10));
         if (exit == "fail")
@@ -475,9 +475,9 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task TimedOutProcessor_KeepsReservationsUntilActualExit()
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(2)!;
-        var active = Deliver(lane, batch, 10);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(2)!;
+        ConsumeResult<string, string> active = Deliver(lane, batch, 10);
         var queued = new ConsumeResult<string, string>("completion", 0, 12,
             "key", "value", null, 0, TimestampType.CreateTime, 1);
         await Assert.That(lane.TryEnqueue(queued, batch)).IsTrue();
@@ -493,7 +493,7 @@ public class PartitionedCompletionStorageTests
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            var stopped = await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromMilliseconds(1));
+            Exception? stopped = await lane.StopAsync(PartitionStopPolicy.Cancel, TimeSpan.FromMilliseconds(1));
             await Assert.That(stopped).IsTypeOf<TimeoutException>();
             await Assert.That(batch.Nodes).IsNotNull();
             await Assert.That(lane.GetCommitOffset()).IsNull();
@@ -520,35 +520,35 @@ public class PartitionedCompletionStorageTests
         const int capacity = 131072;
         // Rent and clear an exclusively owned slab, then return it to this thread's
         // pool slot. No await or parallel test may replace it before the next rent.
-        var slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(capacity);
+        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(capacity);
         Array.Clear(slab);
         ArrayPool<CompletedOffsetNode>.Shared.Return(slab);
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(capacity)!;
-        var reusedSlab = ReferenceEquals(slab, batch.Nodes);
-        var initializedBeforePublication = CountInitializedNodes(slab);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(capacity)!;
+        bool reusedSlab = ReferenceEquals(slab, batch.Nodes);
+        int initializedBeforePublication = CountInitializedNodes(slab);
         var records = new ConsumeResult<string, string>[published];
-        for (var index = 0; index < published; index++)
+        for (int index = 0; index < published; index++)
         {
             records[index] = Deliver(lane, batch, 10 + index * 2L);
         }
 
-        var initializedAfterPublication = CountInitializedNodes(slab);
+        int initializedAfterPublication = CountInitializedNodes(slab);
         lane.EndBatch(batch, published);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 1; index < published; index += 2)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 1; index < published; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
 
-        var lastEvenIndex = (published - 1) & ~1;
-        for (var index = 0; index < lastEvenIndex; index += 2)
+        int lastEvenIndex = (published - 1) & ~1;
+        for (int index = 0; index < lastEvenIndex; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         // Final completion returns the slab to ArrayPool, whose per-core cold
         // bookkeeping may allocate after thread migration. Measure the reserved
         // completion path separately, then still verify final return and reuse.
@@ -559,18 +559,18 @@ public class PartitionedCompletionStorageTests
 
         // A partially initialized slab must preserve its existing nodes and grow
         // its initialized prefix when the next fetch publishes another chunk.
-        var firstNode = slab[0];
-        var next = lane.CreateCompletionBatch(capacity)!;
-        var reusedPartialSlab = ReferenceEquals(slab, next.Nodes);
-        var nextPublished = published == 0 ? 0 : published + 1024;
-        for (var index = 0; index < nextPublished; index++)
+        CompletedOffsetNode firstNode = slab[0];
+        OffsetCompletionBatch next = lane.CreateCompletionBatch(capacity)!;
+        bool reusedPartialSlab = ReferenceEquals(slab, next.Nodes);
+        int nextPublished = published == 0 ? 0 : published + 1024;
+        for (int index = 0; index < nextPublished; index++)
         {
             lane.MarkProcessed(Deliver(lane, next, 10 + (published + index) * 2L));
         }
 
         lane.EndBatch(next, nextPublished);
-        var preservedNode = ReferenceEquals(firstNode, slab[0]);
-        var initializedAfterReuse = CountInitializedNodes(slab);
+        bool preservedNode = ReferenceEquals(firstNode, slab[0]);
+        int initializedAfterReuse = CountInitializedNodes(slab);
 
         await Assert.That(reusedSlab && reusedPartialSlab).IsTrue();
         await Assert.That(initializedBeforePublication).IsEqualTo(0);
@@ -591,15 +591,15 @@ public class PartitionedCompletionStorageTests
     public async Task ConcurrentPublicationAcrossChunks_ReservesBeforeFragmentedCompletion()
     {
         const int count = 4098;
-        var slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(count);
+        CompletedOffsetNode[] slab = ArrayPool<CompletedOffsetNode>.Shared.Rent(count);
         Array.Clear(slab);
         ArrayPool<CompletedOffsetNode>.Shared.Return(slab);
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(count)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(count)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var writer = Task.Run(async () =>
         {
-            var published = 0;
+            int published = 0;
             try
             {
                 for (; published < count; published++)
@@ -618,7 +618,7 @@ public class PartitionedCompletionStorageTests
             }
         }, timeout.Token);
 
-        for (var index = 0; index < count; index += 2)
+        for (int index = 0; index < count; index += 2)
         {
             ConsumeResult<string, string> first;
             while (!lane.TryReadMessage(out first))
@@ -643,8 +643,8 @@ public class PartitionedCompletionStorageTests
 
     private static int CountInitializedNodes(CompletedOffsetNode[] nodes)
     {
-        var count = 0;
-        foreach (var node in nodes)
+        int count = 0;
+        foreach (CompletedOffsetNode node in nodes)
         {
             if (node is not null)
             {
@@ -663,10 +663,10 @@ public class PartitionedCompletionStorageTests
     [Arguments(34, 4_294_967_296L)]
     public async Task FragmentedCompletion_UsesReservedStorageWithoutAllocating(int count, long offsetStep)
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(count)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(count)!;
         var records = new ConsumeResult<string, string>[count];
-        for (var index = 0; index < count; index++)
+        for (int index = 0; index < count; index++)
         {
             records[index] = Deliver(lane, batch, 10 + index * offsetStep);
         }
@@ -684,8 +684,8 @@ public class PartitionedCompletionStorageTests
         long allocated;
         try
         {
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var index = 1; index < count; index += 2)
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 1; index < count; index += 2)
             {
                 lane.MarkProcessed(records[index]);
             }
@@ -699,7 +699,7 @@ public class PartitionedCompletionStorageTests
 
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(lane.GetCommitOffset()).IsNull();
-        for (var index = 0; index < count; index += 2)
+        for (int index = 0; index < count; index += 2)
         {
             lane.MarkProcessed(records[index]);
         }
@@ -715,7 +715,7 @@ public class PartitionedCompletionStorageTests
     [Arguments(int.MaxValue)]
     public async Task Reservation_RejectsUnsupportedCapacityBeforeRenting(int capacity)
     {
-        var lane = CreateLane();
+        PartitionLane<string, string> lane = CreateLane();
         await Assert.That(() => lane.CreateCompletionBatch(capacity)).Throws<ArgumentOutOfRangeException>();
     }
 
@@ -724,14 +724,14 @@ public class PartitionedCompletionStorageTests
     [Arguments(992)]
     public async Task FailedWideGapPublication_ReusesUnpublishedReservation(int completedPrefix)
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(completedPrefix + 33)!;
-        for (var index = 0; index < completedPrefix; index++)
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(completedPrefix + 33)!;
+        for (int index = 0; index < completedPrefix; index++)
         {
             lane.MarkProcessed(Deliver(lane, batch, (index + 1) * 4_294_967_296L));
         }
 
-        for (var index = 0; index < 32; index++)
+        for (int index = 0; index < 32; index++)
         {
             var message = new ConsumeResult<string, string>("completion", 0,
                 (completedPrefix + index + 1) * 4_294_967_296L, "key", "value", null, 0, TimestampType.CreateTime, 1);
@@ -740,15 +740,15 @@ public class PartitionedCompletionStorageTests
 
         var last = new ConsumeResult<string, string>("completion", 0,
             (completedPrefix + 33) * 4_294_967_296L, "key", "value", null, 0, TimestampType.CreateTime, 1);
-        for (var attempt = 0; attempt < 100; attempt++)
+        for (int attempt = 0; attempt < 100; attempt++)
         {
             await Assert.That(lane.TryEnqueue(last, batch)).IsFalse();
         }
 
-        await Assert.That(lane.TryReadMessage(out var first)).IsTrue();
+        await Assert.That(lane.TryReadMessage(out ConsumeResult<string, string> first)).IsTrue();
         await Assert.That(lane.TryEnqueue(last, batch)).IsTrue();
         lane.EndBatch(batch, completedPrefix + 33);
-        while (lane.TryReadMessage(out var record))
+        while (lane.TryReadMessage(out ConsumeResult<string, string> record))
         {
             lane.MarkProcessed(record);
         }
@@ -763,8 +763,8 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task CompletionBeforePublicationEnds_DoesNotReturnReservedStorage()
     {
-        var lane = CreateLane();
-        var batch = lane.CreateCompletionBatch(64)!;
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch batch = lane.CreateCompletionBatch(64)!;
         lane.MarkProcessed(Deliver(lane, batch, 10));
         await Assert.That(batch.Nodes).IsNotNull();
         lane.MarkProcessed(Deliver(lane, batch, 12));
@@ -776,16 +776,16 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task CompleteTail_ReleasesLaterBatchesWhileFirstRecordRemainsPending()
     {
-        var lane = CreateLane();
-        var firstBatch = lane.CreateCompletionBatch(1)!;
-        var first = Deliver(lane, firstBatch, 10);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch firstBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> first = Deliver(lane, firstBatch, 10);
         lane.EndBatch(firstBatch, 1);
         OffsetCompletionBatch? retainedRange = null;
         long offset = 10;
-        for (var index = 0; index < 1000; index++)
+        for (int index = 0; index < 1000; index++)
         {
-            var batch = lane.CreateCompletionBatch(16)!;
-            for (var record = 0; record < 16; record++)
+            OffsetCompletionBatch batch = lane.CreateCompletionBatch(16)!;
+            for (int record = 0; record < 16; record++)
             {
                 offset += 2;
                 lane.MarkProcessed(Deliver(lane, batch, offset));
@@ -812,13 +812,13 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task DuplicateFromReturnedBatch_DoesNotCompleteAnotherReservedBatch()
     {
-        var lane = CreateLane();
-        var firstBatch = lane.CreateCompletionBatch(1)!;
-        var first = Deliver(lane, firstBatch, 10);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch firstBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> first = Deliver(lane, firstBatch, 10);
         lane.EndBatch(firstBatch, 1);
         lane.MarkProcessed(first);
-        var laterBatch = lane.CreateCompletionBatch(1)!;
-        var later = Deliver(lane, laterBatch, 12);
+        OffsetCompletionBatch laterBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> later = Deliver(lane, laterBatch, 12);
         lane.EndBatch(laterBatch, 1);
         lane.MarkProcessed(first);
         await Assert.That(laterBatch.Nodes).IsNotNull();
@@ -830,16 +830,16 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task DuplicateWideGapFromReturnedBatch_DoesNotReadRecycledStorage()
     {
-        var lane = CreateLane();
-        var firstBatch = lane.CreateCompletionBatch(1)!;
-        var first = Deliver(lane, firstBatch, 10);
+        PartitionLane<string, string> lane = CreateLane();
+        OffsetCompletionBatch firstBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> first = Deliver(lane, firstBatch, 10);
         lane.EndBatch(firstBatch, 1);
-        var rangeBatch = lane.CreateCompletionBatch(1)!;
-        var range = Deliver(lane, rangeBatch, 4_294_967_296L);
+        OffsetCompletionBatch rangeBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> range = Deliver(lane, rangeBatch, 4_294_967_296L);
         lane.EndBatch(rangeBatch, 1);
         lane.MarkProcessed(range);
-        var laterBatch = lane.CreateCompletionBatch(1)!;
-        var later = Deliver(lane, laterBatch, 9_000_000_000L);
+        OffsetCompletionBatch laterBatch = lane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> later = Deliver(lane, laterBatch, 9_000_000_000L);
         lane.EndBatch(laterBatch, 1);
         lane.MarkProcessed(later);
         await Assert.That(laterBatch.Nodes).IsNull();
@@ -853,11 +853,11 @@ public class PartitionedCompletionStorageTests
     [Test]
     public async Task RecordFromPriorProcessingEpoch_CannotAdvanceReplacementLane()
     {
-        var oldLane = CreateLane();
-        var oldBatch = oldLane.CreateCompletionBatch(1)!;
-        var oldRecord = Deliver(oldLane, oldBatch, 10);
+        PartitionLane<string, string> oldLane = CreateLane();
+        OffsetCompletionBatch oldBatch = oldLane.CreateCompletionBatch(1)!;
+        ConsumeResult<string, string> oldRecord = Deliver(oldLane, oldBatch, 10);
         oldLane.EndBatch(oldBatch, 1);
-        var replacement = CreateLane();
+        PartitionLane<string, string> replacement = CreateLane();
         await Assert.That(() => replacement.MarkProcessed(oldRecord)).Throws<InvalidOperationException>();
         await Assert.That(replacement.GetCommitOffset()).IsNull();
         oldLane.MarkProcessed(oldRecord);
@@ -879,7 +879,7 @@ public class PartitionedCompletionStorageTests
     {
         var message = new ConsumeResult<string, string>("completion", 0, offset,
             "key", "value", null, 0, TimestampType.CreateTime, 1);
-        if (!lane.TryEnqueue(message, batch) || !lane.TryReadMessage(out var delivered))
+        if (!lane.TryEnqueue(message, batch) || !lane.TryReadMessage(out ConsumeResult<string, string> delivered))
         {
             throw new InvalidOperationException("Unable to publish the test record.");
         }

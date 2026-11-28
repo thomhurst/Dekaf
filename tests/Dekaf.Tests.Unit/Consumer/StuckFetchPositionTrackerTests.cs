@@ -14,7 +14,7 @@ public sealed class StuckFetchPositionTrackerTests
         await Assert.That(tracker.ObserveEmptyParsedFetch(Partition, position: 42)).IsNull();
         await Assert.That(tracker.ObserveEmptyParsedFetch(Partition, position: 42)).IsNull();
 
-        var error = tracker.ObserveEmptyParsedFetch(Partition, position: 42);
+        Dekaf.Errors.ConsumeException? error = tracker.ObserveEmptyParsedFetch(Partition, position: 42);
 
         await Assert.That(error).IsNotNull();
         await Assert.That(error!.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.CorruptMessage);

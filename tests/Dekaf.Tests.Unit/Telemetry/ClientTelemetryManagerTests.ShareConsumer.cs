@@ -25,12 +25,12 @@ public sealed partial class ClientTelemetryManagerTests
         context.Connection.Enqueue(Subscription(identity, 7, 60000, requestedMetrics: ["com.example.share."]));
         await context.Manager.StartAsync();
         await context.ShareConsumer!.CloseAsync();
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(pushes).HasSingleItem();
-        var push = pushes[0];
+        PushTelemetryRequest push = pushes[0];
         await Assert.That(push.ClientInstanceId).IsEqualTo(identity);
         await Assert.That(push.Terminating).IsTrue();
-        var decoded = DecodeShareMetrics(push);
+        Metric[] decoded = DecodeShareMetrics(push);
         await Assert.That(decoded).HasSingleItem();
         await Assert.That(decoded[0].Name).IsEqualTo(name);
         await Assert.That(decoded[0].Gauge.DataPoints.Single().AsDouble).IsEqualTo(42);
@@ -84,9 +84,9 @@ public sealed partial class ClientTelemetryManagerTests
         await PushShareMetricsAsync(context);
         value = 8;
         await PushShareMetricsAsync(context);
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
-        var first = DecodeShareMetrics(pushes[0]).Single().Sum;
-        var second = DecodeShareMetrics(pushes[1]).Single().Sum;
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        Sum first = DecodeShareMetrics(pushes[0]).Single().Sum;
+        Sum second = DecodeShareMetrics(pushes[1]).Single().Sum;
         await Assert.That(first.IsMonotonic).IsTrue();
         await Assert.That(first.AggregationTemporality).IsEqualTo(delta ? 1 : 2);
         await Assert.That(first.DataPoints.Single().AsDouble).IsEqualTo(3);
@@ -98,8 +98,8 @@ public sealed partial class ClientTelemetryManagerTests
     [Arguments(true)]
     public async Task ShareConsumer_RequestedPrefixesControlObservation(bool emptySubscription)
     {
-        var requestedCalls = 0;
-        var excludedCalls = 0;
+        int requestedCalls = 0;
+        int excludedCalls = 0;
         await using var context = new TelemetryTestContext(shareConsumerOptions: ShareOptions());
         context.ShareConsumer!.RegisterMetricForSubscription(new ApplicationTelemetryMetric(
             "com.example.share.depth", ApplicationTelemetryMetricKind.Gauge, () => ++requestedCalls));
@@ -109,7 +109,7 @@ public sealed partial class ClientTelemetryManagerTests
             requestedMetrics: emptySubscription ? [] : ["com.example.share."]));
         await context.Manager.StartAsync();
         await PushShareMetricsAsync(context);
-        var metrics = DecodeShareMetrics(context.Connection.RequestsOfType<PushTelemetryRequest>().Single());
+        Metric[] metrics = DecodeShareMetrics(context.Connection.RequestsOfType<PushTelemetryRequest>().Single());
         await Assert.That(requestedCalls).IsEqualTo(emptySubscription ? 0 : 1);
         await Assert.That(excludedCalls).IsEqualTo(0);
         await Assert.That(metrics.Length).IsEqualTo(emptySubscription ? 0 : 1);
@@ -137,7 +137,7 @@ public sealed partial class ClientTelemetryManagerTests
         context.ShareConsumer.RegisterMetricForSubscription(
             new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Counter, () => 30));
         await PushShareMetricsAsync(context);
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(DecodeShareMetrics(pushes[0]).Single().Sum.DataPoints.Single().AsDouble).IsEqualTo(10);
         await Assert.That(DecodeShareMetrics(pushes[1]).Single().Sum.DataPoints.Single().AsDouble).IsEqualTo(20);
         await Assert.That(pushes[2].Metrics.IsEmpty).IsTrue();
@@ -162,16 +162,16 @@ public sealed partial class ClientTelemetryManagerTests
         await using var second = new TelemetryTestContext(shareConsumerOptions: ShareOptions(
             new ApplicationTelemetryMetric(name, ApplicationTelemetryMetricKind.Gauge, () => 7,
                 new Dictionary<string, string> { ["team"] = "second" })));
-        foreach (var context in new[] { first, second })
+        foreach (TelemetryTestContext context in new[] { first, second })
         {
             context.Connection.Enqueue(Subscription(Guid.NewGuid(), 7, 60000, requestedMetrics: [name]));
             await context.Manager.StartAsync();
             await PushShareMetricsAsync(context);
         }
 
-        var firstPoint = DecodeShareMetrics(first.Connection.RequestsOfType<PushTelemetryRequest>().Single())
+        NumberDataPoint firstPoint = DecodeShareMetrics(first.Connection.RequestsOfType<PushTelemetryRequest>().Single())
             .Single().Gauge.DataPoints.Single();
-        var secondPoint = DecodeShareMetrics(second.Connection.RequestsOfType<PushTelemetryRequest>().Single())
+        NumberDataPoint secondPoint = DecodeShareMetrics(second.Connection.RequestsOfType<PushTelemetryRequest>().Single())
             .Single().Gauge.DataPoints.Single();
         await Assert.That(firstPoint.AsDouble).IsEqualTo(42);
         await Assert.That(firstPoint.Attributes.Single().Value.StringValue).IsEqualTo("first");
@@ -190,7 +190,7 @@ public sealed partial class ClientTelemetryManagerTests
             acceptedCompressionTypes: [compression], requestedMetrics: ["com.example.share."]));
         await context.Manager.StartAsync();
         await PushShareMetricsAsync(context);
-        var push = context.Connection.RequestsOfType<PushTelemetryRequest>().Single();
+        PushTelemetryRequest push = context.Connection.RequestsOfType<PushTelemetryRequest>().Single();
         await Assert.That(push.CompressionType).IsEqualTo(compression);
         await Assert.That(DecodeShareMetrics(push).Single().Gauge.DataPoints.Single().AsDouble).IsEqualTo(42);
     }
@@ -211,7 +211,7 @@ public sealed partial class ClientTelemetryManagerTests
 
         await context.Manager.StartAsync();
         await PushShareMetricsAsync(context);
-        var pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
+        IReadOnlyList<PushTelemetryRequest> pushes = context.Connection.RequestsOfType<PushTelemetryRequest>();
         await Assert.That(pushes.Count).IsEqualTo(brokerRejects ? 2 : 1);
         await Assert.That(pushes[^1].Metrics.IsEmpty).IsTrue();
         if (brokerRejects)
@@ -223,7 +223,7 @@ public sealed partial class ClientTelemetryManagerTests
     [Test]
     public async Task ShareConsumer_UnsupportedTelemetryNeverObservesApplicationMetrics()
     {
-        var calls = 0;
+        int calls = 0;
         await using var context = new TelemetryTestContext(shareConsumerOptions: ShareOptions(
             new ApplicationTelemetryMetric("com.example.share.depth", ApplicationTelemetryMetricKind.Gauge, () => ++calls)));
         context.Connection.Enqueue(new GetTelemetrySubscriptionsResponse
@@ -250,9 +250,9 @@ public sealed partial class ClientTelemetryManagerTests
         context.Connection.Enqueue(Subscription(identity, 2, 10, requestedMetrics: [applicationName]));
         context.Connection.Enqueue(new PushTelemetryResponse { ErrorCode = ErrorCode.None });
         await context.Manager.StartAsync();
-        var pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(2, TimeSpan.FromSeconds(2));
+        IReadOnlyList<PushTelemetryRequest> pushes = await context.Connection.WaitForRequestsAsync<PushTelemetryRequest>(2, TimeSpan.FromSeconds(2));
         await Assert.That(DecodeShareMetrics(pushes[0]).Length).IsEqualTo(28);
-        var refreshed = DecodeShareMetrics(pushes[1]);
+        Metric[] refreshed = DecodeShareMetrics(pushes[1]);
         await Assert.That(refreshed).HasSingleItem();
         await Assert.That(refreshed[0].Name).IsEqualTo(applicationName);
         var collector = (ClientTelemetryMetricCollector)typeof(KafkaShareConsumer<string, string>)
@@ -284,7 +284,7 @@ public sealed partial class ClientTelemetryManagerTests
 
     private static Metric[] DecodeShareMetrics(PushTelemetryRequest push)
     {
-        var bytes = push.Metrics;
+        ReadOnlyMemory<byte> bytes = push.Metrics;
         if (!bytes.IsEmpty && push.CompressionType != 0)
         {
             var decompressed = new ArrayBufferWriter<byte>();

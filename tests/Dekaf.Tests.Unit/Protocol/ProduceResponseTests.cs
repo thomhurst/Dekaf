@@ -111,7 +111,7 @@ public class ProduceResponseTests
         // satisfies the pre-v13 3-byte wire minimum: the in-memory topic struct is an
         // order of magnitude larger than its minimum encoding, so counts above the cap
         // must be rejected before the array allocation.
-        var hostileCount = ProduceResponse.MaxRatchetTopicCount + 1000;
+        int hostileCount = ProduceResponse.MaxRatchetTopicCount + 1000;
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(buffer);
         writer.WriteUnsignedVarInt(hostileCount + 1);
@@ -123,9 +123,9 @@ public class ProduceResponseTests
     [Test]
     public async Task RatchetMaxEntryCaps_BelowCurrent_DoesNotLowerCaps()
     {
-        var topicCap = ProduceResponse.MaxTopicCount;
-        var partitionCap = ProduceResponse.MaxPartitionCount;
-        var recordErrorCap = ProduceResponse.MaxRecordErrorCount;
+        int topicCap = ProduceResponse.MaxTopicCount;
+        int partitionCap = ProduceResponse.MaxPartitionCount;
+        int recordErrorCap = ProduceResponse.MaxRecordErrorCount;
 
         ProduceResponse.RatchetMaxEntryCaps(1);
 
@@ -375,10 +375,10 @@ public class ProduceResponseTests
     [Test]
     public async Task Read_InternsRepeatedTopicNames()
     {
-        var topicName = "produce-topic-" + Guid.NewGuid().ToString("N");
+        string topicName = "produce-topic-" + Guid.NewGuid().ToString("N");
 
-        var first = ReadProduceResponse(topicName);
-        var second = ReadProduceResponse(topicName);
+        ProduceResponse first = ReadProduceResponse(topicName);
+        ProduceResponse second = ReadProduceResponse(topicName);
 
         await Assert.That(second.Responses[0].Name).IsSameReferenceAs(first.Responses[0].Name);
 
@@ -389,10 +389,10 @@ public class ProduceResponseTests
     [Test]
     public async Task Read_ReusesTopicNameInternedByFetchResponse()
     {
-        var topicName = "shared-topic-" + Guid.NewGuid().ToString("N");
+        string topicName = "shared-topic-" + Guid.NewGuid().ToString("N");
 
-        var fetch = ReadFetchResponse(topicName);
-        var produce = ReadProduceResponse(topicName);
+        FetchResponse fetch = ReadFetchResponse(topicName);
+        ProduceResponse produce = ReadProduceResponse(topicName);
 
         await Assert.That(produce.Responses[0].Name).IsSameReferenceAs(fetch.Responses[0].Topic);
 
@@ -403,10 +403,10 @@ public class ProduceResponseTests
     [Test]
     public async Task FetchResponseRead_InternsRepeatedTopicNames()
     {
-        var topicName = "fetch-topic-" + Guid.NewGuid().ToString("N");
+        string topicName = "fetch-topic-" + Guid.NewGuid().ToString("N");
 
-        var first = ReadFetchResponse(topicName);
-        var second = ReadFetchResponse(topicName);
+        FetchResponse first = ReadFetchResponse(topicName);
+        FetchResponse second = ReadFetchResponse(topicName);
 
         await Assert.That(second.Responses[0].Topic).IsSameReferenceAs(first.Responses[0].Topic);
 
@@ -417,19 +417,19 @@ public class ProduceResponseTests
     [Test, NotInParallel]
     public async Task FetchResponseRead_LegacySpanPathAllocatesZeroBytesAfterWarmup()
     {
-        for (var i = 0; i < 64; i++)
+        for (int i = 0; i < 64; i++)
         {
             _ = ParseLegacyFetchResponseFromSpan();
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var topicCount = 0;
-        for (var i = 0; i < 16; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int topicCount = 0;
+        for (int i = 0; i < 16; i++)
         {
             topicCount += ParseLegacyFetchResponseFromSpan();
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(topicCount).IsEqualTo(16);
         await Assert.That(allocated).IsEqualTo(0);
@@ -439,7 +439,7 @@ public class ProduceResponseTests
     {
         var reader = new KafkaProtocolReader(LegacyFetchResponse.AsSpan());
         var response = (FetchResponse)FetchResponse.Read(ref reader, version: 6);
-        var topicCount = response.Responses.Count;
+        int topicCount = response.Responses.Count;
         response.ReturnToPool();
         return topicCount;
     }

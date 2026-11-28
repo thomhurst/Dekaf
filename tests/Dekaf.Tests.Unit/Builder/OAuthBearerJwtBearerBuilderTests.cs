@@ -10,9 +10,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task Producer_WithOAuthBearerJwtBearer_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
+        ProducerBuilder<string, string> result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -21,9 +21,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task Producer_WithOAuthBearerJwtBearerAction_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.WithOAuthBearerJwtBearer(options =>
+        ProducerBuilder<string, string> result = builder.WithOAuthBearerJwtBearer(options =>
         {
             options.TokenEndpoint = "https://auth.example.test/token";
             options.ClientId = "client";
@@ -39,9 +39,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task Consumer_WithOAuthBearerJwtBearer_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
+        ConsumerBuilder<string, string> result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -50,9 +50,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task ShareConsumer_WithOAuthBearerJwtBearer_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
 
-        var result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
+        ShareConsumerBuilder<string, string> result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -61,9 +61,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task AdminClient_WithOAuthBearerJwtBearer_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateAdminClient();
+        Dekaf.Admin.AdminClientBuilder builder = Kafka.CreateAdminClient();
 
-        var result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
+        Dekaf.Admin.AdminClientBuilder result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -72,9 +72,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task KafkaClient_WithOAuthBearerJwtBearer_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.Connect();
+        KafkaClientBuilder builder = Kafka.Connect();
 
-        var result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
+        KafkaClientBuilder result = builder.WithOAuthBearerJwtBearer(CreateOptions(rsa));
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -83,12 +83,12 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task WithOAuthBearerClientAssertion_ConfiguresEveryClientBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var options = CreateClientAssertionOptions(rsa);
-        var producer = Kafka.CreateProducer<string, string>();
-        var consumer = Kafka.CreateConsumer<string, string>();
-        var shareConsumer = Kafka.CreateShareConsumer<string, string>();
-        var admin = Kafka.CreateAdminClient();
-        var client = Kafka.Connect();
+        OAuthBearerClientAssertionOptions options = CreateClientAssertionOptions(rsa);
+        ProducerBuilder<string, string> producer = Kafka.CreateProducer<string, string>();
+        ConsumerBuilder<string, string> consumer = Kafka.CreateConsumer<string, string>();
+        ShareConsumerBuilder<string, string> shareConsumer = Kafka.CreateShareConsumer<string, string>();
+        Dekaf.Admin.AdminClientBuilder admin = Kafka.CreateAdminClient();
+        KafkaClientBuilder client = Kafka.Connect();
 
         await Assert.That(producer.WithOAuthBearerClientAssertion(options)).IsSameReferenceAs(producer);
         await Assert.That(consumer.WithOAuthBearerClientAssertion(options)).IsSameReferenceAs(consumer);
@@ -96,7 +96,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
         await Assert.That(admin.WithOAuthBearerClientAssertion(options)).IsSameReferenceAs(admin);
         await Assert.That(client.WithOAuthBearerClientAssertion(options)).IsSameReferenceAs(client);
 
-        foreach (var builder in new object[] { producer, consumer, shareConsumer, admin, client })
+        foreach (object builder in new object[] { producer, consumer, shareConsumer, admin, client })
         {
             await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.OAuthBearer);
             await Assert.That(GetOAuthConfig(builder)!.ClientAssertion).IsNotNull();
@@ -107,9 +107,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task Producer_WithOAuthBearerClientAssertionAction_ReturnsSameBuilder()
     {
         using var rsa = RSA.Create(2048);
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.WithOAuthBearerClientAssertion(options =>
+        ProducerBuilder<string, string> result = builder.WithOAuthBearerClientAssertion(options =>
         {
             options.TokenEndpoint = "https://auth.example.test/token";
             options.ClientId = "client";
@@ -151,7 +151,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     public async Task Producer_WithOAuthBearerClientAssertion_ReservedFormParameterThrows(string parameterName)
     {
         using var rsa = RSA.Create(2048);
-        var options = CreateClientAssertionOptions(rsa);
+        OAuthBearerClientAssertionOptions options = CreateClientAssertionOptions(rsa);
         options.AdditionalParameters = new Dictionary<string, string>
         {
             [parameterName] = "override"
@@ -166,9 +166,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerAzureImds_ReturnsSameBuilderAndConfiguresGrant()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
+        ProducerBuilder<string, string> result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
 
         await Assert.That(result).IsSameReferenceAs(builder);
         await Assert.That(GetSaslMechanism(builder)).IsEqualTo(SaslMechanism.OAuthBearer);
@@ -178,9 +178,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerAzureImdsAction_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.WithOAuthBearerAzureImds(options =>
+        ProducerBuilder<string, string> result = builder.WithOAuthBearerAzureImds(options =>
         {
             options.Resource = "api://kafka";
             options.ClientId = "managed-identity-client";
@@ -192,9 +192,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Consumer_WithOAuthBearerAzureImds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
+        ConsumerBuilder<string, string> result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -202,9 +202,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task ShareConsumer_WithOAuthBearerAzureImds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateShareConsumer<string, string>();
+        ShareConsumerBuilder<string, string> builder = Kafka.CreateShareConsumer<string, string>();
 
-        var result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
+        ShareConsumerBuilder<string, string> result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -212,9 +212,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task AdminClient_WithOAuthBearerAzureImds_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateAdminClient();
+        Dekaf.Admin.AdminClientBuilder builder = Kafka.CreateAdminClient();
 
-        var result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
+        Dekaf.Admin.AdminClientBuilder result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -222,9 +222,9 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task KafkaClient_WithOAuthBearerAzureImds_ReturnsSameBuilder()
     {
-        var builder = Kafka.Connect();
+        KafkaClientBuilder builder = Kafka.Connect();
 
-        var result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
+        KafkaClientBuilder result = builder.WithOAuthBearerAzureImds(CreateAzureImdsOptions());
 
         await Assert.That(result).IsSameReferenceAs(builder);
     }
@@ -232,7 +232,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerAzureImds_MissingResource_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         await Assert.That(() => builder.WithOAuthBearerAzureImds(new OAuthBearerAzureImdsOptions { Resource = string.Empty }))
             .Throws<InvalidOperationException>();
@@ -241,7 +241,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerJwtBearer_NullOptions_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         await Assert.That(() => builder.WithOAuthBearerJwtBearer((OAuthBearerJwtBearerOptions)null!))
             .Throws<ArgumentNullException>();
@@ -250,7 +250,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerJwtBearer_NullConfigure_ThrowsArgumentNullException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         await Assert.That(() => builder.WithOAuthBearerJwtBearer((Action<OAuthBearerJwtBearerOptions>)null!))
             .Throws<ArgumentNullException>();
@@ -259,7 +259,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
     [Test]
     public async Task Producer_WithOAuthBearerJwtBearer_MissingRequiredOptions_ThrowsInvalidOperationException()
     {
-        var builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
         await Assert.That(() => builder.WithOAuthBearerJwtBearer(new OAuthBearerJwtBearerOptions()))
             .Throws<InvalidOperationException>();
@@ -330,7 +330,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
 
     private static SaslMechanism GetSaslMechanism(object builder)
     {
-        var field = builder.GetType()
+        FieldInfo field = builder.GetType()
             .GetField("_saslMechanism", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_saslMechanism field not found");
 
@@ -339,7 +339,7 @@ public sealed class OAuthBearerJwtBearerBuilderTests
 
     private static OAuthBearerConfig? GetOAuthConfig(object builder)
     {
-        var field = builder.GetType()
+        FieldInfo field = builder.GetType()
             .GetField("_oauthConfig", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_oauthConfig field not found");
 

@@ -8,7 +8,7 @@ public class OffsetCommitModeTests
     public async Task ConsumerBuilder_WithOffsetCommitMode_ConfiguresOption()
     {
         // Verify the builder method exists and returns the builder for chaining
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithOffsetCommitMode(OffsetCommitMode.Auto); // Chain test
@@ -19,7 +19,7 @@ public class OffsetCommitModeTests
     [Test]
     public async Task ConsumerBuilder_WithAutoOffsetStore_ConfiguresOption()
     {
-        var builder = Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAutoOffsetStore(false)
             .WithAutoOffsetStore(true);
@@ -77,19 +77,19 @@ public class OffsetCommitModeTests
     public async Task ConsumerOffsetStoreApi_PreservesInterfaceAndExposesBatchExtensions()
     {
         // Verify the interface has the CommitAsync methods defined
-        var interfaceType = typeof(IKafkaConsumer<string, string>);
+        Type interfaceType = typeof(IKafkaConsumer<string, string>);
 
-        var commitAsyncNoArgs = interfaceType.GetMethod(
+        System.Reflection.MethodInfo? commitAsyncNoArgs = interfaceType.GetMethod(
             nameof(IKafkaConsumer<string, string>.CommitAsync),
             [typeof(CancellationToken)]);
 
-        var commitAsyncWithOffsets = interfaceType.GetMethod(
+        System.Reflection.MethodInfo? commitAsyncWithOffsets = interfaceType.GetMethod(
             nameof(IKafkaConsumer<string, string>.CommitAsync),
             [typeof(IEnumerable<TopicPartitionOffset>), typeof(CancellationToken)]);
-        var storeOffset = interfaceType.GetMethod(
+        System.Reflection.MethodInfo? storeOffset = interfaceType.GetMethod(
             nameof(IKafkaConsumer<string, string>.StoreOffset),
             [typeof(ConsumeResult<string, string>)]);
-        var storeSpecificOffset = interfaceType.GetMethod(
+        System.Reflection.MethodInfo? storeSpecificOffset = interfaceType.GetMethod(
             nameof(IKafkaConsumer<string, string>.StoreOffset),
             [typeof(TopicPartitionOffset)]);
 

@@ -71,7 +71,7 @@ public sealed class ProducerLeakEdgeCaseTests
                     cancellationToken);
             }
 
-            var survivorTasks = new[] { StartAppender(0, cancellationToken), StartAppender(1, cancellationToken) };
+            Task<AppenderResult>[] survivorTasks = new[] { StartAppender(0, cancellationToken), StartAppender(1, cancellationToken) };
 
             // Establish real BufferMemory saturation before starting the victims. Otherwise
             // their one-shot signals can observe transient FIFO contention that clears before
@@ -80,12 +80,12 @@ public sealed class ProducerLeakEdgeCaseTests
                 accumulator, survivorTasks, cancellationToken);
             await Assert.That(accumulator.BufferPressureEvents).IsGreaterThan(0L);
 
-            var victimWaitSignals = new[]
+            TaskCompletionSource[] victimWaitSignals = new[]
             {
                 new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
                 new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
             };
-            var victimTasks = new[]
+            Task<AppenderResult>[] victimTasks = new[]
             {
                 StartAppender(2, victimCts.Token, victimWaitSignals[0]),
                 StartAppender(3, victimCts.Token, victimWaitSignals[1]),
@@ -105,8 +105,8 @@ public sealed class ProducerLeakEdgeCaseTests
             await victimCts.CancelAsync();
             drainerGate.SetResult();
 
-            var survivorResults = await Task.WhenAll(survivorTasks).WaitAsync(cancellationToken);
-            var victimResults = await Task.WhenAll(victimTasks).WaitAsync(cancellationToken);
+            AppenderResult[] survivorResults = await Task.WhenAll(survivorTasks).WaitAsync(cancellationToken);
+            AppenderResult[] victimResults = await Task.WhenAll(victimTasks).WaitAsync(cancellationToken);
 
             await accumulator.FlushAsync(cancellationToken);
             counters.RequestStop();
@@ -114,15 +114,15 @@ public sealed class ProducerLeakEdgeCaseTests
 
             // The victims must actually have been interrupted mid-run for the test to
             // exercise cancellation inside the reservation wait.
-            foreach (var victim in victimResults)
+            foreach (AppenderResult victim in victimResults)
             {
                 await Assert.That(victim.WasCancelled).IsTrue();
                 await Assert.That(victim.AcceptedTotal).IsLessThan(MessagesPerAppender);
             }
 
-            var allResults = survivorResults.Concat(victimResults).ToArray();
-            var acceptedTotal = allResults.Sum(static r => r.AcceptedTotal);
-            var acceptedFireAndForget = allResults.Sum(static r => r.AcceptedFireAndForget);
+            AppenderResult[] allResults = survivorResults.Concat(victimResults).ToArray();
+            int acceptedTotal = allResults.Sum(static r => r.AcceptedTotal);
+            int acceptedFireAndForget = allResults.Sum(static r => r.AcceptedFireAndForget);
 
             // Exactly the accepted messages must flow through the pipeline — no more, no less.
             await Assert.That(counters.DrainedRecords).IsEqualTo(acceptedTotal);
@@ -130,9 +130,9 @@ public sealed class ProducerLeakEdgeCaseTests
 
             // Cancellation after acceptance stops the caller's wait, never the delivery:
             // every accepted awaited message must complete successfully.
-            foreach (var result in allResults)
+            foreach (AppenderResult result in allResults)
             {
-                foreach (var task in result.CompletionTasks)
+                foreach (Task<RecordMetadata> task in result.CompletionTasks)
                 {
                     _ = await task.WaitAsync(cancellationToken);
                 }
@@ -174,9 +174,9 @@ public sealed class ProducerLeakEdgeCaseTests
             var counters = new LeakGateCounters();
 
             var appenderTasks = new Task<AppenderResult>[Appenders];
-            for (var i = 0; i < Appenders; i++)
+            for (int i = 0; i < Appenders; i++)
             {
-                var appenderId = i;
+                int appenderId = i;
                 appenderTasks[i] = Task.Run(
                     () => LeakGateHarness.RunAppenderAsync(
                         accumulator, completionPool, counters, appenderId, messageCount: int.MaxValue,
@@ -201,19 +201,19 @@ public sealed class ProducerLeakEdgeCaseTests
             // through disposal so the pipeline can quiesce, then is stopped afterwards.
             await accumulator.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
-            var appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
+            AppenderResult[] appenderResults = await Task.WhenAll(appenderTasks).WaitAsync(cancellationToken);
             counters.RequestStop();
             await drainerTask.WaitAsync(cancellationToken);
 
-            var acceptedTotal = appenderResults.Sum(static r => r.AcceptedTotal);
-            var acceptedFireAndForget = appenderResults.Sum(static r => r.AcceptedFireAndForget);
+            int acceptedTotal = appenderResults.Sum(static r => r.AcceptedTotal);
+            int acceptedFireAndForget = appenderResults.Sum(static r => r.AcceptedFireAndForget);
             await Assert.That(acceptedTotal).IsGreaterThanOrEqualTo(DisposeAfterAcceptedMessages);
 
             // Every accepted awaited message must reach a terminal state — delivered by the
             // drainer or failed by the dispose sweep — never stranded.
-            foreach (var result in appenderResults)
+            foreach (AppenderResult result in appenderResults)
             {
-                foreach (var task in result.CompletionTasks)
+                foreach (Task<RecordMetadata> task in result.CompletionTasks)
                 {
                     try
                     {
@@ -266,17 +266,17 @@ public sealed class ProducerLeakEdgeCaseTests
 
         try
         {
-            for (var cycle = 0; cycle < Cycles; cycle++)
+            for (int cycle = 0; cycle < Cycles; cycle++)
             {
                 var completionTasks = new List<Task<RecordMetadata>>();
-                var callbackInvocations = 0;
-                var expectedCallbacks = 0;
+                int callbackInvocations = 0;
+                int expectedCallbacks = 0;
                 Action<RecordMetadata, Exception?> callback =
                     (_, _) => Interlocked.Increment(ref callbackInvocations);
 
-                for (var i = 0; i < MessagesPerCycle; i++)
+                for (int i = 0; i < MessagesPerCycle; i++)
                 {
-                    var value = (i % 6) switch
+                    PooledMemory value = (i % 6) switch
                     {
                         0 => PooledMemory.Null,
                         1 => new PooledMemory(ProducerDataPool.BytePool.Rent(1), 0),
@@ -285,10 +285,10 @@ public sealed class ProducerLeakEdgeCaseTests
                         4 => LeakGateHarness.RentPooled(BatchSize - 1024, i),
                         _ => LeakGateHarness.RentPooled(3 * BatchSize, i),
                     };
-                    var key = (i % 2) == 0 ? LeakGateHarness.RentPooled(KeySize, i * 17) : PooledMemory.Null;
+                    PooledMemory key = (i % 2) == 0 ? LeakGateHarness.RentPooled(KeySize, i * 17) : PooledMemory.Null;
 
                     Header[]? headers = null;
-                    var headerCount = 0;
+                    int headerCount = 0;
                     if (i % 3 == 0)
                     {
                         headers = ProducerContainerPools.Headers.Rent(2);
@@ -297,11 +297,11 @@ public sealed class ProducerLeakEdgeCaseTests
                         headerCount = 2;
                     }
 
-                    var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     bool accepted;
                     if (i % 4 == 1)
                     {
-                        var completion = completionPool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
                         completionTasks.Add(completion.Task.AsTask());
                         accepted = await accumulator.AppendAsync(
                             Topic, i % PartitionCount, timestamp, key, value,
@@ -321,8 +321,8 @@ public sealed class ProducerLeakEdgeCaseTests
                     }
                 }
 
-                var counters = await DrainCycleAsync(accumulator, MessagesPerCycle, failEveryNthBatch: 0, cancellationToken);
-                foreach (var task in completionTasks)
+                LeakGateCounters counters = await DrainCycleAsync(accumulator, MessagesPerCycle, failEveryNthBatch: 0, cancellationToken);
+                foreach (Task<RecordMetadata> task in completionTasks)
                 {
                     _ = await task.WaitAsync(cancellationToken);
                 }
@@ -366,11 +366,11 @@ public sealed class ProducerLeakEdgeCaseTests
 
         try
         {
-            for (var cycle = 0; cycle < Cycles; cycle++)
+            for (int cycle = 0; cycle < Cycles; cycle++)
             {
                 var completionTasks = new List<Task<RecordMetadata>>();
-                var callbackInvocations = 0;
-                var expectedCallbacks = 0;
+                int callbackInvocations = 0;
+                int expectedCallbacks = 0;
                 Action<RecordMetadata, Exception?> countingCallback =
                     (_, _) => Interlocked.Increment(ref callbackInvocations);
                 Action<RecordMetadata, Exception?> throwingCallback = (_, _) =>
@@ -379,14 +379,14 @@ public sealed class ProducerLeakEdgeCaseTests
                     throw new InvalidOperationException("Expected leak-edge callback failure");
                 };
 
-                for (var i = 0; i < MessagesPerCycle; i++)
+                for (int i = 0; i < MessagesPerCycle; i++)
                 {
-                    var value = LeakGateHarness.RentPooled(ValueSize, i);
-                    var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    PooledMemory value = LeakGateHarness.RentPooled(ValueSize, i);
+                    long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     bool accepted;
                     if ((i & 1) == 0)
                     {
-                        var completion = completionPool.Rent();
+                        PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
                         completionTasks.Add(completion.Task.AsTask());
                         accepted = await accumulator.AppendAsync(
                             Topic, i % PartitionCount, timestamp, PooledMemory.Null, value,
@@ -408,8 +408,8 @@ public sealed class ProducerLeakEdgeCaseTests
                     }
                 }
 
-                var counters = await DrainCycleAsync(accumulator, MessagesPerCycle, FailEveryNthBatch, cancellationToken);
-                foreach (var task in completionTasks)
+                LeakGateCounters counters = await DrainCycleAsync(accumulator, MessagesPerCycle, FailEveryNthBatch, cancellationToken);
+                foreach (Task<RecordMetadata> task in completionTasks)
                 {
                     try
                     {
@@ -453,15 +453,15 @@ public sealed class ProducerLeakEdgeCaseTests
 
         try
         {
-            for (var cycle = 0; cycle < Cycles; cycle++)
+            for (int cycle = 0; cycle < Cycles; cycle++)
             {
                 var completionTasks = new List<Task<RecordMetadata>>();
-                for (var i = 0; i < MessagesPerCycle; i++)
+                for (int i = 0; i < MessagesPerCycle; i++)
                 {
-                    var value = LeakGateHarness.RentPooled(ValueSize, i);
-                    var completion = completionPool.Rent();
+                    PooledMemory value = LeakGateHarness.RentPooled(ValueSize, i);
+                    PooledValueTaskSource<RecordMetadata> completion = completionPool.Rent();
                     completionTasks.Add(completion.Task.AsTask());
-                    var accepted = await accumulator.AppendAsync(
+                    bool accepted = await accumulator.AppendAsync(
                         Topic, i % PartitionCount, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                         PooledMemory.Null, value, headers: null, headerCount: 0,
                         completion, callback: null, cancellationToken);
@@ -478,7 +478,7 @@ public sealed class ProducerLeakEdgeCaseTests
                 {
                     if ((cycle & 1) == 0)
                     {
-                        var abandonedFlush = accumulator.FlushAsync(flushCts.Token).AsTask();
+                        Task abandonedFlush = accumulator.FlushAsync(flushCts.Token).AsTask();
                         await flushCts.CancelAsync();
                         await abandonedFlush;
                     }
@@ -495,8 +495,8 @@ public sealed class ProducerLeakEdgeCaseTests
                 }
 
                 // A clean flush + drain must fully retire the wave despite the abandoned wait.
-                var counters = await DrainCycleAsync(accumulator, MessagesPerCycle, failEveryNthBatch: 0, cancellationToken);
-                foreach (var task in completionTasks)
+                LeakGateCounters counters = await DrainCycleAsync(accumulator, MessagesPerCycle, failEveryNthBatch: 0, cancellationToken);
+                foreach (Task<RecordMetadata> task in completionTasks)
                 {
                     _ = await task.WaitAsync(cancellationToken);
                 }
@@ -538,7 +538,7 @@ public sealed class ProducerLeakEdgeCaseTests
         CancellationToken cancellationToken)
     {
         var counters = new LeakGateCounters();
-        var flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
+        Task flushTask = accumulator.FlushAsync(cancellationToken).AsTask();
 
         while (counters.DrainedRecords < expectedRecords)
         {

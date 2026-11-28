@@ -11,7 +11,7 @@ public class KafkaConsumerServiceDlqTests
     {
         var options = new DeadLetterOptions();
         var policy = new DefaultDeadLetterPolicy<string, string>(options);
-        var result = CreateTestConsumeResult("orders");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders");
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException("fail"), 1)).IsTrue();
     }
@@ -21,7 +21,7 @@ public class KafkaConsumerServiceDlqTests
     {
         var options = new DeadLetterOptions { MaxFailures = 3 };
         var policy = new DefaultDeadLetterPolicy<string, string>(options);
-        var result = CreateTestConsumeResult("orders");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders");
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException("fail"), 1)).IsFalse();
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException("fail"), 2)).IsFalse();
@@ -49,8 +49,8 @@ public class KafkaConsumerServiceDlqTests
     [Test]
     public async Task Headers_ContainAll7RequiredDlqKeys()
     {
-        var result = CreateTestConsumeResult("orders", partition: 3, offset: 42);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad data"), 2, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", partition: 3, offset: 42);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("bad data"), 2, includeException: true);
 
         await Assert.That(headers.GetFirstAsString(DeadLetterHeaders.SourceTopicKey)).IsNotNull();
         await Assert.That(headers.GetFirstAsString(DeadLetterHeaders.SourcePartitionKey)).IsNotNull();
@@ -64,8 +64,8 @@ public class KafkaConsumerServiceDlqTests
     [Test]
     public async Task Headers_CountIs7_WhenNoOriginalHeaders()
     {
-        var result = CreateTestConsumeResult("orders", partition: 0, offset: 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", partition: 0, offset: 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: true);
 
         await Assert.That(headers.Count).IsEqualTo(7);
     }
@@ -73,8 +73,8 @@ public class KafkaConsumerServiceDlqTests
     [Test]
     public async Task Headers_CountIs5_WhenExcludingException()
     {
-        var result = CreateTestConsumeResult("orders", partition: 0, offset: 0);
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: false);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", partition: 0, offset: 0);
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: false);
 
         await Assert.That(headers.Count).IsEqualTo(5);
     }
@@ -82,11 +82,11 @@ public class KafkaConsumerServiceDlqTests
     [Test]
     public async Task Headers_OriginalHeadersPreservedAndDlqHeadersAdded()
     {
-        var originalHeaders = new Headers()
+        Headers originalHeaders = new Headers()
             .Add("trace-id", "abc123")
             .Add("span-id", "def456");
-        var result = CreateTestConsumeResult("orders", headers: originalHeaders.ToList());
-        var headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: true);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", headers: originalHeaders.ToList());
+        Headers headers = DeadLetterHeaders.Build(result, new InvalidOperationException("fail"), 1, includeException: true);
 
         // 2 original + 7 DLQ = 9 total
         await Assert.That(headers.Count).IsEqualTo(9);
@@ -97,9 +97,9 @@ public class KafkaConsumerServiceDlqTests
     [Test]
     public async Task CustomPolicy_IsUsedForDecision()
     {
-        var callCount = 0;
+        int callCount = 0;
         var policy = new CountingDeadLetterPolicy(() => callCount++);
-        var result = CreateTestConsumeResult("orders");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders");
 
         policy.ShouldDeadLetter(result, new InvalidOperationException(), 1);
         policy.ShouldDeadLetter(result, new InvalidOperationException(), 2);
@@ -111,7 +111,7 @@ public class KafkaConsumerServiceDlqTests
     public async Task CustomPolicy_CanReturnFalseToPreventDlq()
     {
         var policy = new NeverDeadLetterPolicy();
-        var result = CreateTestConsumeResult("orders");
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders");
 
         await Assert.That(policy.ShouldDeadLetter(result, new InvalidOperationException(), 100)).IsFalse();
     }
@@ -120,7 +120,7 @@ public class KafkaConsumerServiceDlqTests
     public async Task DeadLetterQueueBuilder_FluentApi_ProducesCorrectOptions()
     {
         var builder = new DeadLetterQueueBuilder();
-        var options = builder
+        DeadLetterOptions options = builder
             .WithTopicSuffix("-dlq")
             .WithMaxFailures(5)
             .AwaitDelivery()

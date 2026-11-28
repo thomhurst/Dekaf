@@ -20,10 +20,10 @@ public sealed class InMemoryConfigTests
         cluster.CreateTopic("empty");
         var resource = ConfigResource.Topic("orders");
 
-        var result = await admin.DescribeConfigsAsync([resource, ConfigResource.Topic("empty")]);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> result = await admin.DescribeConfigsAsync([resource, ConfigResource.Topic("empty")]);
 
         await Assert.That(result[resource].Count).IsEqualTo(2);
-        var retention = result[resource].Single(entry => entry.Name == "retention.ms");
+        ConfigEntry retention = result[resource].Single(entry => entry.Name == "retention.ms");
         await Assert.That(retention.Value).IsEqualTo("1000");
         await Assert.That(retention.Source).IsEqualTo(ConfigSource.DynamicTopicConfig);
         await Assert.That(retention.IsDefault).IsFalse();
@@ -53,13 +53,13 @@ public sealed class InMemoryConfigTests
         await using var admin = new InMemoryAdminClient(cluster);
         await using var otherAdmin = new InMemoryAdminClient(cluster);
         var resource = ConfigResource.Topic("orders");
-        var changes = Changes(resource,
+        Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> changes = Changes(resource,
             new() { Name = "retention.ms", Value = "2000" },
             new() { Name = "segment.ms", Value = null });
 
         await AlterAsync(admin, changes, detailed, validateOnly);
 
-        var configs = (await otherAdmin.DescribeConfigsAsync([resource]))[resource];
+        IReadOnlyList<ConfigEntry> configs = (await otherAdmin.DescribeConfigsAsync([resource]))[resource];
         await Assert.That(configs.Single(entry => entry.Name == "retention.ms").Value).IsEqualTo(validateOnly ? "1000" : "2000");
         await Assert.That(configs.Count).IsEqualTo(validateOnly ? 3 : 1);
 
@@ -94,7 +94,7 @@ public sealed class InMemoryConfigTests
             await admin.IncrementalAlterConfigsAsync(incremental);
         }
 
-        var configs = (await admin.DescribeConfigsAsync([resource]))[resource];
+        IReadOnlyList<ConfigEntry> configs = (await admin.DescribeConfigsAsync([resource]))[resource];
         await Assert.That(configs.Count).IsEqualTo(3);
         await Assert.That(configs.Single(entry => entry.Name == "retention.ms").Value).IsEqualTo("2000");
         await Assert.That(configs.Single(entry => entry.Name == "segment.ms").Value).IsEqualTo("5000");
@@ -112,7 +112,7 @@ public sealed class InMemoryConfigTests
         var cluster = new InMemoryKafkaCluster();
         await using var admin = new InMemoryAdminClient(cluster);
 
-        var exception = await Assert.That(async () => await admin.DescribeConfigsAsync([ConfigResource.Topic("missing")]))
+        KafkaException? exception = await Assert.That(async () => await admin.DescribeConfigsAsync([ConfigResource.Topic("missing")]))
             .Throws<KafkaException>();
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
@@ -134,26 +134,26 @@ public sealed class InMemoryConfigTests
         var before = ConfigResource.Topic("before");
         var missing = ConfigResource.Topic("missing");
         var after = ConfigResource.Topic("after");
-        var changes = Changes(before, new ConfigEntry() { Name = "retention.ms", Value = "1000" });
+        Dictionary<ConfigResource, IReadOnlyList<ConfigEntry>> changes = Changes(before, new ConfigEntry() { Name = "retention.ms", Value = "1000" });
         changes.Add(missing, []);
         changes.Add(after, [new() { Name = "retention.ms", Value = "2000" }]);
 
         if (detailed)
         {
-            var results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
             await Assert.That(results[before].IsSuccess).IsTrue();
             await Assert.That(results[missing].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
             await Assert.That(results[after].IsSuccess).IsTrue();
         }
         else
         {
-            var exception = await Assert.That(async () => await admin.AlterConfigsAsync(changes, new() { ValidateOnly = validateOnly }))
+            KafkaException? exception = await Assert.That(async () => await admin.AlterConfigsAsync(changes, new() { ValidateOnly = validateOnly }))
                 .Throws<KafkaException>();
             await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
             await Assert.That(exception.Message).Contains("missing");
         }
 
-        var configs = await admin.DescribeConfigsAsync([before, after]);
+        IReadOnlyDictionary<ConfigResource, IReadOnlyList<ConfigEntry>> configs = await admin.DescribeConfigsAsync([before, after]);
         await Assert.That(configs[before].Count).IsEqualTo(validateOnly ? 0 : 1);
         await Assert.That(configs[after].Count).IsEqualTo(validateOnly ? 0 : 1);
         await Assert.That(cluster.ListTopics()).IsEquivalentTo(["before", "after"]);
@@ -171,7 +171,7 @@ public sealed class InMemoryConfigTests
         var failure = new KafkaException(ErrorCode.TopicAuthorizationFailed, "denied");
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: resource.Name), failure);
 
-        var exception = await Assert.That(async () => await InvokeSimpleAsync(admin, resource, alter))
+        KafkaException? exception = await Assert.That(async () => await InvokeSimpleAsync(admin, resource, alter))
             .Throws<KafkaException>();
 
         await Assert.That(exception).IsSameReferenceAs(failure);
@@ -187,9 +187,9 @@ public sealed class InMemoryConfigTests
         cluster.CreateTopic("orders", configs: new Dictionary<string, string> { ["retention.ms"] = "1000" });
         await using var admin = new InMemoryAdminClient(cluster);
         var resource = ConfigResource.Topic("orders");
-        var barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: resource.Name));
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(new(KafkaFaultOperation.Admin, topic: resource.Name));
         using var cancellation = new CancellationTokenSource();
-        var pending = InvokeSimpleAsync(admin, resource, alter, cancellation.Token);
+        Task pending = InvokeSimpleAsync(admin, resource, alter, cancellation.Token);
         try
         {
             await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
@@ -214,7 +214,7 @@ public sealed class InMemoryConfigTests
     {
         if (detailed)
         {
-            var results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
+            IReadOnlyDictionary<ConfigResource, AdminMutationResult> results = await admin.AlterConfigsDetailedAsync(changes, new() { ValidateOnly = validateOnly });
             await Assert.That(results.Values.All(result => result.IsSuccess)).IsTrue();
         }
         else

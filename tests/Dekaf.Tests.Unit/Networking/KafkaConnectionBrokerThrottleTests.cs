@@ -19,31 +19,31 @@ public sealed class KafkaConnectionBrokerThrottleTests
         const int throttleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var throttledResponseWritten = new TaskCompletionSource<long>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var followUpReceived = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var serverTask = Task.Run(async () =>
         {
-            using var firstSocket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket firstSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var firstStream = new NetworkStream(firstSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(firstStream, throttleTimeMs: 0, cancellationToken);
 
-            using var secondSocket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket secondSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var secondStream = new NetworkStream(secondSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(secondStream, throttleTimeMs: 0, cancellationToken);
 
             await CompleteThrottledApiVersionsRequestAsync(
                 firstStream, throttleTimeMs, throttledResponseWritten, cancellationToken);
-            var secondRequest = await ReadFrameAsync(secondStream, cancellationToken);
+            byte[] secondRequest = await ReadFrameAsync(secondStream, cancellationToken);
             followUpReceived.TrySetResult(MonotonicClock.GetMilliseconds());
             await WriteApiVersionsResponseAsync(secondStream, secondRequest, 0, cancellationToken);
         }, cancellationToken);
 
         var throttleState = new BrokerThrottleState();
-        await using var first = CreateConnection(port, throttleState);
-        await using var second = CreateConnection(port, throttleState);
+        await using KafkaConnection first = CreateConnection(port, throttleState);
+        await using KafkaConnection second = CreateConnection(port, throttleState);
         await first.ConnectAsync(cancellationToken);
         await second.ConnectAsync(cancellationToken);
 
@@ -62,8 +62,8 @@ public sealed class KafkaConnectionBrokerThrottleTests
             CreateApiVersionsRequest(),
             3,
             cancellationToken);
-        var writtenAtMs = await throttledResponseWritten.Task;
-        var receivedAtMs = await followUpReceived.Task;
+        long writtenAtMs = await throttledResponseWritten.Task;
+        long receivedAtMs = await followUpReceived.Task;
         await Assert.That(receivedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(throttleTimeMs);
         await serverTask;
     }
@@ -74,23 +74,23 @@ public sealed class KafkaConnectionBrokerThrottleTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseServer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var serverTask = Task.Run(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(stream, throttleTimeMs: 0, cancellationToken);
             await releaseServer.Task.WaitAsync(cancellationToken);
         }, cancellationToken);
 
         var throttleState = new BrokerThrottleState();
-        var connection = CreateConnection(port, throttleState);
+        KafkaConnection connection = CreateConnection(port, throttleState);
         await connection.ConnectAsync(cancellationToken);
         throttleState.Observe(10_000);
 
-        var sendTask = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+        ValueTask<ApiVersionsResponse> sendTask = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             CreateApiVersionsRequest(),
             3,
             CancellationToken.None);
@@ -115,37 +115,37 @@ public sealed class KafkaConnectionBrokerThrottleTests
         const int throttleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var releaseSecondConnection = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         var serverTask = Task.Run(async () =>
         {
-            using var firstSocket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket firstSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var firstStream = new NetworkStream(firstSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(firstStream, 0, cancellationToken);
             await CompleteApiVersionsRequestAsync(firstStream, throttleTimeMs, cancellationToken);
 
-            using var secondSocket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket secondSocket = await listener.AcceptSocketAsync(cancellationToken);
             await using var secondStream = new NetworkStream(secondSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(secondStream, 0, cancellationToken);
             await releaseSecondConnection.Task.WaitAsync(cancellationToken);
         }, cancellationToken);
 
-        await using var pool = CreateManuallyReapedPool();
+        await using ConnectionPool pool = CreateManuallyReapedPool();
         pool.RegisterBroker(1, "127.0.0.1", port);
-        var firstConnection = await pool.GetConnectionAsync(1, cancellationToken);
+        IKafkaConnection firstConnection = await pool.GetConnectionAsync(1, cancellationToken);
         _ = await firstConnection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
             CreateApiVersionsRequest(),
             3,
             cancellationToken);
 
-        var leaseTask = pool.LeaseConnectionAsync(1, cancellationToken).AsTask();
-        var earlyProgress = await Task.WhenAny(leaseTask, Task.Delay(100, cancellationToken));
+        Task<KafkaConnectionLease> leaseTask = pool.LeaseConnectionAsync(1, cancellationToken).AsTask();
+        Task earlyProgress = await Task.WhenAny(leaseTask, Task.Delay(100, cancellationToken));
         await Assert.That(earlyProgress).IsNotSameReferenceAs(leaseTask);
 
         await Assert.That(await pool.ReapIdleConnectionsAsync()).IsEqualTo(1);
-        using var lease = await leaseTask;
+        using KafkaConnectionLease lease = await leaseTask;
         await Assert.That(lease.Connection).IsNotSameReferenceAs(firstConnection);
         await Assert.That(lease.Connection.IsConnected).IsTrue();
         releaseSecondConnection.TrySetResult();
@@ -160,7 +160,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         const int throttleTimeMs = 2_000;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var throttledResponseWritten = new TaskCompletionSource<long>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var secondConnectionAccepted = new TaskCompletionSource<long>(
@@ -169,51 +169,51 @@ public sealed class KafkaConnectionBrokerThrottleTests
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var serverToken = serverCts.Token;
+        CancellationToken serverToken = serverCts.Token;
         var serverTask = Task.Run(async () =>
         {
-            using var firstSocket = await listener.AcceptSocketAsync(serverToken);
+            using Socket firstSocket = await listener.AcceptSocketAsync(serverToken);
             await using var firstStream = new NetworkStream(firstSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(firstStream, 0, serverToken);
             await CompleteThrottledApiVersionsRequestAsync(
                 firstStream, throttleTimeMs, throttledResponseWritten, serverToken);
 
-            using var secondSocket = await listener.AcceptSocketAsync(serverToken);
+            using Socket secondSocket = await listener.AcceptSocketAsync(serverToken);
             secondConnectionAccepted.TrySetResult(MonotonicClock.GetMilliseconds());
             await using var secondStream = new NetworkStream(secondSocket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(secondStream, 0, serverToken);
             await releaseSecondConnection.Task.WaitAsync(serverToken);
         }, serverToken);
 
-        await using var pool = CreateManuallyReapedPool();
+        await using ConnectionPool pool = CreateManuallyReapedPool();
         try
         {
-            var bootstrapConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
+            IKafkaConnection bootstrapConnection = await pool.GetConnectionAsync("127.0.0.1", port, cancellationToken);
             _ = await bootstrapConnection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 CreateApiVersionsRequest(),
                 3,
                 cancellationToken);
             await Assert.That(await pool.ReapIdleConnectionsAsync()).IsEqualTo(1);
 
-            var bootstrapThrottleState = pool.GetBrokerThrottleStateForTest(-1, "127.0.0.1", port);
+            BrokerThrottleState bootstrapThrottleState = pool.GetBrokerThrottleStateForTest(-1, "127.0.0.1", port);
             pool.RegisterBroker(1, "127.0.0.1", port);
-            var brokerThrottleState = pool.GetBrokerThrottleStateForTest(1, "127.0.0.1", port);
+            BrokerThrottleState brokerThrottleState = pool.GetBrokerThrottleStateForTest(1, "127.0.0.1", port);
             await Assert.That(brokerThrottleState).IsSameReferenceAs(bootstrapThrottleState);
 
             await Assert.That(brokerThrottleState.MaxObservedThrottleTimeMs).IsEqualTo(throttleTimeMs);
 
             // Measured from the server's write of the throttled response, which precedes
             // the client's deadline, so the bound holds however late this continuation runs.
-            var leaseTask = pool.LeaseConnectionAsync(1, cancellationToken).AsTask();
+            Task<KafkaConnectionLease> leaseTask = pool.LeaseConnectionAsync(1, cancellationToken).AsTask();
             // Surface a fake-broker failure immediately instead of waiting for the setup timeout.
             if (await Task.WhenAny(leaseTask, serverTask) == serverTask)
             {
                 await serverTask;
             }
 
-            using var lease = await leaseTask;
-            var writtenAtMs = await throttledResponseWritten.Task;
-            var acceptedAtMs = await secondConnectionAccepted.Task;
+            using KafkaConnectionLease lease = await leaseTask;
+            long writtenAtMs = await throttledResponseWritten.Task;
+            long acceptedAtMs = await secondConnectionAccepted.Task;
             await Assert.That(acceptedAtMs - writtenAtMs).IsGreaterThanOrEqualTo(throttleTimeMs);
             await Assert.That(lease.Connection).IsNotSameReferenceAs(bootstrapConnection);
             await Assert.That(lease.Connection.IsConnected).IsTrue();
@@ -236,7 +236,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var acceptedSocket = new TaskCompletionSource<Socket>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseServer = new TaskCompletionSource(
@@ -244,7 +244,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
 
         var serverTask = Task.Run(async () =>
         {
-            using var socket = await listener.AcceptSocketAsync(cancellationToken);
+            using Socket socket = await listener.AcceptSocketAsync(cancellationToken);
             await using var stream = new NetworkStream(socket, ownsSocket: false);
             await CompleteApiVersionsRequestAsync(stream, 0, cancellationToken);
             acceptedSocket.TrySetResult(socket);
@@ -252,9 +252,9 @@ public sealed class KafkaConnectionBrokerThrottleTests
         }, cancellationToken);
 
         var throttleState = new BrokerThrottleState();
-        await using var connection = CreateConnection(port, throttleState);
+        await using KafkaConnection connection = CreateConnection(port, throttleState);
         await connection.ConnectAsync(cancellationToken);
-        var serverSocket = await acceptedSocket.Task.WaitAsync(cancellationToken);
+        Socket serverSocket = await acceptedSocket.Task.WaitAsync(cancellationToken);
         throttleState.Observe(10_000);
 
         await AssertBlockedBeforeWriteAsync(
@@ -318,7 +318,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         var unrelatedBroker = new BrokerThrottleState();
         throttledBroker.Observe(10_000);
 
-        var unrelatedWait = unrelatedBroker.WaitAsync(
+        ValueTask unrelatedWait = unrelatedBroker.WaitAsync(
             CancellationToken.None,
             CancellationToken.None);
 
@@ -385,7 +385,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         int throttleTimeMs,
         CancellationToken cancellationToken)
     {
-        var request = await ReadFrameAsync(stream, cancellationToken);
+        byte[] request = await ReadFrameAsync(stream, cancellationToken);
         await WriteApiVersionsResponseAsync(stream, request, throttleTimeMs, cancellationToken);
     }
 
@@ -395,7 +395,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         TaskCompletionSource<long> responseWritten,
         CancellationToken cancellationToken)
     {
-        var request = await ReadFrameAsync(stream, cancellationToken);
+        byte[] request = await ReadFrameAsync(stream, cancellationToken);
         responseWritten.TrySetResult(MonotonicClock.GetMilliseconds());
         await WriteApiVersionsResponseAsync(stream, request, throttleTimeMs, cancellationToken);
     }
@@ -407,7 +407,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         CancellationToken cancellationToken)
     {
         await Assert.That(BinaryPrimitives.ReadInt16BigEndian(request)).IsEqualTo((short)ApiKey.ApiVersions);
-        var correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4));
         await stream.WriteAsync(BuildApiVersionsResponse(correlationId, throttleTimeMs), cancellationToken);
     }
 
@@ -415,9 +415,9 @@ public sealed class KafkaConnectionBrokerThrottleTests
         NetworkStream stream,
         CancellationToken cancellationToken)
     {
-        var length = new byte[sizeof(int)];
+        byte[] length = new byte[sizeof(int)];
         await stream.ReadExactlyAsync(length, cancellationToken);
-        var frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
+        byte[] frame = new byte[BinaryPrimitives.ReadInt32BigEndian(length)];
         await stream.ReadExactlyAsync(frame, cancellationToken);
         return frame;
     }
@@ -435,7 +435,7 @@ public sealed class KafkaConnectionBrokerThrottleTests
         writer.WriteInt32(throttleTimeMs);
         writer.WriteEmptyTaggedFields();
 
-        var frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
+        byte[] frame = new byte[sizeof(int) + sizeof(int) + body.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - sizeof(int));
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(sizeof(int)), correlationId);
         body.WrittenSpan.CopyTo(frame.AsSpan(sizeof(int) * 2));

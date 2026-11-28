@@ -16,11 +16,11 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await using var admin = new InMemoryAdminClient(cluster);
         await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("subscribed", 0, 1), new("other", 0, 2)]);
         cluster.RegisterConsumerGroupMember("group", "member", [new("subscribed", 0)], out _);
-        var groups = await admin.DeleteConsumerGroupsDetailedAsync(["group"]);
+        IReadOnlyDictionary<string, AdminMutationResult> groups = await admin.DeleteConsumerGroupsDetailedAsync(["group"]);
         await Assert.That(groups["group"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
-        var altered = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("other", 0, 3)]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("other", 0, 3)]);
         await Assert.That(altered[new("other", 0)].ErrorCode).IsEqualTo(ErrorCode.UnknownMemberId);
-        var deleted = await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("subscribed", 0), new("other", 0)]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> deleted = await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("subscribed", 0), new("other", 0)]);
         await Assert.That(deleted[new("subscribed", 0)].ErrorCode).IsEqualTo(ErrorCode.GroupSubscribedToTopic);
         await Assert.That(deleted[new("other", 0)].IsSuccess).IsTrue();
     }
@@ -34,19 +34,19 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         IAdminClient client = admin;
         var good = new TopicPartition("topic", 0);
         var bad = new TopicPartition("missing", 0);
-        var altered = await client.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 12) { Metadata = "kept" }, new("missing", 0, 24)]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> altered = await client.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 12) { Metadata = "kept" }, new("missing", 0, 24)]);
         await Assert.That(altered[good].IsSuccess).IsTrue();
         await Assert.That(altered[bad].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
-        var stored = await client.ListConsumerGroupOffsetsAsync("group");
+        IReadOnlyDictionary<TopicPartition, long> stored = await client.ListConsumerGroupOffsetsAsync("group");
         await Assert.That(stored[good]).IsEqualTo(12);
-        var deleted = await client.DeleteConsumerGroupOffsetsDetailedAsync("group", [good, bad]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> deleted = await client.DeleteConsumerGroupOffsetsDetailedAsync("group", [good, bad]);
         await Assert.That(deleted[good].IsSuccess).IsTrue();
         await Assert.That(deleted[bad].ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
         await Assert.That(await client.ListConsumerGroupOffsetsAsync("group")).IsEmpty();
-        var groups = await client.DeleteConsumerGroupsDetailedAsync(["group", "missing"]);
+        IReadOnlyDictionary<string, AdminMutationResult> groups = await client.DeleteConsumerGroupsDetailedAsync(["group", "missing"]);
         await Assert.That(groups["group"].IsSuccess).IsTrue();
         await Assert.That(groups["missing"].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
-        var missing = await client.DeleteConsumerGroupOffsetsDetailedAsync("group", [good]);
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> missing = await client.DeleteConsumerGroupOffsetsDetailedAsync("group", [good]);
         await Assert.That(missing[good].ErrorCode).IsEqualTo(ErrorCode.GroupIdNotFound);
     }
 
@@ -61,7 +61,7 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 12), new("topic", 1, 24)]);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, topic: "topic", partition: 1, groupId: "group"),
             new KafkaException(ErrorCode.GroupAuthorizationFailed, "original denial"));
-        var results = delete
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = delete
             ? await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0), new("topic", 1)])
             : await admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 13), new("topic", 1, 25)]);
         await Assert.That(results[new("topic", 0)].IsSuccess).IsTrue();
@@ -78,13 +78,13 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await using var admin = new InMemoryAdminClient(cluster);
         var scope = new KafkaFaultScope(KafkaFaultOperation.Admin, topic: "topic", partition: 1, groupId: "group");
         cluster.FaultPlan.Fail(scope, new KafkaException(ErrorCode.NotCoordinator, "moved"));
-        var barrier = cluster.FaultPlan.PauseNext(scope);
+        KafkaFaultBarrier barrier = cluster.FaultPlan.PauseNext(scope);
         using var cancellation = new CancellationTokenSource();
-        var pending = admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 1), new("topic", 1, 2), new("topic", 2, 3)],
+        Task<IReadOnlyDictionary<TopicPartition, AdminMutationResult>> pending = admin.AlterConsumerGroupOffsetsDetailedAsync("group", [new("topic", 0, 1), new("topic", 1, 2), new("topic", 2, 3)],
             cancellationToken: cancellation.Token).AsTask();
         await barrier.WaitUntilEnteredAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         cancellation.Cancel();
-        var results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        IReadOnlyDictionary<TopicPartition, AdminMutationResult> results = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         barrier.Release();
         await Assert.That(results[new("topic", 0)].IsSuccess).IsTrue();
         await Assert.That(results[new("topic", 1)].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
@@ -104,10 +104,10 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await Assert.That((await admin.DeleteConsumerGroupOffsetsDetailedAsync("group", [])).Count).IsEqualTo(0);
         await Assert.ThrowsAsync<ArgumentException>(() => admin.DeleteConsumerGroupsDetailedAsync(["same", "same"]).AsTask());
         await Assert.ThrowsAsync<OperationCanceledException>(() => admin.DeleteConsumerGroupsDetailedAsync(["group"], cancellationToken: new(true)).AsTask());
-        var timedOut = await admin.DeleteConsumerGroupsDetailedAsync(["group"], new() { TimeoutMs = 0 });
+        IReadOnlyDictionary<string, AdminMutationResult> timedOut = await admin.DeleteConsumerGroupsDetailedAsync(["group"], new() { TimeoutMs = 0 });
         await Assert.That(timedOut["group"].Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
         await Assert.That(timedOut["group"].Exception).IsTypeOf<KafkaTimeoutException>();
-        var result = await admin.DeleteConsumerGroupsDetailedAsync(["group"]);
+        IReadOnlyDictionary<string, AdminMutationResult> result = await admin.DeleteConsumerGroupsDetailedAsync(["group"]);
         await Assert.That(result["group"].ErrorMessage).IsEqualTo("retained fault");
     }
 
@@ -121,7 +121,7 @@ public sealed class InMemoryDetailedConsumerGroupMutationTests
         await admin.AlterConsumerGroupOffsetsDetailedAsync("unknown", [new("topic", 0, 2)]);
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, groupId: "retry"), new KafkaException(ErrorCode.CoordinatorLoadInProgress, "loading"));
         cluster.FaultPlan.Fail(new(KafkaFaultOperation.Admin, groupId: "unknown"), new IOException("lost response"));
-        var results = await admin.DeleteConsumerGroupsDetailedAsync(["retry", "unknown"]);
+        IReadOnlyDictionary<string, AdminMutationResult> results = await admin.DeleteConsumerGroupsDetailedAsync(["retry", "unknown"]);
         await Assert.That(results["retry"].IsSuccess).IsTrue();
         await Assert.That(results["unknown"].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
         await Assert.That((await admin.ListConsumerGroupOffsetsAsync("unknown")).Count).IsEqualTo(1);

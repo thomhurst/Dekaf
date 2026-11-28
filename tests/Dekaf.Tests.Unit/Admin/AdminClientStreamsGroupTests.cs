@@ -14,7 +14,7 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task ListStreamsGroupsAsync_FiltersByStreamsTypeAndDeduplicates()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<ListGroupsRequest, ListGroupsResponse>(
                 Arg.Any<ListGroupsRequest>(),
@@ -44,7 +44,7 @@ public sealed class AdminClientStreamsGroupTests
                 ]
             }));
 
-        var result = await admin.ListStreamsGroupsAsync(new ListStreamsGroupsOptions
+        IReadOnlyList<GroupListing> result = await admin.ListStreamsGroupsAsync(new ListStreamsGroupsOptions
         {
             States = ["Stable"]
         });
@@ -63,8 +63,8 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_UsesStreamsDescribeAndMapsResults()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
+        IKafkaConnection connection = connections[1];
 
         connection.SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -72,7 +72,7 @@ public sealed class AdminClientStreamsGroupTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -95,7 +95,7 @@ public sealed class AdminClientStreamsGroupTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<StreamsGroupDescribeRequest>()!;
+                StreamsGroupDescribeRequest request = callInfo.Arg<StreamsGroupDescribeRequest>()!;
                 return ValueTask.FromResult(new StreamsGroupDescribeResponse
                 {
                     Groups = request.GroupIds.Select(static groupId => new StreamsGroupDescribeGroup
@@ -175,9 +175,9 @@ public sealed class AdminClientStreamsGroupTests
                 });
             });
 
-        var descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
-        var description = descriptions["streams-a"];
-        var member = description.Members[0];
+        IReadOnlyDictionary<string, StreamsGroupDescription> descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
+        StreamsGroupDescription description = descriptions["streams-a"];
+        StreamsGroupMemberDescription member = description.Members[0];
 
         await Assert.That(description.GroupEpoch).IsEqualTo(7);
         await Assert.That(description.Topology!.Subtopologies![0].StateChangelogTopics[0].TopicConfigs[0].Value).IsEqualTo("compact");
@@ -196,8 +196,8 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_WithTopologyDescription_SendsV1AndMapsEachGroupStatus()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
+        IKafkaConnection connection = connections[1];
         StubCoordinator(connection);
 
         connection.SendAsync<StreamsGroupDescribeRequest, StreamsGroupDescribeResponse>(
@@ -237,13 +237,13 @@ public sealed class AdminClientStreamsGroupTests
                 ]
             }));
 
-        var descriptions = await admin.DescribeStreamsGroupsAsync(
+        IReadOnlyDictionary<string, StreamsGroupDescription> descriptions = await admin.DescribeStreamsGroupsAsync(
             ["available", "failed-fetch", "not-stored"],
             new DescribeStreamsGroupsOptions { IncludeTopologyDescription = true });
 
-        var available = descriptions["available"];
+        StreamsGroupDescription available = descriptions["available"];
         await Assert.That(available.TopologyDescriptionStatus).IsEqualTo(StreamsGroupTopologyDescriptionStatus.Available);
-        var nodes = available.TopologyDescription!.Subtopologies[0].Nodes;
+        IReadOnlyList<StreamsGroupTopologyNode> nodes = available.TopologyDescription!.Subtopologies[0].Nodes;
         await Assert.That(nodes.Select(static n => n.NodeType)).IsEquivalentTo(
             [StreamsGroupTopologyNodeType.Source, StreamsGroupTopologyNodeType.Processor, StreamsGroupTopologyNodeType.Sink]);
         await Assert.That(nodes[0].SourceTopics).IsEquivalentTo(["input"]);
@@ -251,11 +251,11 @@ public sealed class AdminClientStreamsGroupTests
         await Assert.That(nodes[1].Stores).IsEquivalentTo(["counts"]);
         await Assert.That(nodes[1].SinkTopic).IsNull();
         await Assert.That(nodes[2].SinkTopic).IsEqualTo("output");
-        var globalStore = available.TopologyDescription.GlobalStores[0];
+        StreamsGroupGlobalStore globalStore = available.TopologyDescription.GlobalStores[0];
         await Assert.That(globalStore.Source.SourceTopics).IsEquivalentTo(["global-input"]);
         await Assert.That(globalStore.Processor.Stores).IsEquivalentTo(["global-store"]);
 
-        var failedFetch = descriptions["failed-fetch"];
+        StreamsGroupDescription failedFetch = descriptions["failed-fetch"];
         await Assert.That(failedFetch.TopologyDescriptionStatus).IsEqualTo(StreamsGroupTopologyDescriptionStatus.Error);
         await Assert.That(failedFetch.TopologyDescription).IsNull();
         await Assert.That(failedFetch.GroupState).IsEqualTo("Stable");
@@ -269,8 +269,8 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_WithoutTopologyDescription_DoesNotRequestIt()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
+        IKafkaConnection connection = connections[1];
         StubCoordinator(connection);
 
         connection.SendAsync<StreamsGroupDescribeRequest, StreamsGroupDescribeResponse>(
@@ -282,7 +282,7 @@ public sealed class AdminClientStreamsGroupTests
                 Groups = [DescribedGroup("streams-a", 0, null)]
             }));
 
-        var descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
+        IReadOnlyDictionary<string, StreamsGroupDescription> descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
 
         await Assert.That(descriptions["streams-a"].TopologyDescriptionStatus).IsEqualTo(StreamsGroupTopologyDescriptionStatus.NotRequested);
         await connection.Received(1).SendAsync<StreamsGroupDescribeRequest, StreamsGroupDescribeResponse>(
@@ -294,11 +294,11 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_WithTopologyDescriptionOnV0Broker_ThrowsUnsupportedVersion()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 0);
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 0);
+        IKafkaConnection connection = connections[1];
         StubCoordinator(connection);
 
-        var exception = await Assert.That(async () => await admin.DescribeStreamsGroupsAsync(
+        KafkaException? exception = await Assert.That(async () => await admin.DescribeStreamsGroupsAsync(
                 ["streams-a"],
                 new DescribeStreamsGroupsOptions { IncludeTopologyDescription = true }))
             .Throws<KafkaException>();
@@ -313,8 +313,8 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_OnV1Broker_MapsEachGroupsAssignorName()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 1);
+        IKafkaConnection connection = connections[1];
         StubCoordinator(connection);
 
         connection.SendAsync<StreamsGroupDescribeRequest, StreamsGroupDescribeResponse>(
@@ -331,7 +331,7 @@ public sealed class AdminClientStreamsGroupTests
                 ]
             }));
 
-        var descriptions = await admin.DescribeStreamsGroupsAsync(["default", "custom", "unreported"]);
+        IReadOnlyDictionary<string, StreamsGroupDescription> descriptions = await admin.DescribeStreamsGroupsAsync(["default", "custom", "unreported"]);
 
         await Assert.That(descriptions["default"].AssignorName).IsEqualTo("sticky");
         await Assert.That(descriptions["custom"].AssignorName).IsEqualTo("rack-balanced");
@@ -345,8 +345,8 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_OnV0Broker_ReportsNoAssignorName()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 0);
-        var connection = connections[1];
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(streamsGroupDescribeMaxVersion: 0);
+        IKafkaConnection connection = connections[1];
         StubCoordinator(connection);
 
         connection.SendAsync<StreamsGroupDescribeRequest, StreamsGroupDescribeResponse>(
@@ -360,7 +360,7 @@ public sealed class AdminClientStreamsGroupTests
                 },
                 callInfo.ArgAt<short>(1))));
 
-        var descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
+        IReadOnlyDictionary<string, StreamsGroupDescription> descriptions = await admin.DescribeStreamsGroupsAsync(["streams-a"]);
 
         await Assert.That(descriptions["streams-a"].AssignorName).IsNull();
         await Assert.That(descriptions["streams-a"].TopologyDescriptionStatus).IsEqualTo(StreamsGroupTopologyDescriptionStatus.NotRequested);
@@ -373,7 +373,7 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task IncrementalAlterConfigsAsync_StreamsAssignorName_TargetsTheGroupResource()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         var requests = new List<IncrementalAlterConfigsRequest>();
         connections[1].SendAsync<IncrementalAlterConfigsRequest, IncrementalAlterConfigsResponse>(
                 Arg.Any<IncrementalAlterConfigsRequest>(),
@@ -381,7 +381,7 @@ public sealed class AdminClientStreamsGroupTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<IncrementalAlterConfigsRequest>();
+                IncrementalAlterConfigsRequest request = callInfo.Arg<IncrementalAlterConfigsRequest>();
                 requests.Add(request);
                 return ValueTask.FromResult(new IncrementalAlterConfigsResponse
                 {
@@ -400,10 +400,10 @@ public sealed class AdminClientStreamsGroupTests
                 [ConfigAlter.Set("streams.assignor.name", "rack-balanced")]
         });
 
-        var resource = requests.Single().Resources.Single();
+        IncrementalAlterConfigsResource resource = requests.Single().Resources.Single();
         await Assert.That(resource.ResourceType).IsEqualTo((sbyte)ConfigResourceType.Group);
         await Assert.That(resource.ResourceName).IsEqualTo("streams-a");
-        var change = resource.Configs.Single();
+        IncrementalAlterableConfig change = resource.Configs.Single();
         await Assert.That(change.Name).IsEqualTo("streams.assignor.name");
         await Assert.That(change.ConfigOperation).IsEqualTo((sbyte)ConfigAlterOperation.Set);
         await Assert.That(change.Value).IsEqualTo("rack-balanced");
@@ -412,7 +412,7 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task IncrementalAlterConfigsAsync_UnregisteredStreamsAssignor_PreservesInvalidConfig()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         var group = new ConfigResource { Type = ConfigResourceType.Group, Name = "streams-a" };
         const string brokerMessage = "streams.assignor.name 'missing' is not a registered task assignor. Registered assignors are: [sticky].";
         AdminClientDetailedConfigTests.Setup(connections[1], incremental: true, _ => [(group, ErrorCode.InvalidConfig, brokerMessage)]);
@@ -421,9 +421,9 @@ public sealed class AdminClientStreamsGroupTests
             [group] = [ConfigAlter.Set("streams.assignor.name", "missing")]
         };
 
-        var exception = await Assert.That(async () => await admin.IncrementalAlterConfigsAsync(configs))
+        KafkaException? exception = await Assert.That(async () => await admin.IncrementalAlterConfigsAsync(configs))
             .Throws<KafkaException>();
-        var detailed = await admin.IncrementalAlterConfigsDetailedAsync(configs);
+        IReadOnlyDictionary<ConfigResource, AdminMutationResult> detailed = await admin.IncrementalAlterConfigsDetailedAsync(configs);
 
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.InvalidConfig);
         await Assert.That(exception.IsRetriable).IsFalse();
@@ -436,7 +436,7 @@ public sealed class AdminClientStreamsGroupTests
     [Test]
     public async Task DescribeStreamsGroupsAsync_OptionsWithoutCapability_ThrowsNotSupported()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
 
         await Assert.That(async () => await admin.DescribeStreamsGroupsAsync(["streams-a"], new DescribeStreamsGroupsOptions()))
             .Throws<NotSupportedException>();
@@ -566,7 +566,7 @@ public sealed class AdminClientStreamsGroupTests
             [2] = CreateConnection(2)
         };
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(connections[callInfo.ArgAt<int>(0)]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -609,7 +609,7 @@ public sealed class AdminClientStreamsGroupTests
 
     private static IKafkaConnection CreateConnection(int brokerId)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(brokerId);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9091 + brokerId);

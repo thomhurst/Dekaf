@@ -38,11 +38,11 @@ public sealed class PartitionedConsumerWideLimitsTests
     [Test]
     public async Task BufferBudget_SignalsCapacityAndResumesOncePerRequest()
     {
-        var capacity = 0;
-        var resumes = 0;
+        int capacity = 0;
+        int resumes = 0;
         var budget = new PartitionedBufferBudget(4, () => capacity++, () => resumes++);
 
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             await Assert.That(budget.TryReserve()).IsTrue();
         }
@@ -76,8 +76,8 @@ public sealed class PartitionedConsumerWideLimitsTests
         var second = new AsyncHandlerSlotWaiter(slots);
         await Assert.That(slots.TryAcquire()).IsTrue();
 
-        var firstWait = first.AcquireAsync(CancellationToken.None).AsTask();
-        var secondWait = second.AcquireAsync(CancellationToken.None).AsTask();
+        Task<bool> firstWait = first.AcquireAsync(CancellationToken.None).AsTask();
+        Task<bool> secondWait = second.AcquireAsync(CancellationToken.None).AsTask();
         await Assert.That(firstWait.IsCompleted).IsFalse();
         await Assert.That(secondWait.IsCompleted).IsFalse();
 
@@ -101,7 +101,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         using var cancellation = new CancellationTokenSource();
         await Assert.That(slots.TryAcquire()).IsTrue();
 
-        var waiting = waiter.AcquireAsync(cancellation.Token).AsTask();
+        Task<bool> waiting = waiter.AcquireAsync(cancellation.Token).AsTask();
         await cancellation.CancelAsync();
         await Assert.That(async () => await waiting.WaitAsync(Timeout)).Throws<OperationCanceledException>();
 
@@ -113,13 +113,13 @@ public sealed class PartitionedConsumerWideLimitsTests
     [Test]
     public async Task Lanes_ShareBufferBudget()
     {
-        var capacityCalls = 0;
+        int capacityCalls = 0;
         var limits = new PartitionedProcessingLimits(
             new PartitionedBufferBudget(3, () => capacityCalls++, static () =>
             {
             }), null);
-        var a = CreateLane(new TopicPartition("limits", 0), limits);
-        var b = CreateLane(new TopicPartition("limits", 1), limits);
+        PartitionLane<string, string> a = CreateLane(new TopicPartition("limits", 0), limits);
+        PartitionLane<string, string> b = CreateLane(new TopicPartition("limits", 1), limits);
 
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 0))).IsTrue();
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 1))).IsTrue();
@@ -128,7 +128,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(a.TryEnqueueForTest(CreateResult(a.TopicPartition, 2))).IsFalse();
         await Assert.That(limits.Buffer!.Count).IsEqualTo(3);
 
-        await Assert.That(a.TryReadMessage(out var read)).IsTrue();
+        await Assert.That(a.TryReadMessage(out ConsumeResult<string, string> read)).IsTrue();
         read.ReleaseStorage();
         await Assert.That(limits.Buffer.Count).IsEqualTo(2);
         await Assert.That(capacityCalls).IsEqualTo(1);
@@ -144,12 +144,12 @@ public sealed class PartitionedConsumerWideLimitsTests
             }, static () =>
             {
             }), null);
-        var lane = CreateLane(new TopicPartition("limits", 0), limits);
+        PartitionLane<string, string> lane = CreateLane(new TopicPartition("limits", 0), limits);
         await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, 0))).IsTrue();
         await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, 1))).IsTrue();
 
         lane.Start(static async (_, token) => await Task.Delay(System.Threading.Timeout.Infinite, token));
-        var exception = await lane.StopAsync(PartitionStopPolicy.Cancel, Timeout);
+        Exception? exception = await lane.StopAsync(PartitionStopPolicy.Cancel, Timeout);
 
         await Assert.That(exception).IsNull();
         await Assert.That(limits.Buffer!.Count).IsEqualTo(0);
@@ -166,8 +166,8 @@ public sealed class PartitionedConsumerWideLimitsTests
             }, static () =>
             {
             }), null);
-        var lane = CreateLane(new TopicPartition("limits", 0), limits);
-        for (var offset = 0; offset < 4; offset++)
+        PartitionLane<string, string> lane = CreateLane(new TopicPartition("limits", 0), limits);
+        for (int offset = 0; offset < 4; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, offset, $"key-{offset}"))).IsTrue();
         }
@@ -175,7 +175,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await lane.StopAsync(PartitionStopPolicy.Drain, System.Threading.Timeout.InfiniteTimeSpan);
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processed = 0;
+        int processed = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<string, string>(
             new PartitionProcessorContext<string, string>(lane), 1, 1, 10,
             async (records, token) =>
@@ -195,7 +195,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         // The coordinator reads the whole completed input before its first await. The record
         // in the handler no longer counts; the three it holds for the busy worker still do.
-        var running = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         await Assert.That(running.IsCompleted).IsFalse();
         await Assert.That(limits.Buffer!.Count).IsEqualTo(3);
 
@@ -218,8 +218,8 @@ public sealed class PartitionedConsumerWideLimitsTests
     {
         var slots = new HandlerSlotLimiter(1);
         var limits = new PartitionedProcessingLimits(null, slots);
-        var lane = CreateLane(new TopicPartition("limits", 0), limits);
-        for (var offset = 0; offset < 3; offset++)
+        PartitionLane<string, string> lane = CreateLane(new TopicPartition("limits", 0), limits);
+        for (int offset = 0; offset < 3; offset++)
         {
             await Assert.That(lane.TryEnqueueForTest(CreateResult(lane.TopicPartition, offset, $"key-{offset}"))).IsTrue();
         }
@@ -228,7 +228,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
         // Another partition holds the only slot.
         await Assert.That(slots.TryAcquire()).IsTrue();
-        var processed = 0;
+        int processed = 0;
         var dispatcher = new KeyOrderedPartitionDispatcher<string, string>(
             new PartitionProcessorContext<string, string>(lane), 1, 4, 10,
             (_, _) =>
@@ -238,7 +238,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             },
             automaticCompletion: true);
 
-        var running = dispatcher.RunAsync(CancellationToken.None).AsTask();
+        Task running = dispatcher.RunAsync(CancellationToken.None).AsTask();
         await Assert.That(running.IsCompleted).IsFalse();
         await Assert.That(Volatile.Read(ref processed)).IsEqualTo(0);
 
@@ -255,16 +255,16 @@ public sealed class PartitionedConsumerWideLimitsTests
         // handler keeps running. B has nothing queued, so a drain must not wait for A's handler.
         var slots = new HandlerSlotLimiter(1);
         var limits = new PartitionedProcessingLimits(null, slots);
-        var a = CreateLane(new TopicPartition("limits", 0), limits);
-        var b = CreateLane(new TopicPartition("limits", 1), limits);
+        PartitionLane<string, string> a = CreateLane(new TopicPartition("limits", 0), limits);
+        PartitionLane<string, string> b = CreateLane(new TopicPartition("limits", 1), limits);
         var aEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processor = PartitionedConsumerExtensions.CreateRecordProcessor<string, string>(
+        PartitionProcessor<string, string> processor = PartitionedConsumerExtensions.CreateRecordProcessor<string, string>(
             async (_, message, token) =>
             {
-                var (entered, release) = message.Partition == 0 ? (aEntered, releaseA) : (bEntered, releaseB);
+                (TaskCompletionSource entered, TaskCompletionSource release) = message.Partition == 0 ? (aEntered, releaseA) : (bEntered, releaseB);
                 entered.TrySetResult();
                 await release.Task.WaitAsync(token);
             },
@@ -285,11 +285,11 @@ public sealed class PartitionedConsumerWideLimitsTests
         releaseB.TrySetResult();
         await aEntered.Task.WaitAsync(Timeout);
 
-        var bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
         await Assert.That(bStop).IsNull();
 
         releaseA.TrySetResult();
-        var aStop = await a.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? aStop = await a.StopAsync(PartitionStopPolicy.Drain, Timeout);
         await Assert.That(aStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -301,12 +301,12 @@ public sealed class PartitionedConsumerWideLimitsTests
         // with no pending read, so only marking the lane for discard can wake it.
         var slots = new HandlerSlotLimiter(1);
         var limits = new PartitionedProcessingLimits(null, slots);
-        var a = CreateLane(new TopicPartition("limits", 0), limits);
-        var b = CreateLane(new TopicPartition("limits", 1), limits);
+        PartitionLane<string, string> a = CreateLane(new TopicPartition("limits", 0), limits);
+        PartitionLane<string, string> b = CreateLane(new TopicPartition("limits", 1), limits);
         var aEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var processor = PartitionedConsumerExtensions.CreateRecordProcessor<string, string>(
+        PartitionProcessor<string, string> processor = PartitionedConsumerExtensions.CreateRecordProcessor<string, string>(
             async (_, message, token) =>
             {
                 if (message.Partition == 0)
@@ -338,12 +338,12 @@ public sealed class PartitionedConsumerWideLimitsTests
         }
 
         a.DiscardQueuedRecords();
-        var aStop = await a.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(5));
+        Exception? aStop = await a.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(5));
         await Assert.That(aStop).IsNull();
         await Assert.That(aEntered.Task.IsCompleted).IsFalse();
 
         releaseB.TrySetResult();
-        var bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
         await Assert.That(bStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -357,8 +357,8 @@ public sealed class PartitionedConsumerWideLimitsTests
         // A has no handler running, so a seek's drain of A must not wait for B's handler.
         var slots = new HandlerSlotLimiter(1);
         var limits = new PartitionedProcessingLimits(null, slots);
-        var a = CreateLane(new TopicPartition("limits", 0), limits);
-        var b = CreateLane(new TopicPartition("limits", 1), limits);
+        PartitionLane<string, string> a = CreateLane(new TopicPartition("limits", 0), limits);
+        PartitionLane<string, string> b = CreateLane(new TopicPartition("limits", 1), limits);
         var aEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -376,7 +376,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         }
 
         var options = new PartitionedProcessingOptions { MaxConcurrentHandlers = 1 };
-        var processor = batches
+        PartitionProcessor<string, string> processor = batches
             ? PartitionedConsumerExtensions.CreateBatchProcessor<string, string>(
                 (_, records, token) => HandleAsync(records[0].Partition, token), options, null)
             : PartitionedConsumerExtensions.CreateRecordProcessor<string, string>(
@@ -394,12 +394,12 @@ public sealed class PartitionedConsumerWideLimitsTests
         }
 
         a.DiscardQueuedRecords();
-        var aStop = await a.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(5));
+        Exception? aStop = await a.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(5));
         await Assert.That(aStop).IsNull();
         await Assert.That(aEntered.Task.IsCompleted).IsFalse();
 
         releaseB.TrySetResult();
-        var bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
+        Exception? bStop = await b.StopAsync(PartitionStopPolicy.Drain, Timeout);
         await Assert.That(bStop).IsNull();
         await Assert.That(slots.Available).IsEqualTo(1);
     }
@@ -411,7 +411,7 @@ public sealed class PartitionedConsumerWideLimitsTests
         await Assert.That(slots.TryAcquire()).IsTrue();
         var waiter = new AsyncHandlerSlotWaiter(slots);
 
-        var waiting = waiter.AcquireAsync(CancellationToken.None).AsTask();
+        Task<bool> waiting = waiter.AcquireAsync(CancellationToken.None).AsTask();
         await Assert.That(waiting.IsCompleted).IsFalse();
 
         waiter.Interrupt();
@@ -435,17 +435,17 @@ public sealed class PartitionedConsumerWideLimitsTests
         const int partitionCount = 4;
         const int recordsPerPartition = 6;
         const int limit = 2;
-        var consumer = CreateConsumer(partitionCount, recordsPerPartition);
+        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(partitionCount, recordsPerPartition);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var limitReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var allProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var active = 0;
-        var maxActive = 0;
-        var processed = 0;
+        int active = 0;
+        int maxActive = 0;
+        int processed = 0;
 
         async ValueTask HandleAsync(int count, CancellationToken token)
         {
-            var now = Interlocked.Increment(ref active);
+            int now = Interlocked.Increment(ref active);
             UpdateMax(ref maxActive, now);
             if (now == limit)
             {
@@ -468,7 +468,7 @@ public sealed class PartitionedConsumerWideLimitsTests
             MaxConcurrentHandlers = limit
         };
         using var stop = new CancellationTokenSource();
-        var running = batches
+        Task running = batches
             ? consumer.RunPartitionedBatchesAsync((_, records, token) => HandleAsync(records.Count, token), options, stop.Token).AsTask()
             : consumer.RunPartitionedAsync((_, _, token) => HandleAsync(1, token), options, stop.Token).AsTask();
 
@@ -499,13 +499,13 @@ public sealed class PartitionedConsumerWideLimitsTests
         // drained, would stall this run before every record is processed.
         const int partitionCount = 3;
         const int recordsPerPartition = 40;
-        var consumer = CreateConsumer(partitionCount, recordsPerPartition);
+        PartitionedConsumerRuntimeTests.TestConsumer consumer = CreateConsumer(partitionCount, recordsPerPartition);
         var allProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var offsets = new ConcurrentDictionary<int, ConcurrentQueue<long>>();
-        var processed = 0;
+        int processed = 0;
 
         using var stop = new CancellationTokenSource();
-        var running = consumer.RunPartitionedAsync(async (context, message, _) =>
+        Task running = consumer.RunPartitionedAsync(async (context, message, _) =>
         {
             await Task.Yield();
             offsets.GetOrAdd(context.TopicPartition.Partition, static _ => new()).Enqueue(message.Offset);
@@ -525,9 +525,9 @@ public sealed class PartitionedConsumerWideLimitsTests
         try
         {
             await allProcessed.Task.WaitAsync(Timeout);
-            for (var partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < partitionCount; partition++)
             {
-                var seen = offsets[partition].ToArray();
+                long[] seen = offsets[partition].ToArray();
                 await Assert.That(seen.Length).IsEqualTo(recordsPerPartition);
                 if (ordering == PartitionedProcessingOrder.Partition)
                 {
@@ -544,13 +544,13 @@ public sealed class PartitionedConsumerWideLimitsTests
     private static PartitionedConsumerRuntimeTests.TestConsumer CreateConsumer(int partitionCount, int recordsPerPartition)
     {
         var consumer = new PartitionedConsumerRuntimeTests.TestConsumer();
-        var partitions = Enumerable.Range(0, partitionCount)
+        TopicPartition[] partitions = Enumerable.Range(0, partitionCount)
             .Select(static partition => new TopicPartition("limits", partition))
             .ToArray();
         consumer.SetAssignment(partitions);
-        for (var offset = 0; offset < recordsPerPartition; offset++)
+        for (int offset = 0; offset < recordsPerPartition; offset++)
         {
-            foreach (var partition in partitions)
+            foreach (TopicPartition partition in partitions)
             {
                 consumer.Enqueue(CreateResult(partition, offset, $"key-{offset}"));
             }
@@ -573,10 +573,10 @@ public sealed class PartitionedConsumerWideLimitsTests
 
     private static void UpdateMax(ref int max, int value)
     {
-        var current = Volatile.Read(ref max);
+        int current = Volatile.Read(ref max);
         while (value > current)
         {
-            var observed = Interlocked.CompareExchange(ref max, value, current);
+            int observed = Interlocked.CompareExchange(ref max, value, current);
             if (observed == current)
             {
                 return;
@@ -601,7 +601,7 @@ public sealed class PartitionedConsumerWideLimitsTests
 
     private static ConsumeResult<string, string> CreateResult(TopicPartition partition, long offset, string? key = null)
     {
-        var keyData = key is null
+        ReadOnlyMemory<byte> keyData = key is null
             ? ReadOnlyMemory<byte>.Empty
             : System.Text.Encoding.UTF8.GetBytes(key);
 

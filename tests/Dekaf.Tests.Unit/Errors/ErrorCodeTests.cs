@@ -10,7 +10,7 @@ public class ErrorCodeTests
     [MethodDataSource(nameof(ErrorCodeNumericValues))]
     public async Task ErrorCode_HasExpectedNumericValue(ErrorCode errorCode, short expectedValue)
     {
-        var actualValue = (short)errorCode;
+        short actualValue = (short)errorCode;
         await Assert.That(actualValue).IsEqualTo(expectedValue);
     }
 
@@ -100,7 +100,7 @@ public class ErrorCodeTests
     [Test]
     public async Task IsRetriable_ExactlyTwentySixRetriableCodes()
     {
-        var retriableCount = Enum.GetValues<ErrorCode>().Count(e => e.IsRetriable());
+        int retriableCount = Enum.GetValues<ErrorCode>().Count(e => e.IsRetriable());
         await Assert.That(retriableCount).IsEqualTo(26);
     }
 
@@ -153,7 +153,7 @@ public class ErrorCodeTests
     [Test]
     public async Task RequiresMetadataRefresh_ExactlyThirteenMetadataCodes()
     {
-        var metadataCount = Enum.GetValues<ErrorCode>().Count(e => e.RequiresMetadataRefresh());
+        int metadataCount = Enum.GetValues<ErrorCode>().Count(e => e.RequiresMetadataRefresh());
         await Assert.That(metadataCount).IsEqualTo(13);
     }
 

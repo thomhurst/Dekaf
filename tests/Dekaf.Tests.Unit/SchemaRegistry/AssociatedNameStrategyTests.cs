@@ -36,7 +36,7 @@ public sealed class AssociatedNameStrategyTests
             {
                 SchemaIdStrategy = SchemaIdDeserializerStrategy.Prefix
             });
-        await using var poco = PocoWireRecord.CreateAvroDeserializer(
+        await using AvroPocoSchemaRegistryDeserializer<PocoWireRecord, PocoWireRecord.AvroCodec> poco = PocoWireRecord.CreateAvroDeserializer(
             client,
             new AvroDeserializerConfig
             {
@@ -57,7 +57,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
 
-        var exception = Assert.Throws<ArgumentException>(() =>
+        ArgumentException exception = Assert.Throws<ArgumentException>(() =>
             SchemaRegistryDeserializer.Create(
                 client,
                 static (ReadOnlyMemory<byte> _, Schema _) => 42,
@@ -83,14 +83,14 @@ public sealed class AssociatedNameStrategyTests
     public async Task ClearCache_AdvancesDeserializerSubjectGeneration()
     {
         using var client = new MockSchemaRegistryClient();
-        var strategy = CreateResolver(client);
-        var cache = DeserializerSubjectNameCache.Create(
+        AssociatedNameStrategy strategy = CreateResolver(client);
+        DeserializerSubjectNameCache cache = DeserializerSubjectNameCache.Create(
             client,
             SubjectNameStrategy.AssociatedName,
             customStrategy: null,
             strategy,
             useLegacySubjectNames: false)!;
-        var generation = cache.Generation;
+        int generation = cache.Generation;
 
         strategy.ClearCache();
 
@@ -102,10 +102,10 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-associated-value");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
-        var first = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
-        var warm = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        string first = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        ValueTask<string> warm = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
 
         await Assert.That(first).IsEqualTo("orders-associated-value");
         await Assert.That(warm.IsCompletedSuccessfully).IsTrue();
@@ -120,10 +120,10 @@ public sealed class AssociatedNameStrategyTests
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-associated-key", isKey: true);
         client.BlockNextAssociationLookup();
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         var resolutions = new ValueTask<string>[32];
 
-        for (var index = 0; index < resolutions.Length; index++)
+        for (int index = 0; index < resolutions.Length; index++)
         {
             resolutions[index] = resolver.GetSubjectNameAsync("orders", "Order", isKey: true);
         }
@@ -132,7 +132,7 @@ public sealed class AssociatedNameStrategyTests
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(1);
         client.ReleaseBlockedAssociationLookup();
 
-        for (var index = 0; index < resolutions.Length; index++)
+        for (int index = 0; index < resolutions.Length; index++)
         {
             await Assert.That(await resolutions[index]).IsEqualTo("orders-associated-key");
         }
@@ -146,11 +146,11 @@ public sealed class AssociatedNameStrategyTests
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-associated-value");
         client.BlockNextAssociationLookup();
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         using var cancellation = new CancellationTokenSource();
-        var cancelledWaiter = resolver.GetSubjectNameAsync(
+        ValueTask<string> cancelledWaiter = resolver.GetSubjectNameAsync(
             "orders", "Order", isKey: false, cancellation.Token);
-        var sharedWaiter = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        ValueTask<string> sharedWaiter = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         await client.WaitForBlockedAssociationLookupAsync();
 
         await cancellation.CancelAsync();
@@ -168,9 +168,9 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-associated-value");
-        var resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.RecordName);
+        AssociatedNameStrategy resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.RecordName);
 
-        var actual = await resolver.GetSubjectNameAsync("orders", recordType: null, isKey: false);
+        string actual = await resolver.GetSubjectNameAsync("orders", recordType: null, isKey: false);
 
         await Assert.That(actual).IsEqualTo("orders-associated-value");
     }
@@ -182,7 +182,7 @@ public sealed class AssociatedNameStrategyTests
         await AssociateAsync(client, "orders", "orders-associated-value");
         var resolver = new AssociatedNameStrategy(client);
 
-        var actual = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        string actual = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
 
         await Assert.That(actual).IsEqualTo("orders-associated-value");
     }
@@ -196,9 +196,9 @@ public sealed class AssociatedNameStrategyTests
         string expected)
     {
         using var client = new MockSchemaRegistryClient();
-        var resolver = CreateResolver(client, fallback: fallback);
+        AssociatedNameStrategy resolver = CreateResolver(client, fallback: fallback);
 
-        var actual = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        string actual = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
 
         await Assert.That(actual).IsEqualTo(expected);
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(1);
@@ -208,7 +208,7 @@ public sealed class AssociatedNameStrategyTests
     public async Task GetSubjectNameAsync_NoFallbackRejectsMissingAssociationWithoutCaching()
     {
         using var client = new MockSchemaRegistryClient();
-        var resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.None);
+        AssociatedNameStrategy resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.None);
 
         _ = await Assert.ThrowsAsync<InvalidOperationException>(
             () => resolver.GetSubjectNameAsync("orders", "Order", isKey: false).AsTask());
@@ -225,7 +225,7 @@ public sealed class AssociatedNameStrategyTests
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-a");
         await AssociateAsync(client, "orders", "orders-b");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
         _ = await Assert.ThrowsAsync<InvalidOperationException>(
             () => resolver.GetSubjectNameAsync("orders", "Order", isKey: false).AsTask());
@@ -240,11 +240,11 @@ public sealed class AssociatedNameStrategyTests
     public async Task GetSubjectNameAsync_FailureIsRecoverableAndNotCached()
     {
         using var client = new MockSchemaRegistryClient { AssociationLookupFailuresRemaining = 1 };
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
         _ = await Assert.ThrowsAsync<SchemaRegistryException>(
             () => resolver.GetSubjectNameAsync("orders", "Order", isKey: false).AsTask());
-        var recovered = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        string recovered = await resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
 
         await Assert.That(recovered).IsEqualTo("orders-value");
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(2);
@@ -256,7 +256,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await Assert.That(await resolver.GetSubjectNameAsync("orders", "Order", isKey: false))
             .IsEqualTo("orders-v1");
 
@@ -290,7 +290,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var serializer = new SchemaRegistrySerializer<int>(
             client,
             static (_, _) =>
@@ -303,10 +303,10 @@ public sealed class AssociatedNameStrategyTests
                 SchemaString = """{"type":"record","name":"OrderRecord","fields":[]}"""
             });
 
-        var first = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", 42);
         await ReplaceAssociationAsync(client, "orders", "orders-v2");
         _ = await resolver.RefreshAsync("orders", typeof(int).FullName, isKey: false);
-        var refreshed = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", 42);
 
         await Assert.That(first.Subject).IsEqualTo("orders-v1");
         await Assert.That(refreshed.Subject).IsEqualTo("orders-v2");
@@ -317,7 +317,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
         await Assert.That(await resolver.GetSubjectNameAsync("orders", "OrderRecord", isKey: false))
             .IsEqualTo("orders-v1");
@@ -338,11 +338,11 @@ public sealed class AssociatedNameStrategyTests
         client.EnqueueAssociationLookup(staleResponse.Task);
         client.EnqueueAssociationLookup(Task.FromResult<IReadOnlyList<Association>>(
             [CreateAssociation("orders", "orders-v2")]));
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
-        var normalLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        ValueTask<string> normalLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         await TestWait.UntilAsync(() => client.AssociationLookupCallCount == 1, CancellationToken.None);
-        var refresh = resolver.RefreshAsync("orders", "Order", isKey: false);
+        ValueTask<string> refresh = resolver.RefreshAsync("orders", "Order", isKey: false);
 
         await Assert.That(await refresh).IsEqualTo("orders-v2");
         staleResponse.SetResult([CreateAssociation("orders", "orders-v1")]);
@@ -363,11 +363,11 @@ public sealed class AssociatedNameStrategyTests
             [CreateAssociation("orders", "orders-v2")]));
         client.EnqueueAssociationLookup(Task.FromResult<IReadOnlyList<Association>>(
             [CreateAssociation("orders", "orders-v2")]));
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
 
-        var staleAliasLookup = resolver.GetSubjectNameAsync("orders", "OrderRecord", isKey: false);
+        ValueTask<string> staleAliasLookup = resolver.GetSubjectNameAsync("orders", "OrderRecord", isKey: false);
         await TestWait.UntilAsync(() => client.AssociationLookupCallCount == 1, CancellationToken.None);
-        var refresh = resolver.RefreshAsync("orders", typeof(int).FullName, isKey: false);
+        ValueTask<string> refresh = resolver.RefreshAsync("orders", typeof(int).FullName, isKey: false);
 
         await Assert.That(await refresh).IsEqualTo("orders-v2");
         staleAliasResponse.SetResult([CreateAssociation("orders", "orders-v1")]);
@@ -382,11 +382,11 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         client.BlockNextAssociationLookup();
-        var resolver = CreateResolver(client, lookupTimeout: TimeSpan.FromMilliseconds(250));
+        AssociatedNameStrategy resolver = CreateResolver(client, lookupTimeout: TimeSpan.FromMilliseconds(250));
 
         // The lookup starts on the thread pool and the timeout starts with it, so the lookup
         // times out whether or not a starved pool has let it reach the blocked client yet.
-        var lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        ValueTask<string> lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         try
         {
             _ = await Assert.ThrowsAsync<TimeoutException>(() => lookup.AsTask());
@@ -396,7 +396,7 @@ public sealed class AssociatedNameStrategyTests
             client.ReleaseBlockedAssociationLookup();
         }
 
-        var lookupsBeforeRecovery = client.AssociationLookupCallCount;
+        int lookupsBeforeRecovery = client.AssociationLookupCallCount;
         await AssociateAsync(client, "orders", "orders-recovered");
         await Assert.That(await resolver.GetSubjectNameAsync("orders", "Order", isKey: false))
             .IsEqualTo("orders-recovered");
@@ -416,7 +416,7 @@ public sealed class AssociatedNameStrategyTests
             static () => new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" },
             SubjectNameStrategy.AssociatedName);
 
-        var resolved = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext resolved = await serializer.PrepareAsync("orders", 42);
 
         await Assert.That(resolved.Subject).IsEqualTo("orders-associated-value");
         await Assert.That(client.AssociationLookupCallCount).IsEqualTo(1);
@@ -427,7 +427,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var serializer = new SchemaRegistrySerializer<int>(
             client,
             static (_, _) =>
@@ -436,19 +436,19 @@ public sealed class AssociatedNameStrategyTests
             resolver,
             static () => new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" });
 
-        var first = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", 42);
 
         await ReplaceAssociationAsync(client, "orders", "orders-v2");
         _ = await resolver.RefreshAsync("orders", typeof(int).FullName, isKey: false);
-        var refreshed = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", 42);
 
         await ReplaceAssociationAsync(client, "orders", "orders-v3");
         await Assert.That(resolver.Invalidate("orders", typeof(int).FullName, isKey: false)).IsTrue();
-        var invalidated = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext invalidated = await serializer.PrepareAsync("orders", 42);
 
         await ReplaceAssociationAsync(client, "orders", "orders-v4");
         resolver.ClearCache();
-        var cleared = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext cleared = await serializer.PrepareAsync("orders", 42);
 
         await Assert.That(first.Subject).IsEqualTo("orders-v1");
         await Assert.That(refreshed.Subject).IsEqualTo("orders-v2");
@@ -461,7 +461,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var serializer = new SchemaRegistrySerializer<int>(
             client,
             static (_, _) =>
@@ -469,7 +469,7 @@ public sealed class AssociatedNameStrategyTests
             },
             resolver,
             static () => new Schema { SchemaType = SchemaType.Json, SchemaString = "{\"type\":\"integer\"}" });
-        var prepared = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext prepared = await serializer.PrepareAsync("orders", 42);
         var destination = new ArrayBufferWriter<byte>();
         var context = new SerializationContext
         {
@@ -477,7 +477,7 @@ public sealed class AssociatedNameStrategyTests
             Component = SerializationComponent.Value
         };
         var admissionSerializer = (IAsyncSerializerPreparationAdmission<int>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync(42, context);
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(42, context);
 
         await ReplaceAssociationAsync(client, "orders", "orders-v2");
         resolver.ClearCache();
@@ -485,7 +485,7 @@ public sealed class AssociatedNameStrategyTests
             serializer.Serialize(42, ref destination, context));
         var admittedDestination = new ArrayBufferWriter<byte>();
         admissionSerializer.SerializePrepared(42, ref admittedDestination, context, in admission);
-        var refreshed = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", 42);
         serializer.Serialize(42, ref destination, context);
 
         await Assert.That(destination.WrittenCount).IsEqualTo(5);
@@ -502,16 +502,16 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "json-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var serializer = new JsonSchemaRegistrySerializer<int>(
             client,
             resolver,
             """{"type":"integer"}""");
 
-        var first = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", 42);
         await ReplaceAssociationAsync(client, "orders", "json-v2");
         resolver.ClearCache();
-        var second = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext second = await serializer.PrepareAsync("orders", 42);
 
         await Assert.That(first.Subject).IsEqualTo("json-v1");
         await Assert.That(second.Subject).IsEqualTo("json-v2");
@@ -528,7 +528,7 @@ public sealed class AssociatedNameStrategyTests
         {
             SubjectNameStrategy = SubjectNameStrategy.AssociatedName
         };
-        var serializer = useTypeInfo
+        JsonSchemaRegistrySerializer<int> serializer = useTypeInfo
             ? new JsonSchemaRegistrySerializer<int>(
                 client,
                 """{"type":"integer"}""",
@@ -541,7 +541,7 @@ public sealed class AssociatedNameStrategyTests
                 config);
         await using (serializer)
         {
-            var resolved = await serializer.PrepareAsync("orders", 42);
+            ResolvedSchemaContext resolved = await serializer.PrepareAsync("orders", 42);
 
             await Assert.That(resolved.Subject).IsEqualTo("json-associated");
         }
@@ -556,14 +556,14 @@ public sealed class AssociatedNameStrategyTests
         bool configureAsyncSubject,
         bool useRoutedHeaders)
     {
-        var subject = configureAsyncSubject ? "configured-associated" : "orders-value";
+        string subject = configureAsyncSubject ? "configured-associated" : "orders-value";
         using var client = new MockSchemaRegistryClient();
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
-        var strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
+        FixedAsyncSubjectNameStrategy? strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
         await using var deserializer = new JsonSchemaRegistryDeserializer<int>(
             client,
             jsonOptions: null,
@@ -583,7 +583,7 @@ public sealed class AssociatedNameStrategyTests
             Component = SerializationComponent.Value,
             Headers = useRoutedHeaders ? null : new Headers(1).Add(identityHeader)
         };
-        var data = "42"u8.ToArray();
+        byte[] data = "42"u8.ToArray();
         var preparer = (IAsyncDeserializerPreparer<int>)deserializer;
 
         await Assert.That(((IAsyncDeserializerPreparationRequirement)deserializer).RequiresPreparation).IsTrue();
@@ -591,8 +591,8 @@ public sealed class AssociatedNameStrategyTests
         if (useRoutedHeaders)
         {
             var headerPreparer = (IRecordHeaderAsyncDeserializerPreparer<int>)deserializer;
-            var headers = new[] { identityHeader };
-            var plan = RecordHeaderRoutingPlan.Create<string, int>(null, deserializer)!;
+            Header[] headers = new[] { identityHeader };
+            RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, int>(null, deserializer)!;
             var lookup = new RecordHeaderRoutingLookup(
                 plan,
                 headers,
@@ -620,16 +620,16 @@ public sealed class AssociatedNameStrategyTests
     [Test]
     public async Task AvroDeserializer_GuidHeader_PreparesFromRoutedHeaders(bool configureAsyncSubject)
     {
-        var subject = configureAsyncSubject ? "configured-associated" : "orders-value";
+        string subject = configureAsyncSubject ? "configured-associated" : "orders-value";
         const string schemaString =
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""";
         using var client = new MockSchemaRegistryClient();
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = schemaString
         });
-        var strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
+        FixedAsyncSubjectNameStrategy? strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig
@@ -648,8 +648,8 @@ public sealed class AssociatedNameStrategyTests
             Component = SerializationComponent.Value,
             Headers = null
         };
-        var headers = new[] { identityHeader };
-        var plan = RecordHeaderRoutingPlan.Create<string, GenericRecord>(null, deserializer)!;
+        Header[] headers = new[] { identityHeader };
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, GenericRecord>(null, deserializer)!;
         var lookup = new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -658,12 +658,12 @@ public sealed class AssociatedNameStrategyTests
             secondIndex: 1,
             routedHeaderTailOffset: RecordHeaderRoutingPlan.FullyIndexedWithoutTail);
         var preparer = (IRecordHeaderAsyncDeserializerPreparer<GenericRecord>)deserializer;
-        var data = new byte[] { 84 };
+        byte[] data = new byte[] { 84 };
 
         await Assert.That(((IAsyncDeserializerPreparationRequirement)deserializer).RequiresPreparation).IsTrue();
         await Assert.That(preparer.TryDeserialize(data, context, in lookup, out _)).IsFalse();
         await preparer.PrepareAsync(data, context, lookup, CancellationToken.None);
-        await Assert.That(preparer.TryDeserialize(data, context, in lookup, out var value)).IsTrue();
+        await Assert.That(preparer.TryDeserialize(data, context, in lookup, out GenericRecord value)).IsTrue();
 
         await Assert.That(value["id"]).IsEqualTo(42);
         await Assert.That(strategy?.CallCount ?? 0).IsEqualTo(configureAsyncSubject ? 1 : 0);
@@ -674,14 +674,14 @@ public sealed class AssociatedNameStrategyTests
     [Test]
     public async Task ProtobufDeserializer_GuidHeader_PreparesFromRoutedHeaders(bool configureAsyncSubject)
     {
-        var subject = configureAsyncSubject ? "configured-associated" : "orders-value";
+        string subject = configureAsyncSubject ? "configured-associated" : "orders-value";
         using var client = new MockSchemaRegistryClient();
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = TestMessage.Descriptor.File.SerializedData.ToBase64()
         });
-        var strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
+        FixedAsyncSubjectNameStrategy? strategy = configureAsyncSubject ? new FixedAsyncSubjectNameStrategy(subject) : null;
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             client,
             new ProtobufDeserializerConfig
@@ -690,9 +690,9 @@ public sealed class AssociatedNameStrategyTests
                 AsyncSubjectNameStrategy = strategy,
                 RuleExecutor = configureAsyncSubject ? new CapturingRuleExecutor() : null
             });
-        var identityFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
+        byte[] identityFrame = SchemaIdentityFraming.CreateSchemaGuidFrame(
             new Guid(schemaId, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
-        var identityAndIndexes = new byte[identityFrame.Length + 1];
+        byte[] identityAndIndexes = new byte[identityFrame.Length + 1];
         identityFrame.CopyTo(identityAndIndexes, 0);
         var context = new SerializationContext
         {
@@ -701,8 +701,8 @@ public sealed class AssociatedNameStrategyTests
             Headers = null
         };
         var identityHeader = new Header(SchemaIdentityHeaderNames.Value, identityAndIndexes);
-        var headers = new[] { identityHeader };
-        var plan = RecordHeaderRoutingPlan.Create<string, TestMessage>(null, deserializer)!;
+        Header[] headers = new[] { identityHeader };
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create<string, TestMessage>(null, deserializer)!;
         var lookup = new RecordHeaderRoutingLookup(
             plan,
             headers,
@@ -711,12 +711,12 @@ public sealed class AssociatedNameStrategyTests
             secondIndex: 1,
             routedHeaderTailOffset: RecordHeaderRoutingPlan.FullyIndexedWithoutTail);
         var preparer = (IRecordHeaderAsyncDeserializerPreparer<TestMessage>)deserializer;
-        var data = new byte[] { 8, 42 };
+        byte[] data = new byte[] { 8, 42 };
 
         await Assert.That(((IAsyncDeserializerPreparationRequirement)deserializer).RequiresPreparation).IsTrue();
         await Assert.That(preparer.TryDeserialize(data, context, in lookup, out _)).IsFalse();
         await preparer.PrepareAsync(data, context, lookup, CancellationToken.None);
-        await Assert.That(preparer.TryDeserialize(data, context, in lookup, out var value)).IsTrue();
+        await Assert.That(preparer.TryDeserialize(data, context, in lookup, out TestMessage value)).IsTrue();
 
         await Assert.That(value.Id).IsEqualTo(42);
         await Assert.That(strategy?.CallCount ?? 0).IsEqualTo(configureAsyncSubject ? 1 : 0);
@@ -742,7 +742,7 @@ public sealed class AssociatedNameStrategyTests
             IsNull = true
         };
 
-        await Assert.That(preparer.TryDeserialize(ReadOnlyMemory<byte>.Empty, context, out var value)).IsTrue();
+        await Assert.That(preparer.TryDeserialize(ReadOnlyMemory<byte>.Empty, context, out string value)).IsTrue();
         await Assert.That(value).IsNull();
     }
 
@@ -751,12 +751,12 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "json-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var serializer = new JsonSchemaRegistrySerializer<int>(
             client,
             resolver,
             """{"type":"integer"}""");
-        var prepared = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext prepared = await serializer.PrepareAsync("orders", 42);
         var destination = new ArrayBufferWriter<byte>();
         var context = new SerializationContext
         {
@@ -764,7 +764,7 @@ public sealed class AssociatedNameStrategyTests
             Component = SerializationComponent.Value
         };
         var admissionSerializer = (IAsyncSerializerPreparationAdmission<int>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync(42, context);
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(42, context);
 
         await ReplaceAssociationAsync(client, "orders", "json-v2");
         resolver.ClearCache();
@@ -772,7 +772,7 @@ public sealed class AssociatedNameStrategyTests
             serializer.Serialize(42, ref destination, context));
         var admittedDestination = new ArrayBufferWriter<byte>();
         admissionSerializer.SerializePrepared(42, ref admittedDestination, context, in admission);
-        var refreshed = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", 42);
         serializer.Serialize(42, ref destination, context);
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(admittedDestination.WrittenSpan.Slice(1)))
@@ -788,7 +788,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "avro-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         var schema = (global::Avro.RecordSchema)global::Avro.Schema.Parse(
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""");
         var value = new GenericRecord(schema);
@@ -797,10 +797,10 @@ public sealed class AssociatedNameStrategyTests
             client,
             new AvroSerializerConfig { AsyncSubjectNameStrategy = resolver });
 
-        var first = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", value);
         await ReplaceAssociationAsync(client, "orders", "avro-v2");
         resolver.ClearCache();
-        var second = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext second = await serializer.PrepareAsync("orders", value);
 
         await Assert.That(first.Subject).IsEqualTo("avro-v1");
         await Assert.That(second.Subject).IsEqualTo("avro-v2");
@@ -811,7 +811,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "avro-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         var schema = (global::Avro.RecordSchema)global::Avro.Schema.Parse(
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""");
         var value = new GenericRecord(schema);
@@ -819,7 +819,7 @@ public sealed class AssociatedNameStrategyTests
         await using var serializer = new AvroSchemaRegistrySerializer<GenericRecord>(
             client,
             new AvroSerializerConfig { AsyncSubjectNameStrategy = resolver });
-        var prepared = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext prepared = await serializer.PrepareAsync("orders", value);
         var destination = new ArrayBufferWriter<byte>();
         var context = new SerializationContext
         {
@@ -828,7 +828,7 @@ public sealed class AssociatedNameStrategyTests
         };
         var admissionSerializer =
             (IAsyncSerializerPreparationAdmission<GenericRecord>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync(value, context);
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(value, context);
 
         await ReplaceAssociationAsync(client, "orders", "avro-v2");
         resolver.ClearCache();
@@ -836,7 +836,7 @@ public sealed class AssociatedNameStrategyTests
             serializer.Serialize(value, ref destination, context));
         var admittedDestination = new ArrayBufferWriter<byte>();
         admissionSerializer.SerializePrepared(value, ref admittedDestination, context, in admission);
-        var refreshed = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", value);
         serializer.Serialize(value, ref destination, context);
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(admittedDestination.WrittenSpan.Slice(1)))
@@ -852,16 +852,16 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "protobuf-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         var value = new TestMessage { Id = 42 };
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(
             client,
             new ProtobufSerializerConfig { AsyncSubjectNameStrategy = resolver });
 
-        var first = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext first = await serializer.PrepareAsync("orders", value);
         await ReplaceAssociationAsync(client, "orders", "protobuf-v2");
         resolver.ClearCache();
-        var second = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext second = await serializer.PrepareAsync("orders", value);
 
         await Assert.That(first.Subject).IsEqualTo("protobuf-v1");
         await Assert.That(second.Subject).IsEqualTo("protobuf-v2");
@@ -872,12 +872,12 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "protobuf-v1");
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         var value = new TestMessage { Id = 42 };
         await using var serializer = new ProtobufSchemaRegistrySerializer<TestMessage>(
             client,
             new ProtobufSerializerConfig { AsyncSubjectNameStrategy = resolver });
-        var prepared = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext prepared = await serializer.PrepareAsync("orders", value);
         var destination = new ArrayBufferWriter<byte>();
         var context = new SerializationContext
         {
@@ -886,7 +886,7 @@ public sealed class AssociatedNameStrategyTests
         };
         var admissionSerializer =
             (IAsyncSerializerPreparationAdmission<TestMessage>)serializer;
-        var admission = await admissionSerializer.PrepareForSerializationAsync(value, context);
+        SerializerPreparationAdmission admission = await admissionSerializer.PrepareForSerializationAsync(value, context);
 
         await ReplaceAssociationAsync(client, "orders", "protobuf-v2");
         resolver.ClearCache();
@@ -894,7 +894,7 @@ public sealed class AssociatedNameStrategyTests
             serializer.Serialize(value, ref destination, context));
         var admittedDestination = new ArrayBufferWriter<byte>();
         admissionSerializer.SerializePrepared(value, ref admittedDestination, context, in admission);
-        var refreshed = await serializer.PrepareAsync("orders", value);
+        ResolvedSchemaContext refreshed = await serializer.PrepareAsync("orders", value);
         serializer.Serialize(value, ref destination, context);
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(admittedDestination.WrittenSpan.Slice(1)))
@@ -909,7 +909,7 @@ public sealed class AssociatedNameStrategyTests
     public async Task DeserializerCache_ObservesAssociationCacheInvalidation()
     {
         using var client = new MockSchemaRegistryClient();
-        var schemaId = await client.RegisterSchemaAsync("schema-subject", new Schema
+        int schemaId = await client.RegisterSchemaAsync("schema-subject", new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{\"type\":\"integer\"}"
@@ -917,8 +917,8 @@ public sealed class AssociatedNameStrategyTests
         client.AddSchemaSubject(schemaId, "orders-v1");
         client.AddSchemaSubject(schemaId, "orders-v2");
         await AssociateAsync(client, "orders", "orders-v1");
-        var resolver = CreateResolver(client);
-        var subjects = DeserializerSubjectNameCache.Create(
+        AssociatedNameStrategy resolver = CreateResolver(client);
+        DeserializerSubjectNameCache subjects = DeserializerSubjectNameCache.Create(
             client,
             new SchemaRegistryDeserializerConfig { AsyncSubjectNameStrategy = resolver })!;
 
@@ -930,7 +930,7 @@ public sealed class AssociatedNameStrategyTests
             typeof(int).FullName!,
             CancellationToken.None);
         await Assert.That(client.GetSchemaCallCount).IsEqualTo(2);
-        var first = subjects.GetSubjectName(
+        string first = subjects.GetSubjectName(
             schemaId,
             schema: null,
             "orders",
@@ -948,7 +948,7 @@ public sealed class AssociatedNameStrategyTests
             isKey: false,
             typeof(int).FullName!,
             CancellationToken.None);
-        var refreshed = subjects.GetSubjectName(
+        string refreshed = subjects.GetSubjectName(
             schemaId,
             schema: null,
             "orders",
@@ -963,7 +963,7 @@ public sealed class AssociatedNameStrategyTests
     public async Task DeserializerCache_InvalidationDuringPreparationRetriesLookup()
     {
         using var client = new MockSchemaRegistryClient();
-        var schemaId = await client.RegisterSchemaAsync("schema-subject", new Schema
+        int schemaId = await client.RegisterSchemaAsync("schema-subject", new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = "{\"type\":\"integer\"}"
@@ -976,11 +976,11 @@ public sealed class AssociatedNameStrategyTests
         client.EnqueueAssociationLookup(staleResponse.Task);
         client.EnqueueAssociationLookup(Task.FromResult<IReadOnlyList<Association>>(
             [CreateAssociation("orders", "orders-v2")]));
-        var resolver = CreateResolver(client);
-        var subjects = DeserializerSubjectNameCache.Create(
+        AssociatedNameStrategy resolver = CreateResolver(client);
+        DeserializerSubjectNameCache subjects = DeserializerSubjectNameCache.Create(
             client,
             new SchemaRegistryDeserializerConfig { AsyncSubjectNameStrategy = resolver })!;
-        var preparation = subjects.PrepareAsync(
+        ValueTask preparation = subjects.PrepareAsync(
             client,
             schemaId,
             "orders",
@@ -1017,7 +1017,7 @@ public sealed class AssociatedNameStrategyTests
             IsNull = true
         };
 
-        var value = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        string value = deserializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
 
         await Assert.That(value).IsNull();
     }
@@ -1045,7 +1045,7 @@ public sealed class AssociatedNameStrategyTests
         };
 
         await preparer.PrepareAsync(ReadOnlyMemory<byte>.Empty, context);
-        var deserialized = preparer.TryDeserialize(ReadOnlyMemory<byte>.Empty, context, out var value);
+        bool deserialized = preparer.TryDeserialize(ReadOnlyMemory<byte>.Empty, context, out string value);
 
         await Assert.That(deserialized).IsTrue();
         await Assert.That(value).IsNull();
@@ -1057,7 +1057,7 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         const string subject = "orders-associated-value";
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
@@ -1080,12 +1080,12 @@ public sealed class AssociatedNameStrategyTests
             Topic = "orders",
             Component = SerializationComponent.Value
         };
-        var data = new byte[5];
+        byte[] data = new byte[5];
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
 
-        var cold = preparer.TryDeserialize(data, context, out _);
+        bool cold = preparer.TryDeserialize(data, context, out _);
         await preparer.PrepareAsync(data, context);
-        var warm = preparer.TryDeserialize(data, context, out var value);
+        bool warm = preparer.TryDeserialize(data, context, out int value);
 
         await Assert.That(((IAsyncDeserializerPreparationRequirement)preparer).RequiresPreparation).IsTrue();
         await Assert.That(cold).IsFalse();
@@ -1100,13 +1100,13 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         const string subject = "orders-associated-value";
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
         await AssociateAsync(client, "orders", subject);
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new SchemaRegistryDeserializer<int>(
             client,
             static (_, _) => 42,
@@ -1123,7 +1123,7 @@ public sealed class AssociatedNameStrategyTests
             Topic = "orders",
             Component = SerializationComponent.Value
         };
-        var data = new byte[5];
+        byte[] data = new byte[5];
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
         await preparer.PrepareAsync(data, context);
         client.BeforeTryGetCachedSchema = () =>
@@ -1132,7 +1132,7 @@ public sealed class AssociatedNameStrategyTests
             resolver.ClearCache();
         };
 
-        var deserialized = preparer.TryDeserialize(data, context, out var value);
+        bool deserialized = preparer.TryDeserialize(data, context, out int value);
 
         await Assert.That(deserialized).IsTrue();
         await Assert.That(value).IsEqualTo(42);
@@ -1143,13 +1143,13 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         const string subject = "orders-associated-value";
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Json,
             SchemaString = """{"type":"integer"}"""
         });
         await AssociateAsync(client, "orders", subject);
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new JsonSchemaRegistryDeserializer<int>(
             client,
             jsonOptions: null,
@@ -1162,7 +1162,7 @@ public sealed class AssociatedNameStrategyTests
             Topic = "orders",
             Component = SerializationComponent.Value
         };
-        var data = new byte[7];
+        byte[] data = new byte[7];
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
         data[5] = (byte)'4';
         data[6] = (byte)'2';
@@ -1173,7 +1173,7 @@ public sealed class AssociatedNameStrategyTests
             resolver.ClearCache();
         };
 
-        var deserialized = preparer.TryDeserialize(data, context, out var value);
+        bool deserialized = preparer.TryDeserialize(data, context, out int value);
 
         await Assert.That(deserialized).IsTrue();
         await Assert.That(value).IsEqualTo(42);
@@ -1186,13 +1186,13 @@ public sealed class AssociatedNameStrategyTests
         const string subject = "orders-associated-value";
         const string schemaString =
             """{"type":"record","name":"Order","fields":[{"name":"id","type":"int"}]}""";
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Avro,
             SchemaString = schemaString
         });
         await AssociateAsync(client, "orders", subject);
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             client,
             new AvroDeserializerConfig
@@ -1206,7 +1206,7 @@ public sealed class AssociatedNameStrategyTests
             Topic = "orders",
             Component = SerializationComponent.Value
         };
-        var data = new byte[6];
+        byte[] data = new byte[6];
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
         data[5] = 84;
         await preparer.PrepareAsync(data, context);
@@ -1216,7 +1216,7 @@ public sealed class AssociatedNameStrategyTests
             resolver.ClearCache();
         };
 
-        var deserialized = preparer.TryDeserialize(data, context, out var value);
+        bool deserialized = preparer.TryDeserialize(data, context, out GenericRecord value);
 
         await Assert.That(deserialized).IsTrue();
         await Assert.That(value["id"]).IsEqualTo(42);
@@ -1227,13 +1227,13 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         const string subject = "orders-associated-value";
-        var schemaId = await client.RegisterSchemaAsync(subject, new Schema
+        int schemaId = await client.RegisterSchemaAsync(subject, new Schema
         {
             SchemaType = SchemaType.Protobuf,
             SchemaString = TestMessage.Descriptor.File.SerializedData.ToBase64()
         });
         await AssociateAsync(client, "orders", subject);
-        var resolver = CreateResolver(client);
+        AssociatedNameStrategy resolver = CreateResolver(client);
         await using var deserializer = new ProtobufSchemaRegistryDeserializer<TestMessage>(
             client,
             new ProtobufDeserializerConfig
@@ -1247,7 +1247,7 @@ public sealed class AssociatedNameStrategyTests
             Topic = "orders",
             Component = SerializationComponent.Value
         };
-        var data = new byte[8];
+        byte[] data = new byte[8];
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(1), schemaId);
         data[5] = 0;
         data[6] = 8;
@@ -1259,7 +1259,7 @@ public sealed class AssociatedNameStrategyTests
             resolver.ClearCache();
         };
 
-        var deserialized = preparer.TryDeserialize(data, context, out var value);
+        bool deserialized = preparer.TryDeserialize(data, context, out TestMessage value);
 
         await Assert.That(deserialized).IsTrue();
         await Assert.That(value.Id).IsEqualTo(42);
@@ -1337,7 +1337,7 @@ public sealed class AssociatedNameStrategyTests
                 SchemaString = """{"type":"integer"}"""
             });
 
-        var resolved = await serializer.PrepareAsync("orders", 42);
+        ResolvedSchemaContext resolved = await serializer.PrepareAsync("orders", 42);
 
         await Assert.That(resolved.Subject).IsEqualTo("configured-associated");
         await Assert.That(strategy.CallCount).IsEqualTo(1);
@@ -1347,7 +1347,7 @@ public sealed class AssociatedNameStrategyTests
     public async Task Cache_EvictsOldestSuccessfulResolutionAtConfiguredBound()
     {
         using var client = new MockSchemaRegistryClient();
-        var resolver = CreateResolver(client, maxCachedSubjects: 2);
+        AssociatedNameStrategy resolver = CreateResolver(client, maxCachedSubjects: 2);
 
         _ = await resolver.GetSubjectNameAsync("one", "Record", isKey: false);
         _ = await resolver.GetSubjectNameAsync("two", "Record", isKey: false);
@@ -1365,8 +1365,8 @@ public sealed class AssociatedNameStrategyTests
         using var client = new MockSchemaRegistryClient();
         await AssociateAsync(client, "orders", "orders-v1");
         client.BlockNextAssociationLookup();
-        var resolver = CreateResolver(client);
-        var lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        AssociatedNameStrategy resolver = CreateResolver(client);
+        ValueTask<string> lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         await client.WaitForBlockedAssociationLookupAsync();
 
         await Assert.That(resolver.Invalidate("orders", "Order", isKey: false)).IsFalse();
@@ -1387,12 +1387,12 @@ public sealed class AssociatedNameStrategyTests
         client.EnqueueAssociationLookup(staleResponse.Task);
         client.EnqueueAssociationLookup(Task.FromResult<IReadOnlyList<Association>>(
             [CreateAssociation("orders", "orders-v2")]));
-        var resolver = CreateResolver(client);
-        var staleLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        AssociatedNameStrategy resolver = CreateResolver(client);
+        ValueTask<string> staleLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         await TestWait.UntilAsync(() => client.AssociationLookupCallCount == 1, CancellationToken.None);
 
         await Assert.That(resolver.Invalidate("orders", "Order", isKey: false)).IsFalse();
-        var freshLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        ValueTask<string> freshLookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         try
         {
             await TestWait.UntilAsync(() => client.AssociationLookupCallCount == 2, CancellationToken.None);
@@ -1413,8 +1413,8 @@ public sealed class AssociatedNameStrategyTests
     {
         using var client = new MockSchemaRegistryClient();
         client.BlockNextAssociationLookup();
-        var resolver = CreateResolver(client);
-        var lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
+        AssociatedNameStrategy resolver = CreateResolver(client);
+        ValueTask<string> lookup = resolver.GetSubjectNameAsync("orders", "Order", isKey: false);
         await client.WaitForBlockedAssociationLookupAsync();
 
         await Assert.That(resolver.Invalidate("payments", "Payment", isKey: false)).IsFalse();
@@ -1444,7 +1444,7 @@ public sealed class AssociatedNameStrategyTests
         {
             LookupTimeout = TimeSpan.Zero
         })).Throws<ArgumentOutOfRangeException>();
-        var resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.RecordName);
+        AssociatedNameStrategy resolver = CreateResolver(client, fallback: AssociatedNameFallbackStrategy.RecordName);
         await Assert.That(() =>
             {
                 _ = resolver.GetSubjectNameAsync(" ", "Order", isKey: false);

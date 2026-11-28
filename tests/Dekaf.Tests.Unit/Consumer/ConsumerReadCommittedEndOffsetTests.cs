@@ -31,10 +31,10 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         IsolationLevel isolationLevel,
         bool expectEof)
     {
-        await using var metadataManager = CreateMetadataManager(out var pool);
-        await using var consumer = CreateConsumer(isolationLevel, pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(out IConnectionPool pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(isolationLevel, pool, metadataManager);
 
-        var pendingItems = await InvokeFetchFromBrokerAsync(consumer);
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
         if (pendingItems is not null)
         {
             ConsumerFetchPools.ReturnPendingFetchDataList(pendingItems);
@@ -50,8 +50,8 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         IsolationLevel isolationLevel,
         bool expectEof)
     {
-        await using var metadataManager = CreateMetadataManager(out var pool);
-        await using var consumer = CreateConsumer(isolationLevel, pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(out IConnectionPool pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(isolationLevel, pool, metadataManager);
 
         await InvokePrefetchFromBrokerAsync(consumer);
 
@@ -63,10 +63,10 @@ public sealed class ConsumerReadCommittedEndOffsetTests
     [Arguments(IsolationLevel.ReadUncommitted, HighWatermark - Position)]
     public async Task LagGauge_MeasuresFromVisibleEndOffset(IsolationLevel isolationLevel, long expectedLag)
     {
-        await using var metadataManager = CreateMetadataManager(out var pool);
-        await using var consumer = CreateConsumer(isolationLevel, pool, metadataManager);
+        await using MetadataManager metadataManager = CreateMetadataManager(out IConnectionPool pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(isolationLevel, pool, metadataManager);
 
-        var pendingItems = await InvokeFetchFromBrokerAsync(consumer);
+        List<PendingFetchData>? pendingItems = await InvokeFetchFromBrokerAsync(consumer);
         if (pendingItems is not null)
         {
             ConsumerFetchPools.ReturnPendingFetchDataList(pendingItems);
@@ -75,9 +75,9 @@ public sealed class ConsumerReadCommittedEndOffsetTests
         var positions = (ConcurrentDictionary<TopicPartition, long>)GetField("_positions").GetValue(consumer)!;
         positions[Partition0] = Position;
 
-        var measurement = consumer.ObserveConsumerLag().Single();
+        System.Diagnostics.Metrics.Measurement<long> measurement = consumer.ObserveConsumerLag().Single();
         object? partitionId = null;
-        foreach (var tag in measurement.Tags)
+        foreach (KeyValuePair<string, object?> tag in measurement.Tags)
         {
             if (tag.Key == "messaging.destination.partition.id")
             {
@@ -107,7 +107,7 @@ public sealed class ConsumerReadCommittedEndOffsetTests
     private static MetadataManager CreateMetadataManager(out IConnectionPool pool)
     {
         pool = Substitute.For<IConnectionPool>();
-        var fetchConnection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection fetchConnection = Substitute.For<IKafkaConnection>();
         fetchConnection.SendAsync<FetchRequest, FetchResponse>(
                 Arg.Any<FetchRequest>(),
                 Arg.Any<short>(),
@@ -200,11 +200,11 @@ public sealed class ConsumerReadCommittedEndOffsetTests
     private static async ValueTask<List<PendingFetchData>?> InvokeFetchFromBrokerAsync(
         KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("FetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("FetchFromBrokerAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [1, new List<TopicPartition> { Partition0 }, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask<List<PendingFetchData>?> valueTask)
@@ -217,11 +217,11 @@ public sealed class ConsumerReadCommittedEndOffsetTests
 
     private static async ValueTask InvokePrefetchFromBrokerAsync(KafkaConsumer<string, string> consumer)
     {
-        var method = typeof(KafkaConsumer<string, string>)
+        MethodInfo method = typeof(KafkaConsumer<string, string>)
             .GetMethod("PrefetchFromBrokerAsync", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("PrefetchFromBrokerAsync method not found");
 
-        var result = method.Invoke(
+        object? result = method.Invoke(
             consumer,
             [1, new List<TopicPartition> { Partition0 }, 0, 1, 0, GetFetchBufferEpoch(consumer), CancellationToken.None]);
         if (result is not ValueTask valueTask)

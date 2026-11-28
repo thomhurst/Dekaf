@@ -11,7 +11,7 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task KeyedRegistrations_ResolveIndependentClients()
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("provider:9092"));
         services.AddDekaf(builder => builder
@@ -20,7 +20,7 @@ public class KeyedAdminClientRegistrationTests
             .AddAdminClient("options", new AdminClientOptions { BootstrapServers = ["options:9092"] })
             .AddAdminClient("config", configuration, admin => admin.WithClientId("override"))
             .AddAdminClient("provider", (provider, admin) => admin.WithBootstrapServers(provider.GetRequiredService<Settings>().Servers)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(Options(provider.GetRequiredService<IAdminClient>()).BootstrapServers).IsEquivalentTo(["default:9092"]);
         await Assert.That(Options(Keyed(provider, "action")).BootstrapServers).IsEquivalentTo(["action:9092"]);
@@ -34,13 +34,13 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task ProviderOverloads_WithOptionsAndConfiguration_ApplyCallbackLast()
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092", ["ClientId"] = "from-config" });
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder
             .AddAdminClient("options", new AdminClientOptions { BootstrapServers = ["options:9092"], ClientId = "typed" },
                 (_, admin) => admin.WithClientId("typed-override"))
             .AddAdminClient("config", configuration, (_, admin) => admin.WithClientId("config-override")));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(Options(Keyed(provider, "options")).ClientId).IsEqualTo("typed-override");
         await Assert.That(Options(Keyed(provider, "config")).ClientId).IsEqualTo("config-override");
@@ -52,14 +52,14 @@ public class KeyedAdminClientRegistrationTests
     [Arguments(null)]
     public async Task ConfigurationBinding_AppliesBootstrapControllers(string? commaSeparated)
     {
-        var values = commaSeparated is null
+        Dictionary<string, string?> values = commaSeparated is null
             ? new Dictionary<string, string?> { ["BootstrapControllers:0"] = "controller-1:9093", ["BootstrapControllers:1"] = "controller-2:9093" }
             : new Dictionary<string, string?> { ["BootstrapControllers"] = commaSeparated };
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddAdminClient(Configuration(values)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
-        var options = Options(provider.GetRequiredService<IAdminClient>());
+        AdminClientOptions options = Options(provider.GetRequiredService<IAdminClient>());
 
         await Assert.That(options.BootstrapControllers).IsEquivalentTo(["controller-1:9093", "controller-2:9093"]);
         await Assert.That(options.BootstrapServers).IsEmpty();
@@ -72,7 +72,7 @@ public class KeyedAdminClientRegistrationTests
         services.AddDekaf(builder => builder
             .AddAdminClient("typed", new AdminClientOptions { BootstrapServers = [], BootstrapControllers = ["controller:9093"] })
             .AddAdminClient("fluent", admin => admin.WithBootstrapControllers("controller:9094")));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(Options(Keyed(provider, "typed")).BootstrapControllers).IsEquivalentTo(["controller:9093"]);
         await Assert.That(Options(Keyed(provider, "typed")).BootstrapServers).IsEmpty();
@@ -82,7 +82,7 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task ProviderOverloads_WithOptionsAndConfiguration_ResolveServicesFromProvider()
     {
-        var configuration = Configuration(new() { ["BootstrapServers"] = "config:9092" });
+        IConfiguration configuration = Configuration(new() { ["BootstrapServers"] = "config:9092" });
         var services = new ServiceCollection();
         services.AddSingleton(new Settings("provider-client"));
         services.AddDekaf(builder => builder
@@ -90,7 +90,7 @@ public class KeyedAdminClientRegistrationTests
                 (provider, admin) => admin.WithClientId(provider.GetRequiredService<Settings>().Servers))
             .AddAdminClient("config", configuration,
                 (provider, admin) => admin.WithClientId(provider.GetRequiredService<Settings>().Servers)));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(Options(Keyed(provider, "options")).ClientId).IsEqualTo("provider-client");
         await Assert.That(Options(Keyed(provider, "options")).BootstrapServers).IsEquivalentTo(["options:9092"]);
@@ -100,7 +100,7 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task KeyedRegistrations_DoNotRegisterUnkeyedClient_AndAreSingletonsPerKey()
     {
-        var calls = 0;
+        int calls = 0;
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder
             .AddAdminClient("first", admin =>
@@ -114,7 +114,7 @@ public class KeyedAdminClientRegistrationTests
                 admin.WithBootstrapServers("second:9092");
             }));
         await Assert.That(calls).IsEqualTo(0);
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetService<IAdminClient>()).IsNull();
         await Assert.That(Keyed(provider, "first")).IsSameReferenceAs(Keyed(provider, "first"));
@@ -128,8 +128,8 @@ public class KeyedAdminClientRegistrationTests
     {
         var services = new ServiceCollection();
         services.AddDekaf(builder => builder.AddAdminClient("orders", admin => admin.WithBootstrapServers("orders:9092")));
-        var provider = services.BuildServiceProvider();
-        var admin = Keyed(provider, "orders");
+        ServiceProvider provider = services.BuildServiceProvider();
+        IAdminClient admin = Keyed(provider, "orders");
 
         await provider.DisposeAsync();
 
@@ -139,7 +139,7 @@ public class KeyedAdminClientRegistrationTests
     [Test]
     public async Task ConfigurationWithServersAndControllers_IsRejected()
     {
-        var configuration = Configuration(new()
+        IConfiguration configuration = Configuration(new()
         {
             ["BootstrapServers"] = "broker:9092",
             ["BootstrapControllers"] = "controller:9093"
@@ -149,7 +149,7 @@ public class KeyedAdminClientRegistrationTests
             .AddAdminClient("config", configuration)
             .AddAdminClient("typed", new AdminClientOptions { BootstrapServers = ["broker:9092"], BootstrapControllers = ["controller:9093"] })
             .AddAdminClient("fluent", admin => admin.WithBootstrapServers("broker:9092").WithBootstrapControllers("controller:9093")));
-        await using var provider = services.BuildServiceProvider();
+        await using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => Keyed(provider, "config")).Throws<InvalidOperationException>().WithMessageContaining("mutually exclusive");
         await Assert.That(() => Keyed(provider, "typed")).Throws<InvalidOperationException>().WithMessageContaining("mutually exclusive");
@@ -162,8 +162,8 @@ public class KeyedAdminClientRegistrationTests
         var services = new ServiceCollection();
         DekafBuilder builder = null!;
         services.AddDekaf(dekaf => builder = dekaf);
-        var registered = services.Count;
-        var configuration = Configuration([]);
+        int registered = services.Count;
+        IConfiguration configuration = Configuration([]);
         var options = new AdminClientOptions { BootstrapServers = ["broker:9092"] };
         Action<AdminClientServiceBuilder> configure = _ =>
         {

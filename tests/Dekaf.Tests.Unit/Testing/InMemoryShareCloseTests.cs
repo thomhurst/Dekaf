@@ -18,7 +18,7 @@ public class InMemoryShareCloseTests
         await using (var first = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest }))
         {
             first.Subscribe("topic");
-            var record = await first.PollAsync().FirstAsync();
+            ShareConsumeResult<string, string> record = await first.PollAsync().FirstAsync();
             if (explicitAccept)
             {
                 first.Acknowledge(record);
@@ -27,7 +27,7 @@ public class InMemoryShareCloseTests
 
         await using var second = new InMemoryShareConsumer<string, string>(cluster, new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         second.Subscribe("topic");
-        var redelivered = await second.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> redelivered = await second.PollAsync().FirstAsync();
         await Assert.That(redelivered.Value).IsEqualTo(explicitAccept ? "second" : "first");
     }
 

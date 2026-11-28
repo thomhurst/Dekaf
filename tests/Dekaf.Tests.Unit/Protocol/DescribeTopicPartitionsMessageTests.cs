@@ -24,11 +24,11 @@ public sealed class DescribeTopicPartitionsMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var topicsLength = reader.ReadUnsignedVarInt() - 1;
-        var topicName = reader.ReadCompactString();
+        int topicsLength = reader.ReadUnsignedVarInt() - 1;
+        string? topicName = reader.ReadCompactString();
         reader.SkipTaggedFields();
-        var responsePartitionLimit = reader.ReadInt32();
-        var cursorMarker = reader.ReadInt8();
+        int responsePartitionLimit = reader.ReadInt32();
+        sbyte cursorMarker = reader.ReadInt8();
         reader.SkipTaggedFields();
 
         await Assert.That(topicsLength).IsEqualTo(1);
@@ -60,15 +60,15 @@ public sealed class DescribeTopicPartitionsMessageTests
         request.Write(ref writer, version: 0);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var topicsLength = reader.ReadUnsignedVarInt() - 1;
+        int topicsLength = reader.ReadUnsignedVarInt() - 1;
         _ = reader.ReadCompactString();
         reader.SkipTaggedFields();
         _ = reader.ReadCompactString();
         reader.SkipTaggedFields();
-        var responsePartitionLimit = reader.ReadInt32();
-        var cursorMarker = reader.ReadInt8();
-        var cursorTopicName = reader.ReadCompactString();
-        var cursorPartitionIndex = reader.ReadInt32();
+        int responsePartitionLimit = reader.ReadInt32();
+        sbyte cursorMarker = reader.ReadInt8();
+        string? cursorTopicName = reader.ReadCompactString();
+        int cursorPartitionIndex = reader.ReadInt32();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
 

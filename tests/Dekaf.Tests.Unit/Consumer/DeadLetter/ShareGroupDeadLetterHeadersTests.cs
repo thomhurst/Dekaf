@@ -20,10 +20,10 @@ public sealed class ShareGroupDeadLetterHeadersTests
     [Test]
     public async Task TryParse_ReadsBrokerHeaders()
     {
-        var headers = BrokerHeaders();
+        List<Header> headers = BrokerHeaders();
         headers.Insert(0, Utf8("app", "kept"));
 
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out var context)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out ShareGroupDeadLetterContext context)).IsTrue();
         await Assert.That(context).IsEqualTo(new ShareGroupDeadLetterContext(
             "orders", 3, 9_000_000_000, "workers", 5, "Offset delivery count exceeded the threshold."));
     }
@@ -31,10 +31,10 @@ public sealed class ShareGroupDeadLetterHeadersTests
     [Test]
     public async Task TryParse_TreatsMessageAsOptional()
     {
-        var headers = BrokerHeaders();
+        List<Header> headers = BrokerHeaders();
         headers.RemoveAll(header => header.Key == ShareGroupDeadLetterHeaders.MessageKey);
 
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out var context)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out ShareGroupDeadLetterContext context)).IsTrue();
         await Assert.That(context.Message).IsNull();
     }
 
@@ -46,12 +46,12 @@ public sealed class ShareGroupDeadLetterHeadersTests
     [Arguments(ShareGroupDeadLetterHeaders.DeliveryCountKey)]
     public async Task TryParse_FailsWhenRequiredHeaderIsMissingOrNull(string key)
     {
-        var missing = BrokerHeaders();
+        List<Header> missing = BrokerHeaders();
         missing.RemoveAll(header => header.Key == key);
-        var nullValue = BrokerHeaders();
+        List<Header> nullValue = BrokerHeaders();
         nullValue[nullValue.FindIndex(header => header.Key == key)] = new Header(key, (byte[]?)null);
 
-        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(missing, out var context)).IsFalse();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryParse(missing, out ShareGroupDeadLetterContext context)).IsFalse();
         await Assert.That(context).IsEqualTo(default(ShareGroupDeadLetterContext));
         await Assert.That(ShareGroupDeadLetterHeaders.TryParse(nullValue, out _)).IsFalse();
     }
@@ -71,7 +71,7 @@ public sealed class ShareGroupDeadLetterHeadersTests
     [Arguments(ShareGroupDeadLetterHeaders.GroupKey, "")]
     public async Task TryParse_FailsWhenRequiredHeaderIsMalformed(string key, string value)
     {
-        var headers = BrokerHeaders();
+        List<Header> headers = BrokerHeaders();
         headers[headers.FindIndex(header => header.Key == key)] = Utf8(key, value);
 
         await Assert.That(ShareGroupDeadLetterHeaders.TryParse(headers, out _)).IsFalse();
@@ -80,15 +80,15 @@ public sealed class ShareGroupDeadLetterHeadersTests
     [Test]
     public async Task IndividualAccessors_ReturnValuesAndReportMissingHeaders()
     {
-        var headers = BrokerHeaders();
+        List<Header> headers = BrokerHeaders();
         await Assert.That(ShareGroupDeadLetterHeaders.GetTopic(headers)).IsEqualTo("orders");
         await Assert.That(ShareGroupDeadLetterHeaders.GetGroup(headers)).IsEqualTo("workers");
         await Assert.That(ShareGroupDeadLetterHeaders.GetMessage(headers)).IsEqualTo("Offset delivery count exceeded the threshold.");
-        await Assert.That(ShareGroupDeadLetterHeaders.TryGetPartition(headers, out var partition)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryGetPartition(headers, out int partition)).IsTrue();
         await Assert.That(partition).IsEqualTo(3);
-        await Assert.That(ShareGroupDeadLetterHeaders.TryGetOffset(headers, out var offset)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryGetOffset(headers, out long offset)).IsTrue();
         await Assert.That(offset).IsEqualTo(9_000_000_000L);
-        await Assert.That(ShareGroupDeadLetterHeaders.TryGetDeliveryCount(headers, out var deliveryCount)).IsTrue();
+        await Assert.That(ShareGroupDeadLetterHeaders.TryGetDeliveryCount(headers, out int deliveryCount)).IsTrue();
         await Assert.That(deliveryCount).IsEqualTo(5);
 
         await Assert.That(ShareGroupDeadLetterHeaders.GetTopic(null)).IsNull();
@@ -102,28 +102,28 @@ public sealed class ShareGroupDeadLetterHeadersTests
     {
         IReadOnlyList<Header> headers = BrokerHeaders();
         // Warm up JIT and tiering before measuring.
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
             Read(headers);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var sum = 0L;
-        for (var i = 0; i < 1_000; i++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        long sum = 0L;
+        for (int i = 0; i < 1_000; i++)
         {
             sum += Read(headers);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(sum).IsEqualTo(1_000L * (3 + 9_000_000_000 + 5));
         await Assert.That(allocated).IsEqualTo(0L);
 
         static long Read(IReadOnlyList<Header> headers)
         {
-            ShareGroupDeadLetterHeaders.TryGetPartition(headers, out var partition);
-            ShareGroupDeadLetterHeaders.TryGetOffset(headers, out var offset);
-            ShareGroupDeadLetterHeaders.TryGetDeliveryCount(headers, out var deliveryCount);
+            ShareGroupDeadLetterHeaders.TryGetPartition(headers, out int partition);
+            ShareGroupDeadLetterHeaders.TryGetOffset(headers, out long offset);
+            ShareGroupDeadLetterHeaders.TryGetDeliveryCount(headers, out int deliveryCount);
             return partition + offset + deliveryCount;
         }
     }

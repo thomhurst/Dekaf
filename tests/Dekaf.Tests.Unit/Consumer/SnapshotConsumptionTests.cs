@@ -36,9 +36,9 @@ public sealed class SnapshotConsumptionTests
             [Partition0] = 42
         });
 
-        var beforeBound = state.TryQueueEndMarker(Partition0, 41, out var beforeEnd);
-        var atBound = state.TryQueueEndMarker(Partition0, 42, out var end);
-        var duplicate = state.TryQueueEndMarker(Partition0, 100, out _);
+        bool beforeBound = state.TryQueueEndMarker(Partition0, 41, out long beforeEnd);
+        bool atBound = state.TryQueueEndMarker(Partition0, 42, out long end);
+        bool duplicate = state.TryQueueEndMarker(Partition0, 100, out _);
 
         await Assert.That(beforeBound).IsFalse();
         await Assert.That(beforeEnd).IsEqualTo(42L);
@@ -101,7 +101,7 @@ public sealed class SnapshotConsumptionTests
                 new Record { OffsetDelta = 2 }
             ]
         };
-        var abortedTransactions = includeAbortedTransaction
+        AbortedTransaction[]? abortedTransactions = includeAbortedTransaction
             ? new[] { new AbortedTransaction { ProducerId = producerId, FirstOffset = baseOffset } }
             : null;
         using var pending = PendingFetchData.Create(
@@ -123,7 +123,7 @@ public sealed class SnapshotConsumptionTests
             },
             Serializers.String,
             Serializers.String);
-        var flushed = InvokeFlushConsumedPositions(consumer, pending);
+        bool flushed = InvokeFlushConsumedPositions(consumer, pending);
 
         await Assert.That(flushed).IsTrue();
         await Assert.That(consumer.GetPosition(Partition0)).IsEqualTo(baseOffset + 3);
@@ -224,7 +224,7 @@ public sealed class SnapshotConsumptionTests
         {
             [Partition0] = 42
         });
-        await Assert.That(state.TryQueueEndMarker(Partition0, 42, out var endOffset)).IsTrue();
+        await Assert.That(state.TryQueueEndMarker(Partition0, 42, out long endOffset)).IsTrue();
 
         using (PendingFetchData.CreateSnapshotEnd(
                    Partition0.Topic,
@@ -241,7 +241,7 @@ public sealed class SnapshotConsumptionTests
         KafkaConsumer<string, string> consumer,
         PendingFetchData pending)
     {
-        var method = typeof(KafkaConsumer<string, string>).GetMethod(
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "FlushConsumedPositions",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         return (bool)method.Invoke(consumer, [pending])!;

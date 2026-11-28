@@ -13,7 +13,7 @@ public sealed class ShareBatchRecordReaderTests
     [Arguments(true)]
     public async Task Read_PreservesRawFieldsAndHeaderNullability(bool nullPayloads)
     {
-        var data = Encode(new Record
+        ReadOnlyMemory<byte> data = Encode(new Record
         {
             OffsetDelta = 7,
             TimestampDelta = 13,
@@ -24,7 +24,7 @@ public sealed class ShareBatchRecordReaderTests
             Headers = [new Header("first", new byte[] { 42 }), new Header("second", (byte[]?)null)],
             HeaderCount = 2
         });
-        var parsed = Parse(data);
+        ShareBatchRecordData parsed = Parse(data);
         await Assert.That(parsed.OffsetDelta).IsEqualTo(7);
         await Assert.That(parsed.TimestampDelta).IsEqualTo(13);
         await Assert.That(parsed.IsKeyNull).IsEqualTo(nullPayloads);
@@ -33,11 +33,11 @@ public sealed class ShareBatchRecordReaderTests
         await Assert.That(parsed.Value.Span.SequenceEqual(nullPayloads ? [] : "value"u8)).IsTrue();
         await Assert.That(parsed.HeaderCount).IsEqualTo(2);
         var reader = new KafkaProtocolReader(parsed.HeaderBytes);
-        var firstKey = reader.ReadMemorySlice(reader.ReadVarInt());
-        var firstValue = reader.ReadMemorySlice(reader.ReadVarInt());
-        var secondKey = reader.ReadMemorySlice(reader.ReadVarInt());
-        var secondLength = reader.ReadVarInt();
-        var consumedAllHeaders = reader.End;
+        ReadOnlyMemory<byte> firstKey = reader.ReadMemorySlice(reader.ReadVarInt());
+        ReadOnlyMemory<byte> firstValue = reader.ReadMemorySlice(reader.ReadVarInt());
+        ReadOnlyMemory<byte> secondKey = reader.ReadMemorySlice(reader.ReadVarInt());
+        int secondLength = reader.ReadVarInt();
+        bool consumedAllHeaders = reader.End;
         await Assert.That(firstKey.Span.SequenceEqual("first"u8)).IsTrue();
         await Assert.That(firstValue.Span.SequenceEqual(new byte[] { 42 })).IsTrue();
         await Assert.That(secondKey.Span.SequenceEqual("second"u8)).IsTrue();
@@ -49,7 +49,7 @@ public sealed class ShareBatchRecordReaderTests
     public async Task Read_DistinctHeaderKeys_DoNotAllocateOrInternStrings()
     {
         var inputs = new ReadOnlyMemory<byte>[256];
-        for (var index = 0; index < inputs.Length; index++)
+        for (int index = 0; index < inputs.Length; index++)
         {
             inputs[index] = Encode(new Record
             {
@@ -62,14 +62,14 @@ public sealed class ShareBatchRecordReaderTests
         }
 
         _ = Parse(inputs[0]);
-        var before = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         long checksum = 0;
-        for (var index = 0; index < inputs.Length; index++)
+        for (int index = 0; index < inputs.Length; index++)
         {
             checksum += Parse(inputs[index]).OffsetDelta;
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await Assert.That(checksum).IsEqualTo(32640);
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -77,14 +77,14 @@ public sealed class ShareBatchRecordReaderTests
     [Test]
     public async Task Read_TruncatedBody_ThrowsInsufficientData()
     {
-        var input = Encode(new Record { IsKeyNull = true, Value = "payload"u8.ToArray() });
+        ReadOnlyMemory<byte> input = Encode(new Record { IsKeyNull = true, Value = "payload"u8.ToArray() });
         await Assert.That(() => Parse(input[..^1])).Throws<InsufficientDataException>();
     }
 
     private static ShareBatchRecordData Parse(ReadOnlyMemory<byte> data)
     {
         var reader = new KafkaProtocolReader(data);
-        var record = ShareBatchRecordReader.Read(ref reader);
+        ShareBatchRecordData record = ShareBatchRecordReader.Read(ref reader);
         if (!reader.End)
         {
             throw new InvalidOperationException("The record reader left trailing bytes.");

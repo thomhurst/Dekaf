@@ -13,11 +13,11 @@ public sealed class AliCloudKmsProviderTests
     {
         var client = new XorClient();
         var factory = new RecordingFactory(_ => client);
-        var provider = CreateProvider(factory);
-        var reference = CreateReference();
+        AliCloudKmsProvider provider = CreateProvider(factory);
+        SchemaRegistryKmsKeyReference reference = CreateReference();
 
-        var wrapped = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, reference);
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
+        byte[] wrapped = await provider.WrapKeyAsync(new byte[] { 1, 2, 3 }, reference);
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
 
         await Assert.That(unwrapped).IsEquivalentTo(new byte[] { 1, 2, 3 });
         await Assert.That(client.LastKeyId).IsEqualTo("alias/csfle");
@@ -29,10 +29,10 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task Provider_RegistersByConfluentType()
     {
-        var provider = CreateProvider(new RecordingFactory(_ => new XorClient()));
+        AliCloudKmsProvider provider = CreateProvider(new RecordingFactory(_ => new XorClient()));
         var registry = new SchemaRegistryKmsProviderRegistry([provider]);
 
-        var resolved = registry.GetProvider(AliCloudKmsProvider.DefaultType);
+        ISchemaRegistryKmsProvider resolved = registry.GetProvider(AliCloudKmsProvider.DefaultType);
 
         await Assert.That(resolved).IsSameReferenceAs(provider);
         await Assert.That(provider.Type).IsEqualTo("alicloud-kms");
@@ -48,7 +48,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task InvalidKeyUri_IsRejectedBeforeClientCreation(string keyUri)
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -61,7 +61,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task WrongType_IsRejectedBeforeClientCreation()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
         var reference = new SchemaRegistryKmsKeyReference
         {
             KmsType = "aws-kms",
@@ -89,8 +89,8 @@ public sealed class AliCloudKmsProviderTests
             ["ALIBABA_CLOUD_ACCESS_KEY_ID"] = "environment-id",
             ["ALIBABA_CLOUD_ACCESS_KEY_SECRET"] = "environment-secret"
         };
-        var provider = CreateProvider(factory, options, environment);
-        var reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
+        AliCloudKmsProvider provider = CreateProvider(factory, options, environment);
+        SchemaRegistryKmsKeyReference reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [AliCloudKmsProvider.EndpointProperty] = "property-endpoint",
             [AliCloudKmsProvider.AccessKeyIdProperty] = "property-id",
@@ -99,7 +99,7 @@ public sealed class AliCloudKmsProviderTests
 
         await provider.WrapKeyAsync(new byte[] { 1 }, reference);
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.Endpoint).IsEqualTo("property-endpoint");
         await Assert.That(configuration.AccessKeyId).IsEqualTo("property-id");
         await Assert.That(configuration.AccessKeySecret).IsEqualTo("property-secret");
@@ -110,7 +110,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task OptionsOverrideEnvironment()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(
+        AliCloudKmsProvider provider = CreateProvider(
             factory,
             new AliCloudKmsProviderOptions
             {
@@ -127,7 +127,7 @@ public sealed class AliCloudKmsProviderTests
 
         await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.Endpoint).IsEqualTo("options-endpoint");
         await Assert.That(configuration.AccessKeyId).IsEqualTo("options-id");
     }
@@ -136,7 +136,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task RoleSessionExpirationOption_OverridesEnvironment()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(
+        AliCloudKmsProvider provider = CreateProvider(
             factory,
             new AliCloudKmsProviderOptions
             {
@@ -158,7 +158,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task EnvironmentSuppliesEndpointAndTemporaryCredentials()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(
+        AliCloudKmsProvider provider = CreateProvider(
             factory,
             environment: new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -170,7 +170,7 @@ public sealed class AliCloudKmsProviderTests
 
         await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.Endpoint).IsEqualTo("kms.example");
         await Assert.That(configuration.CredentialType).IsEqualTo("sts");
         await Assert.That(configuration.SecurityToken).IsEqualTo("temporary-token");
@@ -180,21 +180,21 @@ public sealed class AliCloudKmsProviderTests
     public async Task ExplicitDefaultCredentialType_IgnoresEnvironmentKeys()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(
+        AliCloudKmsProvider provider = CreateProvider(
             factory,
             environment: new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["ALIBABA_CLOUD_ACCESS_KEY_ID"] = "environment-id",
                 ["ALIBABA_CLOUD_ACCESS_KEY_SECRET"] = "environment-secret"
             });
-        var reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
+        SchemaRegistryKmsKeyReference reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [AliCloudKmsProvider.CredentialTypeProperty] = "default"
         });
 
         await provider.WrapKeyAsync(new byte[] { 1 }, reference);
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.CredentialType).IsEqualTo("default");
         await Assert.That(configuration.AccessKeyId).IsNull();
         await Assert.That(configuration.AccessKeySecret).IsNull();
@@ -204,8 +204,8 @@ public sealed class AliCloudKmsProviderTests
     public async Task RamRoleProperties_AreResolvedWithDefaultSessionName()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
-        var reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
+        AliCloudKmsProvider provider = CreateProvider(factory);
+        SchemaRegistryKmsKeyReference reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [AliCloudKmsProvider.CredentialTypeProperty] = "ram-role-arn",
             [AliCloudKmsProvider.RoleArnProperty] = "acs:ram::123:role/csfle",
@@ -217,7 +217,7 @@ public sealed class AliCloudKmsProviderTests
 
         await provider.WrapKeyAsync(new byte[] { 1 }, reference);
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.CredentialType).IsEqualTo("ram_role_arn");
         await Assert.That(configuration.RoleArn).IsEqualTo("acs:ram::123:role/csfle");
         await Assert.That(configuration.RoleSessionName).IsEqualTo("alicloud-kms-csfle");
@@ -231,8 +231,8 @@ public sealed class AliCloudKmsProviderTests
     public async Task LegacyDotNetProperties_AreAccepted()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
-        var reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
+        AliCloudKmsProvider provider = CreateProvider(factory);
+        SchemaRegistryKmsKeyReference reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["endpoint"] = "legacy-endpoint",
             ["access.key.id"] = "legacy-id",
@@ -242,7 +242,7 @@ public sealed class AliCloudKmsProviderTests
 
         await provider.WrapKeyAsync(new byte[] { 1 }, reference);
 
-        var configuration = factory.Configurations.Single();
+        AliCloudKmsClientConfiguration configuration = factory.Configurations.Single();
         await Assert.That(configuration.Endpoint).IsEqualTo("legacy-endpoint");
         await Assert.That(configuration.CredentialType).IsEqualTo("sts");
         await Assert.That(configuration.SecurityToken).IsEqualTo("legacy-token");
@@ -252,8 +252,8 @@ public sealed class AliCloudKmsProviderTests
     public async Task DefaultRuleParameterPrefix_IsAccepted()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
-        var reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
+        AliCloudKmsProvider provider = CreateProvider(factory);
+        SchemaRegistryKmsKeyReference reference = CreateReference(properties: new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["rule.executors._default_.param." + AliCloudKmsProvider.EndpointProperty] = "default-rule-endpoint"
         });
@@ -289,7 +289,7 @@ public sealed class AliCloudKmsProviderTests
         }
 
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -318,7 +318,7 @@ public sealed class AliCloudKmsProviderTests
         }
 
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -337,7 +337,7 @@ public sealed class AliCloudKmsProviderTests
             [AliCloudKmsProvider.AccessKeyIdProperty] = "id",
             [AliCloudKmsProvider.AccessKeySecretProperty] = "secret"
         };
-        var provider = CreateProvider(new RecordingFactory(_ => new XorClient()));
+        AliCloudKmsProvider provider = CreateProvider(new RecordingFactory(_ => new XorClient()));
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -355,7 +355,7 @@ public sealed class AliCloudKmsProviderTests
             [AliCloudKmsProvider.SecurityTokenProperty] = "token"
         };
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
         await Assert.That(async () => await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -369,7 +369,7 @@ public sealed class AliCloudKmsProviderTests
     public async Task RamRoleExpirationBelowMinimum_IsRejected()
     {
         var factory = new RecordingFactory(_ => new XorClient());
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
         var properties = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [AliCloudKmsProvider.CredentialTypeProperty] = "ram_role_arn",
@@ -387,12 +387,12 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task CaFileContent_IsPassedToFactory()
     {
-        var caFile = Path.GetTempFileName();
+        string caFile = Path.GetTempFileName();
         try
         {
             await File.WriteAllTextAsync(caFile, "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----");
             var factory = new RecordingFactory(_ => new XorClient());
-            var provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
+            AliCloudKmsProvider provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
 
             await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
 
@@ -408,12 +408,12 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task CaFileContent_IsReadOncePerCachedClient()
     {
-        var caFile = Path.GetTempFileName();
+        string caFile = Path.GetTempFileName();
         try
         {
             await File.WriteAllTextAsync(caFile, "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----");
             var factory = new RecordingFactory(_ => new XorClient());
-            var provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
+            AliCloudKmsProvider provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
 
             await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
             File.Delete(caFile);
@@ -433,14 +433,14 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task CaFileReadFailure_IsWrappedAndRetryRecovers()
     {
-        var caFile = Path.GetTempFileName();
+        string caFile = Path.GetTempFileName();
         try
         {
             File.Delete(caFile);
             var factory = new RecordingFactory(_ => new XorClient());
-            var provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
+            AliCloudKmsProvider provider = CreateProvider(factory, new AliCloudKmsProviderOptions { CaFile = caFile });
 
-            var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+            SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
                 () => provider.WrapKeyAsync(new byte[] { 1 }, CreateReference()).AsTask());
 
             await Assert.That(exception!.Message).IsEqualTo("Alibaba Cloud KMS CA file could not be read.");
@@ -468,9 +468,9 @@ public sealed class AliCloudKmsProviderTests
     {
         var client = new XorClient();
         var factory = new RecordingFactory(_ => client);
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
-        var operations = Enumerable.Range(0, 32)
+        Task<byte[]>[] operations = Enumerable.Range(0, 32)
             .Select(value => provider.WrapKeyAsync(new byte[] { (byte)value }, CreateReference()).AsTask())
             .ToArray();
         await Task.WhenAll(operations);
@@ -482,7 +482,7 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task ClientCache_IsBounded()
     {
-        var maximumCount = 0;
+        int maximumCount = 0;
         var factory = new RecordingFactory(_ => new XorClient());
         var provider = new AliCloudKmsProvider(
             factory,
@@ -491,7 +491,7 @@ public sealed class AliCloudKmsProviderTests
             static _ => null,
             count => maximumCount = Math.Max(maximumCount, count));
 
-        for (var index = 0; index <= AliCloudKmsProvider.ClientCacheCapacity; index++)
+        for (int index = 0; index <= AliCloudKmsProvider.ClientCacheCapacity; index++)
         {
             await provider.WrapKeyAsync(
                 new byte[] { 1 },
@@ -505,7 +505,7 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task FactoryFailure_IsEvictedAndRetried()
     {
-        var attempt = 0;
+        int attempt = 0;
         var factory = new RecordingFactory(_ =>
         {
             if (Interlocked.Increment(ref attempt) == 1)
@@ -515,11 +515,11 @@ public sealed class AliCloudKmsProviderTests
 
             return new XorClient();
         });
-        var provider = CreateProvider(factory);
+        AliCloudKmsProvider provider = CreateProvider(factory);
 
         await Assert.That(async () => await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference()))
             .Throws<SchemaRegistryKmsException>();
-        var wrapped = await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
+        byte[] wrapped = await provider.WrapKeyAsync(new byte[] { 1 }, CreateReference());
 
         await Assert.That(wrapped).IsNotEmpty();
         await Assert.That(factory.CreateCount).IsEqualTo(2);
@@ -529,13 +529,13 @@ public sealed class AliCloudKmsProviderTests
     public async Task Cancellation_IsForwardedToClient()
     {
         var client = new CancelingClient();
-        var provider = CreateProvider(new RecordingFactory(_ => client));
+        AliCloudKmsProvider provider = CreateProvider(new RecordingFactory(_ => client));
         using var cancellation = new CancellationTokenSource();
-        var operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateReference(), cancellation.Token).AsTask();
+        Task<byte[]> operation = provider.WrapKeyAsync(new byte[] { 1 }, CreateReference(), cancellation.Token).AsTask();
 
         cancellation.Cancel();
 
-        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
+        OperationCanceledException? exception = await Assert.ThrowsAsync<OperationCanceledException>(() => operation);
         await Assert.That(exception!.CancellationToken).IsEqualTo(cancellation.Token);
         await Assert.That(client.CapturedToken).IsEqualTo(cancellation.Token);
     }
@@ -544,9 +544,9 @@ public sealed class AliCloudKmsProviderTests
     public async Task TransportFailure_PreservesContextAndInnerException()
     {
         var failure = new HttpRequestException("service detail");
-        var provider = CreateProvider(new RecordingFactory(_ => new FailingClient(failure)));
+        AliCloudKmsProvider provider = CreateProvider(new RecordingFactory(_ => new FailingClient(failure)));
 
-        var exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
+        SchemaRegistryKmsException? exception = await Assert.ThrowsAsync<SchemaRegistryKmsException>(
             () => provider.WrapKeyAsync(new byte[] { 1 }, CreateReference()).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("Alibaba Cloud KMS wrap failed.");
@@ -556,7 +556,7 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task EmptyInputAndEmptyServiceOutput_AreRejected()
     {
-        var emptyProvider = CreateProvider(new RecordingFactory(_ => new EmptyClient()));
+        AliCloudKmsProvider emptyProvider = CreateProvider(new RecordingFactory(_ => new EmptyClient()));
 
         await Assert.That(async () => await emptyProvider.WrapKeyAsync(Array.Empty<byte>(), CreateReference()))
             .Throws<SchemaRegistryKmsException>();
@@ -569,13 +569,13 @@ public sealed class AliCloudKmsProviderTests
     [Test]
     public async Task ConfluentWireEncoding_FixturesRoundTrip()
     {
-        var plaintext = new byte[] { 0, 1, 255 };
+        byte[] plaintext = new byte[] { 0, 1, 255 };
         const string ciphertextBlob = "CiQAn-alicloud-ciphertext==";
 
-        var encodedPlaintext = AliCloudKmsWireEncoding.EncodePlaintext(plaintext);
-        var decodedPlaintext = AliCloudKmsWireEncoding.DecodePlaintext("AAH/");
-        var encodedCiphertext = AliCloudKmsWireEncoding.EncodeCiphertext(ciphertextBlob);
-        var decodedCiphertext = AliCloudKmsWireEncoding.DecodeCiphertext(encodedCiphertext);
+        string encodedPlaintext = AliCloudKmsWireEncoding.EncodePlaintext(plaintext);
+        byte[] decodedPlaintext = AliCloudKmsWireEncoding.DecodePlaintext("AAH/");
+        byte[] encodedCiphertext = AliCloudKmsWireEncoding.EncodeCiphertext(ciphertextBlob);
+        string decodedCiphertext = AliCloudKmsWireEncoding.DecodeCiphertext(encodedCiphertext);
 
         await Assert.That(encodedPlaintext).IsEqualTo("AAH/");
         await Assert.That(decodedPlaintext).IsEquivalentTo(plaintext);
@@ -586,18 +586,18 @@ public sealed class AliCloudKmsProviderTests
     [Category("Live")]
     public async Task LiveKms_WhenExplicitlyConfigured_WrapsAndUnwraps()
     {
-        var keyUri = Environment.GetEnvironmentVariable("DEKAF_ALICLOUD_KMS_KEY_URI");
+        string? keyUri = Environment.GetEnvironmentVariable("DEKAF_ALICLOUD_KMS_KEY_URI");
         if (string.IsNullOrWhiteSpace(keyUri))
         {
             return;
         }
 
         var provider = new AliCloudKmsProvider();
-        var reference = CreateReference(keyUri);
-        var plaintext = new byte[] { 1, 3, 3, 7 };
+        SchemaRegistryKmsKeyReference reference = CreateReference(keyUri);
+        byte[] plaintext = new byte[] { 1, 3, 3, 7 };
 
-        var wrapped = await provider.WrapKeyAsync(plaintext, reference);
-        var unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
+        byte[] wrapped = await provider.WrapKeyAsync(plaintext, reference);
+        byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, reference);
 
         await Assert.That(unwrapped).IsEquivalentTo(plaintext);
     }
@@ -611,7 +611,7 @@ public sealed class AliCloudKmsProviderTests
                 factory,
                 options,
                 AliCloudKmsProvider.DefaultType,
-                name => environment is not null && environment.TryGetValue(name, out var value) ? value : null,
+                name => environment is not null && environment.TryGetValue(name, out string? value) ? value : null,
                 clientCacheCountChangedForTesting: null);
     }
 
@@ -676,8 +676,8 @@ public sealed class AliCloudKmsProviderTests
 
         private static byte[] Transform(ReadOnlySpan<byte> input)
         {
-            var output = input.ToArray();
-            for (var index = 0; index < output.Length; index++)
+            byte[] output = input.ToArray();
+            for (int index = 0; index < output.Length; index++)
             {
                 output[index] ^= 0xa5;
             }

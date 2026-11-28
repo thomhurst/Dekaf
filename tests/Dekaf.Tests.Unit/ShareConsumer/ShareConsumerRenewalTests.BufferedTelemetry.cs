@@ -14,15 +14,15 @@ public sealed partial class ShareConsumerRenewalTests
         {
             ShareFetchResponse = CreateFetchResponse(0, 42, recordCount: 3)
         };
-        await using var fixture = CreateFixture(connection, maxPollRecords: 1,
+        await using Fixture fixture = CreateFixture(connection, maxPollRecords: 1,
             valueDeserializer: prepared ? new BufferedTelemetryPreparer() : Serializers.String);
-        var metrics = EnableShareTelemetry(fixture.Consumer);
+        Dekaf.Telemetry.ShareConsumerTelemetryMetrics metrics = EnableShareTelemetry(fixture.Consumer);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
 
-        for (var index = 0; index < 3; index++)
+        for (int index = 0; index < 3; index++)
         {
-            await using var poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
+            await using IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync().GetAsyncEnumerator();
             await Assert.That(await poll.MoveNextAsync()).IsTrue();
             await Assert.That(poll.Current.Offset).IsEqualTo(42L + index);
             await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo((double)index + 1);
@@ -41,12 +41,12 @@ public sealed partial class ShareConsumerRenewalTests
             ShareFetchResponse = CreateFetchResponse(0, 42, recordCount: 4)
         };
         var preparer = new BufferedTelemetryPreparer(blockAfter: 3);
-        await using var fixture = CreateFixture(connection, maxPollRecords: 2, valueDeserializer: preparer);
-        var metrics = EnableShareTelemetry(fixture.Consumer);
+        await using Fixture fixture = CreateFixture(connection, maxPollRecords: 2, valueDeserializer: preparer);
+        Dekaf.Telemetry.ShareConsumerTelemetryMetrics metrics = EnableShareTelemetry(fixture.Consumer);
         PrepareForPoll(fixture.Consumer);
         fixture.Consumer.Subscribe("topic");
 
-        await using (var first = fixture.Consumer.PollAsync().GetAsyncEnumerator())
+        await using (IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> first = fixture.Consumer.PollAsync().GetAsyncEnumerator())
         {
             await Assert.That(await first.MoveNextAsync()).IsTrue();
             await Assert.That(first.Current.Offset).IsEqualTo(42L);
@@ -57,9 +57,9 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
 
         using var cancellation = new CancellationTokenSource();
-        await using (var cancelled = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> cancelled = fixture.Consumer.PollAsync(cancellation.Token).GetAsyncEnumerator())
         {
-            var pending = cancelled.MoveNextAsync().AsTask();
+            Task<bool> pending = cancelled.MoveNextAsync().AsTask();
             await preparer.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
             await Assert.That(async () => await pending).Throws<OperationCanceledException>();
@@ -68,7 +68,7 @@ public sealed partial class ShareConsumerRenewalTests
         await Assert.That(ShareMetricValue(metrics, "records.consumed.total")).IsEqualTo(2d);
 
         preparer.Block = false;
-        await using (var retry = fixture.Consumer.PollAsync().GetAsyncEnumerator())
+        await using (IAsyncEnumerator<Dekaf.ShareConsumer.ShareConsumeResult<string, string>> retry = fixture.Consumer.PollAsync().GetAsyncEnumerator())
         {
             await Assert.That(await retry.MoveNextAsync()).IsTrue();
             await Assert.That(retry.Current.Offset).IsEqualTo(44L);

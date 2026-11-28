@@ -34,13 +34,13 @@ public sealed class LogDirMessageTests
         request.Write(ref writer, version: 2);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var dirCount = reader.ReadUnsignedVarInt() - 1;
-        var path = reader.ReadCompactString();
-        var topicCount = reader.ReadUnsignedVarInt() - 1;
-        var topic = reader.ReadCompactString();
-        var partitionCount = reader.ReadUnsignedVarInt() - 1;
-        var firstPartition = reader.ReadInt32();
-        var secondPartition = reader.ReadInt32();
+        int dirCount = reader.ReadUnsignedVarInt() - 1;
+        string? path = reader.ReadCompactString();
+        int topicCount = reader.ReadUnsignedVarInt() - 1;
+        string? topic = reader.ReadCompactString();
+        int partitionCount = reader.ReadUnsignedVarInt() - 1;
+        int firstPartition = reader.ReadInt32();
+        int secondPartition = reader.ReadInt32();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
         reader.SkipTaggedFields();
@@ -64,7 +64,7 @@ public sealed class LogDirMessageTests
         request.Write(ref writer, version: 1);
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
-        var topicArrayLength = reader.ReadInt32();
+        int topicArrayLength = reader.ReadInt32();
 
         await Assert.That(DescribeLogDirsRequest.GetRequestHeaderVersion(1)).IsEqualTo((short)1);
         await Assert.That(DescribeLogDirsRequest.GetResponseHeaderVersion(1)).IsEqualTo((short)0);

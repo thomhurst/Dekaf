@@ -13,18 +13,18 @@ public partial class AvroInlineRuleValidatorTests
     [Arguments(true)]
     public async Task Validate_AlternatingSchemasPreservesWarmedState(bool wideFirst)
     {
-        var narrow = CreateNarrowValidationCase();
-        var wide = CreateWideValidationCase();
-        var first = wideFirst ? wide : narrow;
-        var second = wideFirst ? narrow : wide;
+        ValidationCase narrow = CreateNarrowValidationCase();
+        ValidationCase wide = CreateWideValidationCase();
+        ValidationCase first = wideFirst ? wide : narrow;
+        ValidationCase second = wideFirst ? narrow : wide;
 
         first.Validator.Validate(first.Valid, 42, failFast: false);
         second.Validator.Validate(second.Valid, 42, failFast: false);
-        var allocated = MeasureAlternatingValidation(first, second);
+        long allocated = MeasureAlternatingValidation(first, second);
 
-        var narrowFailure = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException narrowFailure = Assert.Throws<ValidationRulesFailedException>(() =>
             narrow.Validator.Validate(narrow.Invalid, 42, failFast: false));
-        var wideFailure = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException wideFailure = Assert.Throws<ValidationRulesFailedException>(() =>
             wide.Validator.Validate(wide.Invalid, 42, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -43,10 +43,10 @@ public partial class AvroInlineRuleValidatorTests
     [Arguments(true, true)]
     public async Task Validate_NestedFailureRestoresWarmedState(bool malformed, bool failFast)
     {
-        var scenario = CreateWideValidationCase();
+        ValidationCase scenario = CreateWideValidationCase();
         // Remove the final array terminator so decoding fails inside nested traversal.
-        var truncated = scenario.Valid[..^1];
-        var initialDepth = CompiledValidationRule.ValueResolutionDepth;
+        byte[] truncated = scenario.Valid[..^1];
+        int initialDepth = CompiledValidationRule.ValueResolutionDepth;
         scenario.Validator.Validate(scenario.Valid, 42, failFast);
 
         Exception failure = malformed
@@ -54,11 +54,11 @@ public partial class AvroInlineRuleValidatorTests
                 scenario.Validator.Validate(truncated, 42, failFast))
             : Assert.Throws<ValidationRulesFailedException>(() =>
                 scenario.Validator.Validate(scenario.Invalid, 42, failFast));
-        var depthAfterFailure = CompiledValidationRule.ValueResolutionDepth;
+        int depthAfterFailure = CompiledValidationRule.ValueResolutionDepth;
         // Do not warm again after the failure: the first successful call must reuse state.
-        var allocated = MeasureValidValidation(scenario.Validator, scenario.Valid, failFast);
-        var depthAfterSuccess = CompiledValidationRule.ValueResolutionDepth;
-        var subsequentFailure = Assert.Throws<ValidationRulesFailedException>(() =>
+        long allocated = MeasureValidValidation(scenario.Validator, scenario.Valid, failFast);
+        int depthAfterSuccess = CompiledValidationRule.ValueResolutionDepth;
+        ValidationRulesFailedException subsequentFailure = Assert.Throws<ValidationRulesFailedException>(() =>
             scenario.Validator.Validate(scenario.Invalid, 42, failFast));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -85,10 +85,10 @@ public partial class AvroInlineRuleValidatorTests
     public async Task Validate_SharedValidatorKeepsWarmedStateOnEachThread()
     {
         const int workerCount = 4;
-        var schema = CreateWideValidationSchema();
+        RecordSchema schema = CreateWideValidationSchema();
         var validator = new AvroInlineRuleValidator(schema);
         var payloads = new (byte[] Valid, byte[] Invalid)[workerCount];
-        for (var index = 0; index < workerCount; index++)
+        for (int index = 0; index < workerCount; index++)
         {
             payloads[index] = CreateWideValidationPayloads(schema, index + 1);
         }
@@ -96,30 +96,30 @@ public partial class AvroInlineRuleValidatorTests
         using var start = new Barrier(workerCount);
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var workers = new Task<ValidationWorkerResult>[workerCount];
-        for (var index = 0; index < workerCount; index++)
+        for (int index = 0; index < workerCount; index++)
         {
-            var payload = payloads[index];
+            (byte[] Valid, byte[] Invalid) payload = payloads[index];
             // Dedicated synchronous workers keep warmup and measurement on distinct threads.
             workers[index] = Task.Factory.StartNew(() =>
             {
                 validator.Validate(payload.Valid, 42, failFast: false);
                 start.SignalAndWait(watchdog.Token);
-                var allocated = MeasureValidValidation(validator, payload.Valid, failFast: false);
-                var failure = Assert.Throws<ValidationRulesFailedException>(() =>
+                long allocated = MeasureValidValidation(validator, payload.Valid, failFast: false);
+                ValidationRulesFailedException failure = Assert.Throws<ValidationRulesFailedException>(() =>
                     validator.Validate(payload.Invalid, 42, failFast: false));
                 return new ValidationWorkerResult(Environment.CurrentManagedThreadId, allocated, failure);
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
-        var results = await Task.WhenAll(workers);
-        for (var index = 0; index < results.Length; index++)
+        ValidationWorkerResult[] results = await Task.WhenAll(workers);
+        for (int index = 0; index < results.Length; index++)
         {
             await Assert.That(results[index].Allocated).IsEqualTo(0);
             await Assert.That(results[index].Failure.Violations).HasSingleItem();
             await Assert.That(results[index].Failure.Violations[0].Rule.Name).IsEqualTo("wide-positive");
             await Assert.That(results[index].Failure.Violations[0].FieldPath)
                 .IsEqualTo($"$.child.items[{index}]");
-            for (var previous = 0; previous < index; previous++)
+            for (int previous = 0; previous < index; previous++)
             {
                 await Assert.That(results[index].ThreadId).IsNotEqualTo(results[previous].ThreadId);
             }
@@ -131,8 +131,8 @@ public partial class AvroInlineRuleValidatorTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long MeasureAlternatingValidation(ValidationCase first, ValidationCase second)
     {
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             first.Validator.Validate(first.Valid, 42, failFast: false);
             second.Validator.Validate(second.Valid, 42, failFast: false);
@@ -144,8 +144,8 @@ public partial class AvroInlineRuleValidatorTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static long MeasureValidValidation(AvroInlineRuleValidator validator, byte[] payload, bool failFast)
     {
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 42, failFast);
         }
@@ -168,18 +168,18 @@ public partial class AvroInlineRuleValidatorTests
             }
             """);
         var record = new GenericRecord(schema);
-        var items = new[] { 8, 9 };
+        int[] items = new[] { 8, 9 };
         record.Add("marker", 7);
         record.Add("items", items);
-        var valid = Serialize(record, schema);
+        byte[] valid = Serialize(record, schema);
         items[^1] = -1;
         return new ValidationCase(new AvroInlineRuleValidator(schema), valid, Serialize(record, schema));
     }
 
     private static ValidationCase CreateWideValidationCase()
     {
-        var schema = CreateWideValidationSchema();
-        var payloads = CreateWideValidationPayloads(schema, 3);
+        RecordSchema schema = CreateWideValidationSchema();
+        (byte[] Valid, byte[] Invalid) payloads = CreateWideValidationPayloads(schema, 3);
         return new ValidationCase(new AvroInlineRuleValidator(schema), payloads.Valid, payloads.Invalid);
     }
 
@@ -213,8 +213,8 @@ public partial class AvroInlineRuleValidatorTests
     private static (byte[] Valid, byte[] Invalid) CreateWideValidationPayloads(RecordSchema schema, int itemCount)
     {
         var childSchema = (RecordSchema)schema.Fields[9].Schema;
-        var items = new int[itemCount];
-        for (var index = 0; index < items.Length; index++)
+        int[] items = new int[itemCount];
+        for (int index = 0; index < items.Length; index++)
         {
             items[index] = itemCount * 10 + index;
         }
@@ -224,13 +224,13 @@ public partial class AvroInlineRuleValidatorTests
         child.Add("items", items);
         var record = new GenericRecord(schema);
         record.Add("marker", itemCount);
-        for (var index = 0; index < 8; index++)
+        for (int index = 0; index < 8; index++)
         {
             record.Add(schema.Fields[index + 1].Name, index + 10);
         }
 
         record.Add("child", child);
-        var valid = Serialize(record, schema);
+        byte[] valid = Serialize(record, schema);
         items[^1] = -1;
         return (valid, Serialize(record, schema));
     }

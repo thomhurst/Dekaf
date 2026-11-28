@@ -10,14 +10,14 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         var partition = new TopicPartition("topic", 0);
         tracker.TrackDeliveredRecords(partition, 10, 12);
-        var poll = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> poll = tracker.FlushForPoll();
         tracker.TrackDeliveredRecords(partition, 20, 22);
-        var owned = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> owned = tracker.Flush();
         tracker.ReturnPollBatches(owned);
         await Assert.That(poll[partition][0].FirstOffset).IsEqualTo(10);
         tracker.ReturnPollBatches(poll);
         tracker.TrackDeliveredRecords(partition, 30, 32);
-        var nextPoll = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> nextPoll = tracker.FlushForPoll();
         tracker.ReturnPollBatches(nextPoll);
         await Assert.That(owned[partition][0].FirstOffset).IsEqualTo(20);
         await Assert.That(owned[partition][0].LastOffset).IsEqualTo(22);
@@ -43,19 +43,19 @@ public class AcknowledgementTrackerTests
             tracker.ReleaseUndeliveredRecords(partition, 10, 19);
         }
 
-        var batches = tracker.Flush(releaseImplicit: true)[partition];
+        List<AcknowledgementBatchData> batches = tracker.Flush(releaseImplicit: true)[partition];
 
         var types = new Dictionary<long, byte>();
-        foreach (var batch in batches)
+        foreach (AcknowledgementBatchData batch in batches)
         {
-            for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
+            for (long offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
             {
                 types.Add(offset, batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))));
             }
         }
 
-        var gap = (byte)AcknowledgeType.Gap;
-        var release = (byte)AcknowledgeType.Release;
+        byte gap = (byte)AcknowledgeType.Gap;
+        byte release = (byte)AcknowledgeType.Release;
         await Assert.That(types).IsEquivalentTo(new Dictionary<long, byte>
         {
             [10] = release,
@@ -79,7 +79,7 @@ public class AcknowledgementTrackerTests
         var partition = new TopicPartition("topic", 0);
         tracker.TrackGapRecords(partition, 100, 1_000_099);
 
-        var batch = tracker.Flush()[partition].Single();
+        AcknowledgementBatchData batch = tracker.Flush()[partition].Single();
 
         await Assert.That(batch.FirstOffset).IsEqualTo(100);
         await Assert.That(batch.LastOffset).IsEqualTo(1_000_099);
@@ -98,7 +98,7 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(partition, 0, 0);
         tracker.TrackDeliveredRecords(partition, 1_000_001, 1_000_001);
 
-        var batches = tracker.Flush()[partition];
+        List<AcknowledgementBatchData> batches = tracker.Flush()[partition];
 
         await Assert.That(batches.Count).IsEqualTo(3);
         await Assert.That(batches[0].FirstOffset).IsEqualTo(0);
@@ -118,11 +118,11 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         var partition = new TopicPartition("topic", 0);
         tracker.TrackGapRecords(partition, 1, 1_000_000);
-        var failed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> failed = tracker.Flush();
         tracker.TrackGapRecords(partition, 999_999, 1_000_005);
 
         tracker.RequeueAcks(failed);
-        var batch = tracker.Flush()[partition].Single();
+        AcknowledgementBatchData batch = tracker.Flush()[partition].Single();
 
         await Assert.That(batch.FirstOffset).IsEqualTo(1);
         await Assert.That(batch.LastOffset).IsEqualTo(1_000_005);
@@ -137,28 +137,28 @@ public class AcknowledgementTrackerTests
         // A transactional poll: every 4-record batch is followed by a COMMIT marker. The
         // markers are queued while parsing, before any record is delivered.
         const int Batches = 64;
-        for (var batch = 0; batch < Batches; batch++)
+        for (int batch = 0; batch < Batches; batch++)
         {
             tracker.TrackGapRecords(partition, batch * 5 + 4, batch * 5 + 4);
         }
 
-        for (var batch = 0; batch < Batches; batch++)
+        for (int batch = 0; batch < Batches; batch++)
         {
-            for (var record = 0; record < 4; record++)
+            for (int record = 0; record < 4; record++)
             {
                 tracker.TrackDeliveredRecords(partition, batch * 5 + record, batch * 5 + record);
             }
         }
 
-        var batches = tracker.Flush()[partition];
+        List<AcknowledgementBatchData> batches = tracker.Flush()[partition];
 
-        var next = 0L;
-        foreach (var batch in batches)
+        long next = 0L;
+        foreach (AcknowledgementBatchData batch in batches)
         {
             await Assert.That(batch.FirstOffset).IsEqualTo(next);
-            for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
+            for (long offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
             {
-                var expected = offset % 5 == 4 ? AcknowledgeType.Gap : AcknowledgeType.Accept;
+                AcknowledgeType expected = offset % 5 == 4 ? AcknowledgeType.Gap : AcknowledgeType.Accept;
                 await Assert.That(batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))))
                     .IsEqualTo((byte)expected);
             }
@@ -177,21 +177,21 @@ public class AcknowledgementTrackerTests
         // Markers split the delivered offsets into one range per producer batch. Explicit
         // outcomes land inside those ranges, inside a gap, and outside every range.
         const int Batches = 64;
-        for (var batch = 0; batch < Batches; batch++)
+        for (int batch = 0; batch < Batches; batch++)
         {
             tracker.TrackGapRecords(partition, batch * 5 + 4, batch * 5 + 4);
         }
 
         tracker.TrackGapRecords(partition, 1_000, 1_000_000);
-        for (var batch = 0; batch < Batches; batch++)
+        for (int batch = 0; batch < Batches; batch++)
         {
-            for (var record = 0; record < 4; record++)
+            for (int record = 0; record < 4; record++)
             {
                 tracker.TrackDeliveredRecords(partition, batch * 5 + record, batch * 5 + record);
             }
         }
 
-        for (var offset = 0L; offset < Batches * 5; offset++)
+        for (long offset = 0L; offset < Batches * 5; offset++)
         {
             if (offset % 5 != 4)
             {
@@ -203,11 +203,11 @@ public class AcknowledgementTrackerTests
         tracker.Acknowledge(partition, 2_000_000, AcknowledgeType.Release, requireTracked: false);
         tracker.Acknowledge(partition, 2_000_001, AcknowledgeType.Reject, requireTracked: false);
 
-        var batches = tracker.Flush()[partition];
+        List<AcknowledgementBatchData> batches = tracker.Flush()[partition];
 
         var types = new Dictionary<long, byte>();
-        var previousLast = long.MinValue;
-        foreach (var batch in batches)
+        long previousLast = long.MinValue;
+        foreach (AcknowledgementBatchData batch in batches)
         {
             await Assert.That(batch.FirstOffset).IsGreaterThan(previousLast);
             previousLast = batch.LastOffset;
@@ -216,15 +216,15 @@ public class AcknowledgementTrackerTests
                 continue;
             }
 
-            for (var offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
+            for (long offset = batch.FirstOffset; offset <= batch.LastOffset; offset++)
             {
                 types.Add(offset, batch.GetAcknowledgeType(checked((int)(offset - batch.FirstOffset))));
             }
         }
 
-        for (var offset = 0L; offset < Batches * 5; offset++)
+        for (long offset = 0L; offset < Batches * 5; offset++)
         {
-            var expected = offset % 5 == 4 ? AcknowledgeType.Gap
+            AcknowledgeType expected = offset % 5 == 4 ? AcknowledgeType.Gap
                 : offset % 3 == 0 ? AcknowledgeType.Reject : AcknowledgeType.Accept;
             await Assert.That(types[offset]).IsEqualTo((byte)expected);
         }
@@ -232,7 +232,7 @@ public class AcknowledgementTrackerTests
         await Assert.That(types[2_000_000]).IsEqualTo((byte)AcknowledgeType.Release);
         await Assert.That(types[2_000_001]).IsEqualTo((byte)AcknowledgeType.Reject);
 
-        var hole = batches.Single(static batch => batch.FirstOffset == 1_000);
+        AcknowledgementBatchData hole = batches.Single(static batch => batch.FirstOffset == 1_000);
         await Assert.That(hole.LastOffset).IsEqualTo(1_000_000);
         await Assert.That(hole.GetAcknowledgeType(499_000)).IsEqualTo((byte)AcknowledgeType.Release);
         await Assert.That(hole.GetAcknowledgeType(0)).IsEqualTo((byte)AcknowledgeType.Gap);
@@ -244,9 +244,9 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         var partition = new TopicPartition("topic", 0);
         tracker.TrackDeliveredRecords(partition, 10, 12);
-        var first = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> first = tracker.FlushForPoll();
         tracker.TrackDeliveredRecords(partition, 20, 22);
-        var second = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> second = tracker.FlushForPoll();
         tracker.ReturnPollBatches(second);
         await Assert.That(first[partition][0].FirstOffset).IsEqualTo(10);
         tracker.ReturnPollBatches(first);
@@ -263,7 +263,7 @@ public class AcknowledgementTrackerTests
         await Assert.That(() => tracker.FlushForPoll()).Throws<OverflowException>();
         await Assert.That(tracker.HasPending).IsFalse();
         tracker.TrackDeliveredRecords(partition, 20, 22);
-        var snapshot = tracker.FlushForPoll();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> snapshot = tracker.FlushForPoll();
         await Assert.That(snapshot.Count).IsEqualTo(1);
         await Assert.That(snapshot[partition][0].FirstOffset).IsEqualTo(20);
         tracker.ReturnPollBatches(snapshot);
@@ -278,20 +278,20 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         var partition = new TopicPartition("topic", 0);
         tracker.ReleaseUndeliveredRecords(partition, 100, 227);
-        var submitted = tracker.Flush();
-        var release = submitted[partition][0];
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> submitted = tracker.Flush();
+        AcknowledgementBatchData release = submitted[partition][0];
         await Assert.That(release.AcknowledgeTypes).IsEquivalentTo(new byte[] { 2 });
         await Assert.That(release.FirstOffset).IsEqualTo(100);
         await Assert.That(release.LastOffset).IsEqualTo(227);
 
         tracker.Acknowledge(partition, 150, outcome, requireTracked: false);
         tracker.RequeueAcks(submitted);
-        var retried = tracker.Flush()[partition];
+        List<AcknowledgementBatchData> retried = tracker.Flush()[partition];
         var offsets = new ShareAcknowledgedOffsets(retried);
         await Assert.That(offsets.Length).IsEqualTo(128);
-        foreach (var batch in retried)
+        foreach (AcknowledgementBatchData batch in retried)
         {
-            for (var index = 0; index < batch.OffsetCount; index++)
+            for (int index = 0; index < batch.OffsetCount; index++)
             {
                 await Assert.That(batch.GetAcknowledgeType(index)).IsEqualTo(
                     (byte)(batch.FirstOffset + index == 150 ? outcome : AcknowledgeType.Release));
@@ -311,17 +311,17 @@ public class AcknowledgementTrackerTests
         var second = new TopicPartition("second", 1);
         tracker.TrackDeliveredRecords(first, 10, 12);
         tracker.Acknowledge(first, 11, AcknowledgeType.Reject);
-        for (var index = 1; index < partitionCount; index++)
+        for (int index = 1; index < partitionCount; index++)
         {
             tracker.TrackDeliveredRecords(new TopicPartition("first", index), 10, 12);
         }
 
-        var original = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> original = tracker.Flush();
 
         tracker.TrackDeliveredRecords(second, 40, 42);
-        var released = tracker.Flush(releaseImplicit: true);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> released = tracker.Flush(releaseImplicit: true);
         tracker.TrackDeliveredRecords(first, 50, 50);
-        var final = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> final = tracker.Flush();
 
         await Assert.That(original.Count).IsEqualTo(partitionCount);
         await Assert.That(original[first][0].FirstOffset).IsEqualTo(10);
@@ -345,7 +345,7 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         if (shrinkBeforeFailure)
         {
-            for (var index = 0; index < 64; index++)
+            for (int index = 0; index < 64; index++)
             {
                 tracker.TrackDeliveredRecords(new TopicPartition("previous", index), 0, 0);
             }
@@ -361,7 +361,7 @@ public class AcknowledgementTrackerTests
         await Assert.That(tracker.HasPending).IsFalse();
 
         tracker.TrackDeliveredRecords(valid, 50, 50);
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result.Count).IsEqualTo(1);
         await Assert.That(result[valid][0].FirstOffset).IsEqualTo(50);
         await Assert.That(result[valid][0].AcknowledgeTypes).IsEquivalentTo(new byte[] { 1 });
@@ -378,7 +378,7 @@ public class AcknowledgementTrackerTests
         tracker.Acknowledge(partition, 3, AcknowledgeType.Reject);
         tracker.Acknowledge(partition, 4, AcknowledgeType.Renew);
 
-        var types = tracker.Flush(releaseImplicit: true)[partition][0].AcknowledgeTypes;
+        byte[] types = tracker.Flush(releaseImplicit: true)[partition][0].AcknowledgeTypes;
 
         byte[] expected = [2, 1, 2, 3, 4];
         await Assert.That(types).IsEquivalentTo(expected);
@@ -392,11 +392,11 @@ public class AcknowledgementTrackerTests
         var tracker = new AcknowledgementTracker();
         var partition = new TopicPartition("topic", 0);
         tracker.TrackDeliveredRecords(partition, 0, 0);
-        var submitted = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> submitted = tracker.Flush();
         tracker.RequeueAcks(submitted);
         tracker.TrackDeliveredRecords(partition, 1, 1);
 
-        var types = tracker.Flush(releaseImplicit: true)[partition][0].AcknowledgeTypes;
+        byte[] types = tracker.Flush(releaseImplicit: true)[partition][0].AcknowledgeTypes;
 
         await Assert.That(types[0]).IsEqualTo((byte)AcknowledgeType.Accept);
         await Assert.That(types[1]).IsEqualTo((byte)AcknowledgeType.Release);
@@ -410,7 +410,7 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(partition, 0, 0);
         tracker.RequeueAcks(tracker.Flush(releaseImplicit: true));
 
-        var types = tracker.Flush()[partition][0].AcknowledgeTypes;
+        byte[] types = tracker.Flush()[partition][0].AcknowledgeTypes;
 
         await Assert.That(types[0]).IsEqualTo((byte)AcknowledgeType.Release);
     }
@@ -423,12 +423,12 @@ public class AcknowledgementTrackerTests
 
         tracker.TrackDeliveredRecords(tp, 10, 14);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result).ContainsKey(tp);
         await Assert.That(result[tp].Count).IsEqualTo(1);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(14);
         await Assert.That(batch.AcknowledgeTypes.Length).IsEqualTo(5);
@@ -449,8 +449,8 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 10, 14);
         tracker.Acknowledge(tp, 12, AcknowledgeType.Release);
 
-        var result = tracker.Flush();
-        var batch = result[tp][0];
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
+        AcknowledgementBatchData batch = result[tp][0];
 
         await Assert.That(batch.AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Accept);
         await Assert.That(batch.AcknowledgeTypes[1]).IsEqualTo((byte)AcknowledgeType.Accept);
@@ -468,8 +468,8 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 5, 7);
         tracker.Acknowledge(tp, 6, AcknowledgeType.Reject);
 
-        var result = tracker.Flush();
-        var batch = result[tp][0];
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
+        AcknowledgementBatchData batch = result[tp][0];
 
         await Assert.That(batch.AcknowledgeTypes[1]).IsEqualTo((byte)AcknowledgeType.Reject);
     }
@@ -509,8 +509,8 @@ public class AcknowledgementTrackerTests
 
         tracker.Acknowledge(tp, 10, AcknowledgeType.Release, requireTracked: false);
 
-        var result = tracker.Flush();
-        var batch = result[tp][0];
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
+        AcknowledgementBatchData batch = result[tp][0];
 
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(10);
@@ -526,11 +526,11 @@ public class AcknowledgementTrackerTests
 
         tracker.TrackDeliveredRecords(tp, 10, 12);
 
-        var firstFlush = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> firstFlush = tracker.Flush();
         await Assert.That(firstFlush).ContainsKey(tp);
 
         // Second flush should be empty
-        var secondFlush = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> secondFlush = tracker.Flush();
         await Assert.That(secondFlush.Count).IsEqualTo(0);
     }
 
@@ -559,16 +559,16 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 10, 12);
         tracker.TrackDeliveredRecords(tp, 20, 22);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result[tp].Count).IsEqualTo(2);
 
-        var batch1 = result[tp][0];
+        AcknowledgementBatchData batch1 = result[tp][0];
         await Assert.That(batch1.FirstOffset).IsEqualTo(10);
         await Assert.That(batch1.LastOffset).IsEqualTo(12);
         await Assert.That(batch1.AcknowledgeTypes.Length).IsEqualTo(3);
 
-        var batch2 = result[tp][1];
+        AcknowledgementBatchData batch2 = result[tp][1];
         await Assert.That(batch2.FirstOffset).IsEqualTo(20);
         await Assert.That(batch2.LastOffset).IsEqualTo(22);
         await Assert.That(batch2.AcknowledgeTypes.Length).IsEqualTo(3);
@@ -587,7 +587,7 @@ public class AcknowledgementTrackerTests
         tracker.Acknowledge(tp0, 1, AcknowledgeType.Release);
         tracker.Acknowledge(tp1, 101, AcknowledgeType.Reject);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result.Count).IsEqualTo(2);
 
@@ -603,11 +603,11 @@ public class AcknowledgementTrackerTests
 
         tracker.TrackDeliveredRecords(tp, 42, 42);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result[tp].Count).IsEqualTo(1);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(42);
         await Assert.That(batch.LastOffset).IsEqualTo(42);
         await Assert.That(batch.AcknowledgeTypes.Length).IsEqualTo(1);
@@ -623,7 +623,7 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 0, 2);
         tracker.Acknowledge(tp, 1, AcknowledgeType.Renew);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result[tp][0].AcknowledgeTypes[1]).IsEqualTo((byte)AcknowledgeType.Renew);
     }
@@ -638,11 +638,11 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 10, 12);
         tracker.TrackDeliveredRecords(tp, 13, 15);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result[tp].Count).IsEqualTo(1);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(15);
         await Assert.That(batch.AcknowledgeTypes.Length).IsEqualTo(6);
@@ -660,7 +660,7 @@ public class AcknowledgementTrackerTests
 
         tracker.Acknowledge(tp1, 0, AcknowledgeType.Reject);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         // topic-a offset 0 should be Reject
         await Assert.That(result[tp1][0].AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Reject);
@@ -673,7 +673,7 @@ public class AcknowledgementTrackerTests
     {
         var tracker = new AcknowledgementTracker();
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         await Assert.That(result.Count).IsEqualTo(0);
     }
@@ -689,7 +689,7 @@ public class AcknowledgementTrackerTests
         tracker.Acknowledge(tp, 11, AcknowledgeType.Release);
         tracker.Acknowledge(tp, 11, AcknowledgeType.Reject);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
         // Last ack wins
         await Assert.That(result[tp][0].AcknowledgeTypes[1]).IsEqualTo((byte)AcknowledgeType.Reject);
@@ -704,7 +704,7 @@ public class AcknowledgementTrackerTests
         tracker.TrackDeliveredRecords(tp, 10, 12);
         tracker.Acknowledge(tp, 11, AcknowledgeType.Release);
 
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
         await Assert.That(tracker.HasPending).IsFalse();
 
         // Re-queue the flushed data
@@ -712,10 +712,10 @@ public class AcknowledgementTrackerTests
         await Assert.That(tracker.HasPending).IsTrue();
 
         // Flush again — should produce the same batches
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(12);
         await Assert.That(batch.AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Accept);
@@ -731,7 +731,7 @@ public class AcknowledgementTrackerTests
 
         // Track and flush initial records (all Accept by default)
         tracker.TrackDeliveredRecords(tp, 10, 12);
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
 
         // Simulate: new records delivered for same offsets (e.g., redelivery after failed commit)
         tracker.TrackDeliveredRecords(tp, 10, 12);
@@ -742,10 +742,10 @@ public class AcknowledgementTrackerTests
         // the newer Reject that was set after the flush
         tracker.RequeueAcks(flushed);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(12);
         await Assert.That(batch.AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Accept);
@@ -761,26 +761,26 @@ public class AcknowledgementTrackerTests
         var tp = new TopicPartition("topic1", 0);
 
         tracker.TrackDeliveredRecords(tp, 50, 60);
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
 
         tracker.TrackDeliveredRecords(tp, 100, 110);
         tracker.RequeueAcks(flushed);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
         await Assert.That(result[tp].Count).IsEqualTo(2);
 
-        var olderBatch = result[tp][0];
+        AcknowledgementBatchData olderBatch = result[tp][0];
         await Assert.That(olderBatch.FirstOffset).IsEqualTo(50);
         await Assert.That(olderBatch.LastOffset).IsEqualTo(60);
         await Assert.That(olderBatch.AcknowledgeTypes.Length).IsEqualTo(11);
 
-        foreach (var ackType in olderBatch.AcknowledgeTypes)
+        foreach (byte ackType in olderBatch.AcknowledgeTypes)
         {
             await Assert.That(ackType).IsEqualTo((byte)AcknowledgeType.Accept);
         }
 
-        var newerBatch = result[tp][1];
+        AcknowledgementBatchData newerBatch = result[tp][1];
         await Assert.That(newerBatch.FirstOffset).IsEqualTo(100);
         await Assert.That(newerBatch.LastOffset).IsEqualTo(110);
         await Assert.That(newerBatch.AcknowledgeTypes.Length).IsEqualTo(11);
@@ -793,26 +793,26 @@ public class AcknowledgementTrackerTests
         var tp = new TopicPartition("topic1", 0);
 
         tracker.TrackDeliveredRecords(tp, 50, 60);
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
 
         tracker.TrackDeliveredRecords(tp, 100, 110);
         tracker.Acknowledge(tp, 75, AcknowledgeType.Release, requireTracked: false);
         tracker.RequeueAcks(flushed);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
         await Assert.That(result[tp].Count).IsEqualTo(3);
 
-        var olderBatch = result[tp][0];
+        AcknowledgementBatchData olderBatch = result[tp][0];
         await Assert.That(olderBatch.FirstOffset).IsEqualTo(50);
         await Assert.That(olderBatch.LastOffset).IsEqualTo(60);
 
-        var gapBatch = result[tp][1];
+        AcknowledgementBatchData gapBatch = result[tp][1];
         await Assert.That(gapBatch.FirstOffset).IsEqualTo(75);
         await Assert.That(gapBatch.LastOffset).IsEqualTo(75);
         await Assert.That(gapBatch.AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Release);
 
-        var newerBatch = result[tp][2];
+        AcknowledgementBatchData newerBatch = result[tp][2];
         await Assert.That(newerBatch.FirstOffset).IsEqualTo(100);
         await Assert.That(newerBatch.LastOffset).IsEqualTo(110);
     }
@@ -825,16 +825,16 @@ public class AcknowledgementTrackerTests
 
         tracker.TrackDeliveredRecords(tp, 10, 10);
         tracker.Acknowledge(tp, 10, AcknowledgeType.Reject);
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
 
         tracker.RequeueAcks(flushed);
         tracker.TrackDeliveredRecords(tp, 10, 10);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
         await Assert.That(result[tp].Count).IsEqualTo(1);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(10);
         await Assert.That(batch.AcknowledgeTypes[0]).IsEqualTo((byte)AcknowledgeType.Accept);
@@ -847,29 +847,29 @@ public class AcknowledgementTrackerTests
         var tp = new TopicPartition("topic1", 0);
 
         tracker.TrackDeliveredRecords(tp, 10, 14);
-        for (var offset = 10; offset <= 14; offset++)
+        for (int offset = 10; offset <= 14; offset++)
         {
             tracker.Acknowledge(tp, offset, AcknowledgeType.Reject);
         }
 
-        var flushed = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = tracker.Flush();
 
         tracker.RequeueAcks(flushed);
         tracker.TrackDeliveredRecords(tp, 12, 16);
 
-        var result = tracker.Flush();
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
         await Assert.That(result).ContainsKey(tp);
         await Assert.That(result[tp].Count).IsEqualTo(1);
 
-        var batch = result[tp][0];
+        AcknowledgementBatchData batch = result[tp][0];
         await Assert.That(batch.FirstOffset).IsEqualTo(10);
         await Assert.That(batch.LastOffset).IsEqualTo(16);
-        for (var i = 0; i < 2; i++)
+        for (int i = 0; i < 2; i++)
         {
             await Assert.That(batch.AcknowledgeTypes[i]).IsEqualTo((byte)AcknowledgeType.Reject);
         }
 
-        for (var i = 2; i < batch.AcknowledgeTypes.Length; i++)
+        for (int i = 2; i < batch.AcknowledgeTypes.Length; i++)
         {
             await Assert.That(batch.AcknowledgeTypes[i]).IsEqualTo((byte)AcknowledgeType.Accept);
         }

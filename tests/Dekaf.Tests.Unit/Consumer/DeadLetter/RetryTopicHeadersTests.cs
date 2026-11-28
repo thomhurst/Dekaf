@@ -15,7 +15,7 @@ public sealed class RetryTopicHeadersTests
         var headers = new Headers();
         headers.Add(RetryTopicHeaders.DueTimestampMsKey, timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        await Assert.That(RetryTopicHeaders.TryGetDueAt(headers.ToList(), out var dueAt)).IsTrue();
+        await Assert.That(RetryTopicHeaders.TryGetDueAt(headers.ToList(), out DateTimeOffset dueAt)).IsTrue();
         await Assert.That(dueAt.ToUnixTimeMilliseconds()).IsEqualTo(timestamp);
     }
 
@@ -30,7 +30,7 @@ public sealed class RetryTopicHeadersTests
         var headers = new Headers();
         headers.Add(RetryTopicHeaders.DueTimestampMsKey, timestamp);
 
-        await Assert.That(RetryTopicHeaders.TryGetDueAt(headers.ToList(), out var dueAt)).IsFalse();
+        await Assert.That(RetryTopicHeaders.TryGetDueAt(headers.ToList(), out DateTimeOffset dueAt)).IsFalse();
         await Assert.That(dueAt).IsEqualTo(default(DateTimeOffset));
     }
 
@@ -38,9 +38,9 @@ public sealed class RetryTopicHeadersTests
     public async Task Build_IncludesRetryMetadata()
     {
         var dueAt = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
-        var result = CreateTestConsumeResult("orders", partition: 2, offset: 100);
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders", partition: 2, offset: 100);
 
-        var headers = RetryTopicHeaders.Build(result, 3, TimeSpan.FromSeconds(30), dueAt);
+        Headers headers = RetryTopicHeaders.Build(result, 3, TimeSpan.FromSeconds(30), dueAt);
 
         await Assert.That(headers.GetFirstAsString(RetryTopicHeaders.SourceTopicKey)).IsEqualTo("orders");
         await Assert.That(headers.GetFirstAsString(RetryTopicHeaders.SourcePartitionKey)).IsEqualTo("2");
@@ -54,12 +54,12 @@ public sealed class RetryTopicHeadersTests
     [Test]
     public async Task Build_PreservesOriginalHeadersAndReplacesRetryHeaders()
     {
-        var originalHeaders = new Headers()
+        Headers originalHeaders = new Headers()
             .Add("trace-id", "abc123")
             .Add(RetryTopicHeaders.FailureCountKey, "1");
-        var result = CreateTestConsumeResult("orders-retry-5s", headers: originalHeaders.ToList());
+        ConsumeResult<string, string> result = CreateTestConsumeResult("orders-retry-5s", headers: originalHeaders.ToList());
 
-        var headers = RetryTopicHeaders.Build(
+        Headers headers = RetryTopicHeaders.Build(
             result,
             failureCount: 2,
             delay: TimeSpan.FromSeconds(30),
@@ -73,18 +73,18 @@ public sealed class RetryTopicHeadersTests
     [Test]
     public async Task Build_WhenSourceRetryHeadersExist_KeepsOriginalSource()
     {
-        var sourceHeaders = RetryTopicHeaders.Build(
+        Headers sourceHeaders = RetryTopicHeaders.Build(
             CreateTestConsumeResult("orders", partition: 1, offset: 42),
             failureCount: 1,
             delay: TimeSpan.FromSeconds(5),
             dueAt: DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000));
-        var result = CreateTestConsumeResult(
+        ConsumeResult<string, string> result = CreateTestConsumeResult(
             "orders-retry-5s",
             partition: 3,
             offset: 99,
             headers: sourceHeaders.ToList());
 
-        var headers = RetryTopicHeaders.Build(
+        Headers headers = RetryTopicHeaders.Build(
             result,
             failureCount: 2,
             delay: TimeSpan.FromSeconds(30),
@@ -106,13 +106,13 @@ public sealed class RetryTopicHeadersTests
     public async Task TryGetDueAt_WhenHeaderPresent_ReturnsTimestamp()
     {
         var dueAt = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
-        var headers = RetryTopicHeaders.Build(
+        Headers headers = RetryTopicHeaders.Build(
             CreateTestConsumeResult("orders"),
             failureCount: 1,
             delay: TimeSpan.FromSeconds(5),
             dueAt: dueAt);
 
-        var found = RetryTopicHeaders.TryGetDueAt(headers.ToList(), out var actual);
+        bool found = RetryTopicHeaders.TryGetDueAt(headers.ToList(), out DateTimeOffset actual);
 
         await Assert.That(found).IsTrue();
         await Assert.That(actual).IsEqualTo(dueAt);

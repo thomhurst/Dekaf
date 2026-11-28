@@ -11,12 +11,12 @@ public sealed class ClientTelemetryMetricCollectorTests
     {
         var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
         collector.Subscribe([StandardClientTelemetryMetrics.ConsumerPrefix]);
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         collector.RecordRequestLatency(-1, started, ApiKey.Fetch);
         collector.RecordRequestLatency(-1, started, ApiKey.OffsetCommit);
 
-        var snapshot = collector.Collect(Subscription(false, StandardClientTelemetryMetrics.ConsumerPrefix));
-        foreach (var prefix in new[] { StandardClientTelemetryMetrics.FetchPrefix, StandardClientTelemetryMetrics.CommitPrefix })
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(false, StandardClientTelemetryMetrics.ConsumerPrefix));
+        foreach (string prefix in new[] { StandardClientTelemetryMetrics.FetchPrefix, StandardClientTelemetryMetrics.CommitPrefix })
         {
             await Assert.That(Metric(snapshot, prefix + "avg").Value).IsGreaterThanOrEqualTo(0d);
             await Assert.That(Metric(snapshot, prefix + "max").Unit).IsEqualTo("ms");
@@ -55,9 +55,9 @@ public sealed class ClientTelemetryMetricCollectorTests
         {
             ConnectionCreationTotalProvider = () => total
         };
-        var name = ClientTelemetryMetricNames.ProducerConnectionCreationTotal;
-        var delta = Subscription(true, name);
-        var cumulative = Subscription(false, name);
+        string name = ClientTelemetryMetricNames.ProducerConnectionCreationTotal;
+        ClientTelemetrySubscription delta = Subscription(true, name);
+        ClientTelemetrySubscription cumulative = Subscription(false, name);
         await Assert.That(Metric(first.Collect(delta), name).Value).IsEqualTo(3d);
         await Assert.That(Metric(second.Collect(delta), name).Value).IsEqualTo(3d);
         total = 5;
@@ -78,12 +78,12 @@ public sealed class ClientTelemetryMetricCollectorTests
         collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(10));
         collector.RecordBrokerThrottle(5);
 
-        var metrics = collector.Collect(Subscription(deltaTemporality: false, string.Empty)).Metrics;
+        IReadOnlyList<ClientTelemetryMetric> metrics = collector.Collect(Subscription(deltaTemporality: false, string.Empty)).Metrics;
 
         await Assert.That(metrics.Count).IsEqualTo(5);
-        foreach (var metric in metrics)
+        foreach (ClientTelemetryMetric metric in metrics)
         {
-            var expected = metric.Kind == ClientTelemetryMetricKind.Counter ? "1" : "ms";
+            string expected = metric.Kind == ClientTelemetryMetricKind.Counter ? "1" : "ms";
             await Assert.That(metric.Unit).IsEqualTo(expected);
         }
     }
@@ -98,7 +98,7 @@ public sealed class ClientTelemetryMetricCollectorTests
         collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(30));
         collector.RecordRequestLatency(2, TimeSpan.FromMilliseconds(20));
 
-        var snapshot = collector.Collect(Subscription(
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(
             deltaTemporality: false,
             "org.apache.kafka.producer."));
 
@@ -123,7 +123,7 @@ public sealed class ClientTelemetryMetricCollectorTests
         collector.RecordConnectionCreated();
         collector.RecordRequestLatency(3, TimeSpan.FromMilliseconds(12));
 
-        var snapshot = collector.Collect(Subscription(
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(
             deltaTemporality: false,
             "org.apache.kafka.consumer.node.request.latency."));
 
@@ -145,12 +145,12 @@ public sealed class ClientTelemetryMetricCollectorTests
         collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(5));
         collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(15));
 
-        var first = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
-        var second = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
+        ClientTelemetryMetricSnapshot first = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
+        ClientTelemetryMetricSnapshot second = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
 
         collector.RecordConnectionCreated();
         collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(25));
-        var third = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
+        ClientTelemetryMetricSnapshot third = collector.Collect(Subscription(deltaTemporality: true, string.Empty));
 
         await Assert.That(first.DeltaTemporality).IsTrue();
         await Assert.That(Metric(first, ClientTelemetryMetricNames.ProducerConnectionCreationTotal).Value)
@@ -180,13 +180,13 @@ public sealed class ClientTelemetryMetricCollectorTests
             () => 42.5,
             new Dictionary<string, string> { ["queue"] = "orders" }));
 
-        var included = collector.Collect(Subscription(deltaTemporality: false, "com.example."));
-        var excluded = collector.Collect(Subscription(deltaTemporality: false, "org.apache.kafka."));
+        ClientTelemetryMetricSnapshot included = collector.Collect(Subscription(deltaTemporality: false, "com.example."));
+        ClientTelemetryMetricSnapshot excluded = collector.Collect(Subscription(deltaTemporality: false, "org.apache.kafka."));
 
         await Assert.That(included.Metrics.Count).IsEqualTo(1);
         await Assert.That(excluded.Metrics.Count).IsEqualTo(0);
 
-        var metric = included.Metrics[0];
+        ClientTelemetryMetric metric = included.Metrics[0];
         await Assert.That(metric.Name).IsEqualTo("com.example.queue.depth");
         await Assert.That(metric.Kind).IsEqualTo(ClientTelemetryMetricKind.Gauge);
         await Assert.That(metric.Value).IsEqualTo(42.5);
@@ -206,7 +206,7 @@ public sealed class ClientTelemetryMetricCollectorTests
             ApplicationTelemetryMetricKind.Counter,
             () => 2));
 
-        var snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         await Assert.That(snapshot.Metrics.Count).IsEqualTo(1);
         await Assert.That(snapshot.Metrics[0].Name).IsEqualTo("com.example.total");
@@ -222,13 +222,13 @@ public sealed class ClientTelemetryMetricCollectorTests
             "com.example.total",
             ApplicationTelemetryMetricKind.Counter,
             () => 100));
-        var first = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot first = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         collector.RegisterMetricForSubscription(new ApplicationTelemetryMetric(
             "com.example.total",
             ApplicationTelemetryMetricKind.Counter,
             () => 150));
-        var second = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot second = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         await Assert.That(first.Metrics[0].Value).IsEqualTo(100.0);
         await Assert.That(second.Metrics[0].Value).IsEqualTo(150.0);
@@ -244,9 +244,9 @@ public sealed class ClientTelemetryMetricCollectorTests
             ApplicationTelemetryMetricKind.Counter,
             () => total));
 
-        var first = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot first = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
         total = 8;
-        var second = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot second = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         await Assert.That(first.Metrics[0].Value).IsEqualTo(5.0);
         await Assert.That(second.Metrics[0].Value).IsEqualTo(3.0);
@@ -265,7 +265,7 @@ public sealed class ClientTelemetryMetricCollectorTests
             .ThrowsNothing();
         collector.UnregisterMetricFromSubscription("com.example.depth");
 
-        var snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         await Assert.That(snapshot.Metrics.Count).IsEqualTo(0);
     }
@@ -283,7 +283,7 @@ public sealed class ClientTelemetryMetricCollectorTests
             ApplicationTelemetryMetricKind.Gauge,
             () => double.NaN));
 
-        var snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(deltaTemporality: true, "com.example."));
 
         await Assert.That(snapshot.Metrics.Count).IsEqualTo(0);
     }

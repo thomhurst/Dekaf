@@ -28,7 +28,7 @@ public class MemoryBudgetDispatchTests
     [Arguments(true, true)]
     public async Task ConcurrentRegistration_AppliesLatestLimitToEveryInstance(bool useClientBudget, bool consumer)
     {
-        var budget = CreateBudget(useClientBudget);
+        IDekafMemoryBudget budget = CreateBudget(useClientBudget);
         var first = new FakeInstance();
         var second = new FakeInstance();
         var third = new FakeInstance();
@@ -38,7 +38,7 @@ public class MemoryBudgetDispatchTests
             () => Register(budget, second, consumer),
             () => Register(budget, third, consumer));
 
-        var expected = TestBudget / 3 / Divisor(consumer);
+        ulong expected = TestBudget / 3 / Divisor(consumer);
         await Assert.That(first.CurrentLimit).IsEqualTo(expected);
         await Assert.That(second.CurrentLimit).IsEqualTo(expected);
         await Assert.That(third.CurrentLimit).IsEqualTo(expected);
@@ -51,7 +51,7 @@ public class MemoryBudgetDispatchTests
     [Arguments(true, true)]
     public async Task ConcurrentUnregistration_AppliesLatestLargerLimit(bool useClientBudget, bool consumer)
     {
-        var budget = CreateBudget(useClientBudget);
+        IDekafMemoryBudget budget = CreateBudget(useClientBudget);
         var first = new FakeInstance();
         var second = new FakeInstance();
         var third = new FakeInstance();
@@ -77,10 +77,10 @@ public class MemoryBudgetDispatchTests
     [Arguments(true, true, true)]
     public async Task ConcurrentReservations_AppliesLatestLimit(bool useClientBudget, bool consumer, bool release)
     {
-        var budget = CreateBudget(useClientBudget);
+        IDekafMemoryBudget budget = CreateBudget(useClientBudget);
         var instance = new FakeInstance();
         Register(budget, instance, consumer);
-        var reservation = TestBudget / 4;
+        ulong reservation = TestBudget / 4;
         if (release)
         {
             budget.ReserveExplicit(reservation * 2);
@@ -91,7 +91,7 @@ public class MemoryBudgetDispatchTests
             : () => budget.ReserveExplicit(reservation);
         await OverlapChangesAsync(instance, change, change);
 
-        var expectedBudget = release ? TestBudget : TestBudget / 2;
+        ulong expectedBudget = release ? TestBudget : TestBudget / 2;
         await Assert.That(instance.CurrentLimit).IsEqualTo(expectedBudget / Divisor(consumer));
     }
 
@@ -119,14 +119,14 @@ public class MemoryBudgetDispatchTests
     [Arguments(true)]
     public async Task ReentrantRegistration_DrainsLatestSnapshotAfterCurrentCallback(bool useClientBudget)
     {
-        var budget = CreateBudget(useClientBudget);
+        IDekafMemoryBudget budget = CreateBudget(useClientBudget);
         var first = new FakeInstance();
         var second = new FakeInstance();
         first.BeforeStore = () => budget.RegisterProducer(second);
 
         budget.RegisterProducer(first);
 
-        var expected = TestBudget / 2 / DekafMemoryBudget.ProducerOverheadDivisor;
+        ulong expected = TestBudget / 2 / DekafMemoryBudget.ProducerOverheadDivisor;
         await Assert.That(first.CurrentLimit).IsEqualTo(expected);
         await Assert.That(second.CurrentLimit).IsEqualTo(expected);
     }
@@ -136,7 +136,7 @@ public class MemoryBudgetDispatchTests
     [Arguments(true)]
     public async Task ThrowingCallback_DoesNotStrandPendingSnapshotOrSibling(bool useClientBudget)
     {
-        var budget = CreateBudget(useClientBudget);
+        IDekafMemoryBudget budget = CreateBudget(useClientBudget);
         var first = new FakeInstance();
         var second = new FakeInstance();
         var error = new InvalidOperationException("Budget callback failure");
@@ -150,7 +150,7 @@ public class MemoryBudgetDispatchTests
 
         budget.RegisterProducer(first);
 
-        var expected = TestBudget / 2 / DekafMemoryBudget.ProducerOverheadDivisor;
+        ulong expected = TestBudget / 2 / DekafMemoryBudget.ProducerOverheadDivisor;
         await Assert.That(reported).IsSameReferenceAs(error);
         await Assert.That(first.CurrentLimit).IsEqualTo(expected);
         await Assert.That(second.CurrentLimit).IsEqualTo(expected);
@@ -233,7 +233,7 @@ public class MemoryBudgetDispatchTests
 
         public void OnBudgetChanged(ulong newLimit)
         {
-            var callback = BeforeStore;
+            Action? callback = BeforeStore;
             BeforeStore = null;
             callback?.Invoke();
             CurrentLimit = newLimit;

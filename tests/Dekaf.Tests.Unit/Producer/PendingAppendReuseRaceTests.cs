@@ -35,16 +35,16 @@ public class PendingAppendReuseRaceTests
             resolveLeaderId: static (_, _) => 1);
         AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(accumulator);
 
-        var firstSize = PartitionBatch.EstimateRecordSize(0, FirstValueLength, null, 0);
-        var secondSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
+        int firstSize = PartitionBatch.EstimateRecordSize(0, FirstValueLength, null, 0);
+        int secondSize = PartitionBatch.EstimateRecordSize(0, 0, null, 0);
         await Assert.That(secondSize).IsLessThan(firstSize);
 
         // Fill BufferMemory so the next append queues as a pooled PendingAppend.
         await Assert.That(accumulator.TryReserveMemoryForTest(BufferMemory)).IsTrue();
 
         using var firstCancellation = new CancellationTokenSource();
-        var firstValue = ProducerDataPool.BytePool.Rent(FirstValueLength);
-        var firstAppend = accumulator.AppendAsync(
+        byte[] firstValue = ProducerDataPool.BytePool.Rent(FirstValueLength);
+        ValueTask<bool> firstAppend = accumulator.AppendAsync(
             Topic,
             partition: 0,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -57,13 +57,13 @@ public class PendingAppendReuseRaceTests
             firstCancellation.Token,
             partitionCount: 2);
         await Assert.That(firstAppend.IsCompleted).IsFalse();
-        var firstOperation = accumulator.PeekPendingAppendForTest();
+        PendingAppend? firstOperation = accumulator.PeekPendingAppendForTest();
         await Assert.That(firstOperation).IsNotNull();
 
         ValueTask<bool> secondAppend = default;
         PendingAppend? secondOperation = null;
         Exception? firstFailure = null;
-        var hookRuns = 0;
+        int hookRuns = 0;
         accumulator.AfterPendingAppendDrainReservationForTest = () =>
         {
             if (++hookRuns != 1)
@@ -109,11 +109,11 @@ public class PendingAppendReuseRaceTests
         await Assert.That(secondAppend.IsCompleted).IsTrue();
         await Assert.That(await secondAppend).IsTrue();
 
-        var firstPartitionRecords = accumulator.TryGetBatch(Topic, 0, out var firstBatch)
+        int firstPartitionRecords = accumulator.TryGetBatch(Topic, 0, out PartitionBatch? firstBatch)
             ? firstBatch!.RecordCount
             : 0;
         await Assert.That(firstPartitionRecords).IsEqualTo(0);
-        await Assert.That(accumulator.TryGetBatch(Topic, 1, out var secondBatch)).IsTrue();
+        await Assert.That(accumulator.TryGetBatch(Topic, 1, out PartitionBatch? secondBatch)).IsTrue();
         await Assert.That(secondBatch!.RecordCount).IsEqualTo(1);
 
         // Held: the refill plus the second record. The first rental's reservation is fully
@@ -137,11 +137,11 @@ public class PendingAppendReuseRaceTests
         await using var accumulator = new RecordAccumulator(options);
         var pool = new PendingAppendPool(1);
 
-        var operation = Rent(accumulator, pool, partition: 0);
-        var firstGeneration = operation.Generation;
+        PendingAppend operation = Rent(accumulator, pool, partition: 0);
+        int firstGeneration = operation.Generation;
         await Assert.That(operation.IsPending(firstGeneration)).IsTrue();
-        var failed = operation.TryFail(new OperationCanceledException(), firstGeneration);
-        var pendingAfterFail = operation.IsPending(firstGeneration);
+        bool failed = operation.TryFail(new OperationCanceledException(), firstGeneration);
+        bool pendingAfterFail = operation.IsPending(firstGeneration);
 
         // Observe the failure (returning the instance to the pool) and re-rent with no await in
         // between, so the re-rent hits the same thread's pool slot.
@@ -155,13 +155,13 @@ public class PendingAppendReuseRaceTests
             observed = ex;
         }
 
-        var reused = Rent(accumulator, pool, partition: 1);
+        PendingAppend reused = Rent(accumulator, pool, partition: 1);
 
         await Assert.That(failed).IsTrue();
         await Assert.That(pendingAfterFail).IsFalse();
         await Assert.That(observed).IsTypeOf<OperationCanceledException>();
         await Assert.That(ReferenceEquals(reused, operation)).IsTrue();
-        var secondGeneration = reused.Generation;
+        int secondGeneration = reused.Generation;
         await Assert.That(secondGeneration).IsNotEqualTo(firstGeneration);
 
         // References captured for the first rental are inert against the second.
@@ -190,12 +190,12 @@ public class PendingAppendReuseRaceTests
         await using var accumulator = new RecordAccumulator(options);
         var pool = new PendingAppendPool(1);
         using var cancellation = new CancellationTokenSource();
-        var operation = Rent(accumulator, pool, partition: 0, cancellation.Token);
-        var generation = operation.Generation;
+        PendingAppend operation = Rent(accumulator, pool, partition: 0, cancellation.Token);
+        int generation = operation.Generation;
 
         // A callback registered for an earlier rental of this instance runs now. The current
         // rental's token is not cancelled, so the callback must leave it pending.
-        var onCancellation = typeof(PendingAppend).GetMethod(
+        MethodInfo onCancellation = typeof(PendingAppend).GetMethod(
             "OnCancellation", BindingFlags.NonPublic | BindingFlags.Instance)!;
         onCancellation.Invoke(operation, null);
         await Assert.That(operation.IsPending(generation)).IsTrue();
@@ -213,8 +213,8 @@ public class PendingAppendReuseRaceTests
         int partition,
         CancellationToken cancellationToken = default)
     {
-        var now = Dekaf.MonotonicClock.GetMilliseconds();
-        var operation = pool.Rent();
+        long now = Dekaf.MonotonicClock.GetMilliseconds();
+        PendingAppend operation = pool.Rent();
         operation.Initialize(
             Topic,
             partition,

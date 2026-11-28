@@ -59,7 +59,7 @@ internal sealed class SequenceContractBroker
     {
         lock (_lock)
         {
-            var entry = GetEntry(GetPartition(topicPartition), producerId);
+            ProducerEntry entry = GetEntry(GetPartition(topicPartition), producerId);
             entry.Epoch = epoch;
             entry.LastSequence = lastSequence;
             entry.Recent.Clear();
@@ -80,8 +80,8 @@ internal sealed class SequenceContractBroker
     {
         lock (_lock)
         {
-            var partition = GetPartition(topicPartition);
-            var entry = GetEntry(partition, producerId);
+            PartitionLog partition = GetPartition(topicPartition);
+            ProducerEntry entry = GetEntry(partition, producerId);
 
             if (epoch < entry.Epoch)
             {
@@ -100,8 +100,8 @@ internal sealed class SequenceContractBroker
                 return (ErrorCode.None, AppendLocked(partition, entry, producerId, epoch, baseSequence, recordCount, firstOrdinal));
             }
 
-            var lastSequence = LastSequenceOf(baseSequence, recordCount);
-            foreach (var recent in entry.Recent)
+            int lastSequence = LastSequenceOf(baseSequence, recordCount);
+            foreach (AppendedBatch recent in entry.Recent)
             {
                 if (recent.BaseSequence == baseSequence
                     && LastSequenceOf(recent.BaseSequence, recent.RecordCount) == lastSequence)
@@ -131,12 +131,12 @@ internal sealed class SequenceContractBroker
     {
         lock (_lock)
         {
-            if (!_partitions.TryGetValue(topicPartition, out var partition))
+            if (!_partitions.TryGetValue(topicPartition, out PartitionLog? partition))
             {
                 return false;
             }
 
-            foreach (var appended in partition.Appended)
+            foreach (AppendedBatch appended in partition.Appended)
             {
                 if (appended.ProducerId == producerId
                     && appended.ProducerEpoch == epoch
@@ -156,7 +156,7 @@ internal sealed class SequenceContractBroker
     {
         lock (_lock)
         {
-            return _partitions.TryGetValue(topicPartition, out var partition) ? [.. partition.Appended] : [];
+            return _partitions.TryGetValue(topicPartition, out PartitionLog? partition) ? [.. partition.Appended] : [];
         }
     }
 
@@ -169,7 +169,7 @@ internal sealed class SequenceContractBroker
         int recordCount,
         long firstOrdinal)
     {
-        var baseOffset = partition.NextOffset;
+        long baseOffset = partition.NextOffset;
         partition.NextOffset += recordCount;
         var appended = new AppendedBatch(producerId, epoch, baseSequence, recordCount, baseOffset, firstOrdinal);
         partition.Appended.Add(appended);
@@ -185,7 +185,7 @@ internal sealed class SequenceContractBroker
 
     private PartitionLog GetPartition(TopicPartition topicPartition)
     {
-        if (!_partitions.TryGetValue(topicPartition, out var partition))
+        if (!_partitions.TryGetValue(topicPartition, out PartitionLog? partition))
         {
             _partitions[topicPartition] = partition = new PartitionLog();
         }
@@ -195,7 +195,7 @@ internal sealed class SequenceContractBroker
 
     private static ProducerEntry GetEntry(PartitionLog partition, long producerId)
     {
-        if (!partition.Producers.TryGetValue(producerId, out var entry))
+        if (!partition.Producers.TryGetValue(producerId, out ProducerEntry? entry))
         {
             partition.Producers[producerId] = entry = new ProducerEntry();
         }

@@ -37,7 +37,7 @@ public partial class OutboxMetricTests
     public async Task Options_RejectSamplingTimesBeyondTimerLimit(bool interval)
     {
         var tooLong = TimeSpan.FromMilliseconds(uint.MaxValue);
-        var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+        ArgumentOutOfRangeException? exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
         {
             new OutboxRelayOptions
             {

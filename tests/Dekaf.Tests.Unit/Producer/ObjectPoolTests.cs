@@ -49,7 +49,7 @@ public class ObjectPoolTests
     {
         var pool = new TestPool(10);
 
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
 
         await Assert.That(item).IsNotNull();
         await Assert.That(item.Id).IsEqualTo(1);
@@ -70,10 +70,10 @@ public class ObjectPoolTests
     public async Task Rent_AfterReturn_ReusesItem()
     {
         var pool = new TestPool(10);
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
         pool.Return(item);
 
-        var reused = pool.Rent();
+        TestItem reused = pool.Rent();
 
         await Assert.That(reused).IsSameReferenceAs(item);
     }
@@ -82,8 +82,8 @@ public class ObjectPoolTests
     public async Task Rent_AfterReturn_DoesNotIncrementMissCounter()
     {
         var pool = new TestPool(10);
-        var item = pool.Rent();
-        var missesBeforeReturn = pool.Misses;
+        TestItem item = pool.Rent();
+        long missesBeforeReturn = pool.Misses;
         pool.Return(item);
 
         _ = pool.Rent(); // Should hit pool, not miss
@@ -95,7 +95,7 @@ public class ObjectPoolTests
     public async Task Return_CallsReset()
     {
         var pool = new TestPool(10);
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
 
         await Assert.That(item.WasReset).IsFalse();
 
@@ -108,9 +108,9 @@ public class ObjectPoolTests
     public async Task Return_WhenPoolFull_DiscardsResetItem()
     {
         var pool = new TestPool(2);
-        var item1 = pool.Rent();
-        var item2 = pool.Rent();
-        var item3 = pool.Rent();
+        TestItem item1 = pool.Rent();
+        TestItem item2 = pool.Rent();
+        TestItem item3 = pool.Rent();
         pool.Return(item1);
         pool.Return(item2);
         pool.Return(item3);
@@ -118,7 +118,7 @@ public class ObjectPoolTests
         await Assert.That(pool.ApproximateCount).IsEqualTo(2);
         await Assert.That(item3.WasReset).IsTrue();
         await Assert.That(item3.WasDestroyed).IsTrue();
-        var rented = pool.Rent();
+        TestItem rented = pool.Rent();
         await Assert.That(rented).IsNotSameReferenceAs(item3);
     }
 
@@ -138,7 +138,7 @@ public class ObjectPoolTests
         var pool = new TestPool(2);
 
         pool.PreWarm(1);
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
 
         await Assert.That(item.WasReset).IsFalse();
     }
@@ -188,12 +188,12 @@ public class ObjectPoolTests
     public async Task RatchetMaxPoolSize_GrowsAndPreservesRetainedItems()
     {
         var pool = new TestPool(1);
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
         pool.Return(item);
-        var missesBeforeRatchet = pool.Misses;
+        long missesBeforeRatchet = pool.Misses;
 
         pool.RatchetMaxPoolSize(4);
-        var retained = pool.Rent();
+        TestItem retained = pool.Rent();
 
         await Assert.That(pool.MaxPoolSize).IsEqualTo(4);
         await Assert.That(item.WasDestroyed).IsFalse();
@@ -215,7 +215,7 @@ public class ObjectPoolTests
     public async Task Clear_AfterRatchet_DestroysMigratedItems()
     {
         var pool = new TestPool(1);
-        var item = pool.Rent();
+        TestItem item = pool.Rent();
         pool.Return(item);
         pool.RatchetMaxPoolSize(2);
 
@@ -235,11 +235,11 @@ public class ObjectPoolTests
         var pool = new TestPool(maxPool);
         pool.PreWarm(maxPool);
 
-        var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        IEnumerable<Task> tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
         {
-            for (var i = 0; i < opsPerThread; i++)
+            for (int i = 0; i < opsPerThread; i++)
             {
-                var item = pool.Rent();
+                TestItem item = pool.Rent();
                 pool.Return(item);
             }
         }));
@@ -259,13 +259,13 @@ public class ObjectPoolTests
         const int opsPerThread = 1_000;
         var pool = new TestPool(1);
         pool.PreWarm(1);
-        var corruptedRents = 0;
+        int corruptedRents = 0;
 
-        var tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
+        IEnumerable<Task> tasks = Enumerable.Range(0, threadCount).Select(_ => Task.Run(() =>
         {
-            for (var i = 0; i < opsPerThread; i++)
+            for (int i = 0; i < opsPerThread; i++)
             {
-                var item = pool.Rent();
+                TestItem item = pool.Rent();
                 if (item.WasDestroyed)
                 {
                     Interlocked.Increment(ref corruptedRents);

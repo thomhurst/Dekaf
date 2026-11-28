@@ -80,9 +80,9 @@ public partial class AvroInlineRuleValidatorTests
         record.Add("labels", new Dictionary<string, string> { ["region"] = "" });
         var validator = new AvroInlineRuleValidator(schema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 17, failFast: false));
-        var failFastException = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException failFastException = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 17, failFast: true));
 
         await Assert.That(exception.Violations.Count).IsEqualTo(3);
@@ -117,20 +117,20 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
         record.Add("items", TwoItems);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("items", new[] { 1, -1 });
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -164,20 +164,20 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
         record.Add("items", TwoItems);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("items", new[] { 1, -1 });
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -212,20 +212,20 @@ public partial class AvroInlineRuleValidatorTests
         child.Add("code", 1);
         var record = new GenericRecord(schema);
         record.Add("child", child);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 28, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 28, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", -1);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 28, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -272,20 +272,20 @@ public partial class AvroInlineRuleValidatorTests
         container.Add("child", child);
         var record = new GenericRecord(schema);
         record.Add("container", container);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 30, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 30, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", -1);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 30, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -330,16 +330,16 @@ public partial class AvroInlineRuleValidatorTests
         record.Add("name", "allowed");
         record.Add("child", child);
         var validator = new AvroInlineRuleValidator(schema);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
 
         validator.Validate(payload, 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -369,16 +369,16 @@ public partial class AvroInlineRuleValidatorTests
         singleValue.Add("items", new[] { -1 });
         var manyValue = new GenericRecord(schema);
         manyValue.Add("items", Enumerable.Repeat(-1, 128).ToArray());
-        var singlePayload = Serialize(singleValue, schema);
-        var manyPayload = Serialize(manyValue, schema);
+        byte[] singlePayload = Serialize(singleValue, schema);
+        byte[] manyPayload = Serialize(manyValue, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
         _ = MeasureFailedValidationAllocation(validator, singlePayload);
         _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        var singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        var manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
+        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -418,14 +418,14 @@ public partial class AvroInlineRuleValidatorTests
 
         arrayValidator.Validate(arrayPayload, 17, failFast: false);
         mapValidator.Validate(mapPayload, 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             arrayValidator.Validate(arrayPayload, 17, failFast: false);
             mapValidator.Validate(mapPayload, 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -447,20 +447,20 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
         record.Add("labels", new Dictionary<string, string> { ["region"] = "us" });
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 17, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 17, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("labels", new Dictionary<string, string> { ["region"] = "eu" });
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 17, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -532,15 +532,15 @@ public partial class AvroInlineRuleValidatorTests
         var validator = new AvroInlineRuleValidator(schema);
 
         child.Add("code", 7);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         validator.Validate(payload, 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         child.Add("code", 8);
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -570,7 +570,7 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        for (var branchIndex = 0; branchIndex < union.Count; branchIndex++)
+        for (int branchIndex = 0; branchIndex < union.Count; branchIndex++)
         {
             var branch = (RecordSchema)union[branchIndex];
             var value = new GenericRecord(branch);
@@ -608,14 +608,14 @@ public partial class AvroInlineRuleValidatorTests
         var valueSchema = (RecordSchema)schema.ValueSchema;
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
-        var payload = Serialize(
+        byte[] payload = Serialize(
             new Dictionary<string, object> { ["selected"] = invalidValue },
             schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        var all = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException all = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload, 18, failFast: false));
-        var first = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException first = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload, 18, failFast: true));
 
         await Assert.That(all.Violations).Count().IsEqualTo(2);
@@ -647,24 +647,24 @@ public partial class AvroInlineRuleValidatorTests
         var valueSchema = (RecordSchema)schema.ValueSchema;
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
-        var singlePayload = Serialize(
+        byte[] singlePayload = Serialize(
             new Dictionary<string, object> { ["selected"] = invalidValue },
             schema);
         var manyValues = new Dictionary<string, object>(128) { ["selected"] = invalidValue };
-        for (var index = 1; index < 128; index++)
+        for (int index = 1; index < 128; index++)
         {
             manyValues.Add($"entry-{index}", invalidValue);
         }
 
-        var manyPayload = Serialize(manyValues, schema);
+        byte[] manyPayload = Serialize(manyValues, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
         _ = MeasureFailedValidationAllocation(validator, singlePayload);
         _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        var singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        var manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
+        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -691,7 +691,7 @@ public partial class AvroInlineRuleValidatorTests
             }
             """;
         var schema = (MapSchema)AvroSchema.Parse(schemaText);
-        var payload = Serialize(
+        byte[] payload = Serialize(
             new Dictionary<string, object>
             {
                 ["selected"] = TwoItems,
@@ -702,13 +702,13 @@ public partial class AvroInlineRuleValidatorTests
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -737,12 +737,12 @@ public partial class AvroInlineRuleValidatorTests
         var valueSchema = (RecordSchema)schema[1];
         var invalidValue = new GenericRecord(valueSchema);
         invalidValue.Add("code", -1);
-        var payload = Serialize(invalidValue, schema);
+        byte[] payload = Serialize(invalidValue, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        var all = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException all = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload, 18, failFast: false));
-        var first = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException first = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(payload, 18, failFast: true));
 
         await Assert.That(all.Violations).Count().IsEqualTo(2);
@@ -783,16 +783,16 @@ public partial class AvroInlineRuleValidatorTests
         singleValue.Add("items", new[] { -1 });
         var manyValue = new GenericRecord(valueSchema);
         manyValue.Add("items", Enumerable.Repeat(-1, 128).ToArray());
-        var singlePayload = Serialize(singleValue, schema);
-        var manyPayload = Serialize(manyValue, schema);
+        byte[] singlePayload = Serialize(singleValue, schema);
+        byte[] manyPayload = Serialize(manyValue, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
         _ = MeasureFailedValidationAllocation(validator, singlePayload);
         _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        var singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        var manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
+        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -919,17 +919,17 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
         record.Add("items", Enumerable.Range(1, 128).ToArray());
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
         validator.Validate(payload, 38, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 38, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -967,20 +967,20 @@ public partial class AvroInlineRuleValidatorTests
         var map = new Dictionary<string, object> { ["selected"] = value };
         var record = new GenericRecord(schema);
         record.Add("value", map);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 30, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 30, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         value.Add("code", -1);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 30, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1013,17 +1013,17 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
         record.Add("items", Enumerable.Range(1, 128).ToArray());
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
         validator.Validate(payload, 39, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 39, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1047,7 +1047,7 @@ public partial class AvroInlineRuleValidatorTests
             }
             """;
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
-        var manyItems = Enumerable.Range(0, 128).ToArray();
+        int[] manyItems = Enumerable.Range(0, 128).ToArray();
         var selectLeft = new GenericRecord(schema);
         selectLeft.Add("flag", true);
         selectLeft.Add("left", TwoItems);
@@ -1056,20 +1056,20 @@ public partial class AvroInlineRuleValidatorTests
         selectRight.Add("flag", false);
         selectRight.Add("left", manyItems);
         selectRight.Add("right", TwoItems);
-        var leftPayload = Serialize(selectLeft, schema);
-        var rightPayload = Serialize(selectRight, schema);
+        byte[] leftPayload = Serialize(selectLeft, schema);
+        byte[] rightPayload = Serialize(selectRight, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(leftPayload, 18, failFast: false);
         validator.Validate(rightPayload, 18, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(leftPayload, 18, failFast: false);
             validator.Validate(rightPayload, 18, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1093,15 +1093,15 @@ public partial class AvroInlineRuleValidatorTests
         record.Add("value", 0.5d);
 
         var validator = new AvroInlineRuleValidator(schema);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         validator.Validate(payload, 26, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 26, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1181,15 +1181,15 @@ public partial class AvroInlineRuleValidatorTests
             """;
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var record = new GenericRecord(schema);
-        var left = new[] { 1, 2 };
-        var equalRight = new[] { 1, 2 };
+        int[] left = new[] { 1, 2 };
+        int[] equalRight = new[] { 1, 2 };
         record.Add("left", left);
         record.Add("right", equalRight);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(Serialize(record, schema), 27, failFast: false);
 
-        var unequalRight = new[] { 1, 3 };
+        int[] unequalRight = new[] { 1, 3 };
         record.Add("right", unequalRight);
         Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 27, failFast: false));
@@ -1243,16 +1243,16 @@ public partial class AvroInlineRuleValidatorTests
         record.Add("left", left);
         record.Add("right", right);
         var validator = new AvroInlineRuleValidator(schema);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         right.Add("a", 2);
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -1278,17 +1278,17 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         record.Add("strings", OneString);
         record.Add("bytes", OneBytes);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1311,17 +1311,17 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         record.Add("ints", TwoItems);
         record.Add("longs", new long[] { 1, 2 });
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("longs", new long[] { 1, 3 });
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -1352,13 +1352,13 @@ public partial class AvroInlineRuleValidatorTests
         };
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1385,13 +1385,13 @@ public partial class AvroInlineRuleValidatorTests
         };
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1420,8 +1420,8 @@ public partial class AvroInlineRuleValidatorTests
         };
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
@@ -1444,16 +1444,16 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         record.Add("payload", new byte[] { 0, 255 });
         var validator = new AvroInlineRuleValidator(schema);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("payload", new byte[] { 0, 254 });
         Assert.Throws<ValidationRulesFailedException>(() =>
@@ -1494,13 +1494,13 @@ public partial class AvroInlineRuleValidatorTests
         };
 
         validator.Validate(equalPayload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(equalPayload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(unequalPayload, 27, failFast: false));
@@ -1532,20 +1532,20 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         record.Add("left", OneFloat);
         record.Add("right", OneFloat);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
 
         validator.Validate(payload, 27, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 27, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("right", TwoFloat);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 27, failFast: false));
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -1624,12 +1624,12 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(schemaText);
         var left = new Dictionary<string, object>();
         var right = new Dictionary<string, object>();
-        for (var index = 0; index < 17; index++)
+        for (int index = 0; index < 17; index++)
         {
             left.Add(index.ToString(CultureInfo.InvariantCulture), index);
         }
 
-        for (var index = 16; index >= 0; index--)
+        for (int index = 16; index >= 0; index--)
         {
             right.Add(index.ToString(CultureInfo.InvariantCulture), index);
         }
@@ -1638,16 +1638,16 @@ public partial class AvroInlineRuleValidatorTests
         record.Add("left", left);
         record.Add("right", right);
         var validator = new AvroInlineRuleValidator(schema);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
 
         validator.Validate(payload, 31, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 31, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -1656,10 +1656,10 @@ public partial class AvroInlineRuleValidatorTests
     public async Task Validate_MapEqualityRejectsOversizedEntryIndex()
     {
         var schema = AvroSchema.Parse("""{ "type": "map", "values": "null" }""");
-        var comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
+        AvroAggregateEqualityComparer comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
         ReadOnlyMemory<byte> payload = new byte[] { 0x82, 0x80, 0x80, 0x01 };
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             ((IValidationCelAggregateComparer)comparer).AreEqual(payload, comparer, default));
 
         await Assert.That(exception.Message).Contains("supported limit");
@@ -1679,11 +1679,11 @@ public partial class AvroInlineRuleValidatorTests
               ]
             }
             """);
-        var comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
+        AvroAggregateEqualityComparer comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
         var payload = new ArrayBufferWriter<byte>();
-        for (var depth = 0; depth <= AvroAggregateEqualityComparer.MaximumComparisonDepth; depth++)
+        for (int depth = 0; depth <= AvroAggregateEqualityComparer.MaximumComparisonDepth; depth++)
         {
-            var node = payload.GetSpan(sizeof(double));
+            Span<byte> node = payload.GetSpan(sizeof(double));
             BinaryPrimitives.WriteDoubleLittleEndian(node, 1d);
             payload.Advance(sizeof(double));
             if (depth == AvroAggregateEqualityComparer.MaximumComparisonDepth)
@@ -1693,7 +1693,7 @@ public partial class AvroInlineRuleValidatorTests
                 continue;
             }
 
-            var child = payload.GetSpan(3);
+            Span<byte> child = payload.GetSpan(3);
             child[0] = 2;
             child[1] = 2;
             child[2] = (byte)'x';
@@ -1705,7 +1705,7 @@ public partial class AvroInlineRuleValidatorTests
             .Clear();
         payload.Advance(AvroAggregateEqualityComparer.MaximumComparisonDepth);
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             ((IValidationCelAggregateComparer)comparer).AreEqual(
                 payload.WrittenMemory,
                 comparer,
@@ -1738,7 +1738,7 @@ public partial class AvroInlineRuleValidatorTests
             CreatePayload(AvroInlineRuleValidator.MaximumValidationDepth),
             31,
             failFast: false);
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(
                 CreatePayload(AvroInlineRuleValidator.MaximumValidationDepth + 1),
                 31,
@@ -1749,8 +1749,8 @@ public partial class AvroInlineRuleValidatorTests
 
         static byte[] CreatePayload(int nodeCount)
         {
-            var payload = new byte[nodeCount * 2];
-            for (var index = 0; index < nodeCount; index++)
+            byte[] payload = new byte[nodeCount * 2];
+            for (int index = 0; index < nodeCount; index++)
             {
                 payload[index * 2] = 0;
                 payload[index * 2 + 1] = index == nodeCount - 1 ? (byte)0 : (byte)2;
@@ -1780,7 +1780,7 @@ public partial class AvroInlineRuleValidatorTests
             CreatePayload(AvroInlineRuleValidator.MaximumValidationDepth),
             32,
             failFast: false);
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(
                 CreatePayload(AvroInlineRuleValidator.MaximumValidationDepth + 1),
                 32,
@@ -1791,7 +1791,7 @@ public partial class AvroInlineRuleValidatorTests
 
         static byte[] CreatePayload(int nodeCount)
         {
-            var payload = new byte[nodeCount * 2];
+            byte[] payload = new byte[nodeCount * 2];
             payload.AsSpan(0, nodeCount - 1).Fill(2);
             return payload;
         }
@@ -1818,13 +1818,13 @@ public partial class AvroInlineRuleValidatorTests
             }
             """;
         var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
-        var maximumNodeCount = AvroInlineRuleValidator.MaximumValidationDepth - 1;
+        int maximumNodeCount = AvroInlineRuleValidator.MaximumValidationDepth - 1;
 
         validator.Validate(
             CreatePayload(maximumNodeCount),
             33,
             failFast: false);
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(
                 CreatePayload(maximumNodeCount + 1),
                 33,
@@ -1835,7 +1835,7 @@ public partial class AvroInlineRuleValidatorTests
 
         static byte[] CreatePayload(int nodeCount)
         {
-            var payload = new byte[nodeCount];
+            byte[] payload = new byte[nodeCount];
             payload.AsSpan(0, nodeCount - 1).Fill(2);
             return payload;
         }
@@ -1891,7 +1891,7 @@ public partial class AvroInlineRuleValidatorTests
 
         validator.Validate(Serialize(record, schema), 29, failFast: false);
         right.Add("value", 2);
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 29, failFast: false));
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("equal");
@@ -2049,7 +2049,7 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (ArraySchema)AvroSchema.Parse(schemaText);
         using var stream = new MemoryStream();
         var encoder = new BinaryEncoder(stream);
-        var values = new[] { 1, 2 };
+        int[] values = new[] { 1, 2 };
         new GenericDatumWriter<object>(schema).Write(values, encoder);
         encoder.Flush();
 
@@ -2077,19 +2077,19 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         var validator = new AvroInlineRuleValidator(schema);
         record.Add("status", new GenericEnum(enumSchema, "OPEN"));
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
 
         validator.Validate(payload, 34, failFast: false);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 34, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         record.Add("status", new GenericEnum(enumSchema, "CLOSED"));
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, schema), 34, failFast: false));
         await Assert.That(allocated).IsEqualTo(0);
         await Assert.That(exception.Message).Contains("$.status: open");
@@ -2111,7 +2111,7 @@ public partial class AvroInlineRuleValidatorTests
             """;
         var validator = new AvroInlineRuleValidator(AvroSchema.Parse(schemaText));
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             validator.Validate(new byte[] { 4 }, 35, failFast: false));
 
         await Assert.That(exception.Message).Contains("invalid enum index 2");
@@ -2142,9 +2142,9 @@ public partial class AvroInlineRuleValidatorTests
         var readValidator = new AvroInlineRuleValidator(AvroSchema.Parse(readSchemaText));
         var skipValidator = new AvroInlineRuleValidator(AvroSchema.Parse(skipSchemaText));
 
-        var readException = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException readException = Assert.Throws<SchemaRegistryRuleException>(() =>
             readValidator.Validate(new byte[] { 2 }, 35, failFast: false));
-        var skipException = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException skipException = Assert.Throws<SchemaRegistryRuleException>(() =>
             skipValidator.Validate(new byte[] { 2 }, 35, failFast: false));
 
         await Assert.That(readException.Message).Contains("invalid boolean value 2");
@@ -2155,10 +2155,10 @@ public partial class AvroInlineRuleValidatorTests
     public async Task Validate_AggregateEqualityRejectsInvalidBooleanEncoding()
     {
         var schema = AvroSchema.Parse("""{ "type": "array", "items": "boolean" }""");
-        var comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
+        AvroAggregateEqualityComparer comparer = new AvroAggregateEqualityComparerFactory().Create(schema)!;
         ReadOnlyMemory<byte> payload = new byte[] { 2, 2, 0 };
 
-        var exception = Assert.Throws<SchemaRegistryRuleException>(() =>
+        SchemaRegistryRuleException exception = Assert.Throws<SchemaRegistryRuleException>(() =>
             ((IValidationCelAggregateComparer)comparer).AreEqual(payload, comparer, payload));
 
         await Assert.That(exception.Message).Contains("invalid boolean value 2");
@@ -2178,7 +2178,7 @@ public partial class AvroInlineRuleValidatorTests
             });
         var destination = new ArrayBufferWriter<byte>();
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             serializer.Serialize(record, ref destination, CreateContext()));
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("age");
@@ -2237,7 +2237,7 @@ public partial class AvroInlineRuleValidatorTests
             SchemaType = SchemaType.Avro,
             SchemaString = IntegrationSchema
         };
-        var registry = Substitute.For<ISchemaRegistryClient>();
+        ISchemaRegistryClient registry = Substitute.For<ISchemaRegistryClient>();
         registry.GetOrRegisterSchemaAsync(
                 "validation-topic-value",
                 Arg.Any<Dekaf.SchemaRegistry.Schema>(),
@@ -2347,9 +2347,9 @@ public partial class AvroInlineRuleValidatorTests
         var destination = new ArrayBufferWriter<byte>();
 
         _ = await serializer.PrepareAsync("validation-topic", record);
-        var schemaCallsAfterPreparation = registry.GetSchemaCallCount;
+        int schemaCallsAfterPreparation = registry.GetSchemaCallCount;
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             serializer.Serialize(record, ref destination, CreateContext()));
 
         await Assert.That(exception.Message).Contains("$.child.code: positive");
@@ -2366,11 +2366,11 @@ public partial class AvroInlineRuleValidatorTests
             SchemaType = SchemaType.Avro,
             SchemaString = IntegrationSchema
         };
-        var schemaId = await registry.RegisterSchemaAsync("validation-topic-value", registrySchema);
+        int schemaId = await registry.RegisterSchemaAsync("validation-topic-value", registrySchema);
         var schema = (RecordSchema)AvroSchema.Parse(IntegrationSchema);
         var record = new GenericRecord(schema);
         record.Add("age", -1);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         await using var deserializer = new AvroSchemaRegistryDeserializer<GenericRecord>(
             registry,
             new AvroDeserializerConfig
@@ -2378,7 +2378,7 @@ public partial class AvroInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
             });
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             deserializer.Deserialize(CreateWireBytes(schemaId, payload), CreateContext()));
 
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("age");
@@ -2387,14 +2387,14 @@ public partial class AvroInlineRuleValidatorTests
     [Test]
     public async Task InvalidExecutionModeAndCustomRuleExecutorAreRejected()
     {
-        var invalidMode = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ArgumentOutOfRangeException invalidMode = Assert.Throws<ArgumentOutOfRangeException>(() =>
             _ = new AvroSchemaRegistrySerializer<GenericRecord>(
                 new MockSchemaRegistryClient(),
                 new AvroSerializerConfig
                 {
                     ValidationRulesExecution = (ValidationRulesExecution)int.MaxValue
                 }));
-        var customExecutor = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException customExecutor = Assert.Throws<NotSupportedException>(() =>
             _ = new AvroSchemaRegistryDeserializer<GenericRecord>(
                 new MockSchemaRegistryClient(),
                 new AvroDeserializerConfig
@@ -2411,7 +2411,7 @@ public partial class AvroInlineRuleValidatorTests
     public async Task PocoSerializerAndDeserializer_ApplyInlineRulesToGeneratedBytes()
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
@@ -2432,7 +2432,7 @@ public partial class AvroInlineRuleValidatorTests
             serializer.Serialize(new InlineRulePoco(-1), ref destination, CreateContext()));
 
         // Avro zigzag varint 0x01 decodes to -1, which violates the age rule.
-        var payload = new byte[] { 1 };
+        byte[] payload = new byte[] { 1 };
         await using var deserializer = new AvroPocoSchemaRegistryDeserializer<
             InlineRulePoco,
             InlineRulePocoCodec>(
@@ -2451,7 +2451,7 @@ public partial class AvroInlineRuleValidatorTests
     public async Task PocoPreparedDeserializer_AppliesInlineRules()
     {
         using var registry = new MockSchemaRegistryClient();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
@@ -2482,10 +2482,10 @@ public partial class AvroInlineRuleValidatorTests
         validRecord.Add("age", 1);
         var invalidRecord = new GenericRecord(schema);
         invalidRecord.Add("age", -1);
-        var validPayload = Serialize(validRecord, schema);
-        var invalidPayload = Serialize(invalidRecord, schema);
+        byte[] validPayload = Serialize(validRecord, schema);
+        byte[] invalidPayload = Serialize(invalidRecord, schema);
         var calls = new List<string>();
-        var schemaId = await registry.RegisterSchemaAsync(
+        int schemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
@@ -2536,7 +2536,7 @@ public partial class AvroInlineRuleValidatorTests
                 RuleExecutor = executor,
                 ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
             });
-        var result = afterDeserializer.Deserialize(
+        GenericRecord result = afterDeserializer.Deserialize(
             CreateWireBytes(schemaId, "encoded"u8),
             CreateContext());
         await Assert.That(result["age"]).IsEqualTo(1);
@@ -2564,7 +2564,7 @@ public partial class AvroInlineRuleValidatorTests
         invalid.Add("age", -1);
         var valid = new GenericRecord(schema);
         valid.Add("age", 1);
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
@@ -2586,7 +2586,7 @@ public partial class AvroInlineRuleValidatorTests
         var executor = new SchemaRegistryRuleExecutor([
             new ReplacingRuleHandler("MIGRATION", Serialize(valid, schema), Serialize(valid, schema), calls)
         ]);
-        var wire = CreateWireBytes(writerSchemaId, Serialize(invalid, schema));
+        byte[] wire = CreateWireBytes(writerSchemaId, Serialize(invalid, schema));
         await using var after = new AvroSchemaRegistryDeserializer<GenericRecord>(
             registry,
             new AvroDeserializerConfig
@@ -2596,7 +2596,7 @@ public partial class AvroInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.AfterDomainRules
             });
 
-        var result = after.Deserialize(wire, CreateContext());
+        GenericRecord result = after.Deserialize(wire, CreateContext());
 
         await Assert.That(result["age"]).IsEqualTo(1);
         await Assert.That(calls).IsEquivalentTo(["upgrade"]);
@@ -2633,7 +2633,7 @@ public partial class AvroInlineRuleValidatorTests
                 SchemaType = SchemaType.Avro,
                 SchemaString = childSchemaText
             });
-        var writerSchemaId = await registry.RegisterSchemaAsync(
+        int writerSchemaId = await registry.RegisterSchemaAsync(
             "validation-topic-value",
             new Dekaf.SchemaRegistry.Schema
             {
@@ -2688,11 +2688,11 @@ public partial class AvroInlineRuleValidatorTests
                 ValidationRulesExecution = ValidationRulesExecution.BeforeDomainRules
             });
 
-        var wire = CreateWireBytes(writerSchemaId, Serialize(writer, writerSchema));
-        var context = CreateContext();
+        byte[] wire = CreateWireBytes(writerSchemaId, Serialize(writer, writerSchema));
+        SerializationContext context = CreateContext();
         var preparer = (IAsyncDeserializerPreparer<GenericRecord>)deserializer;
         await preparer.PrepareAsync(wire, context);
-        await Assert.That(preparer.TryDeserialize(wire, context, out var result)).IsTrue();
+        await Assert.That(preparer.TryDeserialize(wire, context, out GenericRecord result)).IsTrue();
 
         await Assert.That(((GenericRecord)result["child"])["code"]).IsEqualTo(1);
         await Assert.That(calls).IsEquivalentTo(["upgrade"]);
@@ -2704,17 +2704,17 @@ public partial class AvroInlineRuleValidatorTests
         var schema = (RecordSchema)AvroSchema.Parse(IntegrationSchema);
         var record = new GenericRecord(schema);
         record.Add("age", 42);
-        var payload = Serialize(record, schema);
+        byte[] payload = Serialize(record, schema);
         var validator = new AvroInlineRuleValidator(schema);
         validator.Validate(payload, 23, failFast: false);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             validator.Validate(payload, 23, failFast: false);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -2842,7 +2842,7 @@ public partial class AvroInlineRuleValidatorTests
         var record = new GenericRecord(schema);
         record.Add("child", child);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             new AvroInlineRuleValidator(schema).Validate(Serialize(record, schema), 25, failFast: false));
 
         await Assert.That(exception.Message).Contains("$.child.code: code");
@@ -2879,9 +2879,9 @@ public partial class AvroInlineRuleValidatorTests
         child.Add("code", -1);
         var record = new GenericRecord(resolvedSchema);
         record.Add("child", child);
-        var validator = new AvroInlineRuleValidatorProvider().Register(registrySchema, resolvedSchema);
+        AvroInlineRuleValidator validator = new AvroInlineRuleValidatorProvider().Register(registrySchema, resolvedSchema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(Serialize(record, resolvedSchema), 29, failFast: false));
 
         await Assert.That(exception.Message).Contains("$.child.code: code");
@@ -2910,7 +2910,7 @@ public partial class AvroInlineRuleValidatorTests
         };
         var record = new GenericRecord(resolvedSchema);
         record.Add("code", 1);
-        var validator = new AvroInlineRuleValidatorProvider().Register(registrySchema, resolvedSchema);
+        AvroInlineRuleValidator validator = new AvroInlineRuleValidatorProvider().Register(registrySchema, resolvedSchema);
 
         validator.Validate(Serialize(record, resolvedSchema), 30, failFast: false);
 
@@ -2951,7 +2951,7 @@ public partial class AvroInlineRuleValidatorTests
         var provider = new AvroInlineRuleValidatorProvider();
         _ = provider.Register(registrySchema, resolvedSchema);
 
-        var exception = Assert.Throws<ValidationRulesFailedException>(() =>
+        ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             ((IInlineValidationRuleExecutor)provider).Validate(
                 Serialize(record, resolvedSchema),
                 33,
@@ -2991,13 +2991,13 @@ public partial class AvroInlineRuleValidatorTests
         var provider = new AvroInlineRuleValidatorProvider();
         _ = provider.Register(registrySchema, avroSchema);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++)
         {
             _ = provider.Register(registrySchema, avroSchema);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         await Assert.That(allocated).IsEqualTo(0);
     }
@@ -3024,8 +3024,8 @@ public partial class AvroInlineRuleValidatorTests
         AvroInlineRuleValidator validator,
         ReadOnlyMemory<byte> payload)
     {
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var failed = false;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool failed = false;
         try
         {
             validator.Validate(payload, 18, failFast: true);
@@ -3035,7 +3035,7 @@ public partial class AvroInlineRuleValidatorTests
             failed = true;
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         return failed
             ? allocated
             : throw new InvalidOperationException("Expected inline validation to fail.");
@@ -3043,7 +3043,7 @@ public partial class AvroInlineRuleValidatorTests
 
     private static byte[] CreateWireBytes(int schemaId, ReadOnlySpan<byte> payload)
     {
-        var result = new byte[5 + payload.Length];
+        byte[] result = new byte[5 + payload.Length];
         BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(1, 4), schemaId);
         payload.CopyTo(result.AsSpan(5));
         return result;

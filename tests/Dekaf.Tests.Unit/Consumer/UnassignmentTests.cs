@@ -21,7 +21,7 @@ public class UnassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic1", partitionCount: 2);
-        await using var consumer = CreateConsumer(inMemory, cluster);
+        await using IKafkaConsumer<string, string> consumer = CreateConsumer(inMemory, cluster);
         switch (subscription)
         {
             case "topics":
@@ -41,15 +41,15 @@ public class UnassignmentTests
                 break;
         }
 
-        var assignment = consumer.Assignment;
-        var topics = consumer.Subscription;
+        IReadOnlySet<TopicPartition> assignment = consumer.Assignment;
+        IReadOnlySet<string> topics = consumer.Subscription;
         if (assignment.Count != 0)
         {
             consumer.Partitions.Pause(new TopicPartition("topic1", 0));
             consumer.Positions.Seek(new TopicPartitionOffset("topic1", 0, 7));
         }
 
-        var paused = consumer.Partitions.Paused;
+        IReadOnlySet<TopicPartition> paused = consumer.Partitions.Paused;
 
         await Assert.That(() => consumer.Partitions.Unassign()).Throws<InvalidOperationException>();
 
@@ -75,7 +75,7 @@ public class UnassignmentTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("topic1", partitionCount: 2);
-        await using var consumer = CreateConsumer(inMemory, cluster);
+        await using IKafkaConsumer<string, string> consumer = CreateConsumer(inMemory, cluster);
         if (afterUnsubscribe)
         {
             consumer.Subscribe("topic1");

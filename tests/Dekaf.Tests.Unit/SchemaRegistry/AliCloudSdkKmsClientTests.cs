@@ -13,8 +13,8 @@ public sealed class AliCloudSdkKmsClientTests
     public async Task Encrypt_MapsSdkRequestAndReturnsOpaqueCiphertext()
     {
         await using var endpoint = new KmsEndpoint("""{"CiphertextBlob":"opaque+/ciphertext=="}""");
-        var ciphertext = await endpoint.Client.EncryptAsync("alias/orders", new byte[] { 0, 1, 255 });
-        var request = await endpoint.Request.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        byte[] ciphertext = await endpoint.Client.EncryptAsync("alias/orders", new byte[] { 0, 1, 255 });
+        string request = await endpoint.Request.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(request).Contains("x-acs-action: Encrypt");
         await Assert.That(Uri.UnescapeDataString(request)).Contains("KeyId=alias/orders");
@@ -26,8 +26,8 @@ public sealed class AliCloudSdkKmsClientTests
     public async Task Decrypt_MapsOpaqueCiphertextAndDecodesSdkPlaintext()
     {
         await using var endpoint = new KmsEndpoint("""{"Plaintext":"AAH/"}""");
-        var plaintext = await endpoint.Client.DecryptAsync("opaque+/ciphertext=="u8.ToArray());
-        var request = await endpoint.Request.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        byte[] plaintext = await endpoint.Client.DecryptAsync("opaque+/ciphertext=="u8.ToArray());
+        string request = await endpoint.Request.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(request).Contains("x-acs-action: Decrypt");
         await Assert.That(Uri.UnescapeDataString(request)).Contains("CiphertextBlob=opaque+/ciphertext==");
@@ -40,7 +40,7 @@ public sealed class AliCloudSdkKmsClientTests
     public async Task MissingSdkPayload_ReturnsEmptyForProviderValidation(bool decrypt)
     {
         await using var endpoint = new KmsEndpoint("{}");
-        var result = decrypt
+        byte[] result = decrypt
             ? await endpoint.Client.DecryptAsync(new byte[] { 1 })
             : await endpoint.Client.EncryptAsync("key", new byte[] { 1 });
         await Assert.That(result).IsEmpty();
@@ -61,7 +61,7 @@ public sealed class AliCloudSdkKmsClientTests
     {
         await using var endpoint = new KmsEndpoint("{}", holdResponse: true);
         using var cancellation = new CancellationTokenSource();
-        var pending = decrypt
+        Task<byte[]> pending = decrypt
             ? endpoint.Client.DecryptAsync(new byte[] { 1 }, cancellation.Token).AsTask()
             : endpoint.Client.EncryptAsync("key", new byte[] { 1 }, cancellation.Token).AsTask();
         await endpoint.Request.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -82,7 +82,7 @@ public sealed class AliCloudSdkKmsClientTests
     {
         await using var endpoint = new KmsEndpoint(
             """{"Code":"InvalidKeyId.NotFound","Message":"local test key missing","RequestId":"offline"}""", status: 400);
-        var exception = await Assert.That(async () => await endpoint.Client.EncryptAsync("missing", new byte[] { 1 }))
+        Exception? exception = await Assert.That(async () => await endpoint.Client.EncryptAsync("missing", new byte[] { 1 }))
             .ThrowsException();
         await Assert.That(exception!.Message).Contains("local test key missing");
     }
@@ -109,7 +109,7 @@ public sealed class AliCloudSdkKmsClientTests
         public KmsEndpoint(string response, bool holdResponse = false, int status = 200)
         {
             _listener.Start();
-            var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             Client = new AliCloudSdkKmsClient(new Client(new Config
             {
                 AccessKeyId = "offline-test-id",
@@ -130,12 +130,12 @@ public sealed class AliCloudSdkKmsClientTests
 
         private async Task ServeAsync(string response, int status)
         {
-            using var socket = await _listener.AcceptTcpClientAsync(_stopping.Token);
-            await using var stream = socket.GetStream();
+            using TcpClient socket = await _listener.AcceptTcpClientAsync(_stopping.Token);
+            await using NetworkStream stream = socket.GetStream();
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
             var captured = new StringBuilder();
-            var contentLength = 0;
-            var expectContinue = false;
+            int contentLength = 0;
+            bool expectContinue = false;
             while (await reader.ReadLineAsync(_stopping.Token) is { Length: > 0 } line)
             {
                 captured.AppendLine(line);
@@ -155,7 +155,7 @@ public sealed class AliCloudSdkKmsClientTests
                 await stream.WriteAsync("HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray(), _stopping.Token);
             }
 
-            var body = new char[contentLength];
+            char[] body = new char[contentLength];
             if (contentLength > 0)
             {
                 await reader.ReadBlockAsync(body.AsMemory(), _stopping.Token);
@@ -164,8 +164,8 @@ public sealed class AliCloudSdkKmsClientTests
             captured.Append(body);
             Request.TrySetResult(captured.ToString());
             await ReleaseResponse.Task.WaitAsync(_stopping.Token);
-            var bytes = Encoding.UTF8.GetBytes(response);
-            var headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
+            byte[] bytes = Encoding.UTF8.GetBytes(response);
+            byte[] headers = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(headers, _stopping.Token);
             await stream.WriteAsync(bytes, _stopping.Token);
         }

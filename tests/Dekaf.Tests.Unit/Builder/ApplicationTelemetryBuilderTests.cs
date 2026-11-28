@@ -11,16 +11,16 @@ public sealed class ApplicationTelemetryBuilderTests
     [Test]
     public async Task ProducerBuilder_RegistersApplicationMetrics()
     {
-        var metric = Metric("com.example.producer.depth");
-        var builder = Kafka.CreateProducer<string, string>();
+        ApplicationTelemetryMetric metric = Metric("com.example.producer.depth");
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
 
-        var result = builder.RegisterMetricForSubscription(metric);
+        ProducerBuilder<string, string> result = builder.RegisterMetricForSubscription(metric);
         await Assert.That(result).IsSameReferenceAs(builder);
 
-        await using var producer = builder
+        await using IKafkaProducer<string, string> producer = builder
             .WithBootstrapServers("localhost:9092")
             .Build();
-        var options = GetPrivateField<ProducerOptions>(producer, "_options");
+        ProducerOptions options = GetPrivateField<ProducerOptions>(producer, "_options");
 
         await Assert.That(options.ApplicationMetrics.Count).IsEqualTo(1);
         await Assert.That(options.ApplicationMetrics[0]).IsSameReferenceAs(metric);
@@ -29,21 +29,21 @@ public sealed class ApplicationTelemetryBuilderTests
     [Test]
     public async Task ConsumerBuilder_RegistersAndUnregistersApplicationMetrics()
     {
-        var kept = Metric("com.example.consumer.kept");
-        var removed = Metric("com.example.consumer.removed");
-        var builder = Kafka.CreateConsumer<string, string>();
+        ApplicationTelemetryMetric kept = Metric("com.example.consumer.kept");
+        ApplicationTelemetryMetric removed = Metric("com.example.consumer.removed");
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
 
-        var registered = builder.RegisterMetricForSubscription(kept);
-        var unregistered = builder
+        ConsumerBuilder<string, string> registered = builder.RegisterMetricForSubscription(kept);
+        ConsumerBuilder<string, string> unregistered = builder
             .RegisterMetricForSubscription(removed)
             .UnregisterMetricFromSubscription(removed.Name);
         await Assert.That(registered).IsSameReferenceAs(builder);
         await Assert.That(unregistered).IsSameReferenceAs(builder);
 
-        await using var consumer = builder
+        await using IKafkaConsumer<string, string> consumer = builder
             .WithBootstrapServers("localhost:9092")
             .Build();
-        var options = GetPrivateField<ConsumerOptions>(consumer, "_options");
+        ConsumerOptions options = GetPrivateField<ConsumerOptions>(consumer, "_options");
 
         await Assert.That(options.ApplicationMetrics.Count).IsEqualTo(1);
         await Assert.That(options.ApplicationMetrics[0]).IsSameReferenceAs(kept);
@@ -52,18 +52,18 @@ public sealed class ApplicationTelemetryBuilderTests
     [Test]
     public async Task AdminClientBuilder_RegistersApplicationMetrics()
     {
-        var first = Metric("com.example.admin.depth", () => 1);
-        var replacement = Metric("com.example.admin.depth", () => 2);
+        ApplicationTelemetryMetric first = Metric("com.example.admin.depth", () => 1);
+        ApplicationTelemetryMetric replacement = Metric("com.example.admin.depth", () => 2);
         var builder = new AdminClientBuilder();
 
-        var result = builder.RegisterMetricForSubscription(first)
+        AdminClientBuilder result = builder.RegisterMetricForSubscription(first)
             .RegisterMetricForSubscription(replacement);
         await Assert.That(result).IsSameReferenceAs(builder);
 
-        await using var client = builder
+        await using IAdminClient client = builder
             .WithBootstrapServers("localhost:9092")
             .Build();
-        var options = GetPrivateField<AdminClientOptions>(client, "_options");
+        AdminClientOptions options = GetPrivateField<AdminClientOptions>(client, "_options");
 
         await Assert.That(options.ApplicationMetrics.Count).IsEqualTo(1);
         await Assert.That(options.ApplicationMetrics[0]).IsSameReferenceAs(replacement);
@@ -86,19 +86,19 @@ public sealed class ApplicationTelemetryBuilderTests
     [Test]
     public async Task ClientMetricRegistration_AfterDispose_ThrowsObjectDisposedException()
     {
-        var metric = Metric("com.example.disposed");
+        ApplicationTelemetryMetric metric = Metric("com.example.disposed");
 
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
         await producer.DisposeAsync();
 
-        var consumer = Kafka.CreateConsumer<string, string>()
+        IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
         await consumer.DisposeAsync();
 
-        var admin = new AdminClientBuilder()
+        IAdminClient admin = new AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .Build();
         await admin.DisposeAsync();
@@ -124,7 +124,7 @@ public sealed class ApplicationTelemetryBuilderTests
 
     private static TField GetPrivateField<TField>(object target, string fieldName)
     {
-        var field = target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Could not find {fieldName} field.");
         return (TField)field.GetValue(target)!;
     }

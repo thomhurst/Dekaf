@@ -47,21 +47,21 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var wakeResponse = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>([timedOutResponse, wakeResponse]);
-        var (innerPool, connection) = CreateMockConnection(responseQueue);
+        (IConnectionPool innerPool, TestKafkaConnection connection) = CreateMockConnection(responseQueue);
         var pool = new RetirementRecordingPool(innerPool);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
             deliveryTimeoutMs: 1, requestTimeoutMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 1);
-        var testTimestamp = Stopwatch.GetTimestamp();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        long testTimestamp = Stopwatch.GetTimestamp();
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         },
             logger: sendLogger,
             getTimestamp: () => Volatile.Read(ref testTimestamp));
-        var batch = CreateTestBatch(vtPool, "test-topic", partition: 0);
+        ReadyBatch batch = CreateTestBatch(vtPool, "test-topic", partition: 0);
 
         try
         {
@@ -85,7 +85,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 ct,
                 pollInterval: TimeSpan.FromMilliseconds(1));
 
-            var retired = pool.Retired.ToArray();
+            (int BrokerId, IKafkaConnection Connection)[] retired = pool.Retired.ToArray();
             await Assert.That(retired.Length).IsEqualTo(1);
             await Assert.That(retired[0].BrokerId).IsEqualTo(1);
             await Assert.That(retired[0].Connection).IsSameReferenceAs(connection);
@@ -114,21 +114,21 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             TaskCreationOptions.RunContinuationsAsynchronously);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>(
             [timedOutResponse, laterResponse, wakeResponse]);
-        var (innerPool, timedOutConnection) = CreateMockConnection(responseQueue);
+        (IConnectionPool innerPool, TestKafkaConnection timedOutConnection) = CreateMockConnection(responseQueue);
         var replacement = new TestKafkaConnection
         {
             SendProducePipelinedAfterWrite = timedOutConnection.SendProducePipelinedAfterWrite
         };
         var pool = new RetirementRecordingPool(innerPool);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
             deliveryTimeoutMs: 1, requestTimeoutMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 2);
-        var testTimestamp = Stopwatch.GetTimestamp();
-        var failedBatches = 0;
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+        long testTimestamp = Stopwatch.GetTimestamp();
+        int failedBatches = 0;
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
             {
                 if (exception is not null)
                 {
@@ -137,8 +137,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             },
             logger: sendLogger,
             getTimestamp: () => Volatile.Read(ref testTimestamp));
-        var timedOutBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
-        var laterBatch = CreateTestBatch(vtPool, "test-topic", partition: 1);
+        ReadyBatch timedOutBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
+        ReadyBatch laterBatch = CreateTestBatch(vtPool, "test-topic", partition: 1);
 
         try
         {
@@ -149,7 +149,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             // Requests are stamped with the real clock. The first was stamped before this
             // reading and the second is stamped after it, so a sweep at this reading plus the
             // request timeout sees only the first as timed out.
-            var betweenSends = Stopwatch.GetTimestamp();
+            long betweenSends = Stopwatch.GetTimestamp();
             while (Stopwatch.GetTimestamp() == betweenSends)
             {
                 Thread.SpinWait(1);
@@ -176,7 +176,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 ct,
                 pollInterval: TimeSpan.FromMilliseconds(1));
 
-            var retired = pool.Retired.ToArray();
+            (int BrokerId, IKafkaConnection Connection)[] retired = pool.Retired.ToArray();
             await Assert.That(retired.Length).IsEqualTo(1);
             await Assert.That(retired[0].Connection).IsSameReferenceAs(timedOutConnection);
         }
@@ -201,14 +201,14 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         // connection can have a longer timeout), and nothing else wakes the send loop.
         var unanswered = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var (pool, _) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([unanswered]));
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([unanswered]));
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
             deliveryTimeoutMs: 1, requestTimeoutMs: 200);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         var failure = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, exception) =>
         {
             if (exception is not null)
             {
@@ -220,7 +220,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         {
             sender.Enqueue(CreateTestBatch(vtPool, "test-topic", partition: 0));
 
-            var exception = await failure.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Exception exception = await failure.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             await Assert.That(exception).IsTypeOf<Dekaf.Errors.KafkaTimeoutException>();
         }
         finally
@@ -330,11 +330,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         Action? onSend = null)
     {
         var connection = new TestKafkaConnection { CaptureProduceRequests = true };
-        var scripted = RegisterScript(responseQueue, onSend);
+        ScriptedProduceResponses scripted = RegisterScript(responseQueue, onSend);
 
         connection.SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(scripted.Dequeue());
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
 
@@ -389,17 +389,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
         try
         {
-            var firstSplit = CreateTestBatch(
+            ReadyBatch firstSplit = CreateTestBatch(
                 sourcePool,
                 "test-topic",
                 partition: 0,
                 markPreSerialized: false);
-            var secondSplit = CreateTestBatch(
+            ReadyBatch secondSplit = CreateTestBatch(
                 sourcePool,
                 "test-topic",
                 partition: 0,
                 markPreSerialized: false);
-            var newerRetry = CreateTestBatch(sourcePool, "test-topic", partition: 0);
+            ReadyBatch newerRetry = CreateTestBatch(sourcePool, "test-topic", partition: 0);
             firstSplit.IsRetry = true;
             secondSplit.IsRetry = true;
             newerRetry.IsRetry = true;
@@ -555,17 +555,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         int? capturedGeneration = null,
         bool fromCarryOver = false)
     {
-        var coalescedRequestBudgetUsed = 0L;
-        for (var i = 0; i < coalescedCount; i++)
+        long coalescedRequestBudgetUsed = 0L;
+        for (int i = 0; i < coalescedCount; i++)
         {
-            var existingBatch = coalescedBatches[i];
+            ReadyBatch existingBatch = coalescedBatches[i];
             coalescedRequestBudgetUsed += ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
                 transactionalId: null,
                 existingBatch.TopicPartition.Topic,
                 existingBatch.EncodedSize);
         }
 
-        var args = new object?[]
+        object?[] args = new object?[]
         {
             CreateBatchReference(batch, capturedGeneration ?? batch.Generation),
             coalescedBatches,
@@ -584,8 +584,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Test]
     public async Task ConnectionRouting_UsesDenseBrokerPartitionOrdinal()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var options = CreateOptions(connectionsPerBroker: 3);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateOptions(connectionsPerBroker: 3);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(new MetadataResponse
         {
@@ -616,14 +616,14 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             ]
         });
 
-        var getConnection = typeof(BrokerSender).GetMethod(
+        MethodInfo getConnection = typeof(BrokerSender).GetMethod(
             "GetConnectionForPartition",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        for (var brokerId = 1; brokerId <= 3; brokerId++)
+        for (int brokerId = 1; brokerId <= 3; brokerId++)
         {
             var accumulator = new RecordAccumulator(options);
-            var sender = CreateSender(
+            BrokerSender sender = CreateSender(
                 pool,
                 options,
                 accumulator,
@@ -635,11 +635,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             try
             {
-                var firstPartition = brokerId - 1;
-                var firstRoute = (int)getConnection.Invoke(
+                int firstPartition = brokerId - 1;
+                int firstRoute = (int)getConnection.Invoke(
                     sender,
                     [new TopicPartition("test-topic", firstPartition)])!;
-                var secondRoute = (int)getConnection.Invoke(
+                int secondRoute = (int)getConnection.Invoke(
                     sender,
                     [new TopicPartition("test-topic", firstPartition + 3)])!;
 
@@ -663,11 +663,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var response = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>([response]);
-        var (pool, connection) = CreateMockConnection(responseQueue);
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(responseQueue);
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             maxInFlight: 2,
             enableIdempotence: false,
             connectionsPerBroker: 2);
@@ -678,7 +678,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         using var sendLogger = new PipelinedSendLogger(expectedSends: 1);
         var acknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -691,7 +691,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             },
             metadataManager,
             logger: sendLogger);
-        var getConnection = typeof(BrokerSender).GetMethod(
+        MethodInfo getConnection = typeof(BrokerSender).GetMethod(
             "GetConnectionForPartition",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -713,7 +713,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             response.SetResult(CreateSuccessResponse(topicPartition.Topic, topicPartition.Partition, baseOffset: 100));
             await acknowledged.Task.WaitAsync(ct);
 
-            var deadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
+            long deadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
             while ((int)getConnection.Invoke(sender, [topicPartition])! != 1
                    && Stopwatch.GetTimestamp() < deadline)
             {
@@ -739,22 +739,22 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     {
         var response = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var (pool, connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([response]));
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([response]));
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false, connectionsPerBroker: 2);
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false, connectionsPerBroker: 2);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(CreateRoutingMetadata(partitionZeroLeader: 2));
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 1);
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         }, metadataManager,
             logger: sendLogger);
-        var getConnection = typeof(BrokerSender).GetMethod(
+        MethodInfo getConnection = typeof(BrokerSender).GetMethod(
             "GetConnectionForPartition", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var refreshRouting = typeof(BrokerSender).GetMethod(
+        MethodInfo refreshRouting = typeof(BrokerSender).GetMethod(
             "RefreshPartitionRouting", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var topicPartition = new TopicPartition("test-topic", 3);
 
@@ -792,26 +792,26 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var wakeResponse = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>([timedOutResponse, wakeResponse]);
-        var (pool, connection) = CreateMockConnection(responseQueue);
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(responseQueue);
         pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(connection);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false,
             deliveryTimeoutMs: 1, requestTimeoutMs: 10_000, connectionsPerBroker: 2);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(CreateRoutingMetadata(partitionZeroLeader: 2));
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 1);
-        var testTimestamp = Stopwatch.GetTimestamp();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        long testTimestamp = Stopwatch.GetTimestamp();
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         }, metadataManager,
             logger: sendLogger,
             getTimestamp: () => Volatile.Read(ref testTimestamp));
-        var getConnection = typeof(BrokerSender).GetMethod(
+        MethodInfo getConnection = typeof(BrokerSender).GetMethod(
             "GetConnectionForPartition", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var topicPartition = new TopicPartition("test-topic", 3);
-        var batch = CreateTestBatch(vtPool, topicPartition.Topic, topicPartition.Partition);
+        ReadyBatch batch = CreateTestBatch(vtPool, topicPartition.Topic, topicPartition.Partition);
 
         try
         {
@@ -823,9 +823,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                     "RefreshPartitionRouting", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(sender, null);
 
-            var getMigratingCount = typeof(BrokerSender).GetMethod(
+            MethodInfo getMigratingCount = typeof(BrokerSender).GetMethod(
                 "GetMigratingPartitionCount", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var migratingCount = (int)getMigratingCount.Invoke(sender, null)!;
+            int migratingCount = (int)getMigratingCount.Invoke(sender, null)!;
             await Assert.That(migratingCount).IsEqualTo(1);
 
             await Task.Delay(20, ct);
@@ -864,15 +864,15 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Test]
     public async Task MetadataRerank_FireAndForgetKeepsExistingPartitionRoute()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var options = CreateOptions(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateOptions(
             acks: Acks.None,
             enableIdempotence: false,
             connectionsPerBroker: 2);
         var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         metadataManager.Metadata.Update(CreateRoutingMetadata(partitionZeroLeader: 2));
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -880,7 +880,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             {
             },
             metadataManager);
-        var getConnection = typeof(BrokerSender).GetMethod(
+        MethodInfo getConnection = typeof(BrokerSender).GetMethod(
             "GetConnectionForPartition",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -976,19 +976,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     public async Task NonIdempotentProducer_MultipleInFlight_PipelinesSamePartitionBatches(
         CancellationToken ct)
     {
-        var responses = Enumerable.Range(0, 2)
+        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, 2)
             .Select(_ => new TaskCompletionSource<ProduceResponse>())
             .ToArray();
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>(responses);
-        var (pool, connection) = CreateMockConnection(responseQueue);
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(responseQueue);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false);
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 2);
         var acknowledgedOffsets = new List<long>();
         using var allAcknowledged = new ManualResetEventSlim();
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1012,7 +1012,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var firstBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
+            ReadyBatch firstBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
             ReadyBatch? secondBatch = null;
 
             string Diagnose()
@@ -1089,15 +1089,15 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var response = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>([response]);
-        var (pool, _) = CreateMockConnection(responseQueue);
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2, enableIdempotence: false);
+        ProducerOptions options = CreateOptions(maxInFlight: 2, enableIdempotence: false);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         using var sendLogger = new PipelinedSendLogger(expectedSends: 1);
         var acknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1126,12 +1126,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(sender, [2, true]);
 
-            var getConnection = typeof(BrokerSender).GetMethod(
+            MethodInfo getConnection = typeof(BrokerSender).GetMethod(
                 "GetConnectionForPartition",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
             var topicPartition = new TopicPartition("test-topic", 1);
-            var routeWhilePending = (int)getConnection.Invoke(sender, [topicPartition])!;
-            var otherTopicRoute = (int)getConnection.Invoke(sender, [otherTopicPartition])!;
+            int routeWhilePending = (int)getConnection.Invoke(sender, [topicPartition])!;
+            int otherTopicRoute = (int)getConnection.Invoke(sender, [otherTopicPartition])!;
 
             await Assert.That(routeWhilePending).IsEqualTo(0)
                 .Because("scale-up must not move a non-idempotent partition before its old request is acknowledged");
@@ -1141,7 +1141,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             response.SetResult(CreateSuccessResponse("test-topic", partition: 1, baseOffset: 100));
             await acknowledged.Task.WaitAsync(ct);
 
-            var deadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
+            long deadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
             while ((int)getConnection.Invoke(sender, [topicPartition])! != 1
                    && Stopwatch.GetTimestamp() < deadline)
             {
@@ -1163,19 +1163,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Test]
     public async Task NonIdempotentFireAndForget_DisablesAdaptiveConnectionRemapping()
     {
-        var pool = Substitute.For<IConnectionPool>();
-        var options = CreateOptions(
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateOptions(
             acks: Acks.None,
             maxInFlight: 2,
             enableIdempotence: false);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var adaptiveScalingEnabled = (bool)typeof(BrokerSender).GetField(
+            bool adaptiveScalingEnabled = (bool)typeof(BrokerSender).GetField(
                 "_adaptiveScalingEnabled",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sender)!;
 
@@ -1198,26 +1198,26 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var secondWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var connection = new TestKafkaConnection();
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(connection);
 
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             acks: Acks.None,
             maxInFlight: 2,
             enableIdempotence: false);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var acknowledgedCount = 0;
+        int acknowledgedCount = 0;
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         BrokerSender? sender = null;
-        var secondBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
-        var sendCount = 0;
+        ReadyBatch secondBatch = CreateTestBatch(vtPool, "test-topic", partition: 0);
+        int sendCount = 0;
 
         connection.SendProduceFireAndForgetWithCallerTimeout = () =>
         {
-            var current = Interlocked.Increment(ref sendCount);
+            int current = Interlocked.Increment(ref sendCount);
             if (current == 1)
             {
                 sender!.Enqueue(secondBatch);
@@ -1270,23 +1270,23 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     public async Task CoalesceBatch_WhenFull_CarriesOverNormalBatch()
     {
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions();
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var firstBatch = CreateTestBatch(vtPool, "test-topic", 0);
-            var overflowBatch = CreateTestBatch(vtPool, "test-topic", 1);
-            var coalescedBatches = new[] { firstBatch };
-            var coalescedGenerations = new[] { firstBatch.Generation };
-            var coalescedCount = 1;
+            ReadyBatch firstBatch = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch overflowBatch = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch[] coalescedBatches = new[] { firstBatch };
+            int[] coalescedGenerations = new[] { firstBatch.Generation };
+            int coalescedCount = 1;
             var coalescedPartitions = new HashSet<TopicPartition> { firstBatch.TopicPartition };
-            var carryOver = CreateCarryOver();
+            object carryOver = CreateCarryOver();
 
             InvokeCoalesceBatch(
                 sender,
@@ -1314,18 +1314,18 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     public async Task CoalesceBatch_BackoffReadyPrefix_StaysAheadOfUnreadySuffix()
     {
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions();
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var sourcePool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var olderRetry = CreateTestBatch(sourcePool, "test-topic", partition: 0);
-            var unreadySplit = CreateTestBatch(
+            ReadyBatch olderRetry = CreateTestBatch(sourcePool, "test-topic", partition: 0);
+            ReadyBatch unreadySplit = CreateTestBatch(
                 sourcePool,
                 "test-topic",
                 partition: 0,
@@ -1340,8 +1340,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             var drained = new List<BrokerSender.BatchReference>();
             carryOver.DrainTo(drained);
             var coalescedBatches = new ReadyBatch[4];
-            var coalescedGenerations = new int[4];
-            var coalescedCount = 0;
+            int[] coalescedGenerations = new int[4];
+            int coalescedCount = 0;
             var coalescedPartitions = new HashSet<TopicPartition>();
 
             InvokeCoalesceBatch(
@@ -1365,7 +1365,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             // Repeated all-ready drain/requeue cycles must reset the prefix insertion cursor.
             carryOver.Add(new BrokerSender.BatchReference(olderRetry, olderRetry.Generation));
-            for (var i = 0; i < 2; i++)
+            for (int i = 0; i < 2; i++)
             {
                 drained.Clear();
                 carryOver.DrainTo(drained);
@@ -1396,27 +1396,27 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     {
         const string topic = "test-topic";
         const int encodedBatchSize = 100;
-        var maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
+        int maxRequestSize = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(
             transactionalId: null,
             topic,
             encodedBatchSize);
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions(maxRequestSize: maxRequestSize);
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions(maxRequestSize: maxRequestSize);
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var firstBatch = CreateMinimalBatch(topic, partition: 0);
-            var secondBatch = CreateMinimalBatch(topic, partition: 1);
+            ReadyBatch firstBatch = CreateMinimalBatch(topic, partition: 0);
+            ReadyBatch secondBatch = CreateMinimalBatch(topic, partition: 1);
             var coalescedBatches = new ReadyBatch[4];
-            var coalescedGenerations = new int[4];
-            var coalescedCount = 0;
+            int[] coalescedGenerations = new int[4];
+            int coalescedCount = 0;
             var coalescedPartitions = new HashSet<TopicPartition>();
-            var carryOver = CreateCarryOver();
+            object carryOver = CreateCarryOver();
 
             // Simulate batches arriving from separate accumulator drain passes. Each batch
             // exactly fills MaxRequestSize after ProduceRequest framing, so only one can be sent.
@@ -1455,17 +1455,17 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     public async Task CoalesceBatch_StaleGenerationSkipsReRentedBatch()
     {
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions();
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var batch = CreateMinimalBatch("old-topic", 0);
-            var staleGeneration = batch.Generation;
+            ReadyBatch batch = CreateMinimalBatch("old-topic", 0);
+            int staleGeneration = batch.Generation;
             Interlocked.Exchange(ref batch._returnedToPool, 1);
             batch.Initialize(
                 new TopicPartition("new-topic", 1),
@@ -1476,10 +1476,10 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 dataSize: 100);
 
             var coalescedBatches = new ReadyBatch[4];
-            var coalescedGenerations = new int[4];
-            var coalescedCount = 0;
+            int[] coalescedGenerations = new int[4];
+            int coalescedCount = 0;
             var coalescedPartitions = new HashSet<TopicPartition>();
-            var carryOver = CreateCarryOver();
+            object carryOver = CreateCarryOver();
 
             InvokeCoalesceBatch(
                 sender,
@@ -1506,25 +1506,25 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     public async Task CoalesceBatch_WhenFull_CarriesOverRetryBatchWithoutClearingRetryState()
     {
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions();
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         });
 
         try
         {
-            var firstBatch = CreateTestBatch(vtPool, "test-topic", 0);
-            var overflowBatch = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch firstBatch = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch overflowBatch = CreateTestBatch(vtPool, "test-topic", 1);
             overflowBatch.IsRetry = true;
 
-            var coalescedBatches = new[] { firstBatch };
-            var coalescedGenerations = new[] { firstBatch.Generation };
-            var coalescedCount = 1;
+            ReadyBatch[] coalescedBatches = new[] { firstBatch };
+            int[] coalescedGenerations = new[] { firstBatch.Generation };
+            int coalescedCount = 1;
             var coalescedPartitions = new HashSet<TopicPartition> { firstBatch.TopicPartition };
-            var carryOver = CreateCarryOver();
+            object carryOver = CreateCarryOver();
 
             InvokeCoalesceBatch(
                 sender,
@@ -1558,9 +1558,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs);
 
         var requestSent = new TaskCompletionSource();
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () => requestSent.TrySetResult());
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () => requestSent.TrySetResult());
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(retryBackoffMs: 10_000, retryBackoffMaxMs: 10_000);
+        ProducerOptions options = CreateOptions(retryBackoffMs: 10_000, retryBackoffMaxMs: 10_000);
         var accumulator = new RecordAccumulator(options);
         var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
@@ -1591,7 +1591,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             ]
         });
 
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -1603,14 +1603,14 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var batch = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batch = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batch);
 
             await requestSent.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             tcs.SetResult(CreateInlineLeaderErrorResponse("test-topic", 0, leaderId: 2, leaderEpoch: 6));
 
-            var reroutedBatch = await rerouted.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
-            var leader = metadataManager.Metadata.GetPartitionLeader("test-topic", 0);
+            ReadyBatch reroutedBatch = await rerouted.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            BrokerNode? leader = metadataManager.Metadata.GetPartitionLeader("test-topic", 0);
 
             await Assert.That(reroutedBatch).IsSameReferenceAs(batch);
             await Assert.That(leader).IsNotNull();
@@ -1635,10 +1635,10 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     {
         var response = new TaskCompletionSource<ProduceResponse>();
         var requestSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var (pool, connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([response]),
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>([response]),
             onSend: () => requestSent.TrySetResult());
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(enableIdempotence: false);
+        ProducerOptions options = CreateOptions(enableIdempotence: false);
         await using var accumulator = new RecordAccumulator(options);
         await using var metadataManager = new MetadataManager(pool, options.BootstrapServers);
         await using var vtPool = new ValueTaskSourcePool<RecordMetadata>();
@@ -1666,7 +1666,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 }
             ]
         });
-        var totalBatches = batchCount + (deferBarrier ? 1 : 0);
+        int totalBatches = batchCount + (deferBarrier ? 1 : 0);
         var batches = Enumerable.Range(0, totalBatches).Select(_ => CreateTestBatch(vtPool, "test-topic", 0)).ToList();
         var rerouted = new List<ReadyBatch>();
         var mutedDuringReroute = new List<bool>();
@@ -1674,7 +1674,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var barrierRequested = new TaskCompletionSource<BrokerSender>(TaskCreationOptions.RunContinuationsAsynchronously);
         var iterationGate = new TwoIterationGateLogger();
         iterationGate.ReleaseSecond();
-        await using var sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
+        await using BrokerSender sender = CreateSender(pool, options, accumulator, (_, _, _, _, _) =>
         {
         },
             metadataManager, rerouteBatch: (batch, _) =>
@@ -1699,7 +1699,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             response.SetResult(CreateInlineLeaderErrorResponse("test-topic", 0, leaderId: 2, leaderEpoch: 6));
             if (deferBarrier)
             {
-                var source = await barrierRequested.Task.WaitAsync(DiagnosticWaitTimeout, ct);
+                BrokerSender source = await barrierRequested.Task.WaitAsync(DiagnosticWaitTimeout, ct);
                 // Model an accumulator drain already in progress when the retry reroutes.
                 // Its last batch must publish before the producer acknowledges the barrier.
                 sender.Enqueue(batches[^1]);
@@ -1709,7 +1709,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await handoffComplete.Task.WaitAsync(DiagnosticWaitTimeout, ct);
 
             await Assert.That(rerouted).Count().IsEqualTo(totalBatches);
-            for (var i = 0; i < totalBatches; i++)
+            for (int i = 0; i < totalBatches; i++)
             {
                 await Assert.That(rerouted[i]).IsSameReferenceAs(batches[i]);
                 await Assert.That(mutedDuringReroute[i]).IsTrue();
@@ -1729,22 +1729,22 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Timeout(30_000)]
     public async Task LeaderHandoff_SourceUnmutesDuringDestinationCoalesce_PreservesForwardedOrder(CancellationToken ct)
     {
-        var responses = Enumerable.Range(0, 2).Select(index =>
+        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, 2).Select(index =>
         {
             var response = new TaskCompletionSource<ProduceResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
             response.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: index));
             return response;
         }).ToArray();
-        var (pool, _) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(responses));
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(responses));
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(enableIdempotence: false);
+        ProducerOptions options = CreateOptions(enableIdempotence: false);
         await using var accumulator = new RecordAccumulator(options);
         await using var vtPool = new ValueTaskSourcePool<RecordMetadata>();
-        var first = CreateTestBatch(vtPool, "test-topic", 0, messageCount: 1);
-        var second = CreateTestBatch(vtPool, "test-topic", 0, messageCount: 2);
-        var topicPartition = first.TopicPartition;
+        ReadyBatch first = CreateTestBatch(vtPool, "test-topic", 0, messageCount: 1);
+        ReadyBatch second = CreateTestBatch(vtPool, "test-topic", 0, messageCount: 2);
+        TopicPartition topicPartition = first.TopicPartition;
         accumulator.MutePartition(topicPartition);
-        var muteReleased = 0;
+        int muteReleased = 0;
         var iterationGate = new TwoIterationGateLogger(onPartitionMuted: () =>
         {
             // Model the source finishing its barrier after the destination observes A's
@@ -1757,7 +1757,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         iterationGate.ReleaseSecond();
         var acknowledgedCounts = new List<int>();
         var allAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var destination = CreateSender(pool, options, accumulator, (_, _, _, count, exception) =>
+        await using BrokerSender destination = CreateSender(pool, options, accumulator, (_, _, _, count, exception) =>
         {
             if (exception is not null)
             {
@@ -1819,19 +1819,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs2);
         responseQueue.Enqueue(tcs3);
 
-        var sendCount = 0;
-        var sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource() };
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource() };
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -1839,7 +1839,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -1857,7 +1857,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         try
         {
             // Enqueue batch A (p0)
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchA);
 
             // Wait for send 1
@@ -1874,7 +1874,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await sendSignals[1].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
             // Now enqueue batch B (p0) — retry already in flight, p0 is muted by _muteOnSend
-            var batchB = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchB);
 
             // Complete retry → FinalizeCoalescedRetries unmutes p0
@@ -1914,8 +1914,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Timeout(30_000)]
     public async Task RetriableError_OnOnePartition_DoesNotBlockOtherPartitions(CancellationToken ct)
     {
-        var sendCount = 0;
-        var partitionAttempts = new int[2];
+        int sendCount = 0;
+        int[] partitionAttempts = new int[2];
         var firstSend = new TaskCompletionSource<ProduceResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var firstResponse = new TaskCompletionSource<ProduceResponse>(
@@ -1929,7 +1929,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var connection = new TestKafkaConnection { CaptureProduceRequests = true };
         connection.SendProducePipelinedAfterWrite = () =>
         {
-            var send = Interlocked.Increment(ref sendCount);
+            int send = Interlocked.Increment(ref sendCount);
             IReadOnlyList<(string Name, Guid TopicId, int Partition)> requestedTopics;
             lock (connection.CapturedProduceRequests)
             {
@@ -1938,12 +1938,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             var partitions = new List<(int partition, ErrorCode errorCode, long baseOffset)>(
                 requestedTopics.Count);
-            var includesPartitionOne = false;
-            for (var i = 0; i < requestedTopics.Count; i++)
+            bool includesPartitionOne = false;
+            for (int i = 0; i < requestedTopics.Count; i++)
             {
-                var partition = requestedTopics[i].Partition;
+                int partition = requestedTopics[i].Partition;
                 includesPartitionOne |= partition == 1;
-                var attempt = Interlocked.Increment(ref partitionAttempts[partition]);
+                int attempt = Interlocked.Increment(ref partitionAttempts[partition]);
                 partitions.Add(partition switch
                 {
                     0 when attempt == 1 => (partition, ErrorCode.NotLeaderOrFollower, -1),
@@ -1952,7 +1952,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 });
             }
 
-            var response = CreateMultiPartitionResponse("test-topic", partitions.ToArray());
+            ProduceResponse response = CreateMultiPartitionResponse("test-topic", partitions.ToArray());
             if (send == 1)
             {
                 firstSend.TrySetResult(response);
@@ -1968,12 +1968,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             p0OnlyRetryStarted.TrySetResult();
             return new ValueTask<Task<ProduceResponse>>(Task.FromResult(response));
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var connectionAvailable = new TaskCompletionSource<IKafkaConnection>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<IKafkaConnection>(connectionAvailable.Task));
-        var options = CreateOptions(
+        ProducerOptions options = CreateOptions(
             maxInFlight: 2,
             retryBackoffMs: int.MaxValue,
             retryBackoffMaxMs: int.MaxValue);
@@ -1984,7 +1984,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2011,13 +2011,13 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 new TopicPartition("test-topic", 1));
 
             // Hold connection acquisition until both first-wave batches are visible.
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchB = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
             sender.Enqueue(batchA);
             sender.Enqueue(batchB);
             connectionAvailable.SetResult(connection);
 
-            var firstResponsePayload = await firstSend.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            ProduceResponse firstResponsePayload = await firstSend.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             IReadOnlyList<(string Name, Guid TopicId, int Partition)> firstRequest;
             lock (connection.CapturedProduceRequests)
             {
@@ -2035,12 +2035,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 .Eventually(isMuted => isMuted.IsTrue(), DiagnosticWaitTimeout);
             await Assert.That(Volatile.Read(ref partitionAttempts[0])).IsEqualTo(1);
 
-            var batchC = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 1);
             sender.Enqueue(batchC);
 
             // p0 has a practically-unbounded retry backoff. C must dispatch while p0 cannot
             // become retry-ready, proving p0's mute does not stall p1.
-            var p1FollowupPayload = await p1FollowupStarted.Task
+            ProduceResponse p1FollowupPayload = await p1FollowupStarted.Task
                 .WaitAsync(TimeSpan.FromSeconds(30), ct);
             await Assert.That(p0OnlyRetryStarted.Task.IsCompleted).IsFalse();
             await Assert.That(Volatile.Read(ref partitionAttempts[0])).IsEqualTo(1);
@@ -2079,8 +2079,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Timeout(30_000)]
     public async Task MultiplePartitionsMuted_IndependentlyBlocked_OtherPartitionsProceed(CancellationToken ct)
     {
-        var sendCount = 0;
-        var partitionAttempts = new int[3];
+        int sendCount = 0;
+        int[] partitionAttempts = new int[3];
         var connection = new TestKafkaConnection { CaptureProduceRequests = true };
         connection.SendProducePipelinedAfterWrite = () =>
         {
@@ -2094,11 +2094,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             var partitions = new List<(int partition, ErrorCode errorCode, long baseOffset)>(
                 requestedTopics.Count);
-            foreach (var requestedTopic in requestedTopics)
+            foreach ((string Name, Guid TopicId, int Partition) requestedTopic in requestedTopics)
             {
-                var partition = requestedTopic.Partition;
-                var attempt = Interlocked.Increment(ref partitionAttempts[partition]);
-                var errorCode = partition < 2 && attempt == 1
+                int partition = requestedTopic.Partition;
+                int attempt = Interlocked.Increment(ref partitionAttempts[partition]);
+                ErrorCode errorCode = partition < 2 && attempt == 1
                     ? ErrorCode.NotLeaderOrFollower
                     : ErrorCode.None;
                 partitions.Add((partition, errorCode, (partition + 1) * 100L));
@@ -2107,12 +2107,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             return new ValueTask<Task<ProduceResponse>>(Task.FromResult(
                 CreateMultiPartitionResponse("test-topic", partitions.ToArray())));
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         var connectionAvailable = new TaskCompletionSource<IKafkaConnection>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<IKafkaConnection>(connectionAvailable.Task));
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -2120,7 +2120,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2137,9 +2137,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchB = CreateTestBatch(vtPool, "test-topic", 1);
-            var batchC = CreateTestBatch(vtPool, "test-topic", 2);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 2);
             sender.Enqueue(batchA);
             sender.Enqueue(batchB);
             sender.Enqueue(batchC);
@@ -2180,19 +2180,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs2);
         responseQueue.Enqueue(tcs3);
 
-        var sendCount = 0;
-        var sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource() };
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource() };
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -2200,7 +2200,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2217,7 +2217,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchA);
             await sendSignals[0].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
@@ -2225,7 +2225,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             tcs1.SetException(new IOException("Connection reset by peer"));
 
             // Enqueue B (p0) — should be blocked
-            var batchB = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchB);
 
             // Retry of A
@@ -2264,19 +2264,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs1);
         responseQueue.Enqueue(tcs2);
 
-        var sendCount = 0;
-        var sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         var logger = new CapturingLogger();
@@ -2284,7 +2284,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var acknowledgement = new TaskCompletionSource<(long Offset, Exception? Error)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator,
+        BrokerSender sender = CreateSender(pool, options, accumulator,
             (_, offset, _, _, ex) => acknowledgement.TrySetResult((offset, ex)),
             logger: logger);
 
@@ -2299,7 +2299,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await sendSignals[1].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             tcs2.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 42));
 
-            var (offset, error) = await acknowledgement.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            (long offset, Exception? error) = await acknowledgement.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
             await Assert.That(error).IsNull();
             await Assert.That(offset).IsEqualTo(42);
@@ -2329,26 +2329,26 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         // Send 4: B (p0) → success (finally unmuted)
         var tcsList = new List<TaskCompletionSource<ProduceResponse>>();
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        for (var i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
         {
             var tcs = new TaskCompletionSource<ProduceResponse>();
             tcsList.Add(tcs);
             responseQueue.Enqueue(tcs);
         }
 
-        var sendCount = 0;
-        var sendSignals = Enumerable.Range(0, 4).Select(_ => new TaskCompletionSource()).ToArray();
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = Enumerable.Range(0, 4).Select(_ => new TaskCompletionSource()).ToArray();
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -2356,7 +2356,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (_, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2373,7 +2373,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchA);
             await sendSignals[0].Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
@@ -2381,7 +2381,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             tcsList[0].SetResult(CreateRetriableErrorResponse("test-topic", 0));
 
             // Enqueue B while A is retrying
-            var batchB = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 0);
             sender.Enqueue(batchB);
 
             // Retry 1 → error again
@@ -2431,19 +2431,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs1);
         responseQueue.Enqueue(tcs2);
 
-        var sendCount = 0;
-        var sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions();
+        ProducerOptions options = CreateOptions();
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -2453,7 +2453,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2470,8 +2470,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchB = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
             // Predeclare the complete first wave before publishing its separate channel
             // events. The loop only spins for a sibling partition while the coalesced
             // partitions are fewer than the partitions it knows about, so with an empty
@@ -2487,7 +2487,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             // dispatch alone before C's channel event is drained, splitting send 2 into two
             // sends and breaking the script. With C already in the channel when the loop wakes,
             // the same iteration drains it and coalesces it with the retry.
-            var batchC = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 1);
             sender.Enqueue(batchC);
 
             // p0 fails, p1 succeeds → p0 muted; C proceeds (p1 is not muted)
@@ -2529,32 +2529,32 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     [Timeout(30_000)]
     public async Task UnexpectedLoopExit_AfterRetiredSenderDisposal_RedeliveryPreemptsRejectedNewerBatch(CancellationToken ct)
     {
-        var responses = Enumerable.Range(0, 3)
+        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, 3)
             .Select(_ => new TaskCompletionSource<ProduceResponse>(
                 TaskCreationOptions.RunContinuationsAsynchronously))
             .ToArray();
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>(responses);
-        var sendSignals = Enumerable.Range(0, 3)
+        TaskCompletionSource[] sendSignals = Enumerable.Range(0, 3)
             .Select(_ => new TaskCompletionSource(
                 TaskCreationOptions.RunContinuationsAsynchronously))
             .ToArray();
-        var sendCount = 0;
-        var (pool, _) = CreateMockConnection(responseQueue, () =>
+        int sendCount = 0;
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, () =>
         {
-            var index = Interlocked.Increment(ref sendCount) - 1;
+            int index = Interlocked.Increment(ref sendCount) - 1;
             if (index < sendSignals.Length)
             {
                 sendSignals[index].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 1);
+        ProducerOptions options = CreateOptions(maxInFlight: 1);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         var acknowledgedMessageCounts = new List<int>();
         var allAcknowledged = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        var replacement = CreateSender(pool, options, accumulator, (tp, _, _, count, ex) =>
+        BrokerSender replacement = CreateSender(pool, options, accumulator, (tp, _, _, count, ex) =>
         {
             if (tp.Partition != 0 || ex is not null)
             {
@@ -2571,7 +2571,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             }
         });
         var crashLogger = new ThrowOnArmedIterationLogger();
-        var exited = CreateSender(
+        BrokerSender exited = CreateSender(
             pool,
             options,
             accumulator,
@@ -2583,10 +2583,10 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         try
         {
-            var recoveredA = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 1);
-            var recoveredB = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 2);
-            var newer = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 3);
-            var topicPartition = recoveredA.TopicPartition;
+            ReadyBatch recoveredA = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 1);
+            ReadyBatch recoveredB = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 2);
+            ReadyBatch newer = CreateTestBatch(vtPool, "test-topic", partition: 0, messageCount: 3);
+            TopicPartition topicPartition = recoveredA.TopicPartition;
 
             // The logger holds the source at the first iteration boundary. Queue both batches
             // while it is blocked, then release it to throw before either event is drained.
@@ -2635,7 +2635,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await Assert.That(acknowledgedMessageCounts[1]).IsEqualTo(2);
             await Assert.That(acknowledgedMessageCounts[2]).IsEqualTo(3);
 
-            var unmuteDeadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
+            long unmuteDeadline = Stopwatch.GetTimestamp() + (5 * Stopwatch.Frequency);
             while (accumulator.IsMuted(topicPartition) && Stopwatch.GetTimestamp() < unmuteDeadline)
             {
                 await Task.Delay(1, ct);
@@ -2646,7 +2646,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         finally
         {
             crashLogger.Arm();
-            for (var i = 0; i < responses.Length; i++)
+            for (int i = 0; i < responses.Length; i++)
             {
                 responses[i].TrySetResult(CreateSuccessResponse("test-topic", partition: 0, baseOffset: 10 + i));
             }
@@ -2691,19 +2691,19 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         responseQueue.Enqueue(tcs4);
         responseQueue.Enqueue(tcs5);
 
-        var sendCount = 0;
-        var sendSignals = Enumerable.Range(0, 5).Select(_ => new TaskCompletionSource()).ToArray();
+        int sendCount = 0;
+        TaskCompletionSource[] sendSignals = Enumerable.Range(0, 5).Select(_ => new TaskCompletionSource()).ToArray();
 
-        var (pool, _) = CreateMockConnection(responseQueue, onSend: () =>
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue, onSend: () =>
         {
-            var idx = Interlocked.Increment(ref sendCount) - 1;
+            int idx = Interlocked.Increment(ref sendCount) - 1;
             if (idx < sendSignals.Length)
             {
                 sendSignals[idx].TrySetResult();
             }
         });
         ct = GuardUnscriptedSends(ct);
-        var options = CreateOptions(maxInFlight: 2);
+        ProducerOptions options = CreateOptions(maxInFlight: 2);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
 
@@ -2712,7 +2712,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         var iterationGate = new TwoIterationGateLogger();
-        var sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
+        BrokerSender sender = CreateSender(pool, options, accumulator, (tp, offset, _, _, ex) =>
         {
             if (ex is null)
             {
@@ -2733,8 +2733,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await iterationGate.FirstIteration.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
 
             // Phase 1: A/B coalesce into send 1.
-            var batchA = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchB = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchA = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchB = CreateTestBatch(vtPool, "test-topic", 1);
             // Predeclare the complete first wave before publishing its separate channel
             // events. Otherwise the live sender can dispatch A before B is available.
             SeedKnownPartitions(sender, batchA.TopicPartition, batchB.TopicPartition);
@@ -2745,10 +2745,10 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             // Phase 2: X/Y coalesce into send 2. Their same-partition successors C/D
             // enter carry-over, forcing an immediate third iteration at full capacity.
-            var batchX = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchY = CreateTestBatch(vtPool, "test-topic", 1);
-            var batchC = CreateTestBatch(vtPool, "test-topic", 0);
-            var batchD = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchX = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchY = CreateTestBatch(vtPool, "test-topic", 1);
+            ReadyBatch batchC = CreateTestBatch(vtPool, "test-topic", 0);
+            ReadyBatch batchD = CreateTestBatch(vtPool, "test-topic", 1);
             sender.EnqueueBulk([batchX, batchY, batchC, batchD]);
             await iterationGate.SecondIteration.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             iterationGate.ReleaseSecond();
@@ -2787,8 +2787,8 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
             // Verify ordering: A(p0, offset=100) must come before C(p0, offset=101)
             var p0Acks = ackList.Where(a => a.partition == 0).ToList();
-            var retryIndex = p0Acks.FindIndex(a => a.offset == 100);
-            var successorIndex = p0Acks.FindIndex(a => a.offset == 101);
+            int retryIndex = p0Acks.FindIndex(a => a.offset == 100);
+            int successorIndex = p0Acks.FindIndex(a => a.offset == 101);
             await Assert.That(retryIndex).IsGreaterThanOrEqualTo(0);
             await Assert.That(successorIndex).IsGreaterThan(retryIndex);
         }
@@ -2963,7 +2963,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
 
         public void Dispose()
         {
-            foreach (var signal in _sendSignals)
+            foreach (ManualResetEventSlim signal in _sendSignals)
             {
                 signal.Dispose();
             }
@@ -3004,7 +3004,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
                 return;
             }
 
-            var index = Interlocked.Increment(ref _sendCount) - 1;
+            int index = Interlocked.Increment(ref _sendCount) - 1;
             if ((uint)index < (uint)_sendSignals.Length)
             {
                 _sendSignals[index].Set();
@@ -3020,12 +3020,12 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
         // the send loop. They defer the unmute to the loop, which keeps the mute while an older
         // retry of the partition waits in carry-over, so newer batches cannot overtake it (#4033).
         var responseQueue = new Queue<TaskCompletionSource<ProduceResponse>>();
-        var (pool, _) = CreateMockConnection(responseQueue);
-        var options = CreateOptions(deliveryTimeoutMs: 120_000);
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(responseQueue);
+        ProducerOptions options = CreateOptions(deliveryTimeoutMs: 120_000);
         var accumulator = new RecordAccumulator(options);
         var vtPool = new ValueTaskSourcePool<RecordMetadata>();
         var iterationGate = new TwoIterationGateLogger();
-        var sender = CreateSender(
+        BrokerSender sender = CreateSender(
             pool,
             options,
             accumulator,
@@ -3034,9 +3034,9 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             },
             logger: iterationGate
         );
-        var mutePartition = typeof(BrokerSender).GetMethod(
+        MethodInfo mutePartition = typeof(BrokerSender).GetMethod(
             "MutePartition", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var deferUnmute = typeof(BrokerSender).GetMethod(
+        MethodInfo deferUnmute = typeof(BrokerSender).GetMethod(
             "DeferUnmuteUnlessRetryQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         try
@@ -3048,7 +3048,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             mutePartition.Invoke(sender, [wakePartition]);
             mutePartition.Invoke(sender, [markerPartition]);
 
-            var queuedRetry = CreateTestBatch(vtPool, "test-topic", partition: 0);
+            ReadyBatch queuedRetry = CreateTestBatch(vtPool, "test-topic", partition: 0);
             queuedRetry.IsRetry = true;
             queuedRetry.RetryNotBefore = Stopwatch.GetTimestamp() + 60 * Stopwatch.Frequency;
             sender.Enqueue(queuedRetry);

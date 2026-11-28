@@ -26,7 +26,7 @@ public class ZstdCompressionCodecTests
     public async Task ZstdCompressionCodec_RoundTrip_PreservesData()
     {
         var codec = new ZstdCompressionCodec();
-        var originalData = "Hello, Kafka! This is a test message for Zstd compression."u8.ToArray();
+        byte[] originalData = "Hello, Kafka! This is a test message for Zstd compression."u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -41,7 +41,7 @@ public class ZstdCompressionCodecTests
     public async Task ZstdCompressionCodec_RoundTrip_EmptyData()
     {
         var codec = new ZstdCompressionCodec();
-        var originalData = Array.Empty<byte>();
+        byte[] originalData = Array.Empty<byte>();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(originalData), compressedBuffer);
@@ -58,7 +58,7 @@ public class ZstdCompressionCodecTests
         var codec = new ZstdCompressionCodec();
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>("truncated zstd frame"u8.ToArray()), compressedBuffer);
-        var truncated = compressedBuffer.WrittenMemory[..^1];
+        ReadOnlyMemory<byte> truncated = compressedBuffer.WrittenMemory[..^1];
         var decompressedBuffer = new ArrayBufferWriter<byte>();
 
         await Assert.That(() => codec.Decompress(new ReadOnlySequence<byte>(truncated), decompressedBuffer))
@@ -69,7 +69,7 @@ public class ZstdCompressionCodecTests
     public async Task ZstdCompressionCodec_RoundTrip_LargeData()
     {
         var codec = new ZstdCompressionCodec();
-        var originalData = new byte[100_000];
+        byte[] originalData = new byte[100_000];
         Random.Shared.NextBytes(originalData);
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
@@ -85,13 +85,13 @@ public class ZstdCompressionCodecTests
     public async Task ZstdCompressionCodec_Compress_ProducesZstdMagic()
     {
         var codec = new ZstdCompressionCodec();
-        var data = "Test data for Zstd magic verification"u8.ToArray();
+        byte[] data = "Test data for Zstd magic verification"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
 
         // Zstd magic bytes: 0x28 0xB5 0x2F 0xFD
-        var magic = compressedBuffer.WrittenSpan[..4].ToArray();
+        byte[] magic = compressedBuffer.WrittenSpan[..4].ToArray();
         await Assert.That(magic[0]).IsEqualTo((byte)0x28);
         await Assert.That(magic[1]).IsEqualTo((byte)0xB5);
         await Assert.That(magic[2]).IsEqualTo((byte)0x2F);
@@ -109,7 +109,7 @@ public class ZstdCompressionCodecTests
         var highCodec = new ZstdCompressionCodec(compressionLevel: 19);
 
         // Create compressible data (repeated patterns compress well)
-        var originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
+        byte[] originalData = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("Kafka message ", 1000)));
 
         var fastBuffer = new ArrayBufferWriter<byte>();
         fastCodec.Compress(new ReadOnlySequence<byte>(originalData), fastBuffer);
@@ -140,13 +140,13 @@ public class ZstdCompressionCodecTests
         var codec = new ZstdCompressionCodec();
 
         // Create a multi-segment sequence
-        var segment1 = new byte[] { 1, 2, 3, 4, 5 };
-        var segment2 = new byte[] { 6, 7, 8, 9, 10 };
-        var segment3 = new byte[] { 11, 12, 13, 14, 15 };
+        byte[] segment1 = new byte[] { 1, 2, 3, 4, 5 };
+        byte[] segment2 = new byte[] { 6, 7, 8, 9, 10 };
+        byte[] segment3 = new byte[] { 11, 12, 13, 14, 15 };
 
         var firstSegment = new TestMemorySegment(segment1);
-        var secondSegment = firstSegment.Append(segment2);
-        var thirdSegment = secondSegment.Append(segment3);
+        TestMemorySegment secondSegment = firstSegment.Append(segment2);
+        TestMemorySegment thirdSegment = secondSegment.Append(segment3);
 
         var sequence = new ReadOnlySequence<byte>(firstSegment, 0, thirdSegment, segment3.Length);
 
@@ -156,7 +156,7 @@ public class ZstdCompressionCodecTests
         var decompressedBuffer = new ArrayBufferWriter<byte>();
         codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressedBuffer);
 
-        var expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
+        byte[] expectedData = segment1.Concat(segment2).Concat(segment3).ToArray();
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 
@@ -169,13 +169,13 @@ public class ZstdCompressionCodecTests
     [Arguments(true)]
     public async Task ZstdCompressionCodec_LargeSegment_UsesBoundedOutputRequests(bool segmented)
     {
-        var data = new byte[5 * 1024 * 1024];
+        byte[] data = new byte[5 * 1024 * 1024];
         new Random(3827).NextBytes(data);
         var source = new ReadOnlySequence<byte>(data);
         if (segmented)
         {
             var first = new TestMemorySegment(data.AsMemory(0, 2 * 1024 * 1024));
-            var last = first.Append(data.AsMemory(2 * 1024 * 1024));
+            TestMemorySegment last = first.Append(data.AsMemory(2 * 1024 * 1024));
             source = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
         }
 
@@ -206,7 +206,7 @@ public class ZstdCompressionCodecTests
                 throw new InvalidOperationException($"Unbounded output request: {sizeHint}");
             }
 
-            var memory = Buffer.GetMemory(sizeHint);
+            Memory<byte> memory = Buffer.GetMemory(sizeHint);
             return memory[..Math.Min(256 * 1024, memory.Length)];
         }
         public Span<byte> GetSpan(int sizeHint = 0)
@@ -221,16 +221,16 @@ public class ZstdCompressionCodecTests
         var codec = new ZstdCompressionCodec();
         var sameLevelCodec = new ZstdCompressionCodec();
         var otherLevelCodec = new ZstdCompressionCodec(compressionLevel: 5);
-        var data = "zstd thread-static compressor cache"u8.ToArray();
+        byte[] data = "zstd thread-static compressor cache"u8.ToArray();
 
         Compress(codec, data);
-        var firstCompressor = GetRequiredStaticField("s_compressor");
+        object firstCompressor = GetRequiredStaticField("s_compressor");
 
         Compress(sameLevelCodec, data);
-        var secondCompressor = GetRequiredStaticField("s_compressor");
+        object secondCompressor = GetRequiredStaticField("s_compressor");
 
         Compress(otherLevelCodec, data);
-        var thirdCompressor = GetRequiredStaticField("s_compressor");
+        object thirdCompressor = GetRequiredStaticField("s_compressor");
 
         await Assert.That(ReferenceEquals(firstCompressor, secondCompressor)).IsTrue();
         await Assert.That(ReferenceEquals(firstCompressor, thirdCompressor)).IsFalse();
@@ -240,15 +240,15 @@ public class ZstdCompressionCodecTests
     public async Task ZstdCompressionCodec_Decompress_ReusesThreadStaticDecompressor()
     {
         var codec = new ZstdCompressionCodec();
-        var data = "zstd thread-static decompressor cache"u8.ToArray();
+        byte[] data = "zstd thread-static decompressor cache"u8.ToArray();
 
-        var compressed = Compress(codec, data);
-
-        Decompress(codec, compressed);
-        var firstDecompressor = GetRequiredStaticField("s_decompressor");
+        byte[] compressed = Compress(codec, data);
 
         Decompress(codec, compressed);
-        var secondDecompressor = GetRequiredStaticField("s_decompressor");
+        object firstDecompressor = GetRequiredStaticField("s_decompressor");
+
+        Decompress(codec, compressed);
+        object secondDecompressor = GetRequiredStaticField("s_decompressor");
 
         await Assert.That(ReferenceEquals(firstDecompressor, secondDecompressor)).IsTrue();
     }
@@ -256,13 +256,13 @@ public class ZstdCompressionCodecTests
     [Test]
     public async Task ZstdCompressionCodec_GrowDestinationSizeHint_DoublesUntilIntMax()
     {
-        var growDestinationSizeHint = typeof(ZstdCompressionCodec).GetMethod(
+        MethodInfo growDestinationSizeHint = typeof(ZstdCompressionCodec).GetMethod(
             "GrowDestinationSizeHint",
             BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingMethodException(nameof(ZstdCompressionCodec), "GrowDestinationSizeHint");
 
-        var doubled = (int)growDestinationSizeHint.Invoke(null, [64])!;
-        var capped = (int)growDestinationSizeHint.Invoke(null, [int.MaxValue])!;
+        int doubled = (int)growDestinationSizeHint.Invoke(null, [64])!;
+        int capped = (int)growDestinationSizeHint.Invoke(null, [int.MaxValue])!;
 
         await Assert.That(doubled).IsEqualTo(128);
         await Assert.That(capped).IsEqualTo(int.MaxValue);
@@ -280,7 +280,7 @@ public class ZstdCompressionCodecTests
 
         await Assert.That(registry.IsSupported(CompressionType.Zstd)).IsTrue();
 
-        var codec = registry.GetCodec(CompressionType.Zstd);
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Zstd);
         await Assert.That(codec).IsTypeOf<ZstdCompressionCodec>();
     }
 
@@ -288,7 +288,7 @@ public class ZstdCompressionCodecTests
     public async Task AddZstdExtension_ReturnsSameRegistry_ForFluentChaining()
     {
         var registry = new CompressionCodecRegistry();
-        var result = registry.AddZstd();
+        CompressionCodecRegistry result = registry.AddZstd();
 
         await Assert.That(result).IsSameReferenceAs(registry);
     }
@@ -302,8 +302,8 @@ public class ZstdCompressionCodecTests
         await Assert.That(registry.IsSupported(CompressionType.Zstd)).IsTrue();
 
         // Verify it works by compressing and decompressing
-        var codec = registry.GetCodec(CompressionType.Zstd);
-        var data = "test"u8.ToArray();
+        ICompressionCodec codec = registry.GetCodec(CompressionType.Zstd);
+        byte[] data = "test"u8.ToArray();
 
         var compressedBuffer = new ArrayBufferWriter<byte>();
         codec.Compress(new ReadOnlySequence<byte>(data), compressedBuffer);
@@ -334,7 +334,7 @@ public class ZstdCompressionCodecTests
 
     private static object GetRequiredStaticField(string name)
     {
-        var field = typeof(ZstdCompressionCodec).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)
+        FieldInfo field = typeof(ZstdCompressionCodec).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingFieldException(typeof(ZstdCompressionCodec).FullName, name);
 
         return field.GetValue(null)

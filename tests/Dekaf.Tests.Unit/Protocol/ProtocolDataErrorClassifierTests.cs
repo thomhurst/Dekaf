@@ -16,7 +16,7 @@ public sealed class ProtocolDataErrorClassifierTests
             new NotSupportedException("unsupported record format")
         ];
 
-        foreach (var error in protocolErrors)
+        foreach (Exception error in protocolErrors)
         {
             await Assert.That(ProtocolDataErrorClassifier.IsProtocolDataError(error)).IsTrue();
         }
@@ -32,7 +32,7 @@ public sealed class ProtocolDataErrorClassifierTests
             new OperationCanceledException()
         ];
 
-        foreach (var error in otherErrors)
+        foreach (Exception error in otherErrors)
         {
             await Assert.That(ProtocolDataErrorClassifier.IsProtocolDataError(error)).IsFalse();
         }

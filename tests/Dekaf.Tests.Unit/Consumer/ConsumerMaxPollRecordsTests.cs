@@ -15,16 +15,16 @@ public sealed class ConsumerMaxPollRecordsTests
     [Test]
     public async Task ConsumeBatchAsync_LimitsEachBatchToMaxPollRecords()
     {
-        await using var consumer = CreateConsumerWithPendingFetches(
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(
             maxPollRecords: 2,
             CreatePendingFetchData(messageCount: 5));
 
         var batchCounts = new List<int>();
         var offsets = new List<long>();
 
-        await foreach (var batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+        await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
         {
-            var currentOffsets = batch.Select(result => result.Offset).ToArray();
+            long[] currentOffsets = batch.Select(result => result.Offset).ToArray();
             batchCounts.Add(currentOffsets.Length);
             offsets.AddRange(currentOffsets);
 
@@ -41,16 +41,16 @@ public sealed class ConsumerMaxPollRecordsTests
     [Test]
     public async Task ConsumeRawBatchAsync_LimitsEachBatchToMaxPollRecords()
     {
-        await using var consumer = CreateConsumerWithPendingFetches(
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(
             maxPollRecords: 2,
             CreatePendingFetchData(messageCount: 5));
 
         var batchCounts = new List<int>();
         var offsets = new List<long>();
 
-        await foreach (var batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+        await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
         {
-            var currentOffsets = batch.Select(result => result.Offset).ToArray();
+            long[] currentOffsets = batch.Select(result => result.Offset).ToArray();
             batchCounts.Add(currentOffsets.Length);
             offsets.AddRange(currentOffsets);
 
@@ -67,11 +67,11 @@ public sealed class ConsumerMaxPollRecordsTests
     [Test]
     public async Task ConsumeBatchAsync_ExactMaxPollRecordsMultiple_RetainsExhaustedFetchUntilCommitStaging()
     {
-        await using var consumer = CreateConsumerWithPendingFetches(
+        await using KafkaConsumer<string, string> consumer = CreateConsumerWithPendingFetches(
             maxPollRecords: 2,
             CreatePendingFetchData(messageCount: 4));
 
-        await using var enumerator = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeBatch<string, string>> enumerator = consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
 
         await Assert.That(await enumerator.MoveNextAsync()).IsTrue();
         await Assert.That(enumerator.Current.Select(result => result.Offset).ToArray())
@@ -110,8 +110,8 @@ public sealed class ConsumerMaxPollRecordsTests
         SetInitialized(consumer);
         GetFetchPositions(consumer)[tp] = 0;
 
-        var pendingFetches = GetPendingFetches(consumer);
-        foreach (var fetch in fetches)
+        Queue<PendingFetchData> pendingFetches = GetPendingFetches(consumer);
+        foreach (PendingFetchData fetch in fetches)
         {
             pendingFetches.Enqueue(fetch);
         }
@@ -121,7 +121,7 @@ public sealed class ConsumerMaxPollRecordsTests
 
     private static void SetInitialized(KafkaConsumer<string, string> consumer)
     {
-        var initializedField = typeof(KafkaConsumer<string, string>)
+        FieldInfo initializedField = typeof(KafkaConsumer<string, string>)
             .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_initialized field not found.");
 
@@ -131,7 +131,7 @@ public sealed class ConsumerMaxPollRecordsTests
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(
         KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_fetchPositions", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_fetchPositions field not found.");
 
@@ -140,7 +140,7 @@ public sealed class ConsumerMaxPollRecordsTests
 
     private static Queue<PendingFetchData> GetPendingFetches(KafkaConsumer<string, string> consumer)
     {
-        var field = typeof(KafkaConsumer<string, string>)
+        FieldInfo field = typeof(KafkaConsumer<string, string>)
             .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("_pendingFetches field not found.");
 
@@ -150,7 +150,7 @@ public sealed class ConsumerMaxPollRecordsTests
     private static PendingFetchData CreatePendingFetchData(int messageCount)
     {
         var records = new Record[messageCount];
-        for (var i = 0; i < messageCount; i++)
+        for (int i = 0; i < messageCount; i++)
         {
             records[i] = new Record
             {

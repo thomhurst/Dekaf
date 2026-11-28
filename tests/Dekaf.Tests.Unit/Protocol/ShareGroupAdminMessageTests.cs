@@ -248,7 +248,7 @@ public sealed class ShareGroupAdminMessageTests
         await Assert.That(response.Groups[0].Topics[0].TopicId).IsEqualTo(topicId);
         await Assert.That(response.Groups[0].Topics[0].Partitions.Count).IsEqualTo(1);
 
-        var partition = response.Groups[0].Topics[0].Partitions[0];
+        DescribeShareGroupOffsetsResponsePartition partition = response.Groups[0].Topics[0].Partitions[0];
         await Assert.That(partition.PartitionIndex).IsEqualTo(0);
         await Assert.That(partition.StartOffset).IsEqualTo(100L);
         await Assert.That(partition.LeaderEpoch).IsEqualTo(5);
@@ -292,7 +292,7 @@ public sealed class ShareGroupAdminMessageTests
         var response = (DescribeShareGroupOffsetsResponse)DescribeShareGroupOffsetsResponse.Read(ref reader, version: 1);
 
         await Assert.That(response.ThrottleTimeMs).IsEqualTo(25);
-        var partition = response.Groups[0].Topics[0].Partitions[0];
+        DescribeShareGroupOffsetsResponsePartition partition = response.Groups[0].Topics[0].Partitions[0];
         await Assert.That(partition.StartOffset).IsEqualTo(100L);
         await Assert.That(partition.Lag).IsEqualTo(42L);
     }
@@ -350,7 +350,7 @@ public sealed class ShareGroupAdminMessageTests
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (DescribeShareGroupOffsetsResponse)DescribeShareGroupOffsetsResponse.Read(ref reader, version: 0);
 
-        var partition = response.Groups[0].Topics[0].Partitions[0];
+        DescribeShareGroupOffsetsResponsePartition partition = response.Groups[0].Topics[0].Partitions[0];
         await Assert.That(partition.ErrorCode).IsEqualTo((ErrorCode)3);
         await Assert.That(partition.ErrorMessage).IsEqualTo("Unknown partition");
         await Assert.That(partition.StartOffset).IsEqualTo(-1L);

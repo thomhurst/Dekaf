@@ -28,7 +28,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_FireAndForget_ReservesMemory()
     {
         // Arrange
-        var options = CreateTestOptions(10_000_000); // 10MB
+        ProducerOptions options = CreateTestOptions(10_000_000); // 10MB
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -40,20 +40,20 @@ public class BufferMemoryTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            var result1 = await accumulator.AppendAsync(
+            bool result1 = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
             await Assert.That(result1).IsTrue();
 
-            var result2 = await accumulator.AppendAsync(
+            bool result2 = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
             await Assert.That(result2).IsTrue();
 
             // Assert: Verify memory was reserved
-            var bufferedBytes = accumulator.BufferedBytes;
+            long bufferedBytes = accumulator.BufferedBytes;
             await Assert.That(bufferedBytes).IsGreaterThan(0);
 
             // Verify it's within the limit
@@ -69,7 +69,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_FireAndForget_ReleasesOnBatchRelease()
     {
         // Arrange
-        var options = CreateTestOptions(10_000_000); // 10MB
+        ProducerOptions options = CreateTestOptions(10_000_000); // 10MB
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -87,30 +87,30 @@ public class BufferMemoryTests
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
             // Verify memory is reserved
-            var bufferedBytesBeforeRelease = accumulator.BufferedBytes;
+            long bufferedBytesBeforeRelease = accumulator.BufferedBytes;
             await Assert.That(bufferedBytesBeforeRelease).IsGreaterThan(0);
 
             // Get the batch
-            if (accumulator.TryGetBatch("test-topic", 0, out var batch))
+            if (accumulator.TryGetBatch("test-topic", 0, out PartitionBatch? batch))
             {
-                var batchSize = batch!.ReservedSize;
+                int batchSize = batch!.ReservedSize;
 
                 // Simulate the batch being sent - release the memory.
                 // In production, CurrentBatch is set to null when sealed.
                 // We must do the same to prevent DisposeAsync from double-releasing.
-                var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+                System.Reflection.FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var deques = dequesField!.GetValue(accumulator)!;
-                var tryGetMethod = deques.GetType().GetMethod("TryGetValue");
-                var parms = new object[] { new TopicPartition("test-topic", 0), null! };
+                object deques = dequesField!.GetValue(accumulator)!;
+                System.Reflection.MethodInfo? tryGetMethod = deques.GetType().GetMethod("TryGetValue");
+                object[] parms = new object[] { new TopicPartition("test-topic", 0), null! };
                 tryGetMethod!.Invoke(deques, parms);
-                var pd = parms[1]!;
+                object pd = parms[1]!;
                 pd.GetType().GetField("CurrentBatch")!.SetValue(pd, null);
 
                 accumulator.ReleaseMemory(batchSize);
 
                 // Assert: Verify memory was released
-                var bufferedBytesAfterRelease = accumulator.BufferedBytes;
+                long bufferedBytesAfterRelease = accumulator.BufferedBytes;
                 await Assert.That(bufferedBytesAfterRelease).IsEqualTo(0);
             }
             else
@@ -128,7 +128,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_MultiplePartitions_IndependentAccounting()
     {
         // Arrange
-        var options = CreateTestOptions(10_000_000); // 10MB
+        ProducerOptions options = CreateTestOptions(10_000_000); // 10MB
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -150,7 +150,7 @@ public class BufferMemoryTests
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
             // Assert: Verify memory was reserved for all partitions
-            var bufferedBytes = accumulator.BufferedBytes;
+            long bufferedBytes = accumulator.BufferedBytes;
             await Assert.That(bufferedBytes).IsGreaterThan(0);
 
             // Each partition should have its own batch
@@ -168,7 +168,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_ConsecutiveMessagesToSamePartition_AccumulatesCorrectly()
     {
         // Arrange
-        var options = CreateTestOptions(10_000_000); // 10MB
+        ProducerOptions options = CreateTestOptions(10_000_000); // 10MB
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -180,7 +180,7 @@ public class BufferMemoryTests
             // Append 10 messages
             for (int i = 0; i < 10; i++)
             {
-                var result = await accumulator.AppendAsync(
+                bool result = await accumulator.AppendAsync(
                     "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
@@ -188,11 +188,11 @@ public class BufferMemoryTests
             }
 
             // Assert: Verify memory was reserved for all messages
-            var bufferedBytes = accumulator.BufferedBytes;
+            long bufferedBytes = accumulator.BufferedBytes;
             await Assert.That(bufferedBytes).IsGreaterThan(0);
 
             // Verify batch exists
-            if (accumulator.TryGetBatch("test-topic", 0, out var batch))
+            if (accumulator.TryGetBatch("test-topic", 0, out PartitionBatch? batch))
             {
                 // The batch should have data
                 await Assert.That(batch!.EstimatedSize).IsGreaterThan(0);
@@ -212,7 +212,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_TracksCorrectly_AcrossMultipleOperations()
     {
         // Arrange
-        var options = CreateTestOptions(10_000_000); // 10MB
+        ProducerOptions options = CreateTestOptions(10_000_000); // 10MB
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -226,7 +226,7 @@ public class BufferMemoryTests
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
-            var bufferedAfterFirst = accumulator.BufferedBytes;
+            long bufferedAfterFirst = accumulator.BufferedBytes;
             await Assert.That(bufferedAfterFirst).IsGreaterThan(0);
 
             // Second batch to different partition
@@ -234,26 +234,26 @@ public class BufferMemoryTests
                 "test-topic", 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
-            var bufferedAfterSecond = accumulator.BufferedBytes;
+            long bufferedAfterSecond = accumulator.BufferedBytes;
             await Assert.That(bufferedAfterSecond).IsGreaterThan(bufferedAfterFirst);
 
             // Release first batch - also clear CurrentBatch to prevent double-release
             // during disposal (in production, CurrentBatch is nulled when sealed)
-            if (accumulator.TryGetBatch("test-topic", 0, out var batch1))
+            if (accumulator.TryGetBatch("test-topic", 0, out PartitionBatch? batch1))
             {
-                var dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
+                System.Reflection.FieldInfo? dequesField = typeof(RecordAccumulator).GetField("_partitionDeques",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var deques = dequesField!.GetValue(accumulator)!;
-                var tryGetMethod = deques.GetType().GetMethod("TryGetValue");
-                var parms = new object[] { new TopicPartition("test-topic", 0), null! };
+                object deques = dequesField!.GetValue(accumulator)!;
+                System.Reflection.MethodInfo? tryGetMethod = deques.GetType().GetMethod("TryGetValue");
+                object[] parms = new object[] { new TopicPartition("test-topic", 0), null! };
                 tryGetMethod!.Invoke(deques, parms);
-                var pd = parms[1]!;
+                object pd = parms[1]!;
                 pd.GetType().GetField("CurrentBatch")!.SetValue(pd, null);
 
                 accumulator.ReleaseMemory(batch1!.ReservedSize);
             }
 
-            var bufferedAfterRelease = accumulator.BufferedBytes;
+            long bufferedAfterRelease = accumulator.BufferedBytes;
             await Assert.That(bufferedAfterRelease).IsLessThan(bufferedAfterSecond);
 
             // Verify accounting stayed correct
@@ -287,9 +287,9 @@ public class BufferMemoryTests
             // Act: Fill the buffer by appending many messages
             var pooledKey = new PooledMemory(null, 0, isNull: true);
 
-            var messageCount = 0;
-            var startTime = Environment.TickCount64;
-            var timeoutThrown = false;
+            int messageCount = 0;
+            long startTime = Environment.TickCount64;
+            bool timeoutThrown = false;
 
             // Keep appending until we get a timeout
             // The timeout should occur because we're not draining batches (no sender loop)
@@ -298,7 +298,7 @@ public class BufferMemoryTests
                 for (int i = 0; i < 100; i++) // Try to append many messages
                 {
                     // Rent from ArrayPool for each message to avoid reusing the same array
-                    var valueBytes = ArrayPool<byte>.Shared.Rent(200);
+                    byte[] valueBytes = ArrayPool<byte>.Shared.Rent(200);
                     rentedArrays.Add(valueBytes); // Track for cleanup
                     var pooledValue = new PooledMemory(valueBytes, 200);
 
@@ -321,7 +321,7 @@ public class BufferMemoryTests
                 await Assert.That(ex.Elapsed).IsGreaterThanOrEqualTo(TimeSpan.Zero);
             }
 
-            var elapsedMs = Environment.TickCount64 - startTime;
+            long elapsedMs = Environment.TickCount64 - startTime;
 
             // Verify timeout was thrown
             await Assert.That(timeoutThrown).IsTrue();
@@ -335,7 +335,7 @@ public class BufferMemoryTests
         finally
         {
             // Return all rented arrays to pool
-            foreach (var array in rentedArrays)
+            foreach (byte[] array in rentedArrays)
             {
                 ArrayPool<byte>.Shared.Return(array);
             }
@@ -355,13 +355,13 @@ public class BufferMemoryTests
     public async Task BufferMemory_MessageLargerThanLimit_ThrowsImmediately()
     {
         await using var accumulator = new RecordAccumulator(CreateTestOptions(1000));
-        var value = ProducerDataPool.BytePool.Rent(2000);
-        var append = accumulator.AppendAsync(
+        byte[] value = ProducerDataPool.BytePool.Rent(2000);
+        ValueTask<bool> append = accumulator.AppendAsync(
             "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null, new PooledMemory(value, 2000), null, 0, null, null, CancellationToken.None);
 
         await Assert.That(append.IsCompleted).IsTrue();
-        var exception = await Assert.ThrowsAsync<ProduceException>(async () => await append);
+        ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () => await append);
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Message).Contains("BufferMemory");
         await Assert.That(accumulator.PendingAppendCountForTest).IsEqualTo(0);
@@ -371,12 +371,12 @@ public class BufferMemoryTests
     public async Task BufferMemory_ZeroLimit_AllAppendsThrowImmediately()
     {
         await using var accumulator = new RecordAccumulator(CreateTestOptions(0));
-        var append = accumulator.AppendAsync(
+        ValueTask<bool> append = accumulator.AppendAsync(
             "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PooledMemory.Null, PooledMemory.Null, null, 0, null, null, CancellationToken.None);
 
         await Assert.That(append.IsCompleted).IsTrue();
-        var exception = await Assert.ThrowsAsync<ProduceException>(async () => await append);
+        ProduceException? exception = await Assert.ThrowsAsync<ProduceException>(async () => await append);
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.MessageTooLarge);
         await Assert.That(exception.Message).Contains("BufferMemory of 0 bytes");
     }
@@ -385,7 +385,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_MinimalLimit_EnforcesStrictBackpressure()
     {
         // Arrange: Minimal buffer (100 bytes)
-        var options = CreateTestOptions(100, maxBlockMs: 100);
+        ProducerOptions options = CreateTestOptions(100, maxBlockMs: 100);
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -394,8 +394,8 @@ public class BufferMemoryTests
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
 
-            var successCount = 0;
-            var threwTimeout = false;
+            int successCount = 0;
+            bool threwTimeout = false;
 
             try
             {
@@ -432,7 +432,7 @@ public class BufferMemoryTests
     public async Task BufferMemory_AfterDisposal_ReturnsFailure()
     {
         // Arrange: Test that TryAppendFireAndForget returns false after disposal
-        var options = CreateTestOptions(10_000_000);
+        ProducerOptions options = CreateTestOptions(10_000_000);
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -443,7 +443,7 @@ public class BufferMemoryTests
             // After disposal, TryAppendFireAndForget should return false immediately
             var pooledKey = new PooledMemory(null, 0, isNull: true);
             var pooledValue = new PooledMemory(null, 0, isNull: true);
-            var resultAfterDisposal = await accumulator.AppendAsync(
+            bool resultAfterDisposal = await accumulator.AppendAsync(
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
@@ -469,7 +469,7 @@ public class BufferMemoryTests
         // This test verifies that disposal with pending fire-and-forget batches
         // completes gracefully via the completion loop
 
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         // Add fire-and-forget messages
@@ -512,12 +512,12 @@ public class BufferMemoryTests
 
             // Start background task to drain batches (simulates sender loop)
             using var cts = new CancellationTokenSource(15000);
-            var doneTaskWasCompleted = false;
+            bool doneTaskWasCompleted = false;
             var drainTask = Task.Run(async () =>
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         // Simulate sender loop: complete delivery
                         batch.CompleteDelivery();
@@ -568,7 +568,7 @@ public class BufferMemoryTests
 
         try
         {
-            var batchCount = 10;
+            int batchCount = 10;
 
             // Create multiple batches across different partitions
             for (int i = 0; i < batchCount; i++)
@@ -583,12 +583,12 @@ public class BufferMemoryTests
             // Start background task to drain batches (simulates sender loop)
             // Use 15s timeout to accommodate slower CI runners (Windows especially)
             using var cts = new CancellationTokenSource(15000);
-            var receivedCount = 0;
+            int receivedCount = 0;
             var drainTask = Task.Run(async () =>
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         // Increment count BEFORE exiting pipeline to avoid race with FlushAsync
                         Interlocked.Increment(ref receivedCount);
@@ -670,7 +670,7 @@ public class BufferMemoryTests
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         batch.CompleteDelivery();
                         accumulator.OnBatchExitsPipeline(batch);
@@ -725,7 +725,7 @@ public class BufferMemoryTests
 
         try
         {
-            var batchCount = 5;
+            int batchCount = 5;
 
             // Create batches
             for (int i = 0; i < batchCount; i++)
@@ -739,12 +739,12 @@ public class BufferMemoryTests
 
             // Start background task to drain batches (simulates sender loop)
             using var cts = new CancellationTokenSource(15000);
-            var receivedBatches = 0;
+            int receivedBatches = 0;
             var drainTask = Task.Run(async () =>
             {
                 while (!cts.Token.IsCancellationRequested)
                 {
-                    if (accumulator.TryDrainBatch(out var batch))
+                    if (accumulator.TryDrainBatch(out ReadyBatch? batch))
                     {
                         receivedBatches++;
                         batch.CompleteDelivery();
@@ -780,7 +780,7 @@ public class BufferMemoryTests
     [Test]
     public async Task CompletionLoop_StopsGracefully_OnDisposal()
     {
-        var options = CreateTestOptions();
+        ProducerOptions options = CreateTestOptions();
         var accumulator = new RecordAccumulator(options);
 
         // Add some messages
@@ -806,7 +806,7 @@ public class BufferMemoryTests
         // completes promptly.
 
         // Small buffer: just enough for one batch overhead (~80 bytes)
-        var options = CreateTestOptions(bufferMemory: 200, maxBlockMs: 5000);
+        ProducerOptions options = CreateTestOptions(bufferMemory: 200, maxBlockMs: 5000);
         var accumulator = new RecordAccumulator(options);
 
         try
@@ -819,7 +819,7 @@ public class BufferMemoryTests
                 "test-topic", 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 pooledKey, pooledValue, null, 0, null, null, CancellationToken.None);
 
-            var bufferedBefore = accumulator.BufferedBytes;
+            long bufferedBefore = accumulator.BufferedBytes;
 
             // Signal so we know the reserve task has actually started waiting
             var reserveStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

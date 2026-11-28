@@ -12,10 +12,10 @@ public class OutboxBucketTests
     [Test]
     public async Task Compute_SameKey_AlwaysSameBucket()
     {
-        var key = Encoding.UTF8.GetBytes("order-12345");
+        byte[] key = Encoding.UTF8.GetBytes("order-12345");
 
-        var first = OutboxBucket.Compute(key, Guid.NewGuid(), 8);
-        var second = OutboxBucket.Compute(key, Guid.NewGuid(), 8);
+        int first = OutboxBucket.Compute(key, Guid.NewGuid(), 8);
+        int second = OutboxBucket.Compute(key, Guid.NewGuid(), 8);
 
         await Assert.That(first).IsEqualTo(second);
     }
@@ -26,11 +26,11 @@ public class OutboxBucketTests
         // Bucket assignment is persisted in the outbox table; the hash must never change
         // between releases or per-key ordering breaks mid-flight. Buckets use Kafka's
         // frozen Murmur2 key hash (the default partitioner's), pinned here.
-        var key = Encoding.UTF8.GetBytes("stable-key");
+        byte[] key = Encoding.UTF8.GetBytes("stable-key");
 
-        var bucket = OutboxBucket.Compute(key, Guid.Empty, 8);
+        int bucket = OutboxBucket.Compute(key, Guid.Empty, 8);
 
-        var expected = new Dekaf.Producer.Murmur2Partitioner()
+        int expected = new Dekaf.Producer.Murmur2Partitioner()
             .Partition(string.Empty, key, keyIsNull: false, 8);
         await Assert.That(bucket).IsEqualTo(expected);
     }
@@ -38,10 +38,10 @@ public class OutboxBucketTests
     [Test]
     public async Task Compute_AllResults_WithinRange()
     {
-        for (var i = 0; i < 1000; i++)
+        for (int i = 0; i < 1000; i++)
         {
-            var key = Encoding.UTF8.GetBytes($"key-{i}");
-            var bucket = OutboxBucket.Compute(key, Guid.NewGuid(), 7);
+            byte[] key = Encoding.UTF8.GetBytes($"key-{i}");
+            int bucket = OutboxBucket.Compute(key, Guid.NewGuid(), 7);
             await Assert.That(bucket).IsGreaterThanOrEqualTo(0);
             await Assert.That(bucket).IsLessThan(7);
         }
@@ -52,8 +52,8 @@ public class OutboxBucketTests
     {
         var messageId = Guid.NewGuid();
 
-        var first = OutboxBucket.Compute(null, messageId, 8);
-        var second = OutboxBucket.Compute(null, messageId, 8);
+        int first = OutboxBucket.Compute(null, messageId, 8);
+        int second = OutboxBucket.Compute(null, messageId, 8);
 
         await Assert.That(first).IsEqualTo(second);
     }
@@ -63,8 +63,8 @@ public class OutboxBucketTests
     {
         // A non-null key that serialized to zero bytes is still a logical key: every such
         // row must share one bucket regardless of message id, or their order would break.
-        var first = OutboxBucket.Compute([], Guid.NewGuid(), 8);
-        var second = OutboxBucket.Compute([], Guid.NewGuid(), 8);
+        int first = OutboxBucket.Compute([], Guid.NewGuid(), 8);
+        int second = OutboxBucket.Compute([], Guid.NewGuid(), 8);
 
         await Assert.That(first).IsEqualTo(second);
     }
@@ -74,9 +74,9 @@ public class OutboxBucketTests
     {
         // Rows pinned to one Kafka partition must share one bucket regardless of key or
         // message id - their partition order is the ordering the caller asked for.
-        var withNullKey = OutboxBucket.Compute(null, Guid.NewGuid(), 8, partition: 5);
-        var withKey = OutboxBucket.Compute("some-key"u8.ToArray(), Guid.NewGuid(), 8, partition: 5);
-        var wrapped = OutboxBucket.Compute(null, Guid.NewGuid(), 8, partition: 13);
+        int withNullKey = OutboxBucket.Compute(null, Guid.NewGuid(), 8, partition: 5);
+        int withKey = OutboxBucket.Compute("some-key"u8.ToArray(), Guid.NewGuid(), 8, partition: 5);
+        int wrapped = OutboxBucket.Compute(null, Guid.NewGuid(), 8, partition: 13);
 
         await Assert.That(withNullKey).IsEqualTo(5);
         await Assert.That(withKey).IsEqualTo(5);
@@ -138,7 +138,7 @@ public class OutboxBucketTests
             Serializers.String,
             new RecordHeaderStringSerializer());
 
-        var headers = OutboxHeaderCodec.Decode(message.Headers);
+        Headers? headers = OutboxHeaderCodec.Decode(message.Headers);
 
         await Assert.That(headers).IsNotNull();
         await Assert.That(headers!).Count().IsEqualTo(1);
@@ -152,7 +152,7 @@ public class OutboxBucketTests
         // TUnit runs each test under an Activity; Create would also store its trace context.
         Activity.Current = null;
         var callerHeaders = Headers.Create("caller", "owned");
-        var serializer = new TopicRoutingSerializer<string>()
+        TopicRoutingSerializer<string> serializer = new TopicRoutingSerializer<string>()
             .Register("orders", new RecordHeaderStringSerializer())
             .Freeze();
 
@@ -163,7 +163,7 @@ public class OutboxBucketTests
             Serializers.String,
             serializer,
             callerHeaders);
-        var persistedHeaders = OutboxHeaderCodec.Decode(message.Headers)!;
+        Headers persistedHeaders = OutboxHeaderCodec.Decode(message.Headers)!;
 
         await Assert.That(callerHeaders).Count().IsEqualTo(1);
         await Assert.That(callerHeaders[0].Key).IsEqualTo("caller");

@@ -30,8 +30,8 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("null-keys", [], "empty");
         consumer.Subscribe("null-keys");
 
-        var nullKey = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
-        var emptyKey = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<ReadOnlyMemory<byte>, string>? nullKey = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<ReadOnlyMemory<byte>, string>? emptyKey = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await Assert.That(nullKey).IsNotNull();
         await Assert.That(emptyKey).IsNotNull();
         await Assert.That(nullKey!.Value.IsKeyNull).IsTrue();
@@ -75,10 +75,10 @@ public sealed class InMemoryAsyncSerdeTests
         });
         consumer.Subscribe("orders");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         // The stored bytes carry the prefix, proving the asynchronous serializer produced them.
-        var stored = cluster.ReadRecords("orders")[0];
+        InMemoryRecord stored = cluster.ReadRecords("orders")[0];
         await Assert.That(Encoding.UTF8.GetString(stored.Key)).IsEqualTo("key:order-1");
         await Assert.That(Encoding.UTF8.GetString(stored.Value)).IsEqualTo("value:created");
         await Assert.That(result).IsNotNull();
@@ -113,9 +113,9 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("orders", "order-1", "created");
         consumer.Subscribe("orders");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
-        var stored = cluster.ReadRecords("orders")[0];
+        InMemoryRecord stored = cluster.ReadRecords("orders")[0];
         await Assert.That(Encoding.UTF8.GetString(stored.Key)).IsEqualTo("order-1");
         await Assert.That(Encoding.UTF8.GetString(stored.Value)).IsEqualTo("value:created");
         await Assert.That(result!.Value.Key).IsEqualTo("order-1");
@@ -141,9 +141,9 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("orders", "order-1", "created");
         consumer.Subscribe("orders");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
-        var stored = cluster.ReadRecords("orders")[0];
+        InMemoryRecord stored = cluster.ReadRecords("orders")[0];
         await Assert.That(Encoding.UTF8.GetString(stored.Key)).IsEqualTo("key:order-1");
         await Assert.That(Encoding.UTF8.GetString(stored.Value)).IsEqualTo("created");
         await Assert.That(result!.Value.Key).IsEqualTo("order-1");
@@ -170,9 +170,9 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("orders", key: null, value: null!);
         consumer.Subscribe("orders");
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
-        var stored = cluster.ReadRecords("orders")[0];
+        InMemoryRecord stored = cluster.ReadRecords("orders")[0];
         await Assert.That(stored.IsKeyNull).IsTrue();
         await Assert.That(stored.IsValueNull).IsTrue();
         // Null components skip the serializer entirely, and a null key skips the deserializer —
@@ -196,7 +196,7 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.FireAsync("orders", "order-1", "created");
         await producer.FlushAsync();
 
-        var stored = cluster.ReadRecords("orders")[0];
+        InMemoryRecord stored = cluster.ReadRecords("orders")[0];
         await Assert.That(Encoding.UTF8.GetString(stored.Value)).IsEqualTo("v:created");
     }
 
@@ -233,14 +233,14 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("orders", "order-1", "created");
         consumer.Subscribe("orders");
 
-        var exception = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
+        RecordDeserializationException? exception = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1)))
             .Throws<RecordDeserializationException>();
 
         await Assert.That(exception!.Origin).IsEqualTo(DeserializationExceptionOrigin.Value);
         await Assert.That(exception.Offset).IsEqualTo(0);
 
         // The failed record kept its position, so the next consume redelivers it.
-        var retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await Assert.That(retry!.Value.Offset).IsEqualTo(0);
         await Assert.That(retry.Value.Value).IsEqualTo("created");
     }
@@ -267,11 +267,11 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("orders", "b", "two");
         consumer.Subscribe("orders");
 
-        var first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
-        var second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? second = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await consumer.CommitAsync();
 
-        var offsets = await admin.ListConsumerGroupOffsetsAsync("committing-workers");
+        IReadOnlyDictionary<TopicPartition, long> offsets = await admin.ListConsumerGroupOffsetsAsync("committing-workers");
 
         await Assert.That(first!.Value.Value).IsEqualTo("one");
         await Assert.That(second!.Value.Value).IsEqualTo("two");
@@ -288,7 +288,7 @@ public sealed class InMemoryAsyncSerdeTests
             Serializers.String,
             serde);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         _ = await transaction.ProduceAsync("orders", "key", "pending");
         await using var consumer = new InMemoryConsumer<string, string>(
             cluster,
@@ -301,7 +301,7 @@ public sealed class InMemoryAsyncSerdeTests
             });
         consumer.Assign(new TopicPartition("orders", 0));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("pending");
@@ -329,7 +329,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         var values = new List<string>();
         using var cts = new CancellationTokenSource();
-        await foreach (var record in consumer.ConsumeAsync(cts.Token))
+        await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
             values.Add(record.Value);
             if (values.Count == 2)
@@ -417,7 +417,7 @@ public sealed class InMemoryAsyncSerdeTests
         firstConsumer.Subscribe("first-records");
         secondConsumer.Subscribe("second-records");
 
-        var firstConsume = firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
+        ValueTask<ConsumeResult<string, string>?> firstConsume = firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
         if (firstConsume.IsCompleted)
         {
             throw new InvalidOperationException("The first key deserializer did not suspend.");
@@ -425,7 +425,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         try
         {
-            var secondConsume = secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+            ValueTask<ConsumeResult<string, string>?> secondConsume = secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
             if (!secondConsume.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException("The second consume unexpectedly suspended.");
@@ -460,11 +460,11 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("shared", "k", "v");
         shareConsumer.Subscribe("shared");
 
-        var record = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await shareConsumer.PollAsync().FirstAsync();
         shareConsumer.Acknowledge(record);
         await shareConsumer.CommitAsync();
 
-        var offsets = await admin.DescribeShareGroupOffsetsAsync("async-share");
+        IReadOnlyList<ShareGroupOffsetDescription> offsets = await admin.DescribeShareGroupOffsetsAsync("async-share");
 
         await Assert.That(record.Key).IsEqualTo("k");
         await Assert.That(record.Value).IsEqualTo("v");
@@ -516,7 +516,7 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("shared", "key", "value");
         shareConsumer.Subscribe("shared");
 
-        var record = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await shareConsumer.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo("value");
         await Assert.That(Encoding.UTF8.GetString(valueDeserializer.Context.KeyData.Span)).IsEqualTo("key");
@@ -538,7 +538,7 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("shared", "k", "v");
         shareConsumer.Subscribe("shared");
 
-        var record = await shareConsumer.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await shareConsumer.PollAsync().FirstAsync();
 
         await Assert.That(record.Key).IsEqualTo("k");
         await Assert.That(record.Value).IsEqualTo("v");
@@ -568,7 +568,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         // The failed record never became a pending result, so nothing else can release its
         // lease — the poll path must release it or it is stranded for the rest of the run.
-        var record = await otherMember.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await otherMember.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo("v");
         await Assert.That(record.DeliveryCount).IsEqualTo(2);
@@ -590,13 +590,13 @@ public sealed class InMemoryAsyncSerdeTests
         await producer.ProduceAsync("shared", "k", "v");
         consumer.Subscribe("shared");
 
-        var poll = consumer.PollAsync().FirstAsync().AsTask();
+        Task<ShareConsumeResult<string, string>> poll = consumer.PollAsync().FirstAsync().AsTask();
         try
         {
             await deserializer.Entered.WaitAsync(TimeSpan.FromSeconds(5));
             await consumer.CloseAsync();
 
-            var activeDeletion = await admin.DeleteShareGroupsAsync(["share-close-race"]);
+            IReadOnlyDictionary<string, DeleteShareGroupResult> activeDeletion = await admin.DeleteShareGroupsAsync(["share-close-race"]);
             await Assert.That(activeDeletion["share-close-race"].ErrorCode).IsEqualTo(ErrorCode.NonEmptyGroup);
         }
         finally
@@ -606,7 +606,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         await Assert.That(async () => await poll).Throws<ObjectDisposedException>();
 
-        var deletion = await admin.DeleteShareGroupsAsync(["share-close-race"]);
+        IReadOnlyDictionary<string, DeleteShareGroupResult> deletion = await admin.DeleteShareGroupsAsync(["share-close-race"]);
         await Assert.That(deletion["share-close-race"].ErrorCode).IsEqualTo(ErrorCode.None);
     }
 
@@ -625,7 +625,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         await producer.ProduceAsync("shared", "k", "v");
         consumer.Subscribe("shared");
-        var poll = consumer.PollAsync().FirstAsync().AsTask();
+        Task<ShareConsumeResult<string, string>> poll = consumer.PollAsync().FirstAsync().AsTask();
         try
         {
             await deserializer.Entered.WaitAsync(TimeSpan.FromSeconds(5));
@@ -638,7 +638,7 @@ public sealed class InMemoryAsyncSerdeTests
 
         await Assert.That(async () => await poll).Throws<InvalidOperationException>();
         await consumer.CommitAsync();
-        var offsets = await admin.DescribeShareGroupOffsetsAsync("share-unsubscribe-race");
+        IReadOnlyList<ShareGroupOffsetDescription> offsets = await admin.DescribeShareGroupOffsetsAsync("share-unsubscribe-race");
         await Assert.That(offsets.Count).IsEqualTo(1);
         await Assert.That(offsets[0].StartOffset).IsEqualTo(0);
 
@@ -646,7 +646,7 @@ public sealed class InMemoryAsyncSerdeTests
             cluster,
             new InMemoryShareConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest, GroupId = "share-unsubscribe-race", MemberId = "second" });
         otherConsumer.Subscribe("shared");
-        var redelivery = await otherConsumer.PollAsync()
+        ShareConsumeResult<string, string> redelivery = await otherConsumer.PollAsync()
             .FirstAsync()
             .AsTask()
             .WaitAsync(TimeSpan.FromSeconds(5));
@@ -676,7 +676,7 @@ public sealed class InMemoryAsyncSerdeTests
         await Assert.That(async () => await failingMember.PollAsync().FirstAsync())
             .Throws<InvalidOperationException>();
 
-        var record = await otherMember.PollAsync().FirstAsync();
+        ShareConsumeResult<string, string> record = await otherMember.PollAsync().FirstAsync();
 
         await Assert.That(record.Value).IsEqualTo("v");
         await Assert.That(record.DeliveryCount).IsEqualTo(2);
@@ -873,7 +873,7 @@ public sealed class InMemoryAsyncSerdeTests
                 throw new InvalidOperationException("Deserialization failed.");
             }
 
-            var text = Encoding.UTF8.GetString(data.Span);
+            string text = Encoding.UTF8.GetString(data.Span);
             return text.StartsWith(_prefix, StringComparison.Ordinal) ? text[_prefix.Length..] : text;
         }
     }

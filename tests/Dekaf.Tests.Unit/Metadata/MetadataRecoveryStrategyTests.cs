@@ -24,21 +24,21 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task MetadataRecoveryStrategy_None_HasValue0()
     {
-        var value = (int)MetadataRecoveryStrategy.None;
+        int value = (int)MetadataRecoveryStrategy.None;
         await Assert.That(value).IsEqualTo(0);
     }
 
     [Test]
     public async Task MetadataRecoveryStrategy_Rebootstrap_HasValue1()
     {
-        var value = (int)MetadataRecoveryStrategy.Rebootstrap;
+        int value = (int)MetadataRecoveryStrategy.Rebootstrap;
         await Assert.That(value).IsEqualTo(1);
     }
 
     [Test]
     public async Task MetadataRecoveryStrategy_HasExactlyTwoValues()
     {
-        var values = Enum.GetValues<MetadataRecoveryStrategy>();
+        MetadataRecoveryStrategy[] values = Enum.GetValues<MetadataRecoveryStrategy>();
         await Assert.That(values).Count().IsEqualTo(2);
     }
 
@@ -304,23 +304,23 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ProducerBuilder_WithMetadataRecoveryStrategy_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ProducerBuilder_WithMetadataRecoveryRebootstrapTrigger_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateProducer<string, string>();
-        var result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
+        ProducerBuilder<string, string> builder = Kafka.CreateProducer<string, string>();
+        ProducerBuilder<string, string> result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ProducerBuilder_WithMetadataRecoveryStrategy_ThenBuild_Succeeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.Rebootstrap)
             .Build();
@@ -331,7 +331,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ProducerBuilder_WithMetadataRecoveryStrategy_None_ThenBuild_Succeeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None)
             .WithMetadataClusterCheck(false)
@@ -343,7 +343,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ProducerBuilder_WithMetadataRecoveryRebootstrapTrigger_ThenBuild_Succeeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000))
             .Build();
@@ -356,7 +356,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Arguments(false)]
     public async Task ProducerBuilder_WithAllowAutoCreateTopics_IsAppliedToMetadataManager(bool allow)
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithAllowAutoCreateTopics(allow)
             .Build();
@@ -369,7 +369,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Arguments(false)]
     public async Task ConsumerBuilder_WithAllowAutoCreateTopics_IsAppliedToMetadataManager(bool allow)
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group")
             .WithAllowAutoCreateTopics(allow)
@@ -381,10 +381,10 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task Builders_AllowAutoCreateTopics_DefaultsToTrue()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group")
             .Build();
@@ -396,7 +396,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ProducerBuilder_MetadataRecoveryOptions_AreAppliedToMetadataManager()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None)
             .WithMetadataClusterCheck(false)
@@ -404,7 +404,7 @@ public sealed class MetadataRecoveryStrategyTests
             .WithMetadataMaxAge(TimeSpan.FromSeconds(7))
             .Build();
 
-        var options = GetMetadataOptions(producer);
+        MetadataOptions options = GetMetadataOptions(producer);
 
         await Assert.That(options.MetadataRecoveryStrategy).IsEqualTo(MetadataRecoveryStrategy.None);
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
@@ -419,23 +419,23 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ConsumerBuilder_WithMetadataRecoveryStrategy_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ConsumerBuilder_WithMetadataRecoveryRebootstrapTrigger_ReturnsSameBuilder()
     {
-        var builder = Kafka.CreateConsumer<string, string>();
-        var result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>();
+        ConsumerBuilder<string, string> result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task ConsumerBuilder_WithMetadataRecoveryStrategy_ThenBuild_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.Rebootstrap)
             .Build();
@@ -446,7 +446,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ConsumerBuilder_WithMetadataRecoveryStrategy_None_ThenBuild_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None)
             .WithMetadataClusterCheck(false)
@@ -458,7 +458,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ConsumerBuilder_MetadataRecoveryOptions_AreAppliedToMetadataManager()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None)
             .WithMetadataClusterCheck(false)
@@ -466,7 +466,7 @@ public sealed class MetadataRecoveryStrategyTests
             .WithMetadataMaxAge(TimeSpan.FromSeconds(7))
             .Build();
 
-        var options = GetMetadataOptions(consumer);
+        MetadataOptions options = GetMetadataOptions(consumer);
 
         await Assert.That(options.MetadataRecoveryStrategy).IsEqualTo(MetadataRecoveryStrategy.None);
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
@@ -482,7 +482,7 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task AdminClientBuilder_WithMetadataRecoveryStrategy_ReturnsSameBuilder()
     {
         var builder = new Dekaf.Admin.AdminClientBuilder();
-        var result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
+        Dekaf.Admin.AdminClientBuilder result = builder.WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None);
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
@@ -490,14 +490,14 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task AdminClientBuilder_WithMetadataRecoveryRebootstrapTrigger_ReturnsSameBuilder()
     {
         var builder = new Dekaf.Admin.AdminClientBuilder();
-        var result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
+        Dekaf.Admin.AdminClientBuilder result = builder.WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000));
         await Assert.That(result).IsSameReferenceAs(builder);
     }
 
     [Test]
     public async Task AdminClientBuilder_MetadataRecoveryOptions_AreAppliedToMetadataManager()
     {
-        await using var admin = new Dekaf.Admin.AdminClientBuilder()
+        await using Dekaf.Admin.IAdminClient admin = new Dekaf.Admin.AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.None)
             .WithMetadataClusterCheck(false)
@@ -505,7 +505,7 @@ public sealed class MetadataRecoveryStrategyTests
             .WithMetadataMaxAge(TimeSpan.FromSeconds(7))
             .Build();
 
-        var options = GetMetadataOptions(admin);
+        MetadataOptions options = GetMetadataOptions(admin);
 
         await Assert.That(options.MetadataRecoveryStrategy).IsEqualTo(MetadataRecoveryStrategy.None);
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
@@ -530,7 +530,7 @@ public sealed class MetadataRecoveryStrategyTests
             Serializers.String,
             Serializers.String);
 
-        var options = GetMetadataOptions(producer);
+        MetadataOptions options = GetMetadataOptions(producer);
 
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(42000);
@@ -550,7 +550,7 @@ public sealed class MetadataRecoveryStrategyTests
             Serializers.String,
             Serializers.String);
 
-        var options = GetMetadataOptions(consumer);
+        MetadataOptions options = GetMetadataOptions(consumer);
 
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(42000);
@@ -566,7 +566,7 @@ public sealed class MetadataRecoveryStrategyTests
             MetadataRecoveryRebootstrapTriggerMs = 42000
         });
 
-        var options = GetMetadataOptions(admin);
+        MetadataOptions options = GetMetadataOptions(admin);
 
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
         await Assert.That(options.MetadataRecoveryRebootstrapTriggerMs).IsEqualTo(42000);
@@ -577,13 +577,13 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // Share consumer options have no rebootstrap trigger setting; the DNS lookup mode is
         // the only one of the two that it exposes.
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using Dekaf.ShareConsumer.IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .WithClientDnsLookup(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly)
             .Build();
 
-        var options = GetMetadataOptions(consumer);
+        MetadataOptions options = GetMetadataOptions(consumer);
 
         await Assert.That(options.ClientDnsLookup).IsEqualTo(ClientDnsLookup.ResolveCanonicalBootstrapServersOnly);
     }
@@ -595,13 +595,13 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ShareConsumerBuilder_MetadataClusterCheck_IsAppliedToMetadataManager()
     {
-        await using var consumer = Kafka.CreateShareConsumer<string, string>()
+        await using Dekaf.ShareConsumer.IKafkaShareConsumer<string, string> consumer = Kafka.CreateShareConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithGroupId("group-a")
             .WithMetadataClusterCheck(false)
             .Build();
 
-        var options = GetMetadataOptions(consumer);
+        MetadataOptions options = GetMetadataOptions(consumer);
 
         await Assert.That(options.MetadataClusterCheckEnabled).IsFalse();
     }
@@ -664,7 +664,7 @@ public sealed class MetadataRecoveryStrategyTests
                 MetadataRecoveryStrategy = MetadataRecoveryStrategy.None,
                 MetadataClusterCheckEnabled = true
             });
-        var identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
+        MetadataClusterIdentity identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
 
         identity.UpdateClusterId("cluster-a");
 
@@ -694,7 +694,7 @@ public sealed class MetadataRecoveryStrategyTests
 
         manager.SetAdditionalBrokerRegistrationTarget(additionalPool);
 
-        var identity = GetField<MetadataClusterIdentity>(additionalPool, "_metadataClusterIdentity");
+        MetadataClusterIdentity identity = GetField<MetadataClusterIdentity>(additionalPool, "_metadataClusterIdentity");
         await Assert.That(identity.GetExpectedBrokerIdentity(7)).IsNull();
     }
 
@@ -707,13 +707,13 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // When all brokers first become unavailable, TryRebootstrapAsync should
         // record the timestamp and return false (not yet time to rebootstrap)
-        var manager = CreateTestManager(new MetadataOptions
+        MetadataManager manager = CreateTestManager(new MetadataOptions
         {
             MetadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap,
             MetadataRecoveryRebootstrapTriggerMs = 300000
         });
 
-        var result = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
+        bool result = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
 
         await Assert.That(result).IsFalse();
     }
@@ -722,7 +722,7 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task TryRebootstrapAsync_BeforeTriggerDelay_ReturnsFalse()
     {
         // When the trigger delay hasn't elapsed yet, should return false
-        var manager = CreateTestManager(new MetadataOptions
+        MetadataManager manager = CreateTestManager(new MetadataOptions
         {
             MetadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap,
             MetadataRecoveryRebootstrapTriggerMs = 300000 // 5 minutes
@@ -732,7 +732,7 @@ public sealed class MetadataRecoveryStrategyTests
         await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
 
         // Second call immediately after - should still return false (not enough time elapsed)
-        var result = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
+        bool result = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
 
         await Assert.That(result).IsFalse();
     }
@@ -742,14 +742,14 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // With a trigger of 0ms, rebootstrap should trigger on the second call
         // (first call records timestamp, second call checks elapsed time >= 0)
-        var manager = CreateTestManager(new MetadataOptions
+        MetadataManager manager = CreateTestManager(new MetadataOptions
         {
             MetadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap,
             MetadataRecoveryRebootstrapTriggerMs = 0
         });
 
         // First call records the timestamp, returns false
-        var firstResult = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
+        bool firstResult = await manager.TryRebootstrapAsync(null, CancellationToken.None).ConfigureAwait(false);
         await Assert.That(firstResult).IsFalse();
 
         // Second call - should attempt rebootstrap (trigger ms = 0)
@@ -778,10 +778,10 @@ public sealed class MetadataRecoveryStrategyTests
                 DnsResolver = new ClientDnsEndpointResolver(
                     new RecordingDnsLookup(IPAddress.Parse("192.0.2.10")))
             });
-        var identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
+        MetadataClusterIdentity identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
         identity.UpdateClusterId("cluster-a");
 
-        var result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
+        bool result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
 
         await Assert.That(result).IsFalse();
         await Assert.That(identity.GetExpectedBrokerIdentity(7))
@@ -791,7 +791,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task TryRebootstrapImmediateAsync_RebootstrapRequiredResponseIsNotAdopted()
     {
-        var connection = CreateMetadataConnection(new MetadataResponse
+        IKafkaConnection connection = CreateMetadataConnection(new MetadataResponse
         {
             ErrorCode = ErrorCode.RebootstrapRequired,
             ClusterId = "wrong-cluster",
@@ -813,10 +813,10 @@ public sealed class MetadataRecoveryStrategyTests
                 DnsResolver = new ClientDnsEndpointResolver(
                     new RecordingDnsLookup(IPAddress.Parse("192.0.2.10")))
             });
-        var identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
+        MetadataClusterIdentity identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
         identity.UpdateClusterId("cluster-a");
 
-        var result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
+        bool result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
 
         await Assert.That(result).IsFalse();
         await Assert.That(manager.Metadata.GetBrokers()).IsEmpty();
@@ -842,7 +842,7 @@ public sealed class MetadataRecoveryStrategyTests
                 DnsResolver = new ClientDnsEndpointResolver(
                     new RecordingDnsLookup(IPAddress.Parse("192.0.2.10")))
             });
-        var identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
+        MetadataClusterIdentity identity = GetField<MetadataClusterIdentity>(pool, "_metadataClusterIdentity");
         identity.RequestRebootstrap();
 
         await Assert.That(() => manager.RefreshMetadataAsync().AsTask())
@@ -872,40 +872,40 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task ResolveBootstrapEndpointsAsync_WithLocalhost_ResolvesSuccessfully()
     {
         // "localhost" should resolve to at least one address
-        var manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // Should have at least one endpoint (the resolved IP and/or the original hostname)
         await Assert.That(endpoints.Count).IsGreaterThanOrEqualTo(1);
 
         // Should include localhost as a fallback
-        var hasLocalhost = endpoints.Any(e => e.Host == "localhost" && e.Port == 9092);
+        bool hasLocalhost = endpoints.Any(e => e.Host == "localhost" && e.Port == 9092);
         await Assert.That(hasLocalhost).IsTrue();
     }
 
     [Test]
     public async Task ResolveBootstrapEndpointsAsync_PreservesPort()
     {
-        var manager = CreateTestManager(bootstrapServers: ["localhost:19092"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:19092"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // All endpoints should have port 19092
-        var allCorrectPort = endpoints.All(e => e.Port == 19092);
+        bool allCorrectPort = endpoints.All(e => e.Port == 19092);
         await Assert.That(allCorrectPort).IsTrue();
     }
 
     [Test]
     public async Task ResolveBootstrapEndpointsAsync_MultipleServers_ResolvesAll()
     {
-        var manager = CreateTestManager(bootstrapServers: ["localhost:9092", "localhost:9093"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:9092", "localhost:9093"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // Should have endpoints for both ports
-        var hasPort9092 = endpoints.Any(e => e.Port == 9092);
-        var hasPort9093 = endpoints.Any(e => e.Port == 9093);
+        bool hasPort9092 = endpoints.Any(e => e.Port == 9092);
+        bool hasPort9093 = endpoints.Any(e => e.Port == 9093);
 
         await Assert.That(hasPort9092).IsTrue();
         await Assert.That(hasPort9093).IsTrue();
@@ -915,13 +915,13 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task ResolveBootstrapEndpointsAsync_UnresolvableHost_FallsBackToHostname()
     {
         // An unresolvable hostname should still be included as a fallback
-        var manager = CreateTestManager(bootstrapServers: ["this-host-definitely-does-not-exist-xyzzy.invalid:9092"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["this-host-definitely-does-not-exist-xyzzy.invalid:9092"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // Should still have the original hostname as fallback
         await Assert.That(endpoints.Count).IsGreaterThanOrEqualTo(1);
-        var hasFallback = endpoints.Any(e =>
+        bool hasFallback = endpoints.Any(e =>
             e.Host == "this-host-definitely-does-not-exist-xyzzy.invalid" && e.Port == 9092);
         await Assert.That(hasFallback).IsTrue();
     }
@@ -929,12 +929,12 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ResolveBootstrapEndpointsAsync_NoDuplicateEndpoints()
     {
-        var manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // Verify no duplicate (host, port) pairs
-        var distinctCount = endpoints.Distinct().Count();
+        int distinctCount = endpoints.Distinct().Count();
         await Assert.That(distinctCount).IsEqualTo(endpoints.Count);
     }
 
@@ -942,14 +942,14 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task ResolveBootstrapEndpointsAsync_UsesConfiguredDnsResolver()
     {
         var lookup = new RecordingDnsLookup(IPAddress.Parse("192.0.2.10"));
-        var manager = CreateTestManager(
+        MetadataManager manager = CreateTestManager(
             new MetadataOptions
             {
                 DnsResolver = new ClientDnsEndpointResolver(lookup)
             },
             ["broker.example:9092"]);
 
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None);
 
         await Assert.That(lookup.InvocationCount).IsEqualTo(1);
         // Rebootstrap connects by hostname; the resolved address only leads its DNS order.
@@ -965,7 +965,7 @@ public sealed class MetadataRecoveryStrategyTests
     public async Task TryRebootstrapImmediateAsync_HostnameOnlyTlsCertificate_ConnectsByHostname(
         ClientDnsLookup clientDnsLookup)
     {
-        var connection = CreateMetadataConnection(new MetadataResponse
+        IKafkaConnection connection = CreateMetadataConnection(new MetadataResponse
         {
             ClusterId = "cluster-a",
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker.example", Port = 9092 }],
@@ -1001,7 +1001,7 @@ public sealed class MetadataRecoveryStrategyTests
                     new RecordingDnsLookup(IPAddress.Parse("192.0.2.10")))
             });
 
-        var result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
+        bool result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
 
         await Assert.That(result).IsTrue();
         await Assert.That(connectedHosts).IsEquivalentTo(["broker.example"]);
@@ -1013,19 +1013,19 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // The pooled bootstrap-hostname connection keeps answering RebootstrapRequired. Leasing by
         // hostname must not hand that same socket to the second resolved address.
-        var misrouted = CreateMetadataConnection(new MetadataResponse
+        IKafkaConnection misrouted = CreateMetadataConnection(new MetadataResponse
         {
             ErrorCode = ErrorCode.RebootstrapRequired,
             Brokers = [],
             Topics = []
         });
-        var healthy = CreateMetadataConnection(new MetadataResponse
+        IKafkaConnection healthy = CreateMetadataConnection(new MetadataResponse
         {
             ClusterId = "cluster-a",
             Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker.example", Port = 9092 }],
             Topics = []
         });
-        var created = 0;
+        int created = 0;
         var dnsResolver = new ClientDnsEndpointResolver(
             new RecordingDnsLookup(IPAddress.Parse("192.0.2.10"), IPAddress.Parse("192.0.2.11")));
         await using var pool = new ConnectionPool(
@@ -1044,7 +1044,7 @@ public sealed class MetadataRecoveryStrategyTests
             });
         await pool.GetConnectionAsync("broker.example", 9092);
 
-        var result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
+        bool result = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
 
         await Assert.That(result).IsTrue();
         await Assert.That(Volatile.Read(ref created)).IsEqualTo(2);
@@ -1061,16 +1061,16 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // The MetadataManager should store the original bootstrap server hostnames
         // for later DNS re-resolution
-        var manager = CreateTestManager(
+        MetadataManager manager = CreateTestManager(
             bootstrapServers: ["kafka1.example.com:9092", "kafka2.example.com:9093"]);
 
         // Verify by checking that ResolveBootstrapEndpointsAsync can resolve them
         // (even if they don't resolve to real IPs, the method should handle gracefully)
-        var endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
+        List<(string Host, int Port, IPAddress? Address)> endpoints = await manager.ResolveBootstrapEndpointsAsync(CancellationToken.None).ConfigureAwait(false);
 
         // Should have fallback entries for both hostnames
-        var hasKafka1 = endpoints.Any(e => e.Host == "kafka1.example.com" && e.Port == 9092);
-        var hasKafka2 = endpoints.Any(e => e.Host == "kafka2.example.com" && e.Port == 9093);
+        bool hasKafka1 = endpoints.Any(e => e.Host == "kafka1.example.com" && e.Port == 9092);
+        bool hasKafka2 = endpoints.Any(e => e.Host == "kafka2.example.com" && e.Port == 9093);
 
         await Assert.That(hasKafka1).IsTrue();
         await Assert.That(hasKafka2).IsTrue();
@@ -1079,9 +1079,9 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task MetadataManager_GetEndpointsToTry_IncludesBootstrapEndpoints()
     {
-        var manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
+        MetadataManager manager = CreateTestManager(bootstrapServers: ["localhost:9092"]);
 
-        var endpoints = manager.GetEndpointsToTry();
+        IReadOnlyList<(int BrokerId, string Host, int Port)> endpoints = manager.GetEndpointsToTry();
 
         // Should include the bootstrap server
         await Assert.That(endpoints.Count).IsGreaterThanOrEqualTo(1);
@@ -1095,7 +1095,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ProducerBuilder_FullChainWithMetadataRecovery_Succeeds()
     {
-        await using var producer = Kafka.CreateProducer<string, string>()
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.Rebootstrap)
             .WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000))
@@ -1107,7 +1107,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task ConsumerBuilder_FullChainWithMetadataRecovery_Succeeds()
     {
-        await using var consumer = Kafka.CreateConsumer<string, string>()
+        await using IKafkaConsumer<string, string> consumer = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.Rebootstrap)
             .WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000))
@@ -1119,7 +1119,7 @@ public sealed class MetadataRecoveryStrategyTests
     [Test]
     public async Task AdminClientBuilder_FullChainWithMetadataRecovery_Succeeds()
     {
-        await using var client = new Dekaf.Admin.AdminClientBuilder()
+        await using Dekaf.Admin.IAdminClient client = new Dekaf.Admin.AdminClientBuilder()
             .WithBootstrapServers("localhost:9092")
             .WithMetadataRecoveryStrategy(MetadataRecoveryStrategy.Rebootstrap)
             .WithMetadataRecoveryRebootstrapTrigger(TimeSpan.FromMilliseconds(60000))
@@ -1137,7 +1137,7 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // Pinned to the Kafka protocol spec value — ensures the enum stays in sync
         // with the wire format. See: apache/kafka Errors.java, KIP-1102.
-        var value = (short)ErrorCode.RebootstrapRequired;
+        short value = (short)ErrorCode.RebootstrapRequired;
         await Assert.That(value).IsEqualTo((short)129);
     }
 
@@ -1171,7 +1171,7 @@ public sealed class MetadataRecoveryStrategyTests
     {
         // KIP-1102 broker-initiated rebootstrap should attempt DNS resolution immediately,
         // without waiting for the timer-gated path.
-        var manager = CreateTestManager(new MetadataOptions
+        MetadataManager manager = CreateTestManager(new MetadataOptions
         {
             MetadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap,
             MetadataRecoveryRebootstrapTriggerMs = 300000
@@ -1180,12 +1180,12 @@ public sealed class MetadataRecoveryStrategyTests
         // Immediate rebootstrap should skip the timer and attempt DNS resolution.
         // Since we have a null connection pool, it will fail to connect,
         // but it should NOT return false due to "not yet triggered".
-        var immediateResult = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
+        bool immediateResult = await manager.TryRebootstrapImmediateAsync(null, CancellationToken.None);
         await Assert.That(immediateResult).IsFalse();
 
         // Timer-gated first call should still record timestamp and return false
         // (proving the immediate path didn't consume the CAS slot)
-        var normalResult = await manager.TryRebootstrapAsync(null, CancellationToken.None);
+        bool normalResult = await manager.TryRebootstrapAsync(null, CancellationToken.None);
         await Assert.That(normalResult).IsFalse();
     }
 
@@ -1210,7 +1210,7 @@ public sealed class MetadataRecoveryStrategyTests
 
     private static MetadataOptions GetMetadataOptions(object client)
     {
-        var metadataManager = GetField<MetadataManager>(client, "_metadataManager");
+        MetadataManager metadataManager = GetField<MetadataManager>(client, "_metadataManager");
         return GetField<MetadataOptions>(metadataManager, "_options");
     }
 
@@ -1240,7 +1240,7 @@ public sealed class MetadataRecoveryStrategyTests
 
     private static IKafkaConnection CreateMetadataConnection(MetadataResponse response)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.IsConnected.Returns(true);
         connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 Arg.Any<ApiVersionsRequest>(),
@@ -1267,7 +1267,7 @@ public sealed class MetadataRecoveryStrategyTests
 
     private static T GetField<T>(object instance, string name)
     {
-        var field = instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+        FieldInfo field = instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"{name} field not found");
 
         return (T)field.GetValue(instance)!;

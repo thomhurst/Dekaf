@@ -13,14 +13,14 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: observer);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         SetCoordinatorState(consumer, CoordinatorState.Stable);
 
         await RunAutoCommitCycleAsync(consumer);
 
-        var call = observer.Calls.Single();
+        ObservedCommit call = observer.Calls.Single();
         await Assert.That(call.Reason).IsEqualTo(OffsetCommitReason.Periodic);
         await Assert.That(call.Offsets).IsEquivalentTo([new TopicPartitionOffset("topic-a", 0, 10)]);
         await Assert.That(call.RequestsAtStart).IsEqualTo(0);
@@ -35,7 +35,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             new Queue<ErrorCode>([ErrorCode.InvalidCommitOffsetSize, ErrorCode.None]),
             OffsetCommitMode.Auto,
@@ -58,7 +58,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: observer);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
 
@@ -66,7 +66,7 @@ public sealed partial class ConsumerDirtyCommitTests
             .GetMethod("CommitPendingOffsetsOnCloseAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(consumer, [CancellationToken.None])!;
 
-        var call = observer.Calls.Single();
+        ObservedCommit call = observer.Calls.Single();
         await Assert.That(call.Reason).IsEqualTo(OffsetCommitReason.Stop);
         await Assert.That(call.Offsets).IsEquivalentTo([new TopicPartitionOffset("topic-a", 0, 10)]);
         await Assert.That(call.Exception).IsNull();
@@ -77,13 +77,13 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: observer);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
 
         await CommitRevokedOffsetsAsync(consumer, [new TopicPartition("topic-a", 0)]);
 
-        var call = observer.Calls.Single();
+        ObservedCommit call = observer.Calls.Single();
         await Assert.That(call.Reason).IsEqualTo(OffsetCommitReason.Revoke);
         await Assert.That(call.Offsets).IsEquivalentTo([new TopicPartitionOffset("topic-a", 0, 10)]);
         await Assert.That(call.Exception).IsNull();
@@ -95,7 +95,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: observer);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
 
@@ -110,7 +110,7 @@ public sealed partial class ConsumerDirtyCommitTests
     public async Task CommitObserver_WhenObserverThrows_CommitProceedsUnchanged()
     {
         var requests = new List<OffsetCommitRequest>();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: new ThrowingCommitObserver());
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         SetCoordinatorState(consumer, CoordinatorState.Stable);
@@ -130,7 +130,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, enableAutoOffsetStore: false, commitObserver: observer);
         SetCoordinatorState(consumer, CoordinatorState.Stable);
 
@@ -156,7 +156,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             new Queue<ErrorCode>([ErrorCode.InvalidCommitOffsetSize, ErrorCode.None]),
             OffsetCommitMode.Auto,
@@ -183,7 +183,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, enableAutoOffsetStore: false, commitObserver: observer);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 11));
@@ -206,7 +206,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, enableAutoOffsetStore: false, commitObserver: observer);
         SetCoordinatorState(consumer, CoordinatorState.Stable);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
@@ -225,7 +225,7 @@ public sealed partial class ConsumerDirtyCommitTests
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
         var firstCommit = new HeldFirstCommit();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             OffsetCommitMode.Auto,
@@ -235,7 +235,7 @@ public sealed partial class ConsumerDirtyCommitTests
         SetCoordinatorState(consumer, CoordinatorState.Stable);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
 
-        var commit = RunAutoCommitCycleAsync(consumer);
+        Task commit = RunAutoCommitCycleAsync(consumer);
         await firstCommit.Started;
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         firstCommit.Release();
@@ -254,7 +254,7 @@ public sealed partial class ConsumerDirtyCommitTests
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
         var firstCommit = new HeldFirstCommit();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             OffsetCommitMode.Auto,
@@ -267,7 +267,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 11));
 
-        var commit = RunAutoCommitCycleAsync(consumer);
+        Task commit = RunAutoCommitCycleAsync(consumer);
         await firstCommit.Started;
         consumer.Unassign();
         consumer.Assign(partition);
@@ -287,7 +287,7 @@ public sealed partial class ConsumerDirtyCommitTests
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
         var firstCommit = new HeldFirstCommit();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             OffsetCommitMode.Auto,
@@ -300,7 +300,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // Stored with a leader epoch the explicit commit below does not name.
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 1, 5, 2));
 
-        var commit = consumer.CommitAsync(
+        ValueTask commit = consumer.CommitAsync(
             [new TopicPartitionOffset("topic-a", 0, 11), new TopicPartitionOffset("topic-a", 1, 5)],
             CancellationToken.None);
         await firstCommit.Started;
@@ -319,7 +319,7 @@ public sealed partial class ConsumerDirtyCommitTests
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
         var firstCommit = new HeldFirstCommit();
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests,
             ErrorCode.None,
             OffsetCommitMode.Auto,
@@ -328,7 +328,7 @@ public sealed partial class ConsumerDirtyCommitTests
             commitObserver: observer);
         SetCoordinatorState(consumer, CoordinatorState.Stable);
 
-        var commit = consumer.CommitAsync([new TopicPartitionOffset("topic-a", 0, 10)], CancellationToken.None);
+        ValueTask commit = consumer.CommitAsync([new TopicPartitionOffset("topic-a", 0, 10)], CancellationToken.None);
         await firstCommit.Started;
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
         firstCommit.Release();
@@ -344,7 +344,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, enableAutoOffsetStore: false, commitObserver: observer);
         SetCoordinatorState(consumer, CoordinatorState.Stable);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
@@ -361,7 +361,7 @@ public sealed partial class ConsumerDirtyCommitTests
     {
         var requests = new List<OffsetCommitRequest>();
         var observer = new RecordingCommitObserver(requests);
-        await using var consumer = CreateConsumer(
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
             requests, ErrorCode.None, OffsetCommitMode.Auto, commitObserver: observer);
         SetCoordinatorState(consumer, CoordinatorState.Stable);
         consumer.StoreOffset(new TopicPartitionOffset("topic-a", 0, 10));
@@ -404,7 +404,7 @@ public sealed partial class ConsumerDirtyCommitTests
 
         public void OnCommitCompleted(OffsetCommitObservation observation, object? state, Exception? exception)
         {
-            var call = Calls[^1];
+            ObservedCommit call = Calls[^1];
             call.StateMatched = ReferenceEquals(state, call);
             call.Completed = true;
             call.Exception = exception;

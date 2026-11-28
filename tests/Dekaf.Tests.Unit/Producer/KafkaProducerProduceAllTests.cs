@@ -14,7 +14,7 @@ public class KafkaProducerProduceAllTests
     {
         // Build() without InitializeAsync: the first ProduceAsync throws synchronously at entry,
         // driving ProduceAllAsync's catch block (RecordFailure + AbortRegistration at index 0).
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -22,7 +22,7 @@ public class KafkaProducerProduceAllTests
         {
             var messages = new (string? Key, string Value)[] { ("k0", "v0"), ("k1", "v1"), ("k2", "v2") };
 
-            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await producer.ProduceAllAsync("test-topic", messages)
                     .WaitAsync(TimeSpan.FromSeconds(10)));
 
@@ -37,7 +37,7 @@ public class KafkaProducerProduceAllTests
     [Test]
     public async Task ProduceAllAsync_MessageListOverload_SyncThrow_FaultsAggregateWithoutHanging()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
@@ -50,7 +50,7 @@ public class KafkaProducerProduceAllTests
                 Value = $"v{i}"
             }).ToList();
 
-            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await producer.ProduceAllAsync(messages)
                     .WaitAsync(TimeSpan.FromSeconds(10)));
 
@@ -65,15 +65,15 @@ public class KafkaProducerProduceAllTests
     [Test]
     public async Task TopicProducer_ProduceAllAsync_NonListSyncThrow_FaultsAggregateWithoutHanging()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
         try
         {
-            var topicProducer = producer.ForTopic("test-topic");
+            ITopicProducer<string, string> topicProducer = producer.ForTopic("test-topic");
 
-            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await topicProducer.ProduceAllAsync(EnumerateMessages())
                     .WaitAsync(TimeSpan.FromSeconds(10)));
 
@@ -88,17 +88,17 @@ public class KafkaProducerProduceAllTests
     [Test]
     public async Task TopicProducer_ProduceAllAsync_EmptyInputs_ReturnsEmptyResults()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
         try
         {
-            var topicProducer = producer.ForTopic("test-topic");
+            ITopicProducer<string, string> topicProducer = producer.ForTopic("test-topic");
 
-            var listResult = await topicProducer.ProduceAllAsync(
+            RecordMetadata[] listResult = await topicProducer.ProduceAllAsync(
                 Array.Empty<TopicProducerMessage<string, string>>());
-            var enumerableResult = await topicProducer.ProduceAllAsync(EnumerateNoMessages());
+            RecordMetadata[] enumerableResult = await topicProducer.ProduceAllAsync(EnumerateNoMessages());
 
             await Assert.That(listResult).IsEmpty();
             await Assert.That(enumerableResult).IsEmpty();
@@ -112,16 +112,16 @@ public class KafkaProducerProduceAllTests
     [Test]
     public async Task TopicProducer_ProduceAllAsync_MutatingListCount_DoesNotHang()
     {
-        var producer = Kafka.CreateProducer<string, string>()
+        IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
             .WithBootstrapServers("localhost:9092")
             .Build();
 
         try
         {
-            var topicProducer = producer.ForTopic("test-topic");
+            ITopicProducer<string, string> topicProducer = producer.ForTopic("test-topic");
             var messages = new ChangingCountList();
 
-            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await topicProducer.ProduceAllAsync(messages)
                     .WaitAsync(TimeSpan.FromSeconds(10)));
 

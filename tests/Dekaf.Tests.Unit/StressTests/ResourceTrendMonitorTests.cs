@@ -15,7 +15,7 @@ public sealed class ResourceTrendMonitorTests
         double sampleIntervalSeconds,
         bool expected)
     {
-        var result = ResourceTrendMonitor.ShouldCaptureFinalSample(
+        bool result = ResourceTrendMonitor.ShouldCaptureFinalSample(
             TimeSpan.FromSeconds(elapsedSeconds),
             TimeSpan.FromSeconds(sampleIntervalSeconds));
 

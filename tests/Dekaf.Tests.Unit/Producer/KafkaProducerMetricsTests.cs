@@ -14,13 +14,13 @@ public sealed class KafkaProducerMetricsTests
     {
         // Sent counters are per-batch (see ReadyBatchDeliveryMetricsTests); the awaited
         // path must emit only the operation duration, never the counters.
-        var topic = $"orders-{Guid.NewGuid():N}";
+        string topic = $"orders-{Guid.NewGuid():N}";
         long messagesSent = 0;
         long bytesSent = 0;
         double operationDuration = -1;
         string? durationTopic = null;
 
-        using var listener = AccumulatorTestHelpers.StartMeterListener(
+        using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
             ProducerSuccessMetrics,
             onLong: (instrument, measurement, tags, _) =>
             {
@@ -40,7 +40,7 @@ public sealed class KafkaProducerMetricsTests
             },
             onDouble: (instrument, measurement, tags, _) =>
             {
-                var metricTopic = GetTag(tags, DekafDiagnostics.MessagingDestinationName);
+                string? metricTopic = GetTag(tags, DekafDiagnostics.MessagingDestinationName);
                 if (metricTopic != topic)
                 {
                     return;
@@ -64,7 +64,7 @@ public sealed class KafkaProducerMetricsTests
             Serializers.String,
             Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         completion.TrySetResult(new RecordMetadata
         {
             Topic = topic,
@@ -73,7 +73,7 @@ public sealed class KafkaProducerMetricsTests
             Timestamp = DateTimeOffset.UtcNow
         });
 
-        var metadata = await InvokeAwaitWithMetrics(producer, completion, topic);
+        RecordMetadata metadata = await InvokeAwaitWithMetrics(producer, completion, topic);
 
         await Assert.That(metadata.Topic).IsEqualTo(topic);
         await Assert.That(messagesSent).IsEqualTo(0);
@@ -86,13 +86,13 @@ public sealed class KafkaProducerMetricsTests
     [NotInParallel("MeterListener")]
     public async Task AwaitWithMetrics_Failure_RecordsErrorTypeOnErrorCountAndDuration()
     {
-        var topic = $"orders-{Guid.NewGuid():N}";
+        string topic = $"orders-{Guid.NewGuid():N}";
         long errorCount = 0;
         string? errorCountErrorType = null;
         double operationDuration = -1;
         string? durationErrorType = null;
 
-        using var listener = AccumulatorTestHelpers.StartMeterListener(
+        using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
             ["dekaf.producer.send.errors", "messaging.client.operation.duration"],
             onLong: (instrument, measurement, tags, _) =>
             {
@@ -130,7 +130,7 @@ public sealed class KafkaProducerMetricsTests
             Serializers.String,
             Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         completion.TrySetException(new InvalidOperationException("delivery failed"));
 
         await Assert.That(async () => await InvokeAwaitWithMetrics(producer, completion, topic))
@@ -155,10 +155,10 @@ public sealed class KafkaProducerMetricsTests
             Serializers.String,
             Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
-        var completion = pool.Rent();
+        PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         using var cts = new CancellationTokenSource();
 
-        var pending = InvokeAwaitWithMetrics(producer, completion, "orders", cts.Token);
+        ValueTask<RecordMetadata> pending = InvokeAwaitWithMetrics(producer, completion, "orders", cts.Token);
         cts.Cancel();
 
         await Assert.That(async () => await pending).Throws<OperationCanceledException>();
@@ -166,7 +166,7 @@ public sealed class KafkaProducerMetricsTests
 
     private static bool OperationScopedMetricsEnabled()
     {
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo? method = typeof(KafkaProducer<string, string>).GetMethod(
             "OperationScopedMetricsEnabled",
             BindingFlags.NonPublic | BindingFlags.Static);
 
@@ -179,7 +179,7 @@ public sealed class KafkaProducerMetricsTests
         string topic,
         CancellationToken cancellationToken = default)
     {
-        var method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo? method = typeof(KafkaProducer<string, string>).GetMethod(
             "AwaitWithMetrics",
             BindingFlags.NonPublic | BindingFlags.Instance);
 

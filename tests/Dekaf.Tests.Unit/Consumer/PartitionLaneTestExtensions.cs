@@ -7,8 +7,8 @@ internal static class PartitionLaneTestExtensions
     internal static bool TryEnqueueForTest<TKey, TValue>(
         this PartitionLane<TKey, TValue> lane, in ConsumeResult<TKey, TValue> message)
     {
-        var batch = lane.CreateCompletionBatch(1);
-        var published = lane.TryEnqueue(message, batch);
+        OffsetCompletionBatch? batch = lane.CreateCompletionBatch(1);
+        bool published = lane.TryEnqueue(message, batch);
         lane.EndBatch(batch, published && !message.IsPartitionEof ? 1 : 0);
         return published;
     }

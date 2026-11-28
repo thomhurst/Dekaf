@@ -27,7 +27,7 @@ public sealed class ProducerStateGaugeTests
         listener.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
             string? clientId = null;
-            foreach (var tag in tags)
+            foreach (KeyValuePair<string, object?> tag in tags)
             {
                 if (tag.Key == DekafDiagnostics.MessagingClientId)
                 {
@@ -57,14 +57,14 @@ public sealed class ProducerStateGaugeTests
     [Test]
     public async Task BufferLimitGauge_ReportsConfiguredBufferMemoryWithClientIdTag()
     {
-        var clientId = $"gauge-test-{Guid.NewGuid():N}";
+        string clientId = $"gauge-test-{Guid.NewGuid():N}";
         var samples = new List<GaugeSample>();
-        using var listener = CreateListener("dekaf.producer.buffer.limit_bytes", samples);
+        using MeterListener listener = CreateListener("dekaf.producer.buffer.limit_bytes", samples);
 
-        await using var producer = CreateProducer(clientId);
+        await using KafkaProducer<string, string> producer = CreateProducer(clientId);
         listener.RecordObservableInstruments();
 
-        var sample = samples.SingleOrDefault(s => s.ClientId == clientId);
+        GaugeSample? sample = samples.SingleOrDefault(s => s.ClientId == clientId);
         await Assert.That(sample).IsNotNull();
         await Assert.That(sample!.Value).IsEqualTo((long)BufferMemoryBytes);
     }
@@ -72,14 +72,14 @@ public sealed class ProducerStateGaugeTests
     [Test]
     public async Task BufferUsedGauge_ReportsZeroForIdleProducer()
     {
-        var clientId = $"gauge-test-{Guid.NewGuid():N}";
+        string clientId = $"gauge-test-{Guid.NewGuid():N}";
         var samples = new List<GaugeSample>();
-        using var listener = CreateListener("dekaf.producer.buffer.used_bytes", samples);
+        using MeterListener listener = CreateListener("dekaf.producer.buffer.used_bytes", samples);
 
-        await using var producer = CreateProducer(clientId);
+        await using KafkaProducer<string, string> producer = CreateProducer(clientId);
         listener.RecordObservableInstruments();
 
-        var sample = samples.SingleOrDefault(s => s.ClientId == clientId);
+        GaugeSample? sample = samples.SingleOrDefault(s => s.ClientId == clientId);
         await Assert.That(sample).IsNotNull();
         await Assert.That(sample!.Value).IsEqualTo(0);
     }
@@ -87,11 +87,11 @@ public sealed class ProducerStateGaugeTests
     [Test]
     public async Task DisposedProducer_StopsReportingGaugeMeasurements()
     {
-        var clientId = $"gauge-test-{Guid.NewGuid():N}";
+        string clientId = $"gauge-test-{Guid.NewGuid():N}";
         var samples = new List<GaugeSample>();
-        using var listener = CreateListener("dekaf.producer.buffer.limit_bytes", samples);
+        using MeterListener listener = CreateListener("dekaf.producer.buffer.limit_bytes", samples);
 
-        var producer = CreateProducer(clientId);
+        KafkaProducer<string, string> producer = CreateProducer(clientId);
         listener.RecordObservableInstruments();
         await Assert.That(samples.Any(s => s.ClientId == clientId)).IsTrue();
 

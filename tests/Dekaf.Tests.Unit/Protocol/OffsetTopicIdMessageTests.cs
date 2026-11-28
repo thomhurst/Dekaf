@@ -186,7 +186,7 @@ public sealed class OffsetTopicIdMessageTests
 
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
         var response = (OffsetFetchResponse)OffsetFetchResponse.Read(ref reader, version: 10);
-        var topic = response.Groups!.Single().Topics.Single();
+        OffsetFetchResponseTopic topic = response.Groups!.Single().Topics.Single();
 
         await Assert.That(topic.TopicId).IsEqualTo(TopicId);
         await Assert.That(topic.Name).IsEmpty();
@@ -226,18 +226,18 @@ public sealed class OffsetTopicIdMessageTests
         request.Write(ref writer, version: 10);
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var groupArrayLength = reader.ReadUnsignedVarInt();
-        var allTopicsGroupId = reader.ReadCompactNonNullableString();
+        int groupArrayLength = reader.ReadUnsignedVarInt();
+        string allTopicsGroupId = reader.ReadCompactNonNullableString();
         _ = reader.ReadCompactString();
         _ = reader.ReadInt32();
-        var allTopicsArrayLength = reader.ReadUnsignedVarInt();
+        int allTopicsArrayLength = reader.ReadUnsignedVarInt();
         reader.SkipTaggedFields();
 
-        var selectedTopicsGroupId = reader.ReadCompactNonNullableString();
+        string selectedTopicsGroupId = reader.ReadCompactNonNullableString();
         _ = reader.ReadCompactString();
         _ = reader.ReadInt32();
-        var selectedTopicsArrayLength = reader.ReadUnsignedVarInt();
-        var selectedTopicId = reader.ReadUuid();
+        int selectedTopicsArrayLength = reader.ReadUnsignedVarInt();
+        Guid selectedTopicId = reader.ReadUuid();
 
         await Assert.That(groupArrayLength).IsEqualTo(3);
         await Assert.That(allTopicsGroupId).IsEqualTo("all-topics");

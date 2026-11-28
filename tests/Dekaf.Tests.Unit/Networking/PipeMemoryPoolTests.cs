@@ -19,7 +19,7 @@ public class PipeMemoryPoolTests
     [Test]
     public async Task Create_BoundsSharedConfigurationCache()
     {
-        for (var i = 1; i <= 32; i++)
+        for (int i = 1; i <= 32; i++)
         {
             _ = PipeMemoryPool.Create(maxArrayLength: 1024 * 1024, maxArraysPerBucket: i);
         }
@@ -32,7 +32,7 @@ public class PipeMemoryPoolTests
     {
         using var pool = new PipeMemoryPool();
 
-        using var owner = pool.Rent(1024);
+        using System.Buffers.IMemoryOwner<byte> owner = pool.Rent(1024);
 
         await Assert.That(owner.Memory.Length).IsGreaterThanOrEqualTo(1024);
     }
@@ -42,7 +42,7 @@ public class PipeMemoryPoolTests
     {
         using var pool = new PipeMemoryPool();
 
-        using var owner = pool.Rent();
+        using System.Buffers.IMemoryOwner<byte> owner = pool.Rent();
 
         await Assert.That(owner.Memory.Length).IsGreaterThanOrEqualTo(4096);
     }
@@ -60,7 +60,7 @@ public class PipeMemoryPoolTests
     public async Task MemoryOwner_Dispose_DoesNotThrow()
     {
         using var pool = new PipeMemoryPool();
-        var owner = pool.Rent(1024);
+        System.Buffers.IMemoryOwner<byte> owner = pool.Rent(1024);
 
         // Should not throw
         owner.Dispose();
@@ -76,7 +76,7 @@ public class PipeMemoryPoolTests
     public async Task MemoryOwner_AfterDispose_ThrowsObjectDisposedException()
     {
         using var pool = new PipeMemoryPool();
-        var owner = pool.Rent(1024);
+        System.Buffers.IMemoryOwner<byte> owner = pool.Rent(1024);
         owner.Dispose();
 
         await Assert.That(() => _ = owner.Memory).Throws<ObjectDisposedException>();
@@ -88,7 +88,7 @@ public class PipeMemoryPoolTests
         using var pool = new PipeMemoryPool();
 
         // Request larger than default maxArrayLength (4 MB) — falls through to new allocation
-        using var owner = pool.Rent(5 * 1024 * 1024);
+        using System.Buffers.IMemoryOwner<byte> owner = pool.Rent(5 * 1024 * 1024);
 
         await Assert.That(owner.Memory.Length).IsGreaterThanOrEqualTo(5 * 1024 * 1024);
     }
@@ -98,8 +98,8 @@ public class PipeMemoryPoolTests
     {
         using var pool = new PipeMemoryPool();
 
-        using var owner1 = pool.Rent(1024);
-        using var owner2 = pool.Rent(1024);
+        using System.Buffers.IMemoryOwner<byte> owner1 = pool.Rent(1024);
+        using System.Buffers.IMemoryOwner<byte> owner2 = pool.Rent(1024);
 
         // Write to both - they should be independent buffers
         owner1.Memory.Span[0] = 0xAA;
@@ -115,11 +115,11 @@ public class PipeMemoryPoolTests
         using var pool = new PipeMemoryPool();
 
         // Rent and dispose to seed the wrapper pool
-        var owner1 = pool.Rent(1024);
+        System.Buffers.IMemoryOwner<byte> owner1 = pool.Rent(1024);
         owner1.Dispose();
 
         // Second rent should reuse the wrapper (no new allocation)
-        var owner2 = pool.Rent(2048);
+        System.Buffers.IMemoryOwner<byte> owner2 = pool.Rent(2048);
         await Assert.That(owner2.Memory.Length).IsGreaterThanOrEqualTo(2048);
         owner2.Dispose();
     }
@@ -130,12 +130,12 @@ public class PipeMemoryPoolTests
         using var pool = new PipeMemoryPool();
 
         // Rent, write data, dispose
-        var owner1 = pool.Rent(1024);
+        System.Buffers.IMemoryOwner<byte> owner1 = pool.Rent(1024);
         owner1.Memory.Span[0] = 0xFF;
         owner1.Dispose();
 
         // Rent again - should get a valid buffer
-        var owner2 = pool.Rent(1024);
+        System.Buffers.IMemoryOwner<byte> owner2 = pool.Rent(1024);
         await Assert.That(owner2.Memory.Length).IsGreaterThanOrEqualTo(1024);
 
         // Write to verify it's usable
@@ -148,16 +148,16 @@ public class PipeMemoryPoolTests
     public async Task Rent_ConcurrentRentDispose_DoesNotCorrupt()
     {
         using var pool = new PipeMemoryPool();
-        var iterations = 1000;
+        int iterations = 1000;
         var tasks = new Task[4];
 
-        for (var t = 0; t < tasks.Length; t++)
+        for (int t = 0; t < tasks.Length; t++)
         {
             tasks[t] = Task.Run(() =>
             {
-                for (var i = 0; i < iterations; i++)
+                for (int i = 0; i < iterations; i++)
                 {
-                    var owner = pool.Rent(1024);
+                    System.Buffers.IMemoryOwner<byte> owner = pool.Rent(1024);
                     owner.Memory.Span[0] = (byte)(i & 0xFF);
                     owner.Dispose();
                 }
@@ -167,7 +167,7 @@ public class PipeMemoryPoolTests
         await Task.WhenAll(tasks);
 
         // Verify pool is still functional
-        using var finalOwner = pool.Rent(1024);
+        using System.Buffers.IMemoryOwner<byte> finalOwner = pool.Rent(1024);
         await Assert.That(finalOwner.Memory.Length).IsGreaterThanOrEqualTo(1024);
     }
 
@@ -186,13 +186,13 @@ public class PipeMemoryPoolTests
         var pipe = new System.IO.Pipelines.Pipe(pipeOptions);
 
         // Write some data
-        var memory = pipe.Writer.GetMemory(100);
+        Memory<byte> memory = pipe.Writer.GetMemory(100);
         memory.Span[0] = 42;
         pipe.Writer.Advance(1);
         await pipe.Writer.FlushAsync();
 
         // Read it back
-        var result = await pipe.Reader.ReadAsync();
+        System.IO.Pipelines.ReadResult result = await pipe.Reader.ReadAsync();
         await Assert.That(result.Buffer.Length).IsEqualTo(1);
         await Assert.That(result.Buffer.First.Span[0]).IsEqualTo((byte)42);
         pipe.Reader.AdvanceTo(result.Buffer.End);

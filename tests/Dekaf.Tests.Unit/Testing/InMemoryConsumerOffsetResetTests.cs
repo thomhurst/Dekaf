@@ -22,11 +22,11 @@ public sealed class InMemoryConsumerOffsetResetTests
             await ProduceAsync(cluster, DateTimeOffset.UtcNow.AddDays(-1));
         }
 
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
 
-        var expectedPosition = empty ? 0L : 1L;
+        long expectedPosition = empty ? 0L : 1L;
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(expectedPosition);
         await Assert.That(await ReadAsync(consumer, snapshot)).IsNull();
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(expectedPosition);
@@ -52,12 +52,12 @@ public sealed class InMemoryConsumerOffsetResetTests
         await ProduceAsync(cluster, DateTimeOffset.UtcNow.AddDays(-1));
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
         cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [new("events", 0)] = 1 });
-        await using var consumer = CreateConsumer(cluster, policy);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, policy);
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
         consumer.Seek(new TopicPartitionOffset(partition.Topic, partition.Partition, pastEnd ? 10 : 0));
 
-        var result = await ReadAsync(consumer, snapshot);
+        ConsumeResult<string, string>? result = await ReadAsync(consumer, snapshot);
 
         if (snapshot && pastEnd)
         {
@@ -87,7 +87,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         var partition = new TopicPartition("events", 0);
         cluster.CommitOffsets("group", new TopicPartitionOffset[] { new(partition.Topic, partition.Partition, 0) });
         cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [partition] = 1 });
-        await using var consumer = CreateConsumer(cluster, policy);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, policy);
         consumer.Subscribe("events");
 
         if (policy == AutoOffsetReset.None)
@@ -112,7 +112,7 @@ public sealed class InMemoryConsumerOffsetResetTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("events");
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         var partition = new TopicPartition("events", 0);
         switch (assignment)
         {
@@ -144,7 +144,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         var cluster = new InMemoryKafkaCluster();
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
         cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [new("events", 0)] = 1 });
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         consumer.Assign(new TopicPartition("events", 0));
         consumer.Seek(new TopicPartitionOffset("events", 0, pastEnd ? 10 : 0));
 
@@ -164,7 +164,7 @@ public sealed class InMemoryConsumerOffsetResetTests
     {
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("events");
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         consumer.IncrementalAssign([new TopicPartitionOffset("events", 0, 0)]);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
@@ -177,7 +177,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         var cluster = new InMemoryKafkaCluster();
         await ProduceAsync(cluster, DateTimeOffset.UtcNow.AddDays(-1));
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
         consumer.Assign(new TopicPartition("events", 0));
 
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1L);
@@ -190,7 +190,7 @@ public sealed class InMemoryConsumerOffsetResetTests
     {
         var cluster = new InMemoryKafkaCluster();
         await ProduceAsync(cluster, DateTimeOffset.UtcNow.AddDays(-1));
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.ByDuration);
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
         cluster.DeleteRecords(new Dictionary<TopicPartition, long> { [partition] = 1 });
@@ -207,12 +207,12 @@ public sealed class InMemoryConsumerOffsetResetTests
     {
         var cluster = new InMemoryKafkaCluster();
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
         consumer.Seek(new TopicPartitionOffset("events", 0, sentinel));
 
-        var result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(TimeSpan.Zero);
 
         if (sentinel == TopicPartitionTimestamp.Earliest)
         {
@@ -233,7 +233,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
         cluster.CommitOffsets("group", new TopicPartitionOffset[] { new("events", 0, 1) });
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.None);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.None);
         consumer.Subscribe("events");
 
         await Assert.That((await consumer.ConsumeOneAsync(TimeSpan.Zero))!.Value.Offset).IsEqualTo(1L);
@@ -245,7 +245,7 @@ public sealed class InMemoryConsumerOffsetResetTests
         var cluster = new InMemoryKafkaCluster();
         await using var producer = new InMemoryProducer<string, string>(cluster);
         await producer.InitTransactionsAsync();
-        await using var transaction = producer.BeginTransaction();
+        await using ITransaction<string, string> transaction = producer.BeginTransaction();
         await transaction.ProduceAsync("events", "key", "pending");
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
         await using var consumer = new InMemoryConsumer<string, string>(cluster, new InMemoryConsumerOptions
@@ -270,7 +270,7 @@ public sealed class InMemoryConsumerOffsetResetTests
     public async Task Earliest_AssignedBeforeTopicExists_ReadsFirstRecord(bool incremental, bool snapshot)
     {
         var cluster = new InMemoryKafkaCluster();
-        await using var consumer = CreateConsumer(cluster, AutoOffsetReset.Earliest);
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, AutoOffsetReset.Earliest);
         var partition = new TopicPartition("events", 0);
         if (incremental)
         {
@@ -283,7 +283,7 @@ public sealed class InMemoryConsumerOffsetResetTests
 
         await ProduceAsync(cluster, DateTimeOffset.UtcNow);
 
-        var result = await ReadAsync(consumer, snapshot);
+        ConsumeResult<string, string>? result = await ReadAsync(consumer, snapshot);
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Offset).IsEqualTo(0L);
@@ -355,14 +355,14 @@ public sealed class InMemoryConsumerOffsetResetTests
             return await consumer.ConsumeOneAsync(TimeSpan.Zero);
         }
 
-        await using var enumerator = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         return await enumerator.MoveNextAsync() ? enumerator.Current : null;
     }
 
     private static async Task AssertResetExceptionAsync(InMemoryConsumer<string, string> consumer, bool snapshot)
     {
-        var exception = await Assert.ThrowsAsync<KafkaException>(async () => _ = await ReadAsync(consumer, snapshot));
-        var expected = Assert.Throws<KafkaException>(() => AutoOffsetResetStrategy.GetListOffsetsTimestamp(
+        KafkaException? exception = await Assert.ThrowsAsync<KafkaException>(async () => _ = await ReadAsync(consumer, snapshot));
+        KafkaException expected = Assert.Throws<KafkaException>(() => AutoOffsetResetStrategy.GetListOffsetsTimestamp(
             new ConsumerOptions { BootstrapServers = [], GroupId = "group", AutoOffsetReset = AutoOffsetReset.None },
             DateTimeOffset.UtcNow, new TopicPartition("events", 0)));
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.OffsetOutOfRange);

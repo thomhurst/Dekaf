@@ -14,7 +14,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ListTransactionsAsync_FansOutToAllBrokersAndMergesResults()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<ListTransactionsRequest, ListTransactionsResponse>(
                 Arg.Any<ListTransactionsRequest>(),
@@ -60,7 +60,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ]
             }));
 
-        var result = await admin.ListTransactionsAsync(new ListTransactionsOptions
+        ListTransactionsResult result = await admin.ListTransactionsAsync(new ListTransactionsOptions
         {
             StateFilters = ["Ongoing"],
             ProducerIdFilters = [101],
@@ -89,7 +89,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ListTransactionsAsync_DurationFilterOnV0Broker_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnections(listTransactionsMaxVersion: 0);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections(listTransactionsMaxVersion: 0);
 
         await Assert.That(async () =>
         {
@@ -100,7 +100,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ListTransactionsAsync_TransactionalIdPatternOnV1Broker_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnections(listTransactionsMaxVersion: 1);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections(listTransactionsMaxVersion: 1);
 
         await Assert.That(async () =>
         {
@@ -111,7 +111,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ListTransactionsAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnections(includeListTransactionsApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections(includeListTransactionsApi: false);
 
         await Assert.That(async () =>
         {
@@ -122,7 +122,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_UsesTransactionCoordinatorsAndMapsDescriptions()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -130,8 +130,8 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
-                var coordinatorId = request.Key == "tx-b" ? 2 : 1;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
+                int coordinatorId = request.Key == "tx-b" ? 2 : 1;
 
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
@@ -161,7 +161,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(CreateDescribeTransactionsResponse(callInfo.Arg<DescribeTransactionsRequest>()!, 202)));
 
-        var descriptions = await admin.DescribeTransactionsAsync(["tx-a", "tx-b"]);
+        IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync(["tx-a", "tx-b"]);
 
         await Assert.That(descriptions.Keys).IsEquivalentTo(["tx-a", "tx-b"]);
         await Assert.That(descriptions["tx-a"].CoordinatorId).IsEqualTo(1);
@@ -179,7 +179,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_V0Coordinator_UsesFallbackAndSurfacesUnknownLastUpdate()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(describeTransactionsMaxVersion: 0);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(describeTransactionsMaxVersion: 0);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
         connections[1].SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
                 Arg.Any<DescribeTransactionsRequest>(),
@@ -190,7 +190,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 producerId: 101,
                 lastUpdateTimeMs: null)));
 
-        var descriptions = await admin.DescribeTransactionsAsync(["tx-a"]);
+        IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync(["tx-a"]);
 
         await Assert.That(descriptions["tx-a"].TransactionLastUpdateTimeMs).IsNull();
         await connections[1].Received(1).SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
@@ -202,13 +202,13 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_CoordinatorAdvertisesUnreleasedV1_NegotiatesReleasedV0()
     {
-        var metadata = CreateMetadataResponse();
+        MetadataResponse metadata = CreateMetadataResponse();
         var connections = new Dictionary<int, VersionedTransactionConnection>
         {
             [1] = new VersionedTransactionConnection(1, describeTransactionsMaxVersion: 0, metadata),
             [2] = new VersionedTransactionConnection(2, describeTransactionsMaxVersion: 1, metadata)
         };
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => ValueTask.FromResult<IKafkaConnection>(connections[call.ArgAt<int>(0)]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -220,7 +220,7 @@ public sealed class AdminClientTransactionIntrospectionTests
             pool,
             metadataManager);
 
-        var descriptions = await admin.DescribeTransactionsAsync(["tx-a", "tx-b"]);
+        IReadOnlyDictionary<string, TransactionDescription> descriptions = await admin.DescribeTransactionsAsync(["tx-a", "tx-b"]);
 
         await Assert.That(connections[1].DescribeTransactionsVersions).IsEquivalentTo([(short)0]);
         // Kafka 4.4.0 ships DescribeTransactions v0 only; KIP-994 v1 stays unnegotiated until a release ships it.
@@ -232,7 +232,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(includeDescribeTransactionsApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(includeDescribeTransactionsApi: false);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
 
         await Assert.That(async () =>
@@ -244,9 +244,9 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_EmptyInput_ReturnsEmptyResult()
     {
-        var (admin, _) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections();
 
-        var result = await admin.DescribeTransactionsAsync([]);
+        IReadOnlyDictionary<string, TransactionDescription> result = await admin.DescribeTransactionsAsync([]);
 
         await Assert.That(result).IsEmpty();
     }
@@ -254,7 +254,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_MetadataRefreshItemError_ThrowsKafkaException()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
         connections[1].SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
                 Arg.Any<DescribeTransactionsRequest>(),
@@ -274,7 +274,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeTransactionsAsync_NonRetriableItemError_ReturnsResultError()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
         connections[1].SendAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
                 Arg.Any<DescribeTransactionsRequest>(),
@@ -285,7 +285,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 producerId: 101,
                 errorCode: ErrorCode.TransactionalIdAuthorizationFailed)));
 
-        var result = await admin.DescribeTransactionsAsync(["tx-a"]);
+        IReadOnlyDictionary<string, TransactionDescription> result = await admin.DescribeTransactionsAsync(["tx-a"]);
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.TransactionalIdAuthorizationFailed);
     }
@@ -293,7 +293,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_GroupsPartitionsByLeaderAndMapsActiveProducers()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<DescribeProducersRequest, DescribeProducersResponse>(
                 Arg.Any<DescribeProducersRequest>(),
@@ -307,7 +307,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(CreateDescribeProducersResponse(callInfo.Arg<DescribeProducersRequest>()!, 202)));
 
-        var result = await admin.DescribeProducersAsync(
+        IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> result = await admin.DescribeProducersAsync(
             [new TopicPartition("orders", 0), new TopicPartition("orders", 1)]);
 
         await Assert.That(result[new TopicPartition("orders", 0)].ActiveProducers[0].ProducerId).IsEqualTo(101);
@@ -335,7 +335,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnections(includeDescribeProducersApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections(includeDescribeProducersApi: false);
 
         await Assert.That(async () =>
         {
@@ -346,9 +346,9 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_EmptyInput_ReturnsEmptyResult()
     {
-        var (admin, _) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections();
 
-        var result = await admin.DescribeProducersAsync([]);
+        IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> result = await admin.DescribeProducersAsync([]);
 
         await Assert.That(result).IsEmpty();
     }
@@ -356,7 +356,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_MetadataRefreshPartitionError_ThrowsKafkaException()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         connections[1].SendAsync<DescribeProducersRequest, DescribeProducersResponse>(
                 Arg.Any<DescribeProducersRequest>(),
                 Arg.Any<short>(),
@@ -375,7 +375,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_NonRetriablePartitionError_ReturnsResultError()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         connections[1].SendAsync<DescribeProducersRequest, DescribeProducersResponse>(
                 Arg.Any<DescribeProducersRequest>(),
                 Arg.Any<short>(),
@@ -386,7 +386,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 errorCode: ErrorCode.TopicAuthorizationFailed,
                 errorMessage: "denied")));
 
-        var result = await admin.DescribeProducersAsync([new TopicPartition("orders", 0)]);
+        IReadOnlyDictionary<TopicPartition, DescribeProducersResultInfo> result = await admin.DescribeProducersAsync([new TopicPartition("orders", 0)]);
 
         await Assert.That(result[new TopicPartition("orders", 0)].ErrorCode).IsEqualTo(ErrorCode.TopicAuthorizationFailed);
         await Assert.That(result[new TopicPartition("orders", 0)].ErrorMessage).IsEqualTo("denied");
@@ -396,7 +396,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task DescribeProducersAsync_LeaderNotAvailable_ThrowsKafkaException()
     {
-        var (admin, _) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections();
 
         await Assert.That(async () =>
         {
@@ -407,7 +407,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task FenceProducersAsync_UsesTransactionCoordinatorsAndMapsProducerIds()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -415,8 +415,8 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
-                var coordinatorId = request.Key == "tx-b" ? 2 : 1;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
+                int coordinatorId = request.Key == "tx-b" ? 2 : 1;
 
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
@@ -456,7 +456,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ProducerEpoch = 4
             }));
 
-        var result = await admin.FenceProducersAsync(
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(
             ["tx-a", "tx-b"],
             new FenceProducersOptions { TimeoutMs = 12345 });
 
@@ -490,7 +490,7 @@ public sealed class AdminClientTransactionIntrospectionTests
         // tx-a's fence is confirmed by coordinator 1; tx-b's coordinator then fails at the
         // transport. The retry must not send InitProducerId for tx-a again: every call bumps the
         // epoch and could fence a producer that restarted after the first fence.
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -498,8 +498,8 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
-                var coordinatorId = request.Key == "tx-b" ? 2 : 1;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
+                int coordinatorId = request.Key == "tx-b" ? 2 : 1;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -527,7 +527,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ProducerEpoch = 3
             }));
 
-        var txBAttempts = 0;
+        int txBAttempts = 0;
         connections[2].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
                 Arg.Any<short>(),
@@ -541,7 +541,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                     ProducerEpoch = 4
                 }));
 
-        var result = await admin.FenceProducersAsync(["tx-a", "tx-b"]);
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(["tx-a", "tx-b"]);
 
         // The mocked connection cannot report the write start, so tx-b's lost response is an
         // unknown outcome that is reported, not sent again.
@@ -560,9 +560,9 @@ public sealed class AdminClientTransactionIntrospectionTests
     {
         // REQUEST_TIMED_OUT means the coordinator stopped waiting, not that it dropped the fence.
         // A replay would bump the epoch again, so the ID's outcome is reported as unknown.
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
-        var attempts = 0;
+        int attempts = 0;
         connections[1].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
                 Arg.Any<short>(),
@@ -578,7 +578,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 });
             });
 
-        var result = await admin.FenceProducersAsync(["tx-a"]);
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(["tx-a"]);
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
         await Assert.That(attempts).IsEqualTo(1);
@@ -587,9 +587,9 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task FenceProducersAsync_LostResponse_ReportsUnknownOutcomeWithoutReplay()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
-        var attempts = 0;
+        int attempts = 0;
         connections[1].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
                 Arg.Any<short>(),
@@ -600,7 +600,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 return ValueTask.FromException<InitProducerIdResponse>(new IOException("response lost"));
             });
 
-        var result = await admin.FenceProducersAsync(["tx-a"]);
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(["tx-a"]);
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.NetworkException);
         await Assert.That(result["tx-a"].ProducerId).IsEqualTo(-1L);
@@ -613,7 +613,7 @@ public sealed class AdminClientTransactionIntrospectionTests
         // tx-a is fenced by coordinator 1. Coordinator 2 never answers tx-b, so the deadline ends
         // the call before tx-c is sent. Throwing would discard tx-a's fence, and a caller
         // retrying the whole call would fence it again; the per-ID results are returned instead.
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[1].SendAsync<FindCoordinatorRequest, FindCoordinatorResponse>(
                 Arg.Any<FindCoordinatorRequest>(),
@@ -621,8 +621,8 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
-                var coordinatorId = request.Key == "tx-a" ? 1 : 2;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
+                int coordinatorId = request.Key == "tx-a" ? 1 : 2;
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
                     Coordinators =
@@ -656,7 +656,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(call => new ValueTask<InitProducerIdResponse>(WaitForCancellationAsync(call.ArgAt<CancellationToken>(2))));
 
-        var result = await admin.FenceProducersAsync(
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(
             ["tx-a", "tx-b", "tx-c"],
             new FenceProducersOptions { TimeoutMs = 300 });
 
@@ -680,9 +680,9 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task FenceProducersAsync_ConcurrentTransactions_Retries()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
-        var attempts = 0;
+        int attempts = 0;
 
         connections[1].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
@@ -699,7 +699,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 });
             });
 
-        var result = await admin.FenceProducersAsync(["tx-a"]);
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(["tx-a"]);
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(result["tx-a"].ProducerId).IsEqualTo(101);
@@ -709,7 +709,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task FenceProducersAsync_NonRetriableItemError_ReturnsResultError()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
         connections[1].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
@@ -720,7 +720,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ErrorCode = ErrorCode.TransactionalIdAuthorizationFailed
             }));
 
-        var result = await admin.FenceProducersAsync(["tx-a"]);
+        IReadOnlyDictionary<string, FenceProducersResultInfo> result = await admin.FenceProducersAsync(["tx-a"]);
 
         await Assert.That(result["tx-a"].ErrorCode).IsEqualTo(ErrorCode.TransactionalIdAuthorizationFailed);
     }
@@ -728,7 +728,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task FenceProducersAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(includeInitProducerIdApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(includeInitProducerIdApi: false);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
 
         await Assert.That(async () =>
@@ -740,7 +740,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_UsesTransactionCoordinatorAndFencesProducer()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(initProducerIdMaxVersion: 6);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(initProducerIdMaxVersion: 6);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 2);
         connections[2].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
@@ -753,7 +753,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ProducerEpoch = 4
             }));
 
-        var result = await admin.ForceTerminateTransactionAsync(
+        ForceTerminateTransactionResultInfo result = await admin.ForceTerminateTransactionAsync(
             "tx-force",
             new ForceTerminateTransactionOptions { TimeoutMs = 12345 });
 
@@ -785,7 +785,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_WithoutTimeout_UsesRequestTimeout()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(requestTimeoutMs: 4321);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(requestTimeoutMs: 4321);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 2);
         connections[2].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
@@ -806,7 +806,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_PreservesNonRetriableBrokerError()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
         connections[1].SendAsync<InitProducerIdRequest, InitProducerIdResponse>(
                 Arg.Any<InitProducerIdRequest>(),
@@ -817,7 +817,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 ErrorCode = ErrorCode.TransactionalIdAuthorizationFailed
             }));
 
-        var result = await admin.ForceTerminateTransactionAsync("tx-denied");
+        ForceTerminateTransactionResultInfo result = await admin.ForceTerminateTransactionAsync("tx-denied");
 
         await Assert.That(result.ErrorCode).IsEqualTo(ErrorCode.TransactionalIdAuthorizationFailed);
         await Assert.That(result.IsRetriable).IsFalse();
@@ -831,7 +831,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_RejectsInvalidTransactionalId(string? transactionalId)
     {
-        var (admin, _) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections();
 
         _ = await Assert.ThrowsAsync<ArgumentException>(() =>
             admin.ForceTerminateTransactionAsync(transactionalId!).AsTask());
@@ -842,7 +842,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_RejectsInvalidTimeout(int timeoutMs)
     {
-        var (admin, _) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections();
 
         _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             admin.ForceTerminateTransactionAsync(
@@ -853,7 +853,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_HonorsCancellation()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -869,7 +869,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, connections) = CreateAdminWithMockConnections(includeInitProducerIdApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections(includeInitProducerIdApi: false);
         SetupTransactionCoordinatorLookup(connections[1], coordinatorId: 1);
 
         _ = await Assert.ThrowsAsync<BrokerVersionException>(() =>
@@ -879,7 +879,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task ForceTerminateTransactionAsync_UnsupportedAdminClient_ThrowsNotSupportedException()
     {
-        var admin = Substitute.For<IAdminClient>();
+        IAdminClient admin = Substitute.For<IAdminClient>();
 
         async Task Act()
         {
@@ -892,7 +892,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task AbortTransactionAsync_SendsAbortMarkerToPartitionLeader()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
 
         connections[2].SendAsync<WriteTxnMarkersRequest, WriteTxnMarkersResponse>(
                 Arg.Any<WriteTxnMarkersRequest>(),
@@ -900,7 +900,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(CreateWriteTxnMarkersResponse(callInfo.Arg<WriteTxnMarkersRequest>()!)));
 
-        var result = await admin.AbortTransactionAsync(new AbortTransactionSpec
+        AbortTransactionResultInfo result = await admin.AbortTransactionAsync(new AbortTransactionSpec
         {
             TopicPartition = new TopicPartition("orders", 1),
             ProducerId = 202,
@@ -928,7 +928,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task AbortTransactionAsync_NonRetriablePartitionError_ReturnsResultError()
     {
-        var (admin, connections) = CreateAdminWithMockConnections();
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> connections) = CreateAdminWithMockConnections();
         connections[1].SendAsync<WriteTxnMarkersRequest, WriteTxnMarkersResponse>(
                 Arg.Any<WriteTxnMarkersRequest>(),
                 Arg.Any<short>(),
@@ -937,7 +937,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 callInfo.Arg<WriteTxnMarkersRequest>()!,
                 ErrorCode.InvalidProducerEpoch)));
 
-        var result = await admin.AbortTransactionAsync(new AbortTransactionSpec
+        AbortTransactionResultInfo result = await admin.AbortTransactionAsync(new AbortTransactionSpec
         {
             TopicPartition = new TopicPartition("orders", 0),
             ProducerId = 101,
@@ -951,7 +951,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     [Test]
     public async Task AbortTransactionAsync_WhenApiKeyMissing_ThrowsBrokerVersionException()
     {
-        var (admin, _) = CreateAdminWithMockConnections(includeWriteTxnMarkersApi: false);
+        (AdminClient admin, IReadOnlyDictionary<int, IKafkaConnection> _) = CreateAdminWithMockConnections(includeWriteTxnMarkersApi: false);
 
         await Assert.That(async () =>
         {
@@ -1079,7 +1079,7 @@ public sealed class AdminClientTransactionIntrospectionTests
             [2] = CreateConnection(2)
         };
 
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => ValueTask.FromResult(connections[callInfo.ArgAt<int>(0)]));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -1142,7 +1142,7 @@ public sealed class AdminClientTransactionIntrospectionTests
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                var request = callInfo.Arg<FindCoordinatorRequest>()!;
+                FindCoordinatorRequest request = callInfo.Arg<FindCoordinatorRequest>()!;
 
                 return ValueTask.FromResult(new FindCoordinatorResponse
                 {
@@ -1204,7 +1204,7 @@ public sealed class AdminClientTransactionIntrospectionTests
 
     private static IKafkaConnection CreateConnection(int brokerId)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(brokerId);
         connection.Host.Returns($"broker-{brokerId}");
         connection.Port.Returns(9090 + brokerId);
@@ -1261,7 +1261,7 @@ public sealed class AdminClientTransactionIntrospectionTests
 
         private static FindCoordinatorResponse CreateFindCoordinatorResponse(FindCoordinatorRequest request)
         {
-            var coordinatorId = request.Key == "tx-b" ? 2 : 1;
+            int coordinatorId = request.Key == "tx-b" ? 2 : 1;
             return new FindCoordinatorResponse
             {
                 Coordinators =
@@ -1343,7 +1343,7 @@ public sealed class AdminClientTransactionIntrospectionTests
     {
         const BindingFlags instanceFieldFlags =
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-        var field = target.GetType().GetField(name, instanceFieldFlags);
+        FieldInfo? field = target.GetType().GetField(name, instanceFieldFlags);
         field!.SetValue(target, value);
     }
 }

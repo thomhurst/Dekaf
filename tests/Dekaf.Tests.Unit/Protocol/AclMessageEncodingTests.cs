@@ -35,13 +35,13 @@ public class AclMessageEncodingTests
         // Parse to verify
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
-        var patternType = reader.ReadInt8();
-        var principal = reader.ReadCompactString();
-        var host = reader.ReadCompactString();
-        var operation = reader.ReadInt8();
-        var permissionType = reader.ReadInt8();
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
+        sbyte patternType = reader.ReadInt8();
+        string? principal = reader.ReadCompactString();
+        string? host = reader.ReadCompactString();
+        sbyte operation = reader.ReadInt8();
+        sbyte permissionType = reader.ReadInt8();
         reader.SkipTaggedFields();
 
         await Assert.That(resourceType).IsEqualTo(resourceTypeCode);
@@ -121,13 +121,13 @@ public class AclMessageEncodingTests
         // Parse to verify
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var arrayLengthPlus1 = reader.ReadUnsignedVarInt();
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
+        int arrayLengthPlus1 = reader.ReadUnsignedVarInt();
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
         _ = reader.ReadInt8(); // pattern type
-        var principal = reader.ReadCompactString();
+        string? principal = reader.ReadCompactString();
         _ = reader.ReadCompactString(); // host
-        var operation = reader.ReadInt8();
+        sbyte operation = reader.ReadInt8();
 
         await Assert.That(arrayLengthPlus1).IsEqualTo(2); // length+1 = 2 means 1 element
         await Assert.That(resourceType).IsEqualTo(resourceTypeCode);
@@ -219,13 +219,13 @@ public class AclMessageEncodingTests
         // Parse to verify
         var reader = new KafkaProtocolReader(buffer.WrittenMemory);
 
-        var arrayLengthPlus1 = reader.ReadUnsignedVarInt();
-        var resourceType = reader.ReadInt8();
-        var resourceName = reader.ReadCompactString();
-        var patternType = reader.ReadInt8();
-        var principal = reader.ReadCompactString();
-        var host = reader.ReadCompactString();
-        var operation = reader.ReadInt8();
+        int arrayLengthPlus1 = reader.ReadUnsignedVarInt();
+        sbyte resourceType = reader.ReadInt8();
+        string? resourceName = reader.ReadCompactString();
+        sbyte patternType = reader.ReadInt8();
+        string? principal = reader.ReadCompactString();
+        string? host = reader.ReadCompactString();
+        sbyte operation = reader.ReadInt8();
 
         await Assert.That(arrayLengthPlus1).IsEqualTo(2);
         await Assert.That(resourceType).IsEqualTo(resourceTypeCode);

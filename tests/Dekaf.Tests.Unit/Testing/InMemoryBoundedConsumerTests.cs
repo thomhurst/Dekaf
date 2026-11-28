@@ -23,9 +23,9 @@ public sealed class InMemoryBoundedConsumerTests
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
 
-        var tail = await consumer.SeekToTailAsync(partition, offsetCount: 2);
-        var values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
-        var clamped = await consumer.SeekToTailAsync(partition, offsetCount: int.MaxValue);
+        TopicPartitionOffset tail = await consumer.SeekToTailAsync(partition, offsetCount: 2);
+        List<string> values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        TopicPartitionOffset clamped = await consumer.SeekToTailAsync(partition, offsetCount: int.MaxValue);
 
         await Assert.That(tail.Offset).IsEqualTo(3L);
         await Assert.That(values).IsEquivalentTo(["value-3", "value-4"]);
@@ -45,8 +45,8 @@ public sealed class InMemoryBoundedConsumerTests
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
 
-        var tail = await consumer.SeekToTailAsync(partition, offsetCount: 0);
-        var values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        TopicPartitionOffset tail = await consumer.SeekToTailAsync(partition, offsetCount: 0);
+        List<string> values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
 
         await Assert.That(tail.Offset).IsEqualTo(3L);
         await Assert.That(values).IsEmpty();
@@ -64,9 +64,9 @@ public sealed class InMemoryBoundedConsumerTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         consumer.Assign(new TopicPartition("events", 0));
 
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
-        var first = snapshot.Current.Value;
+        string first = snapshot.Current.Value;
         await producer.ProduceAsync(new ProducerMessage<string, string>
         {
             Topic = "events",
@@ -75,10 +75,10 @@ public sealed class InMemoryBoundedConsumerTests
             Value = "value-2"
         });
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
-        var second = snapshot.Current.Value;
+        string second = snapshot.Current.Value;
         await Assert.That(await snapshot.MoveNextAsync()).IsFalse();
 
-        var appended = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
+        ConsumeResult<string, string>? appended = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
         await Assert.That(new[] { first, second }).IsEquivalentTo(["value-0", "value-1"]);
         await Assert.That(appended!.Value.Value).IsEqualTo("value-2");
     }
@@ -99,7 +99,7 @@ public sealed class InMemoryBoundedConsumerTests
             new TopicPartition("events", 1),
             new TopicPartition("events", 2));
 
-        var values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        List<string> values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
 
         await Assert.That(values).Count().IsEqualTo(4);
         await Assert.That(values).Contains("value-0");
@@ -114,13 +114,13 @@ public sealed class InMemoryBoundedConsumerTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceRangeAsync(producer, "events", partition: 0, count: 1);
         await ProduceRangeAsync(producer, "events", partition: 1, count: 1);
-        await using var first = CreateGroupConsumer(cluster, "a");
-        await using var second = CreateGroupConsumer(cluster, "b");
+        await using InMemoryConsumer<string, string> first = CreateGroupConsumer(cluster, "a");
+        await using InMemoryConsumer<string, string> second = CreateGroupConsumer(cluster, "b");
         first.Subscribe("events");
         second.Subscribe("events");
 
-        var firstRecords = await CollectAsync(first.ConsumeSnapshotAsync());
-        var secondRecords = await CollectAsync(second.ConsumeSnapshotAsync());
+        List<ConsumeResult<string, string>> firstRecords = await CollectAsync(first.ConsumeSnapshotAsync());
+        List<ConsumeResult<string, string>> secondRecords = await CollectAsync(second.ConsumeSnapshotAsync());
 
         await Assert.That(firstRecords).Count().IsEqualTo(1);
         await Assert.That(secondRecords).Count().IsEqualTo(1);
@@ -135,12 +135,12 @@ public sealed class InMemoryBoundedConsumerTests
         var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceRangeAsync(producer, "events", partition: 0, count: 2);
         await ProduceRangeAsync(producer, "events", partition: 1, count: 2);
-        await using var first = CreateGroupConsumer(cluster, "a");
+        await using InMemoryConsumer<string, string> first = CreateGroupConsumer(cluster, "a");
         first.Subscribe("events");
-        await using var snapshot = first.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = first.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
-        await using var second = CreateGroupConsumer(cluster, "b");
+        await using InMemoryConsumer<string, string> second = CreateGroupConsumer(cluster, "b");
         second.Subscribe("events");
 
         await Assert.That(async () => await snapshot.MoveNextAsync().AsTask())
@@ -154,12 +154,12 @@ public sealed class InMemoryBoundedConsumerTests
         cluster.CreateTopic("events");
         var producer = new InMemoryProducer<string, string>(cluster);
         await ProduceRangeAsync(producer, "events", partition: 0, count: 3);
-        await using var first = CreateGroupConsumer(cluster, "a");
+        await using InMemoryConsumer<string, string> first = CreateGroupConsumer(cluster, "a");
         first.Subscribe("events");
-        await using var snapshot = first.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = first.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
-        await using (var second = CreateGroupConsumer(cluster, "b"))
+        await using (InMemoryConsumer<string, string> second = CreateGroupConsumer(cluster, "b"))
         {
             second.Subscribe("events");
         }
@@ -179,7 +179,7 @@ public sealed class InMemoryBoundedConsumerTests
             cluster,
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         consumer.Assign(new TopicPartition("events", 0));
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
         consumer.IncrementalAssign([new TopicPartitionOffset("events", 1, 0)]);
@@ -200,7 +200,7 @@ public sealed class InMemoryBoundedConsumerTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
         consumer.Pause(partition);
@@ -224,8 +224,8 @@ public sealed class InMemoryBoundedConsumerTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilEnteredAsync();
 
         consumer.Pause(partition);
@@ -250,8 +250,8 @@ public sealed class InMemoryBoundedConsumerTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
-        var moveNext = snapshot.MoveNextAsync().AsTask();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        Task<bool> moveNext = snapshot.MoveNextAsync().AsTask();
         await deserializer.WaitUntilEnteredAsync();
 
         await consumer.CloseAsync();
@@ -273,7 +273,7 @@ public sealed class InMemoryBoundedConsumerTests
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         var partition = new TopicPartition("events", 0);
         consumer.Assign(partition);
-        await using var snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> snapshot = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await snapshot.MoveNextAsync()).IsTrue();
 
         await Assert.That(() => consumer.Seek(new TopicPartitionOffset("events", 0, 0)))
@@ -295,8 +295,8 @@ public sealed class InMemoryBoundedConsumerTests
             cluster,
             new InMemoryConsumerOptions { AutoOffsetReset = AutoOffsetReset.Earliest });
         consumer.Assign(new TopicPartition("events", 0));
-        await using var first = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
-        await using var second = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> first = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
+        await using IAsyncEnumerator<ConsumeResult<string, string>> second = consumer.ConsumeSnapshotAsync().GetAsyncEnumerator();
         await Assert.That(await first.MoveNextAsync()).IsTrue();
 
         await Assert.That(async () => await second.MoveNextAsync().AsTask())
@@ -317,7 +317,7 @@ public sealed class InMemoryBoundedConsumerTests
         consumer.Assign(partition);
         consumer.Seek(new TopicPartitionOffset("events", 0, 10));
 
-        var values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        List<string> values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
 
         await Assert.That(values).IsEmpty();
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(10L);
@@ -329,7 +329,7 @@ public sealed class InMemoryBoundedConsumerTests
         var cluster = new InMemoryKafkaCluster();
         var transactionalProducer = new InMemoryProducer<string, string>(cluster);
         await transactionalProducer.InitTransactionsAsync();
-        await using var transaction = transactionalProducer.BeginTransaction();
+        await using ITransaction<string, string> transaction = transactionalProducer.BeginTransaction();
         _ = await transaction.ProduceAsync("events", "key-0", "pending");
         var producer = new InMemoryProducer<string, string>(cluster);
         _ = await producer.ProduceAsync("events", "key-1", "after");
@@ -344,13 +344,13 @@ public sealed class InMemoryBoundedConsumerTests
         consumer.Assign(partition);
         consumer.Seek(new TopicPartitionOffset("events", 0, 1));
 
-        var snapshot = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        List<string> snapshot = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
 
         await Assert.That(snapshot).IsEmpty();
         await Assert.That(consumer.GetPosition(partition)).IsEqualTo(1L);
 
         await transaction.CommitAsync();
-        var resumed = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        ConsumeResult<string, string>? resumed = await consumer.ConsumeOneAsync(TimeSpan.Zero);
         await Assert.That(resumed!.Value.Value).IsEqualTo("after");
     }
 
@@ -360,12 +360,12 @@ public sealed class InMemoryBoundedConsumerTests
         var cluster = new InMemoryKafkaCluster();
         cluster.CreateTopic("events");
         IKafkaConsumer<string, string> consumer = new InMemoryConsumer<string, string>(cluster);
-        await using var disposable = consumer;
+        await using IKafkaConsumer<string, string> disposable = consumer;
         var partition = new TopicPartition("events", 0);
         consumer.Partitions.Assign(partition);
 
-        var tail = await consumer.SeekToTailAsync(partition, 0);
-        var values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
+        TopicPartitionOffset tail = await consumer.SeekToTailAsync(partition, 0);
+        List<string> values = await CollectValuesAsync(consumer.ConsumeSnapshotAsync());
 
         await Assert.That(tail.Offset).IsEqualTo(0L);
         await Assert.That(values).IsEmpty();
@@ -377,7 +377,7 @@ public sealed class InMemoryBoundedConsumerTests
         int partition,
         int count)
     {
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
             await producer.ProduceAsync(new ProducerMessage<string, string>
             {
@@ -407,7 +407,7 @@ public sealed class InMemoryBoundedConsumerTests
         IAsyncEnumerable<ConsumeResult<string, string>> records)
     {
         var results = new List<ConsumeResult<string, string>>();
-        await foreach (var record in records)
+        await foreach (ConsumeResult<string, string> record in records)
         {
             results.Add(record);
         }
@@ -419,7 +419,7 @@ public sealed class InMemoryBoundedConsumerTests
         IAsyncEnumerable<ConsumeResult<string, string>> records)
     {
         var values = new List<string>();
-        await foreach (var record in records)
+        await foreach (ConsumeResult<string, string> record in records)
         {
             values.Add(record.Value);
         }
@@ -431,7 +431,7 @@ public sealed class InMemoryBoundedConsumerTests
         InMemoryConsumer<string, string> consumer,
         TopicPartition partition)
     {
-        var field = typeof(InMemoryConsumer<string, string>).GetField(
+        FieldInfo field = typeof(InMemoryConsumer<string, string>).GetField(
             "_positions",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         return ((Dictionary<TopicPartition, long>)field.GetValue(consumer)!)[partition];

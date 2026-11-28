@@ -18,7 +18,7 @@ public sealed class PrefetchLoopControlTests
     [Test]
     public async Task DecideAfterDispatch_WhenNoDispatchProgressAndTargetsRemain_ReportsBacklogAndWaitsForAny()
     {
-        var decision = PrefetchLoopControl.DecideAfterDispatch(
+        PrefetchLoopDecision decision = PrefetchLoopControl.DecideAfterDispatch(
             started: 0,
             targetCount: 2,
             hasInFlight: true);
@@ -31,7 +31,7 @@ public sealed class PrefetchLoopControlTests
     [Test]
     public async Task DecideAfterDispatch_WhenNoDispatchProgressButNoTargets_WaitsWithoutBacklog()
     {
-        var decision = PrefetchLoopControl.DecideAfterDispatch(
+        PrefetchLoopDecision decision = PrefetchLoopControl.DecideAfterDispatch(
             started: 0,
             targetCount: 0,
             hasInFlight: true);
@@ -44,7 +44,7 @@ public sealed class PrefetchLoopControlTests
     [Test]
     public async Task DecideAfterDispatch_WhenNoDispatchProgressAndNoInFlightWork_DelaysWithoutBacklog()
     {
-        var decision = PrefetchLoopControl.DecideAfterDispatch(
+        PrefetchLoopDecision decision = PrefetchLoopControl.DecideAfterDispatch(
             started: 0,
             targetCount: 0,
             hasInFlight: false);
@@ -57,7 +57,7 @@ public sealed class PrefetchLoopControlTests
     [Test]
     public async Task DecideAfterDispatch_WhenDispatchStartsWork_ContinuesWithoutBacklog()
     {
-        var decision = PrefetchLoopControl.DecideAfterDispatch(
+        PrefetchLoopDecision decision = PrefetchLoopControl.DecideAfterDispatch(
             started: 1,
             targetCount: 2,
             hasInFlight: true);
@@ -79,7 +79,7 @@ public sealed class PrefetchLoopControlTests
     {
         var error = new KafkaException(ErrorCode.RequestTimedOut, "offset resolution timed out");
 
-        var consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, error);
+        int consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, error);
 
         await Assert.That(consecutiveErrors).IsEqualTo(0);
     }
@@ -96,7 +96,7 @@ public sealed class PrefetchLoopControlTests
     {
         // A broker or coordinator outage can outlast any number of loop iterations; reaching
         // the limit ends the consumer for good.
-        var consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, CreateFailure(kind));
+        int consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, CreateFailure(kind));
 
         await Assert.That(consecutiveErrors).IsEqualTo(0);
     }
@@ -107,7 +107,7 @@ public sealed class PrefetchLoopControlTests
     [Arguments("non-retriable-kafka")]
     public async Task RecordConsecutiveError_PersistentFailureIncrementsCount(string kind)
     {
-        var consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, CreateFailure(kind));
+        int consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(49, CreateFailure(kind));
 
         await Assert.That(consecutiveErrors).IsEqualTo(50);
     }
@@ -142,7 +142,7 @@ public sealed class PrefetchLoopControlTests
     [Test]
     public async Task RecordConsecutiveError_UnexpectedFailureIncrementsCount()
     {
-        var consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(
+        int consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(
             49,
             new InvalidOperationException("unexpected"));
 

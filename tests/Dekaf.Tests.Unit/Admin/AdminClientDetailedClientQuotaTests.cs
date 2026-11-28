@@ -18,14 +18,14 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task MixedOutcomes_MatchCompleteIdentityRegardlessOfComponentOrder()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         Setup(connection, request => new()
         {
             Entries = [Entry(request.Entries[1], ErrorCode.ClusterAuthorizationFailed, "original denial"),
                 new() { Entity = request.Entries[0].Entity.Reverse().ToArray(), ErrorCode = ErrorCode.None }]
         });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations());
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(results.Count).IsEqualTo(2);
         await Assert.That(results[Default].IsSuccess).IsTrue();
         await Assert.That(results[Named].Outcome).IsEqualTo(AdminMutationOutcome.Failed);
@@ -38,9 +38,9 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Arguments(ErrorCode.ThrottlingQuotaExceeded)]
     public async Task ExplicitRejection_RetriesOnlyRejectedEntity(ErrorCode rejection)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var calls = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        int calls = 0;
         Setup(connection, request =>
         {
             if (++calls == 1)
@@ -55,7 +55,7 @@ public sealed class AdminClientDetailedClientQuotaTests
 
             return new() { Entries = [Entry(request.Entries[0])] };
         });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations());
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
     }
@@ -67,10 +67,10 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Arguments("cancel")]
     public async Task FailureAfterDispatch_PreservesSuccessAndDoesNotReplay(string failure)
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
-        var calls = 0;
+        int calls = 0;
         Setup(connection, request =>
         {
             if (++calls == 1)
@@ -96,7 +96,7 @@ public sealed class AdminClientDetailedClientQuotaTests
 
             throw new IOException("lost response");
         });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
         await Assert.That(calls).IsEqualTo(2);
         await Assert.That(results[Default].IsSuccess).IsTrue();
         await Assert.That(results[Named].Outcome).IsEqualTo(AdminMutationOutcome.Unknown);
@@ -106,14 +106,14 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task MissingDuplicateAndUnrequestedResponses_DoNotInferSuccess()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         Setup(connection, request => new()
         {
             Entries = [Entry(request.Entries[0]), Entry(request.Entries[0]),
             new() { Entity = [new() { EntityType = "user", EntityName = "unrequested" }] }]
         });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations());
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(results.Count).IsEqualTo(2);
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.Unknown)).IsTrue();
     }
@@ -121,11 +121,11 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task ValidateOnlyAndInputSnapshot_SurviveCallerMutationAndRetries()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         ClientQuotaEntityComponent[] components = [ClientQuotaEntityComponent.User(null)];
         ClientQuotaOperation[] operations = [ClientQuotaOperation.Set("consumer_byte_rate", 2048)];
-        var calls = 0;
+        int calls = 0;
         Setup(connection, request =>
         {
             if (!request.ValidateOnly || request.Entries[0].Entity[0].EntityName is not null || request.Entries[0].Ops[0].Value != 2048)
@@ -137,7 +137,7 @@ public sealed class AdminClientDetailedClientQuotaTests
             operations[0] = ClientQuotaOperation.RemoveValue("consumer_byte_rate");
             return new() { Entries = [Entry(request.Entries[0], ++calls == 1 ? ErrorCode.NotController : ErrorCode.None)] };
         });
-        var result = await admin.AlterClientQuotasDetailedAsync(
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> result = await admin.AlterClientQuotasDetailedAsync(
             [new() { Entity = new() { Components = components }, Operations = operations }], new() { ValidateOnly = true });
         await Assert.That(result[ClientQuotaEntity.ForUser(null)].IsSuccess).IsTrue();
         await Assert.That(calls).IsEqualTo(2);
@@ -147,9 +147,9 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task ZeroDeadline_IsNotAttemptedWithoutNetworkActivity()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = 0 });
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = 0 });
         await Assert.That(results.Values.All(static result => result.Outcome == AdminMutationOutcome.NotAttempted
             && result.Exception is KafkaTimeoutException)).IsTrue();
         await Assert.That(connection.ReceivedCalls()).IsEmpty();
@@ -158,15 +158,15 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task CancellationAfterResponse_PreservesConfirmedErrors()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         using var cancellation = new CancellationTokenSource();
         Setup(connection, request =>
         {
             cancellation.Cancel();
             return new() { Entries = [Entry(request.Entries[0]), Entry(request.Entries[1], ErrorCode.NotController, "moved")] };
         });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), cancellationToken: cancellation.Token);
         await Assert.That(results[Default].IsSuccess).IsTrue();
         await Assert.That(results[Named].ErrorCode).IsEqualTo(ErrorCode.NotController);
         await Assert.That(results[Named].ErrorMessage).IsEqualTo("moved");
@@ -175,10 +175,10 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task BrokerBootstrap_DoesNotRequireKnownController()
     {
-        var (admin, connection) = CreateAdmin(knownController: false);
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(knownController: false);
+        await using AdminClient client = admin;
         Setup(connection, request => new() { Entries = request.Entries.Select(entry => Entry(entry)).ToArray() });
-        var results = await admin.AlterClientQuotasDetailedAsync(Alterations());
+        IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations());
         await Assert.That(results.Values.All(static result => result.IsSuccess)).IsTrue();
     }
 
@@ -187,9 +187,9 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Arguments(true)]
     public async Task Deadline_CancelsBlockedDiscoveryOrSend(bool dispatched)
     {
-        var (admin, connection) = CreateAdmin(initializeMetadata: dispatched);
-        await using var client = admin;
-        var sends = 0;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin(initializeMetadata: dispatched);
+        await using AdminClient client = admin;
+        int sends = 0;
         if (dispatched)
         {
             connection.SendAsync<AlterClientQuotasRequest, AlterClientQuotasResponse>(Arg.Any<AlterClientQuotasRequest>(), Arg.Any<short>(), Arg.Any<CancellationToken>())
@@ -208,12 +208,12 @@ public sealed class AdminClientDetailedClientQuotaTests
         // A starved thread pool can let the deadline fire before the send is dispatched. That
         // run must still report NotAttempted, so check it, then lengthen the deadline until the
         // send is reached, instead of racing one fixed deadline against the scheduler.
-        for (var timeoutMs = 1000; ; timeoutMs *= 2)
+        for (int timeoutMs = 1000; ; timeoutMs *= 2)
         {
-            var sendsBefore = Volatile.Read(ref sends);
-            var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
-            var sent = Volatile.Read(ref sends) != sendsBefore;
-            foreach (var result in results.Values)
+            int sendsBefore = Volatile.Read(ref sends);
+            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
+            bool sent = Volatile.Read(ref sends) != sendsBefore;
+            foreach (AdminMutationResult result in results.Values)
             {
                 await Assert.That(result.Outcome).IsEqualTo(sent ? AdminMutationOutcome.Unknown : AdminMutationOutcome.NotAttempted);
                 await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
@@ -232,12 +232,12 @@ public sealed class AdminClientDetailedClientQuotaTests
         // Connecting to the controller keeps failing at the transport until the mutation's
         // deadline. The timeout must carry that failure itself, not the retry loop's
         // cancellation around it.
-        var (admin, _) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection _) = CreateAdmin();
+        await using AdminClient client = admin;
         var pool = (IConnectionPool)typeof(AdminClient)
             .GetField("_connectionPool", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(admin)!;
-        var connectionAttempts = 0;
+        int connectionAttempts = 0;
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<IKafkaConnection>>(_ =>
             {
@@ -247,12 +247,12 @@ public sealed class AdminClientDetailedClientQuotaTests
 
         // A deadline that fires before the first connection attempt has no transport failure to
         // carry. Lengthen it until an attempt runs, instead of racing a starved scheduler.
-        for (var timeoutMs = 300; ; timeoutMs *= 2)
+        for (int timeoutMs = 300; ; timeoutMs *= 2)
         {
-            var attemptsBefore = Volatile.Read(ref connectionAttempts);
-            var results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
-            var attempted = Volatile.Read(ref connectionAttempts) != attemptsBefore;
-            foreach (var result in results.Values)
+            int attemptsBefore = Volatile.Read(ref connectionAttempts);
+            IReadOnlyDictionary<ClientQuotaEntity, AdminMutationResult> results = await admin.AlterClientQuotasDetailedAsync(Alterations(), new() { TimeoutMs = timeoutMs });
+            bool attempted = Volatile.Read(ref connectionAttempts) != attemptsBefore;
+            foreach (AdminMutationResult result in results.Values)
             {
                 await Assert.That(result.Outcome).IsEqualTo(AdminMutationOutcome.NotAttempted);
                 await Assert.That(result.Exception).IsTypeOf<KafkaTimeoutException>();
@@ -278,8 +278,8 @@ public sealed class AdminClientDetailedClientQuotaTests
     [Test]
     public async Task EmptyInvalidAndCancelledInput_DoNotInitialize()
     {
-        var (admin, connection) = CreateAdmin();
-        await using var client = admin;
+        (AdminClient admin, IKafkaConnection connection) = CreateAdmin();
+        await using AdminClient client = admin;
         await Assert.That((await admin.AlterClientQuotasDetailedAsync([])).Count).IsEqualTo(0);
         await Assert.ThrowsAsync<ArgumentNullException>(() => admin.AlterClientQuotasDetailedAsync(null!).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => admin.AlterClientQuotasDetailedAsync([], new() { TimeoutMs = -1 }).AsTask());
@@ -302,12 +302,12 @@ public sealed class AdminClientDetailedClientQuotaTests
 
     private static (AdminClient, IKafkaConnection) CreateAdmin(bool initializeMetadata = true, bool knownController = true)
     {
-        var connection = Substitute.For<IKafkaConnection>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
         connection.BrokerId.Returns(1);
         connection.Host.Returns("localhost");
         connection.Port.Returns(9092);
         connection.IsConnected.Returns(true);
-        var pool = Substitute.For<IConnectionPool>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
         pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(connection));
         var metadata = new MetadataResponse

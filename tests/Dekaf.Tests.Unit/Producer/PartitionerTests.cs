@@ -8,14 +8,14 @@ internal static class StickyPartitionerTestHelpers
 {
     public static void SetCounter(object partitioner, uint value)
     {
-        var trackerField = partitioner.GetType().GetField("_stickyPartitionTracker",
+        FieldInfo trackerField = partitioner.GetType().GetField("_stickyPartitionTracker",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new MissingFieldException(partitioner.GetType().Name, "_stickyPartitionTracker");
 
-        var tracker = trackerField.GetValue(partitioner)
+        object tracker = trackerField.GetValue(partitioner)
             ?? throw new InvalidOperationException("_stickyPartitionTracker was null.");
 
-        var counterField = tracker.GetType().GetField("_counter",
+        FieldInfo counterField = tracker.GetType().GetField("_counter",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new MissingFieldException(tracker.GetType().Name, "_counter");
 
@@ -36,7 +36,7 @@ public class DefaultPartitionerTests
     [Test]
     public async Task BuiltInPartitioners_PreserveLegacyConstructorSignatures()
     {
-        var parameterTypes = new[] { typeof(int), typeof(bool), typeof(int), typeof(bool) };
+        Type[] parameterTypes = new[] { typeof(int), typeof(bool), typeof(int), typeof(bool) };
 
         await Assert.That(typeof(DefaultPartitioner).GetConstructor(parameterTypes)).IsNotNull();
         await Assert.That(typeof(StickyPartitioner).GetConstructor(parameterTypes)).IsNotNull();
@@ -46,7 +46,7 @@ public class DefaultPartitionerTests
     public async Task Partition_WithNullKey_ReturnsValidPartition()
     {
         var partitioner = new DefaultPartitioner();
-        var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition).IsLessThan(5);
@@ -57,9 +57,9 @@ public class DefaultPartitionerTests
     {
         var partitioner = new DefaultPartitioner();
 
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
-        var partition3 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition3 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition1).IsEqualTo(partition2);
         await Assert.That(partition2).IsEqualTo(partition3);
@@ -71,9 +71,9 @@ public class DefaultPartitionerTests
         var partitioner = new DefaultPartitioner();
         const int partitionCount = 5;
 
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         partitioner.OnBatchComplete("test-topic", partitionCount);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         await Assert.That(partition1).IsNotEqualTo(partition2);
     }
@@ -82,10 +82,10 @@ public class DefaultPartitionerTests
     public async Task Partition_WithKey_UsesHashPartitioning()
     {
         var partitioner = new DefaultPartitioner();
-        var key = "test-key"u8;
+        ReadOnlySpan<byte> key = "test-key"u8;
 
-        var partition1 = partitioner.Partition("test-topic", key, false, 5);
-        var partition2 = partitioner.Partition("test-topic", key, false, 5);
+        int partition1 = partitioner.Partition("test-topic", key, false, 5);
+        int partition2 = partitioner.Partition("test-topic", key, false, 5);
 
         // Same key should always map to same partition
         await Assert.That(partition1).IsEqualTo(partition2);
@@ -100,12 +100,12 @@ public class DefaultPartitionerTests
         var uniformStickyPartitioner = (IUniformStickyPartitioner)partitioner;
         const int partitionCount = 5;
 
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         uniformStickyPartitioner.OnRecordAppended("test-topic", partition1, bytes: 4, partitionCount);
-        var stillSticky = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int stillSticky = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         uniformStickyPartitioner.OnRecordAppended("test-topic", partition1, bytes: 6, partitionCount);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         await Assert.That(stillSticky).IsEqualTo(partition1);
         await Assert.That(partition2).IsNotEqualTo(partition1);
@@ -116,8 +116,8 @@ public class DefaultPartitionerTests
     {
         var partitioner = new DefaultPartitioner(stickyBatchSize: 1024, ignoreKeys: true);
 
-        var partition1 = partitioner.Partition("test-topic", "key-1"u8, false, 5);
-        var partition2 = partitioner.Partition("test-topic", "key-2"u8, false, 5);
+        int partition1 = partitioner.Partition("test-topic", "key-1"u8, false, 5);
+        int partition2 = partitioner.Partition("test-topic", "key-2"u8, false, 5);
 
         await Assert.That(partition2).IsEqualTo(partition1);
     }
@@ -133,13 +133,13 @@ public class DefaultPartitionerTests
         const int partitionCount = 3;
 
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue);
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         uniformStickyPartitioner.SetPartitionQueueByteProvider(
             (_, partition) => partition == partition1 ? 1024 : 0);
 
         Thread.Sleep(5);
         uniformStickyPartitioner.OnRecordAppended("test-topic", partition1, bytes: 1, partitionCount);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         await Assert.That(partition2).IsNotEqualTo(partition1);
     }
@@ -147,14 +147,14 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_SelectsOnlyLocalLeaders()
     {
-        var partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
         var uniform = (IUniformStickyPartitioner)partitioner;
         uniform.SetRackLocalPartitionsProvider(static (_, _, _) => [0, 2]);
 
         var selected = new HashSet<int>();
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 4);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 4);
             selected.Add(partition);
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 4);
         }
@@ -167,14 +167,14 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_UnevenLocalLeadersRotateUniformly()
     {
-        var partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
         var uniform = (IUniformStickyPartitioner)partitioner;
         uniform.SetRackLocalPartitionsProvider(static (_, _, _) => [0, 9]);
-        var selections = new int[10];
+        int[] selections = new int[10];
 
-        for (var i = 0; i < 100; i++)
+        for (int i = 0; i < 100; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 10);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 10);
             selections[partition]++;
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 10);
         }
@@ -186,7 +186,7 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_StaleRackSnapshotFallsBackSafely()
     {
-        var partitioner = CreateRackAwarePartitioner(
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(
             stickyBatchSize: 1,
             adaptivePartitioning: true);
         var uniform = (IUniformStickyPartitioner)partitioner;
@@ -194,7 +194,7 @@ public class DefaultPartitionerTests
             partitionCount == 3 ? [0, 2] : []);
         uniform.SetPartitionQueueByteProvider(static (_, _) => 0);
 
-        var partition = partitioner.Partition(
+        int partition = partitioner.Partition(
             Topic,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -206,11 +206,11 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_PreservesKeyHashing()
     {
-        var partitioner = CreateRackAwarePartitioner();
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner();
         ((IUniformStickyPartitioner)partitioner).SetRackLocalPartitionsProvider(static (_, _, _) => [0]);
-        var key = "keyed-record"u8;
+        ReadOnlySpan<byte> key = "keyed-record"u8;
 
-        var partition = partitioner.Partition(Topic, key, keyIsNull: false, partitionCount: 4);
+        int partition = partitioner.Partition(Topic, key, keyIsNull: false, partitionCount: 4);
 
         await Assert.That(partition).IsEqualTo(Murmur2.Partition(key, 4));
     }
@@ -218,10 +218,10 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_WhenIgnoreKeys_SelectsLocalLeader()
     {
-        var partitioner = CreateRackAwarePartitioner(ignoreKeys: true);
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(ignoreKeys: true);
         ((IUniformStickyPartitioner)partitioner).SetRackLocalPartitionsProvider(static (_, _, _) => [2]);
 
-        var partition = partitioner.Partition(Topic, "keyed-record"u8, keyIsNull: false, partitionCount: 4);
+        int partition = partitioner.Partition(Topic, "keyed-record"u8, keyIsNull: false, partitionCount: 4);
 
         await Assert.That(partition).IsEqualTo(2);
     }
@@ -229,15 +229,15 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_WithoutLocalMetadata_FallsBackToAllPartitions()
     {
-        var partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
         var uniform = (IUniformStickyPartitioner)partitioner;
         uniform.SetRackLocalPartitionsProvider(static (_, _, _) => []);
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue);
 
         var selected = new HashSet<int>();
-        for (var i = 0; i < 3; i++)
+        for (int i = 0; i < 3; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
             selected.Add(partition);
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 3);
         }
@@ -248,24 +248,24 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_WhenLocalLeaderUnavailable_FallsBackGlobally()
     {
-        var partitioner = CreateRackAwarePartitioner(
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(
             stickyBatchSize: 1,
             adaptivePartitioning: true,
             availabilityTimeoutMs: 1);
         var uniform = (IUniformStickyPartitioner)partitioner;
         uniform.SetRackLocalPartitionsProvider(static (_, _, _) => [0]);
-        var localLeaderBackedUp = false;
+        bool localLeaderBackedUp = false;
         uniform.SetPartitionQueueByteProvider(
             (_, partition) => partition == 0 && localLeaderBackedUp ? 1024 : 0);
 
-        var initial = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+        int initial = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
         await Assert.That(initial).IsEqualTo(0);
         localLeaderBackedUp = true;
         uniform.OnRecordAppended(Topic, initial, bytes: 1, partitionCount: 3);
         Thread.Sleep(5);
         uniform.OnRecordAppended(Topic, initial, bytes: 1, partitionCount: 3);
 
-        var fallback = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+        int fallback = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
 
         await Assert.That(fallback).IsNotEqualTo(0);
     }
@@ -273,21 +273,21 @@ public class DefaultPartitionerTests
     [Test]
     public async Task RackAwarePartitioning_LeaderRackChangeUpdatesEligiblePartition()
     {
-        var racks = new[] { "rack-a", "rack-b" };
-        var partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
+        string[] racks = new[] { "rack-a", "rack-b" };
+        DefaultPartitioner partitioner = CreateRackAwarePartitioner(stickyBatchSize: 1);
         var uniform = (IUniformStickyPartitioner)partitioner;
-        var initialLocalPartitions = new[] { 0 };
-        var updatedLocalPartitions = new[] { 1 };
+        int[] initialLocalPartitions = new[] { 0 };
+        int[] updatedLocalPartitions = new[] { 1 };
         uniform.SetRackLocalPartitionsProvider(
             (_, _, _) => racks[0] == "rack-a" ? initialLocalPartitions : updatedLocalPartitions);
 
-        var initial = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 2);
+        int initial = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 2);
         await Assert.That(initial).IsEqualTo(0);
         racks[0] = "rack-b";
         racks[1] = "rack-a";
         uniform.OnRecordAppended(Topic, initial, bytes: 1, partitionCount: 2);
 
-        var updated = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 2);
+        int updated = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 2);
 
         await Assert.That(updated).IsEqualTo(1);
     }
@@ -306,9 +306,9 @@ public class DefaultPartitionerTests
         uniform.SetRackLocalPartitionsProvider(static (_, _, _) => [0]);
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue);
 
-        var first = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+        int first = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
         uniform.OnRecordAppended(Topic, first, bytes: 1, partitionCount: 3);
-        var second = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+        int second = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
 
         await Assert.That(first).IsEqualTo(0);
         await Assert.That(second).IsEqualTo(1);
@@ -332,9 +332,9 @@ public class DefaultPartitionerTests
         uniform.SetAvailablePartitionsProvider(static (_, _) => [1, 3]);
 
         var selected = new HashSet<int>();
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 5);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 5);
             selected.Add(partition);
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 5);
         }
@@ -355,9 +355,9 @@ public class DefaultPartitionerTests
         uniform.SetAvailablePartitionsProvider(static (_, _) => [0, 2]);
 
         var selected = new HashSet<int>();
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 4);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 4);
             selected.Add(partition);
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 4);
         }
@@ -373,9 +373,9 @@ public class DefaultPartitionerTests
         uniform.SetAvailablePartitionsProvider(static (_, _) => [2]);
 
         var selected = new HashSet<int>();
-        for (var i = 0; i < 5; i++)
+        for (int i = 0; i < 5; i++)
         {
-            var partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+            int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
             selected.Add(partition);
             uniform.OnRecordAppended(Topic, partition, bytes: 1, partitionCount: 3);
         }
@@ -392,8 +392,8 @@ public class DefaultPartitionerTests
         // partitions 64-98 start above Int32.MaxValue in the cumulative distribution.
         const int partitionCount = 100;
         const int backedUpPartition = 99;
-        var allPartitions = Enumerable.Range(0, partitionCount).ToArray();
-        var partitioner = rackLocal
+        int[] allPartitions = Enumerable.Range(0, partitionCount).ToArray();
+        DefaultPartitioner partitioner = rackLocal
             ? CreateRackAwarePartitioner(adaptivePartitioning: true)
             : new DefaultPartitioner(adaptivePartitioning: true);
         var uniform = (IUniformStickyPartitioner)partitioner;
@@ -408,7 +408,7 @@ public class DefaultPartitionerTests
         // Every healthy partition carries ~1% of the weight, so 4,000 draws miss one with
         // probability below 1e-15.
         var selected = new HashSet<int>();
-        for (var i = 0; i < 4_000; i++)
+        for (int i = 0; i < 4_000; i++)
         {
             selected.Add(partitioner.Partition($"topic-{i}", ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount));
         }
@@ -420,8 +420,8 @@ public class DefaultPartitionerTests
     public async Task RandomPartitionSelector_NextUInt64_ProducesValuesAboveUInt32Range()
     {
         var selector = new RandomPartitionSelector();
-        var sawHighBits = false;
-        for (var i = 0; i < 64 && !sawHighBits; i++)
+        bool sawHighBits = false;
+        for (int i = 0; i < 64 && !sawHighBits; i++)
         {
             sawHighBits = selector.NextUInt64() > uint.MaxValue;
         }
@@ -451,10 +451,10 @@ public class DefaultPartitionerTests
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue - 100);
 
         // Call partition and OnBatchComplete many times around the overflow point
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            var topicName = $"test-topic-{i}";
-            var partition = partitioner.Partition(topicName, ReadOnlySpan<byte>.Empty, true, 7);
+            string topicName = $"test-topic-{i}";
+            int partition = partitioner.Partition(topicName, ReadOnlySpan<byte>.Empty, true, 7);
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(7);
 
@@ -471,7 +471,7 @@ public class DefaultPartitionerTests
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue - 1);
 
         partitioner.OnBatchComplete("test-topic", partitionCount);
-        var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         await Assert.That(partition).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition).IsLessThan(partitionCount);
 
@@ -490,12 +490,12 @@ public class DefaultPartitionerTests
         const string secondTopic = "second-topic";
         const int partitionCount = 17;
 
-        var firstPartition = partitioner.Partition(
+        int firstPartition = partitioner.Partition(
             firstTopic,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
             partitionCount);
-        var secondPartition = partitioner.Partition(
+        int secondPartition = partitioner.Partition(
             secondTopic,
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
@@ -510,17 +510,17 @@ public class DefaultPartitionerTests
                 partitionCount);
         }
 
-        var statePreserved = 1;
+        int statePreserved = 1;
         var tasks = new Task[8];
-        for (var taskIndex = 0; taskIndex < tasks.Length; taskIndex++)
+        for (int taskIndex = 0; taskIndex < tasks.Length; taskIndex++)
         {
             tasks[taskIndex] = Task.Run(() =>
             {
-                for (var i = 0; i < 10_000; i++)
+                for (int i = 0; i < 10_000; i++)
                 {
-                    var topic = (i & 1) == 0 ? firstTopic : secondTopic;
-                    var expected = (i & 1) == 0 ? firstPartition : secondPartition;
-                    var actual = partitioner.Partition(
+                    string topic = (i & 1) == 0 ? firstTopic : secondTopic;
+                    int expected = (i & 1) == 0 ? firstPartition : secondPartition;
+                    int actual = partitioner.Partition(
                         topic,
                         ReadOnlySpan<byte>.Empty,
                         keyIsNull: true,
@@ -555,7 +555,7 @@ public class StickyPartitionerTests
             clientRack: "rack-a");
         ((IUniformStickyPartitioner)partitioner).SetRackLocalPartitionsProvider(static (_, _, _) => [1]);
 
-        var partition = partitioner.Partition(topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
+        int partition = partitioner.Partition(topic, ReadOnlySpan<byte>.Empty, keyIsNull: true, partitionCount: 3);
 
         await Assert.That(partition).IsEqualTo(1);
     }
@@ -564,7 +564,7 @@ public class StickyPartitionerTests
     public async Task Partition_WithNullKey_ReturnsValidPartition()
     {
         var partitioner = new StickyPartitioner();
-        var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition).IsLessThan(5);
@@ -575,9 +575,9 @@ public class StickyPartitionerTests
     {
         var partitioner = new StickyPartitioner();
 
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
-        var partition3 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition3 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition1).IsEqualTo(partition2);
         await Assert.That(partition2).IsEqualTo(partition3);
@@ -589,9 +589,9 @@ public class StickyPartitionerTests
         var partitioner = new StickyPartitioner();
         const int partitionCount = 5;
 
-        var partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition1 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         partitioner.OnBatchComplete("test-topic", partitionCount);
-        var partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition2 = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         // Should have switched to a different partition
         await Assert.That(partition1).IsNotEqualTo(partition2);
@@ -602,13 +602,13 @@ public class StickyPartitionerTests
     {
         var partitioner = new StickyPartitioner();
 
-        var partition1 = partitioner.Partition("topic-a", ReadOnlySpan<byte>.Empty, true, 5);
-        var partition2 = partitioner.Partition("topic-b", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition1 = partitioner.Partition("topic-a", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition2 = partitioner.Partition("topic-b", ReadOnlySpan<byte>.Empty, true, 5);
 
         // Different topics should be tracked independently
         // (might be same partition by chance, but should be tracked separately)
-        var sameAgain1 = partitioner.Partition("topic-a", ReadOnlySpan<byte>.Empty, true, 5);
-        var sameAgain2 = partitioner.Partition("topic-b", ReadOnlySpan<byte>.Empty, true, 5);
+        int sameAgain1 = partitioner.Partition("topic-a", ReadOnlySpan<byte>.Empty, true, 5);
+        int sameAgain2 = partitioner.Partition("topic-b", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition1).IsEqualTo(sameAgain1);
         await Assert.That(partition2).IsEqualTo(sameAgain2);
@@ -618,10 +618,10 @@ public class StickyPartitionerTests
     public async Task Partition_WithKey_UsesHashPartitioning()
     {
         var partitioner = new StickyPartitioner();
-        var key = "test-key"u8;
+        ReadOnlySpan<byte> key = "test-key"u8;
 
-        var partition1 = partitioner.Partition("test-topic", key, false, 5);
-        var partition2 = partitioner.Partition("test-topic", key, false, 5);
+        int partition1 = partitioner.Partition("test-topic", key, false, 5);
+        int partition2 = partitioner.Partition("test-topic", key, false, 5);
 
         // Same key should always map to same partition
         await Assert.That(partition1).IsEqualTo(partition2);
@@ -636,10 +636,10 @@ public class StickyPartitionerTests
         StickyPartitionerTestHelpers.SetCounter(partitioner, uint.MaxValue - 100);
 
         // Call partition and OnBatchComplete many times around the overflow point
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            var topicName = $"test-topic-{i}";
-            var partition = partitioner.Partition(topicName, ReadOnlySpan<byte>.Empty, true, 7);
+            string topicName = $"test-topic-{i}";
+            int partition = partitioner.Partition(topicName, ReadOnlySpan<byte>.Empty, true, 7);
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(7);
 
@@ -657,7 +657,7 @@ public class StickyPartitionerTests
 
         // Trigger overflow with OnBatchComplete
         partitioner.OnBatchComplete("test-topic", partitionCount);
-        var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
 
         await Assert.That(partition).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition).IsLessThan(partitionCount);
@@ -677,7 +677,7 @@ public class RoundRobinPartitionerTests
     public async Task Partition_ReturnsValidPartition()
     {
         var partitioner = new RoundRobinPartitioner();
-        var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
+        int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 5);
 
         await Assert.That(partition).IsGreaterThanOrEqualTo(0);
         await Assert.That(partition).IsLessThan(5);
@@ -690,9 +690,9 @@ public class RoundRobinPartitionerTests
         var partitions = new HashSet<int>();
 
         // Call enough times to cycle through all partitions
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 3);
+            int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 3);
             partitions.Add(partition);
         }
 
@@ -703,14 +703,14 @@ public class RoundRobinPartitionerTests
     public async Task Partition_IgnoresKey()
     {
         var partitioner = new RoundRobinPartitioner();
-        var key = "test-key"u8;
+        ReadOnlySpan<byte> key = "test-key"u8;
 
         var partitions = new HashSet<int>();
 
         // Even with a key, it should round-robin
-        for (var i = 0; i < 10; i++)
+        for (int i = 0; i < 10; i++)
         {
-            var partition = partitioner.Partition("test-topic", key, false, 3);
+            int partition = partitioner.Partition("test-topic", key, false, 3);
             partitions.Add(partition);
         }
 
@@ -724,15 +724,15 @@ public class RoundRobinPartitionerTests
         var partitioner = new RoundRobinPartitioner();
 
         // Set counter to near uint.MaxValue using reflection
-        var counterField = typeof(RoundRobinPartitioner).GetField("_counter",
+        FieldInfo? counterField = typeof(RoundRobinPartitioner).GetField("_counter",
             BindingFlags.NonPublic | BindingFlags.Instance);
         await Assert.That(counterField).IsNotNull();
         counterField!.SetValue(partitioner, uint.MaxValue - 100);
 
         // Call partition many times around the overflow point
-        for (var i = 0; i < 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 7);
+            int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, 7);
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(7);
         }
@@ -745,23 +745,23 @@ public class RoundRobinPartitionerTests
         const int partitionCount = 10;
 
         // Set counter to uint.MaxValue - 1 so next increment wraps to 0
-        var counterField = typeof(RoundRobinPartitioner).GetField("_counter",
+        FieldInfo? counterField = typeof(RoundRobinPartitioner).GetField("_counter",
             BindingFlags.NonPublic | BindingFlags.Instance);
         await Assert.That(counterField).IsNotNull();
         counterField!.SetValue(partitioner, uint.MaxValue - 1);
 
         // Get partition right before overflow
-        var beforeOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int beforeOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         await Assert.That(beforeOverflow).IsGreaterThanOrEqualTo(0);
         await Assert.That(beforeOverflow).IsLessThan(partitionCount);
 
         // Get partition at overflow (counter wraps from uint.MaxValue to 0)
-        var atOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int atOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         await Assert.That(atOverflow).IsGreaterThanOrEqualTo(0);
         await Assert.That(atOverflow).IsLessThan(partitionCount);
 
         // Get partition after overflow
-        var afterOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+        int afterOverflow = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
         await Assert.That(afterOverflow).IsGreaterThanOrEqualTo(0);
         await Assert.That(afterOverflow).IsLessThan(partitionCount);
     }
@@ -774,16 +774,16 @@ public class RoundRobinPartitionerTests
         const int callsPerThread = 1000;
         const int partitionCount = 7;
 
-        var allValid = true;
+        bool allValid = true;
         var tasks = new List<Task>();
 
-        for (var t = 0; t < threadCount; t++)
+        for (int t = 0; t < threadCount; t++)
         {
             tasks.Add(Task.Run(() =>
             {
-                for (var i = 0; i < callsPerThread; i++)
+                for (int i = 0; i < callsPerThread; i++)
                 {
-                    var partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
+                    int partition = partitioner.Partition("test-topic", ReadOnlySpan<byte>.Empty, true, partitionCount);
                     if (partition < 0 || partition >= partitionCount)
                     {
                         allValid = false;
@@ -812,9 +812,9 @@ public class LibrdkafkaPartitionerTests
     {
         var partitioner = new ConsistentPartitioner();
 
-        foreach (var vector in HashVectors)
+        foreach (LibrdkafkaHashVector vector in HashVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(LibrdkafkaCrc32.Hash(key)).IsEqualTo(vector.Crc32);
             await Assert.That(partitioner.Partition("topic", key, keyIsNull: false, vector.PartitionCount))
@@ -838,9 +838,9 @@ public class LibrdkafkaPartitionerTests
     {
         var partitioner = new Fnv1APartitioner();
 
-        foreach (var vector in HashVectors)
+        foreach (LibrdkafkaHashVector vector in HashVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(Fnv1A.Hash(key)).IsEqualTo(vector.Fnv1A);
             await Assert.That(partitioner.Partition("topic", key, keyIsNull: false, vector.PartitionCount))
@@ -852,7 +852,7 @@ public class LibrdkafkaPartitionerTests
     public async Task Fnv1APartitioner_NullAndEmptyKeys_MapToSinglePartition()
     {
         var partitioner = new Fnv1APartitioner();
-        var expected = (int)(Fnv1A.Hash(ReadOnlySpan<byte>.Empty) % 17u);
+        int expected = (int)(Fnv1A.Hash(ReadOnlySpan<byte>.Empty) % 17u);
 
         await Assert.That(Fnv1A.Hash(ReadOnlySpan<byte>.Empty)).IsEqualTo(0x7ee3623bu);
         await Assert.That(expected).IsEqualTo(0);
@@ -875,7 +875,7 @@ public class LibrdkafkaPartitionerTests
     public async Task Fnv1ARandomPartitioner_EmptyNonNullKey_UsesFnv1A()
     {
         var partitioner = new Fnv1ARandomPartitioner();
-        var expected = (int)(Fnv1A.Hash(ReadOnlySpan<byte>.Empty) % 17u);
+        int expected = (int)(Fnv1A.Hash(ReadOnlySpan<byte>.Empty) % 17u);
 
         await Assert.That(partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, keyIsNull: false, 17))
             .IsEqualTo(expected);
@@ -886,9 +886,9 @@ public class LibrdkafkaPartitionerTests
     {
         var partitioner = new ConsistentRandomPartitioner();
 
-        foreach (var vector in HashVectors)
+        foreach (LibrdkafkaHashVector vector in HashVectors)
         {
-            var key = Encoding.UTF8.GetBytes(vector.Key);
+            byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(partitioner.Partition("topic", key, keyIsNull: false, vector.PartitionCount))
                 .IsEqualTo(vector.Crc32Partition);
@@ -905,9 +905,9 @@ public class LibrdkafkaPartitionerTests
     {
         var partitioner = new ConsistentRandomPartitioner();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
-            var partition = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, keyIsNull: false, 17);
+            int partition = partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, keyIsNull: false, 17);
 
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(17);
@@ -919,9 +919,9 @@ public class LibrdkafkaPartitionerTests
     {
         var partitioner = new RandomPartitioner();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
         {
-            var partition = partitioner.Partition("topic", "same-key"u8, keyIsNull: false, 17);
+            int partition = partitioner.Partition("topic", "same-key"u8, keyIsNull: false, 17);
 
             await Assert.That(partition).IsGreaterThanOrEqualTo(0);
             await Assert.That(partition).IsLessThan(17);
@@ -959,23 +959,23 @@ public class SinglePartitionFastPathTests
         bool keyIsNull,
         string keyText)
     {
-        var warmedPartitioner = CreatePartitioner(partitionerType);
-        var freshPartitioner = CreatePartitioner(partitionerType);
+        IPartitioner warmedPartitioner = CreatePartitioner(partitionerType);
+        IPartitioner freshPartitioner = CreatePartitioner(partitionerType);
         SetRandomStateIfPresent(warmedPartitioner, RandomState);
         SetRandomStateIfPresent(freshPartitioner, RandomState);
-        var key = Encoding.UTF8.GetBytes(keyText);
+        byte[] key = Encoding.UTF8.GetBytes(keyText);
 
-        for (var i = 0; i < 32; i++)
+        for (int i = 0; i < 32; i++)
         {
             await Assert.That(warmedPartitioner.Partition(Topic, key, keyIsNull, partitionCount: 1))
                 .IsEqualTo(0)
                 .Because($"{partitionerType.Name} must return the only available partition");
         }
 
-        for (var i = 0; i < 32; i++)
+        for (int i = 0; i < 32; i++)
         {
-            var actual = warmedPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
-            var expected = freshPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
+            int actual = warmedPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
+            int expected = freshPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
 
             await Assert.That(actual)
                 .IsEqualTo(expected)
@@ -1001,7 +1001,7 @@ public class SinglePartitionFastPathTests
 
     private static void SetRandomStateIfPresent(IPartitioner partitioner, int state)
     {
-        var selectorField = partitioner.GetType().GetField(
+        FieldInfo? selectorField = partitioner.GetType().GetField(
             "_randomPartitionSelector",
             BindingFlags.NonPublic | BindingFlags.Instance);
         if (selectorField?.GetValue(partitioner) is not { } selector)
@@ -1009,7 +1009,7 @@ public class SinglePartitionFastPathTests
             return;
         }
 
-        var stateField = selector.GetType().GetField(
+        FieldInfo stateField = selector.GetType().GetField(
             "_state",
             BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new MissingFieldException(selector.GetType().Name, "_state");
