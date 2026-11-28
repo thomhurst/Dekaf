@@ -89,7 +89,7 @@
                       ExcludeAssets="compile"
                       Condition="'$(PublishAot)' != 'true'" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Condition="'$(PublishAot)' != 'true'" />
-    <PackageReference Include="SSH.NET" PrivateAssets="All" />
+    <PackageReference Include="SSH.NET" />
     <PackageReference Include="TUnit" />
     <PackageReference Include="TUnit.Logging.Microsoft" />
     <PackageReference Include="Testcontainers.Kafka" />
